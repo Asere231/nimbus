@@ -149,8 +149,22 @@ var gcpRoles = map[string]gcpRole{
 	"roles/container.viewer": {Permissions: []string{"container.*.get", "container.*.list"}},
 
 	"roles/iam.serviceAccountAdmin": {Permissions: []string{"iam.serviceAccounts.*"}},
-	"roles/run.admin":               {Permissions: []string{"run.*"}},
-	"roles/run.viewer":              {Permissions: []string{"run.*.get", "run.*.list"}},
+	// KEYS are a separate permission family from the accounts that hold
+	// them -- `iam.serviceAccountKeys.*`, not `iam.serviceAccounts.*` --
+	// so serviceAccountAdmin above grants no key operation, which is what
+	// real GCP does too: handing out a key is handing out a credential,
+	// and it is deliberately a different grant from managing the account.
+	// Added in Milestone 26, when keys became a real surface.
+	"roles/iam.serviceAccountKeyAdmin": {Permissions: []string{
+		"iam.serviceAccountKeys.*",
+		// It can also SEE the accounts whose keys it manages, which is
+		// the part a wildcard on keys alone would miss -- and without it
+		// the role cannot do what its own description says, the rule Key
+		// Vault Reader failed in Milestone 23.
+		"iam.serviceAccounts.get", "iam.serviceAccounts.list",
+	}},
+	"roles/run.admin":  {Permissions: []string{"run.*"}},
+	"roles/run.viewer": {Permissions: []string{"run.*.get", "run.*.list"}},
 	// Cloud Functions' permissions are spelled `cloudfunctions.*`, which is
 	// what apiFor already calls the service -- so the classifier derives
 	// them with no table entry. These are the roles that grant them,

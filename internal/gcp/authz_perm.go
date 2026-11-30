@@ -9,7 +9,7 @@ import (
 //
 // GCP's permission names are `{service}.{collection}.{verb}` --
 // `compute.networks.create`, `storage.buckets.get` -- which looks as
-// derivable as Azure's and is nearly so. Three things get in the way, all
+// derivable as Azure's and is nearly so. Four things get in the way, all
 // measured rather than guessed:
 //
 //   - **Cloud Storage abbreviates its collections in the URL.** `/b/{b}/o`
@@ -20,6 +20,13 @@ import (
 //     `nodePools/{p}:setSize` put the verb after a colon, where Compute's
 //     lifecycle verbs are trailing segments (`instances/{i}/stop`). Three
 //     conventions in one cloud, as docs/ROADMAP.md already notes.
+//   - **A NESTED collection may be named after the composite.** A service
+//     account's keys live at `serviceAccounts/{email}/keys`, and the real
+//     permission is `iam.serviceAccountKeys.create` -- not
+//     `iam.keys.create`, which is what the last segment alone gives and
+//     which no role grants. Measured against the derived name the moment
+//     keys were modelled in Milestone 26: the mismatch is silent, because
+//     a role holding the real permission simply never matches.
 //   - **A path cannot be read by guessing which segments are plural.**
 //     The first attempt did, since nearly every Google collection is --
 //     and so is a Cloud Run service NAMED `s`, which made
@@ -31,6 +38,15 @@ import (
 //
 // An unmapped shape REFUSES, naming itself, as every other cloud's does: a
 // gap in this classifier must not become a permission nobody granted.
+
+// compositeCollections name a nested collection the way GCP's permissions
+// do, keyed by "{parent}/{child}". Only where the real name differs from
+// the child alone -- a table rather than a rule, because there is no rule:
+// `instances/{i}/disks` is `compute.disks.*`, while
+// `serviceAccounts/{e}/keys` is `iam.serviceAccountKeys.*`.
+var compositeCollections = map[string]string{
+	"serviceAccounts/keys": "serviceAccountKeys",
+}
 
 // storageCollections expands Cloud Storage's abbreviated path segments.
 var storageCollections = map[string]string{
@@ -133,8 +149,10 @@ func shapeOf(r *http.Request, parts []string) (collection, name, verb string) {
 	// composed value is non-empty even for a collection-level call. The
 	// verb depends on the former -- GET /b/demo/o is a LIST.
 	container, named := "", false
+	parent := ""
 	for j := 0; j < len(rest); j += 2 {
 		container = name
+		parent = collection
 		collection = rest[j]
 		name = ""
 		named = j+1 < len(rest)
@@ -169,6 +187,12 @@ func shapeOf(r *http.Request, parts []string) (collection, name, verb string) {
 			}
 			break
 		}
+	}
+	// A nested collection whose permission is named after the composite.
+	// Applied after the walk rather than inside it, so the alternation
+	// stays one rule and the exceptions stay one table.
+	if composite, ok := compositeCollections[parent+"/"+collection]; ok {
+		collection = composite
 	}
 	return collection, name, verbFor(r, named, colonVerb)
 }

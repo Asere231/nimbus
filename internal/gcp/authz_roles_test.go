@@ -70,6 +70,11 @@ var rolesThatGrantIAM = map[string]bool{
 	"roles/run.viewer":               false,
 	"roles/cloudfunctions.developer": false,
 	"roles/cloudfunctions.viewer":    false,
+	// A key admin hands out CREDENTIALS, not access policy. Google's own
+	// definition carries no setIamPolicy, and it is worth keeping apart:
+	// managing the keys of an account and managing who may use that
+	// account are deliberately different grants.
+	"roles/iam.serviceAccountKeyAdmin": false,
 }
 
 // iamProbes are setIamPolicy permissions across every service in the

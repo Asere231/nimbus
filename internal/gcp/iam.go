@@ -61,12 +61,14 @@ func (s *Server) serveIAM(w http.ResponseWriter, r *http.Request, parts []string
 		return s.patchServiceAccount(w, r, rest[0])
 	case len(rest) == 1 && r.Method == http.MethodDelete:
 		return s.deleteServiceAccount(w, rest[0])
-	case len(rest) == 2 && rest[1] == "keys" && r.Method == http.MethodGet:
-		// Keys are not modelled: a service account here has none, and an
-		// empty list is the truthful answer. Creating one would mean
-		// minting a private key nobody can use.
-		writeJSON(w, http.StatusOK, map[string]any{"keys": []any{}})
-		return ""
+	case len(rest) >= 2 && rest[1] == "keys":
+		// Keys ARE modelled since Milestone 26. The comment that used to
+		// be here said creating one "would mean minting a private key
+		// nobody can use" -- which turned out to be exactly backwards: a
+		// key file carries its own `token_uri`, so a key Nimbus issues
+		// points back at Nimbus and real clients use it unmodified. See
+		// sakeys.go.
+		return s.serveServiceAccountKeys(w, r, rest[0], rest[2:])
 	}
 	writeError(w, notFound("Nimbus does not implement %s %s for IAM yet", r.Method, r.URL.Path))
 	return "iam " + r.Method + " " + r.URL.Path

@@ -104,6 +104,14 @@ type Config struct {
 	// taken to be. Empty means the default identity, which holds no
 	// bindings and is unrestricted -- see principal.go.
 	Principal string
+
+	// SigningKey signs the ID tokens the OAuth endpoint issues, and its
+	// public half is served as the JWKS.
+	//
+	// Configuration rather than a setter, for the reason M25 learned the
+	// hard way on the AWS side: a key supplied after New() would arrive
+	// after everything that reads it has already been built.
+	SigningKey *core.SigningKey
 }
 
 // Port bases, each above the cloud before it.
@@ -119,6 +127,15 @@ type Server struct {
 	store   *core.Store
 	bus     *core.Bus
 	objects *objectStore
+	// tokens are the access tokens minted at the OAuth endpoint. In
+	// memory on purpose -- see tokens.go: the authority lives in the
+	// service-account key, which persists, so a restart costs a client
+	// one refresh rather than its identity.
+	tokens *tokenRegistry
+	// signing signs ID tokens, and publishes its public half as the JWKS.
+	// Nil when Nimbus has no key, and then a target_audience request is
+	// refused by name rather than answered with something unsigned.
+	signing *core.SigningKey
 	// operations are kept here rather than in the store; see
 	// operations.go for why. lros are the other kind -- see lro.go.
 	operations *operations
@@ -170,7 +187,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}
 	s := &Server{cfg: cfg, store: store, bus: bus,
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
-		lros: newLROs(), messages: newMessageStore()}
+		lros: newLROs(), messages: newMessageStore(),
+		tokens: newTokenRegistry(), signing: cfg.SigningKey}
 
 	k3sCfg := k3s.Config{
 		Image:       cfg.K3sImage,
@@ -367,6 +385,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 // They are prefixed so they can never collide with a real API path.
 func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string, bool) {
 	switch {
+	// The OAuth token endpoint, and it HAS to be here: a client fetching
+	// a token has no token yet, so it cannot pass an authorization check
+	// that asks who it is. The same exemption the token-review webhook
+	// below has, for the same reason. Its path is Nimbus's own choice
+	// rather than a client setting, because the key file Nimbus issues is
+	// what tells a client where to go -- see sakeys.go.
+	case r.URL.Path == TokenPath:
+		return s.serveToken(w, r), true
+	case r.URL.Path == JWKSPath:
+		return s.serveJWKS(w, r), true
 	case r.URL.Path == TokenReviewPath:
 		return s.serveTokenReview(w, r), true
 	case strings.HasPrefix(r.URL.Path, RunProxyPrefix):

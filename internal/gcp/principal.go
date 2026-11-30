@@ -41,6 +41,34 @@ var memberPrefixes = []string{
 // resolvePrincipal works out who is asking, from the bearer token.
 func (s *Server) resolvePrincipal(r *http.Request) authz.Principal {
 	member := bearerToken(r)
+	// A token Nimbus minted at the OAuth endpoint is opaque -- `ya29.`
+	// and nothing readable -- so it resolves through the registry rather
+	// than being read as a member string. Checked BEFORE the fallback
+	// below, because a minted-looking token must never land in the
+	// unrestricted default: that is how an AWS request with no signature
+	// used to become the account root.
+	if isMintedToken(member) {
+		if resolved, ok := s.memberForToken(member); ok {
+			kind, name, _ := strings.Cut(resolved, ":")
+			return authz.Principal{ID: resolved, Name: name, Kind: kind}
+		}
+		// A minted-looking token that is NOT in the registry -- expired,
+		// or from a Nimbus that has restarted, or simply made up -- is an
+		// unknown credential, and must not fall through to the
+		// unrestricted default below. That fallthrough is the GCP twin of
+		// the AWS bug where an unsigned request resolved to the account
+		// root and the Azure one where a malformed SAS was demoted to
+		// anonymous: in all three, presenting something broken was more
+		// powerful than presenting nothing.
+		//
+		// It holds no bindings and is not unrestricted, so with
+		// --enforce-iam it can do nothing; with the flag off it is
+		// unaffected, like every other principal.
+		return authz.Principal{
+			ID: "nimbus-unknown-token", Name: "an unrecognised access token",
+			Kind: "serviceAccount",
+		}
+	}
 	if member == "" {
 		member = s.cfg.Principal
 	}

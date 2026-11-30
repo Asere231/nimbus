@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -109,6 +110,18 @@ func loadSigningKey(path string) (*rsa.PrivateKey, error) {
 
 // Public key material, for the JWKS and for verification.
 func (s *SigningKey) RSAPublicKey() *rsa.PublicKey { return &s.key.PublicKey }
+
+// SignRS256 signs data with the private half, the way JOSE's RS256 does:
+// SHA-256, then PKCS#1 v1.5.
+//
+// A method rather than an accessor for the key, so the private half never
+// leaves this package. Callers want a signature, not a key -- GCP's ID
+// tokens are the first thing Nimbus itself signs with this, where k3s
+// signs service-account tokens with the file on disk.
+func (s *SigningKey) SignRS256(data []byte) ([]byte, error) {
+	sum := sha256.Sum256(data)
+	return rsa.SignPKCS1v15(rand.Reader, s.key, crypto.SHA256, sum[:])
+}
 
 // KeyID is the `kid` the JWKS advertises and a token carries.
 //

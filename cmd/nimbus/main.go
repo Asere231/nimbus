@@ -210,6 +210,20 @@ func start(args []string) {
 	// request, so the explanation cannot drift from the behaviour.
 	explainers := map[string]ui.Explainer{}
 
+	// ONE signing key for the whole process, created before any cloud is
+	// built. AWS gives it to k3s so a projected service-account token
+	// verifies against the EKS OIDC issuer; GCP signs the ID tokens its
+	// OAuth endpoint issues with it. Shared rather than one each, because
+	// it is Nimbus's own identity rather than a cloud's -- and settled
+	// here rather than through a setter, because each cloud's New() reads
+	// it while building things that cannot be changed afterwards.
+	signingKey, signingErr := core.EnsureSigningKey(filepath.Join(*home, "certs"))
+	if signingErr != nil {
+		fmt.Fprintf(os.Stderr,
+			"nimbus: no signing key, so EKS has no OIDC issuer and GCP issues no ID tokens: %v\n",
+			signingErr)
+	}
+
 	// Held outside the block so the docker host-extras provider can be
 	// wired to it once the certificate paths are known, below.
 	var azSrv *azure.Server
@@ -264,12 +278,11 @@ func start(args []string) {
 		// point a cluster at the key are built in aws.New -- a key
 		// supplied afterwards would reach no cluster, and every token
 		// would be signed with k3s's own key and verify against nothing.
-		if key, err := core.EnsureSigningKey(filepath.Join(*home, "certs")); err == nil {
-			awsCfg.SigningKey = key
+		if signingKey != nil {
+			awsCfg.SigningKey = signingKey
 		} else {
 			// No key, no issuer: the TLSURL has to go too, or clusters
 			// advertise an issuer whose JWKS cannot be served.
-			fmt.Fprintf(os.Stderr, "nimbus: no service-account signing key, so EKS has no OIDC issuer: %v\n", err)
 			awsCfg.TLSURL = ""
 			awsTLSURL = ""
 		}
@@ -306,7 +319,11 @@ func start(args []string) {
 		// addressed by path so no bucket name becomes a hostname.
 		gcpURL := fmt.Sprintf("http://%s:%d", *host, *gcpPort)
 		gcpCfg := gcp.Config{PublicURL: gcpURL, KeepClusters: *persist,
-			EnforceIAM: *enforceIAM, Principal: *principal}
+			EnforceIAM: *enforceIAM, Principal: *principal,
+			// Signs the ID tokens the OAuth endpoint issues, and its
+			// public half is the JWKS. A nil one makes a target_audience
+			// request refuse by name rather than answer unsigned.
+			SigningKey: signingKey}
 		if dataDir != "" {
 			gcpCfg.DataDir = dataDir
 		}

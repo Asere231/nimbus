@@ -9,8 +9,10 @@ exactly as it would be in real AWS. Proven on macOS with Docker, and
 exercised in CI on Linux every push: the pod reports its role, reads the bucket its role grants, and
 is refused the one it does not, with `--enforce-iam` on.
 
-**One milestone remains: GCP OAuth and token exchange** (the "No OAuth"
-entry below).
+**Current: Milestone 26, GCP OAuth and token exchange** — prompt in
+`docs/prompts/m26-gcp-oauth.md`, blocking measurements done and both
+owner decisions taken. GCP's bearer token is the last credential in the
+project taken entirely on faith.
 
 **0.25.0 cleared the "Later" backlog of everything that was not a milestone
 in its own right.**

@@ -20,12 +20,18 @@ import (
 // spelling, which is why the vm engine hands the plugin both forms and lets
 // it choose rather than deciding for it.
 //
-// Two things real GCE does that this does not: it mints access tokens at
-// .../service-accounts/default/token, and it answers only to requests
-// carrying Metadata-Flavor: Google. Nimbus mints no tokens -- there is no
-// OAuth here at all -- and does not insist on the header, because refusing
-// a request for a header nobody can see is a debugging session nobody
-// needs.
+// It mints access tokens at .../service-accounts/default/token since
+// Milestone 26 -- this comment said for fifteen milestones that it did
+// not, and that "there is no OAuth here at all", which was a to-do
+// written as a limitation. That endpoint is how code INSIDE Nimbus
+// authenticates with no key file: the credential is network position, as
+// it is in real GCE, because reaching this port IS being this instance.
+//
+// The one thing real GCE does that this still does not: it answers only
+// to requests carrying `Metadata-Flavor: Google`. Nimbus does not insist,
+// because refusing a request over a header nobody can see is a debugging
+// session nobody needs -- but it SENDS the header on every answer, which
+// is the half clients check.
 
 // instanceMetadata builds the handler for one instance's metadata.
 //
@@ -50,6 +56,19 @@ func (s *Server) instanceMetadata(link string) http.Handler {
 
 		path := strings.TrimPrefix(r.URL.Path, "/computeMetadata/v1/")
 		path = strings.TrimPrefix(path, "computeMetadata/v1/")
+
+		// Service accounts are answered BEFORE the flat document, and
+		// deliberately are not part of it. Two reasons: a token has to be
+		// MINTED, so it cannot be a value in a map built on every read --
+		// a recursive dump would hand out tokens nobody asked for, and
+		// put a live credential in a blob a client logs -- and
+		// `identity` takes an `audience` query parameter, which a flat
+		// path -> value map cannot express.
+		if rest, ok := strings.CutPrefix(path, saMetadataPrefix); ok {
+			s.serveMetadataServiceAccounts(w, r, body, rest)
+			return
+		}
+
 		doc := s.metadataDocument(body)
 
 		// ?recursive=true answers JSON, and real GCE NESTS it: the path
@@ -171,4 +190,106 @@ func nestMetadata(doc map[string]string, prefix string) map[string]any {
 		}
 	}
 	return out
+}
+
+// --- service accounts, and the tokens they mint ---------------------------
+
+// saMetadataPrefix is where an instance's service accounts live.
+const saMetadataPrefix = "instance/service-accounts/"
+
+// instanceServiceAccount reads the account an instance carries.
+//
+// The google provider sends `serviceAccounts` as an ARRAY, because an
+// instance may in principle have several, and `default` is an alias for
+// the first. An instance with none has NO account -- real GCE 404s these
+// paths then, and inventing one would hand out a credential the
+// configuration never asked for.
+func instanceServiceAccount(body map[string]any) (email string, scopes []string, ok bool) {
+	accounts, _ := body["serviceAccounts"].([]any)
+	if len(accounts) == 0 {
+		return "", nil, false
+	}
+	first, _ := accounts[0].(map[string]any)
+	email = str(first["email"])
+	if email == "" {
+		return "", nil, false
+	}
+	if raw, isList := first["scopes"].([]any); isList {
+		for _, sc := range raw {
+			if v := str(sc); v != "" {
+				scopes = append(scopes, v)
+			}
+		}
+	}
+	return email, scopes, true
+}
+
+// serveMetadataServiceAccounts answers everything under
+// instance/service-accounts/.
+func (s *Server) serveMetadataServiceAccounts(w http.ResponseWriter, r *http.Request, body map[string]any, rest string) {
+	email, scopes, ok := instanceServiceAccount(body)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	// The listing: the alias and the email, each a directory.
+	if rest == "" {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "default/\n"+email+"/\n")
+		return
+	}
+
+	// `default` is an alias for the instance's account; so is its own
+	// email, which is what a client reading the listing above and
+	// following a name uses.
+	account, field, _ := strings.Cut(rest, "/")
+	if account != "default" && account != email {
+		http.NotFound(w, r)
+		return
+	}
+
+	switch field {
+	case "":
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "aliases\nemail\nidentity\nscopes\ntoken\n")
+	case "email":
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, email)
+	case "aliases":
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "default")
+	case "scopes":
+		// NEWLINE-separated plain text, not JSON: a client splits on
+		// lines, and a JSON array would read as one very long scope.
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, strings.Join(scopes, "\n")+"\n")
+	case "token":
+		// The only metadata value that is a JSON document. Minted here
+		// and now, so its hour starts when it is asked for.
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": s.mintAccessToken(email, strings.Join(scopes, " ")),
+			"expires_in":   int(tokenLifetime.Seconds()),
+			"token_type":   "Bearer",
+		})
+	case "identity":
+		// The audience is REQUIRED, as real GCE requires it. Defaulting
+		// it would issue a token for an audience nobody asked for, which
+		// is the one thing an audience exists to prevent.
+		audience := r.URL.Query().Get("audience")
+		if audience == "" {
+			http.Error(w, "non-empty audience parameter required", http.StatusBadRequest)
+			return
+		}
+		token := s.mintIDToken(email, audience)
+		if token == "" {
+			http.Error(w, "Nimbus has no ID-token signing key", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, token)
+	default:
+		http.NotFound(w, r)
+	}
 }

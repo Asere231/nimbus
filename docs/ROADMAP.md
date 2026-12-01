@@ -917,17 +917,29 @@ deleted, because the decisions themselves are worth knowing:
   wrapKey and unwrapKey for RSA, and sign/verify for EC, which cannot encrypt.
   No response carries private key material and a test walks every response
   body to prove it. What is refused BY NAME rather than approximated: key
-  IMPORT (PKCS#12 is not comfortably stdlib-only, and a silent fallback would
-  hand back a key that is not the one supplied), HSM key types (a key made in
+  IMPORT (reading an arbitrary PKCS#12 file is genuinely not stdlib-only:
+  files from real tooling commonly use the legacy PKCS#12 KDF and RC2-40,
+  and the stdlib has neither — note this is the opposite direction from
+  WRITING one, where every primitive is present, so the two are not
+  symmetric; and a silent fallback would hand back a key that is not the
+  one supplied), HSM key types (a key made in
   software must not claim an HSM holds its private half), the P-256K curve
   (the standard library has no secp256k1), key rotation policies, key and
   secret BACKUP, `storage` and `rng`, and any certificate issuer other than
   `Self` — DigiCert and GlobalSign need a network call.
 - **A certificate's SECRET returns PEM, not the PKCS#12 its policy asks for.**
-  The Go standard library has no PKCS#12 encoder, so the secret reports
-  `application/x-pem-file` rather than claiming a format it is not. azurerm
-  never reads the secret, so nothing in Terraform sees the difference; `az
-  keyvault secret download` would.
+  The secret reports `application/x-pem-file` rather than claiming a format
+  it is not. azurerm never reads the secret, so nothing in Terraform sees
+  the difference; `az keyvault secret download` would.
+
+  This used to say the standard library "has no PKCS#12 encoder", which is
+  true of the PACKAGE and was wrong about the consequence: every primitive
+  an encoder needs is now in the stdlib — `crypto/pbkdf2` (added in Go
+  1.24, and verified to compile under this module's `go 1.22` directive),
+  `crypto/aes`, `crypto/des`, `encoding/asn1` and `crypto/x509`. So this is
+  WORK, not a blocked door, and the stdlib-only rule does not forbid it.
+  The same inference — "no package for it" read as "impossible" — is what
+  this project keeps catching elsewhere.
 - **The registry has no authentication, and the easy route is closed.**
   `registry:2` runs open, `listCredentials` returns decorative values, and an
   imagePullSecret built from them works because nothing checks it. The

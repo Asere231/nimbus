@@ -34,12 +34,169 @@ func (s *Server) ec2Target(r *http.Request) (target, bool) {
 	if action == "" {
 		return target{}, false
 	}
-	// EC2 resource-level permissions exist for a handful of actions and
-	// are "*" for the rest, including every Describe. Nothing here is
-	// narrowed, which can only ever grant more than real AWS would -- the
-	// direction a client cannot be hurt by, and the same choice as
-	// ignoring an unknown describe filter.
-	return target{Action: "ec2:" + action, Resource: "*"}, true
+	// EC2 resource-level permissions, for the actions that name an
+	// EXISTING resource. See ec2Resources.
+	primary, others := s.ec2Resources(p, action)
+	return target{Action: "ec2:" + action, Resource: primary, Others: others}, true
+}
+
+// ec2ARN builds the ARN real AWS names an EC2 resource by.
+//
+// `arn:aws:ec2:{region}:{account}:{kind}/{id}`. The format has to be
+// exactly right: a policy that grants a specific ARN stops matching if
+// Nimbus composes a different one, so getting this wrong turns a working
+// narrow policy into a refused apply -- which is the one direction
+// narrowing CAN hurt a client, and the reason this was left as "*" until
+// the shape could be pinned by a test.
+func (s *Server) ec2ARN(kind, id string) string {
+	return "arn:aws:ec2:" + s.cfg.Region + ":" + s.cfg.AccountID + ":" + kind + "/" + id
+}
+
+// ec2IDKinds maps the id prefixes Nimbus issues to the ARN kind AWS uses
+// for them. Note `natgateway` and `key-pair`, which are NOT the prefix
+// with a hyphen: an ARN kind is its own vocabulary.
+var ec2IDKinds = map[string]string{
+	"i":      "instance",
+	"vpc":    "vpc",
+	"subnet": "subnet",
+	"sg":     "security-group",
+	"rtb":    "route-table",
+	"igw":    "internet-gateway",
+	"nat":    "natgateway",
+	"eni":    "network-interface",
+	"vol":    "volume",
+}
+
+// ec2KindForID reads the kind off an id's prefix, which is the only thing
+// that says what an opaque EC2 id refers to. Used where a request names
+// resources of MIXED kinds -- CreateTags takes any id at all.
+func ec2KindForID(id string) (string, bool) {
+	prefix, _, found := strings.Cut(id, "-")
+	if !found {
+		return "", false
+	}
+	kind, ok := ec2IDKinds[prefix]
+	return kind, ok
+}
+
+// ec2ResourceParams names, per action, the parameter that identifies what
+// is being acted on and the ARN kind it implies.
+//
+// Only actions that name an EXISTING resource are here. A CREATE is
+// deliberately absent: real AWS evaluates those against the resource about
+// to exist (`instance/*`), which Nimbus cannot name usefully, so they stay
+// "*" -- too much rather than too little, and stated rather than hidden.
+//
+// The parameter is read as a LIST first and then as a scalar, because EC2
+// spells a single id both ways depending on the action: `TerminateInstances`
+// sends `InstanceId.1` while `DescribeInstanceAttribute` sends `InstanceId`.
+var ec2ResourceParams = map[string]struct{ param, kind string }{
+	// Instance lifecycle -- the actions a narrow policy is usually written
+	// for ("may stop only this one").
+	"TerminateInstances":                   {"InstanceId", "instance"},
+	"StartInstances":                       {"InstanceId", "instance"},
+	"StopInstances":                        {"InstanceId", "instance"},
+	"RebootInstances":                      {"InstanceId", "instance"},
+	"DescribeInstanceAttribute":            {"InstanceId", "instance"},
+	"DescribeInstanceCreditSpecifications": {"InstanceId", "instance"},
+
+	// VPC and its parts.
+	"DeleteVpc":             {"VpcId", "vpc"},
+	"ModifyVpcAttribute":    {"VpcId", "vpc"},
+	"DescribeVpcAttribute":  {"VpcId", "vpc"},
+	"DeleteSubnet":          {"SubnetId", "subnet"},
+	"ModifySubnetAttribute": {"SubnetId", "subnet"},
+
+	// Security groups. The rule changes with the action: deleting one
+	// names the group, while authorising a rule also names the group,
+	// because the rule is not a resource of its own.
+	"DeleteSecurityGroup":           {"GroupId", "security-group"},
+	"AuthorizeSecurityGroupIngress": {"GroupId", "security-group"},
+	"AuthorizeSecurityGroupEgress":  {"GroupId", "security-group"},
+	"RevokeSecurityGroupIngress":    {"GroupId", "security-group"},
+	"RevokeSecurityGroupEgress":     {"GroupId", "security-group"},
+
+	// Routing.
+	"DeleteRouteTable":       {"RouteTableId", "route-table"},
+	"CreateRoute":            {"RouteTableId", "route-table"},
+	"DeleteRoute":            {"RouteTableId", "route-table"},
+	"AssociateRouteTable":    {"RouteTableId", "route-table"},
+	"DisassociateRouteTable": {"AssociationId", "route-table"},
+
+	// Gateways.
+	"DeleteInternetGateway": {"InternetGatewayId", "internet-gateway"},
+	"AttachInternetGateway": {"InternetGatewayId", "internet-gateway"},
+	"DetachInternetGateway": {"InternetGatewayId", "internet-gateway"},
+	"DeleteNatGateway":      {"NatGatewayId", "natgateway"},
+
+	// A key pair is named rather than given an id, so its ARN carries the
+	// name -- which is what AWS does too.
+	"DeleteKeyPair": {"KeyName", "key-pair"},
+}
+
+// ec2Resources works out what an EC2 request acts on.
+//
+// Returns the first resource and any further ones. A request naming
+// several requires permission on ALL of them, which is what real AWS
+// does: terminating two instances with access to one is refused outright
+// rather than half-done.
+func (s *Server) ec2Resources(p params, action string) (string, []string) {
+	// CreateTags and DeleteTags take ids of ANY kind, so the kind comes
+	// from each id's own prefix. This is the one action where a prefix
+	// table is the only thing that can say what is being tagged -- and it
+	// is worth getting right, because "may tag only its own instances" is
+	// a policy people really write.
+	if action == "CreateTags" || action == "DeleteTags" {
+		return s.ec2ARNsFor(p.list("ResourceId", ""))
+	}
+
+	spec, ok := ec2ResourceParams[action]
+	if !ok {
+		// Every Describe, and every create. AWS itself requires "*" for a
+		// filter-based query, because it has no single resource.
+		return "*", nil
+	}
+
+	ids := p.list(spec.param, "")
+	if len(ids) == 0 {
+		if one := p.str(spec.param); one != "" {
+			ids = []string{one}
+		}
+	}
+	if len(ids) == 0 {
+		// Named nothing. Widen rather than refuse: a malformed request is
+		// the handler's to explain, and a denial naming an empty resource
+		// in its place is a worse answer -- the rule sts:AssumeRole
+		// already follows.
+		return "*", nil
+	}
+
+	arns := make([]string, 0, len(ids))
+	for _, id := range ids {
+		arns = append(arns, s.ec2ARN(spec.kind, id))
+	}
+	return arns[0], arns[1:]
+}
+
+// ec2ARNsFor turns a list of mixed ids into ARNs, keeping any whose kind
+// is unknown as "*".
+//
+// An id Nimbus does not recognise widens to "*" rather than being guessed
+// at: inventing a kind would compose an ARN no policy can match, which
+// would refuse a request that should have been allowed.
+func (s *Server) ec2ARNsFor(ids []string) (string, []string) {
+	if len(ids) == 0 {
+		return "*", nil
+	}
+	arns := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if kind, ok := ec2KindForID(id); ok {
+			arns = append(arns, s.ec2ARN(kind, id))
+			continue
+		}
+		arns = append(arns, "*")
+	}
+	return arns[0], arns[1:]
 }
 
 // --- IAM ------------------------------------------------------------------

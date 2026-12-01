@@ -564,13 +564,31 @@ deleted, because the decisions themselves are worth knowing:
   documents are short enough to transcribe exactly. They are
   transcriptions, not fetched, so they can drift as AWS revises a version,
   and nothing detects that. Any other managed ARN refuses and names itself.
-- **Most EC2 and IAM actions authorize against `"*"`.** AWS itself requires
-  that for nearly every Describe, but where real AWS *does* support
-  resource-level permissions on an EC2 action, Nimbus does not — so a
-  policy restricting `ec2:TerminateInstances` to one instance id grants it
-  on all of them here. Too much rather than too little, which is the
-  direction a client cannot be hurt by, but it means a narrow EC2 policy
-  cannot be *proven* narrow.
+- **EC2 actions that name an existing resource now authorize against its
+  ARN**, so a narrow EC2 policy can be proven narrow. Instance lifecycle,
+  VPC and subnet deletes and modifies, security-group rules, routing,
+  gateways, key pairs, and tagging — whose resources are of mixed kinds,
+  read off each id's own prefix. A request naming SEVERAL needs permission
+  on every one, as real AWS requires: terminating two instances with
+  access to one terminates neither, and the refusal names the forbidden
+  id rather than the first in the list.
+
+  **The entry here had the direction backwards**, and it mattered. It said
+  authorizing against `"*"` meant a narrow policy "grants it on all of
+  them — too much rather than too little, which is the direction a client
+  cannot be hurt by". Measured: a policy pattern is matched AGAINST the
+  request's resource, so a policy naming
+  `arn:aws:ec2:…:instance/i-mine` against a request resource of `"*"`
+  does **not** match. The old behaviour therefore REFUSED a narrow EC2
+  policy outright — a failed apply, not a silent over-grant. `"*"` as a
+  request resource is the strictest option available, not the widest,
+  which is also why it is the right answer for an id whose kind Nimbus
+  cannot name: guessing one would compose an ARN a broad policy happens
+  to match, and allow something nobody granted.
+
+  Every Describe still authorizes against `"*"`, because AWS itself
+  requires that for a filter-based query. IAM's resources were already
+  named; what stays `"*"` there is what AWS requires too.
 - **EKS, Lambda and the k3s clusters authorize the API call, not what is
   behind it.** `eks:DescribeCluster` can be refused; nothing inside the
   cluster is affected, because the token webhook still answers

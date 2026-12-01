@@ -49,6 +49,16 @@ type target struct {
 	// Resource is the ARN acted on, or "*" when the request names
 	// nothing in particular (listing an account's buckets, say).
 	Resource string
+	// Others are further resources the SAME action must also be allowed
+	// on, for a request that names several -- `TerminateInstances` with
+	// two instance ids, or `CreateTags` across a vpc and a subnet. Real
+	// AWS requires permission on all of them and refuses the whole call
+	// otherwise, rather than doing half of it.
+	//
+	// Kept apart from Resource rather than making it a slice: Resource is
+	// what a refusal names and what a resource policy is looked up by,
+	// and every other service names exactly one.
+	Others []string
 }
 
 // authorize decides whether a request may proceed. It returns nil when it
@@ -100,11 +110,24 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 	// concatenation is the entire implementation of AWS's same-account
 	// combination rule -- see policyKind in authz_iam.go.
 	d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, tgt.Resource)))
-	if d.Allowed {
-		return nil, ""
+	if !d.Allowed {
+		return accessDenied(service, tgt.Action, c.Principal, d.Reason),
+			"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
 	}
-	return accessDenied(service, tgt.Action, c.Principal, d.Reason),
-		"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
+
+	// A request naming SEVERAL resources needs permission on every one.
+	// Real AWS refuses the whole call rather than acting on the subset it
+	// may -- terminating two instances with access to one terminates
+	// neither -- so the first refusal decides, and it names the resource
+	// that caused it rather than the first in the list.
+	for _, other := range tgt.Others {
+		req.Resource = other
+		if d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, other))); !d.Allowed {
+			return accessDenied(service, tgt.Action, c.Principal, d.Reason),
+				"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
+		}
+	}
+	return nil, ""
 }
 
 func describePrincipal(p authz.Principal) string {

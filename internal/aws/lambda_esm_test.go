@@ -96,6 +96,14 @@ func (r *fakeRIE) reset() {
 	r.calls, r.lastPayload = 0, nil
 }
 
+// setResponse is what the handler returns. Used by the function URL
+// tests, where the RESPONSE shape is the thing under test.
+func (r *fakeRIE) setResponse(body string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.response = []byte(body)
+}
+
 func (r *fakeRIE) setFunctionError(e string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

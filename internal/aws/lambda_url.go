@@ -1,0 +1,405 @@
+package aws
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Asere231/nimbus/internal/core"
+)
+
+// Lambda function URLs: an HTTPS endpoint straight onto a handler, with no
+// API Gateway in front of it.
+//
+// Two halves, and the second is where the protocol actually lives.
+//
+// # The configuration
+//
+// Four endpoints under `/{version}/functions/{name}/url`, plus a listing.
+// Note the version: Lambda's paths are versioned PER OPERATION, and these
+// are `2021-10-31` where an invoke is `2015-03-31` and tags are
+// `2017-03-31`. The router matches on the collection rather than the
+// version, so nothing here depends on which it is.
+//
+// # The URL itself, and why it is not AWS's shape
+//
+// Real AWS gives `https://{id}.lambda-url.{region}.on.aws/`. Nimbus
+// cannot: AWS is served over plain HTTP here on purpose -- path-style S3
+// needs no certificate and no DNS -- and a per-function hostname would
+// need both. So a function URL is a path on Nimbus's own AWS port, the
+// same bargain `gcloud run`'s proxy makes in `internal/gcp`. The ID in it
+// is DERIVED from the function's ARN rather than random, because the
+// provider stores `function_url` and reads it back on every refresh: a
+// value that moved between reads is a permanent diff, which is the
+// Content-MD5 rule.
+//
+// # A function URL is NOT a proxy
+//
+// This is the part worth knowing. The request is converted into a
+// **payload format 2.0** event -- `rawPath`, `requestContext.http.method`,
+// headers lower-cased and joined -- and the handler's return value is
+// interpreted, not forwarded:
+//
+//   - a `{statusCode, headers, body, isBase64Encoded}` object becomes that
+//     HTTP response;
+//   - anything else becomes `200 application/json` carrying it verbatim,
+//     which is what real Lambda does for a handler that just returns a
+//     value.
+//
+// So a handler written for a function URL sees exactly what it would in
+// real AWS, and one written for `Invoke` keeps working through it.
+
+// lambdaURLPrefix is where function URLs answer. Its own prefix, matched
+// before anything looks at a credential scope, because a function URL is
+// called by anything holding the URL -- a browser, curl, another service
+// -- and `AuthType: NONE` means it carries no credentials at all.
+const lambdaURLPrefix = "/_nimbus/lambda-url/"
+
+// functionURLConfig is the configuration as a client reads it.
+type functionURLConfig struct {
+	FunctionURL      string          `json:"FunctionUrl"`
+	FunctionArn      string          `json:"FunctionArn"`
+	AuthType         string          `json:"AuthType"`
+	InvokeMode       string          `json:"InvokeMode"`
+	Cors             json.RawMessage `json:"Cors,omitempty"`
+	CreationTime     string          `json:"CreationTime"`
+	LastModifiedTime string          `json:"LastModifiedTime"`
+}
+
+// urlIDFor is the opaque id in a function URL. Derived from the ARN, so
+// two reads agree -- see the note at the top of this file.
+func urlIDFor(arn string) string {
+	return strings.ToLower(stableID("lambda-url/"+arn, 32))
+}
+
+func (s *Server) functionURL(arn string) string {
+	return s.cfg.PublicURL + lambdaURLPrefix + urlIDFor(arn)
+}
+
+// createFunctionURL handles POST and PUT alike: the provider sends POST to
+// create and PUT to update, and both write the whole configuration.
+func (s *Server) createFunctionURL(w http.ResponseWriter, r *http.Request, name string) *apiError {
+	fn, aerr := s.loadFunction(name)
+	if aerr != nil {
+		return aerr
+	}
+	var req struct {
+		AuthType   string          `json:"AuthType"`
+		InvokeMode string          `json:"InvokeMode"`
+		Cors       json.RawMessage `json:"Cors"`
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err == nil && len(body) > 0 {
+		_ = json.Unmarshal(body, &req)
+	}
+
+	cfg := &functionURLConfig{
+		FunctionURL: s.functionURL(fn.FunctionArn) + "/",
+		FunctionArn: fn.FunctionArn,
+		// NONE is real Lambda's default and what every example uses.
+		// AWS_IAM is accepted and recorded; see serveFunctionURL for what
+		// it does and does not do.
+		AuthType:   strOr(req.AuthType, "NONE"),
+		InvokeMode: strOr(req.InvokeMode, "BUFFERED"),
+		Cors:       req.Cors,
+		// Both times are DERIVED from the function rather than stamped
+		// now, so a refresh reads what it read before.
+		CreationTime:     fn.LastModified,
+		LastModifiedTime: fn.LastModified,
+	}
+	fn.NimbusURLConfig = cfg
+	if aerr := s.saveFunction(fn); aerr != nil {
+		return aerr
+	}
+	writeJSON(w, 201, cfg)
+	return nil
+}
+
+func (s *Server) getFunctionURL(w http.ResponseWriter, name string) *apiError {
+	fn, aerr := s.loadFunction(name)
+	if aerr != nil {
+		return aerr
+	}
+	if fn.NimbusURLConfig == nil {
+		// The code the provider is written to tolerate when there is no
+		// URL configured -- the same shape GetPolicy needs, and Key
+		// Vault's certificate contacts before it.
+		return &apiError{Status: 404, Code: "ResourceNotFoundException",
+			Message: "The resource you requested does not exist."}
+	}
+	writeJSON(w, 200, fn.NimbusURLConfig)
+	return nil
+}
+
+func (s *Server) deleteFunctionURL(w http.ResponseWriter, name string) *apiError {
+	fn, aerr := s.loadFunction(name)
+	if aerr != nil {
+		return aerr
+	}
+	fn.NimbusURLConfig = nil
+	if aerr := s.saveFunction(fn); aerr != nil {
+		return aerr
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+func (s *Server) listFunctionURLs(w http.ResponseWriter, name string) *apiError {
+	fn, aerr := s.loadFunction(name)
+	if aerr != nil {
+		return aerr
+	}
+	out := []any{}
+	if fn.NimbusURLConfig != nil {
+		out = append(out, fn.NimbusURLConfig)
+	}
+	writeJSON(w, 200, map[string]any{"FunctionUrlConfigs": out})
+	return nil
+}
+
+// --- the endpoint itself ---------------------------------------------------
+
+// urlEvent is payload format 2.0, the shape a function URL delivers.
+type urlEvent struct {
+	Version               string            `json:"version"`
+	RawPath               string            `json:"rawPath"`
+	RawQueryString        string            `json:"rawQueryString"`
+	Headers               map[string]string `json:"headers"`
+	QueryStringParameters map[string]string `json:"queryStringParameters,omitempty"`
+	RequestContext        urlRequestContext `json:"requestContext"`
+	Body                  string            `json:"body,omitempty"`
+	IsBase64Encoded       bool              `json:"isBase64Encoded"`
+}
+
+type urlRequestContext struct {
+	RequestID string  `json:"requestId"`
+	TimeEpoch int64   `json:"timeEpoch"`
+	HTTP      urlHTTP `json:"http"`
+}
+
+type urlHTTP struct {
+	Method    string `json:"method"`
+	Path      string `json:"path"`
+	Protocol  string `json:"protocol"`
+	SourceIP  string `json:"sourceIp"`
+	UserAgent string `json:"userAgent"`
+}
+
+// urlResponse is what a handler MAY return to shape the HTTP response.
+type urlResponse struct {
+	StatusCode      int               `json:"statusCode"`
+	Headers         map[string]string `json:"headers"`
+	Body            string            `json:"body"`
+	IsBase64Encoded bool              `json:"isBase64Encoded"`
+}
+
+// serveFunctionURL answers a call to a function URL.
+func (s *Server) serveFunctionURL(w http.ResponseWriter, r *http.Request) string {
+	rest := strings.TrimPrefix(r.URL.Path, lambdaURLPrefix)
+	id, path, _ := strings.Cut(rest, "/")
+	if id == "" {
+		http.Error(w, "no function url id in the path", http.StatusNotFound)
+		return "function url: no id"
+	}
+
+	fn := s.functionForURLID(id)
+	if fn == nil {
+		// 404 rather than a Lambda error envelope: whoever called this
+		// holds a URL, not an SDK, so an HTTP status is the answer they
+		// can read.
+		http.Error(w, "no function is configured at this url", http.StatusNotFound)
+		return "function url: unknown id " + id
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 6<<20))
+	if err != nil {
+		http.Error(w, "reading the request body: "+err.Error(), http.StatusBadRequest)
+		return "function url: unreadable body"
+	}
+
+	// Exactly one leading slash. A real function URL ends in "/", so a
+	// caller appends `orders` and Nimbus sees `{id}/orders`, while one
+	// that appends `/orders` sends `{id}//orders` -- and a handler
+	// matching on `rawPath == "/orders"` would miss the second. Both are
+	// ordinary things to type.
+	event := s.buildURLEvent(r, "/"+strings.TrimLeft(path, "/"), body)
+	payload, err := json.Marshal(event)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return "function url: event"
+	}
+
+	running := s.lambda.Get(fn.FunctionArn)
+	if running == nil {
+		// 503, because this is a working URL for a function that is not
+		// up yet -- a caller should retry rather than conclude the URL is
+		// wrong, which a 404 would say.
+		http.Error(w, "the function is not running: state "+fn.State, http.StatusServiceUnavailable)
+		return "function url: " + fn.FunctionName + " not running"
+	}
+
+	timeout := time.Duration(fn.Timeout) * time.Second
+	ctx, cancel := context.WithTimeout(r.Context(), timeout+30*time.Second)
+	defer cancel()
+	result, err := s.lambda.Invoke(ctx, running, payload, timeout)
+	if err != nil {
+		http.Error(w, "invoking "+fn.FunctionName+": "+err.Error(), http.StatusBadGateway)
+		return "function url: invoke failed"
+	}
+	requestID := event.RequestContext.RequestID
+	s.recordInvocation(fn, requestID, result)
+
+	w.Header().Set("X-Amzn-Requestid", requestID)
+	// A handler that THREW is a 502 here, not a 200 carrying the error --
+	// which is what real Lambda does for a function URL, where there is
+	// no X-Amz-Function-Error header for a browser to read.
+	if result.FunctionError != "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"message":"Internal Server Error"}`))
+		return "function url: handler error"
+	}
+	writeURLResponse(w, result.Payload)
+	return ""
+}
+
+// writeURLResponse interprets what the handler returned.
+//
+// A `{statusCode, ...}` object shapes the response; anything else becomes
+// 200 application/json carrying the value verbatim, which is what real
+// Lambda does for a handler that simply returns something. Told apart by
+// whether statusCode is PRESENT -- not by whether the payload is an
+// object, because a handler returning `{"ok": true}` is an object too and
+// must not be mistaken for a response envelope.
+func writeURLResponse(w http.ResponseWriter, payload []byte) {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(payload, &probe) == nil {
+		if _, ok := probe["statusCode"]; ok {
+			var resp urlResponse
+			if json.Unmarshal(payload, &resp) == nil {
+				body := []byte(resp.Body)
+				if resp.IsBase64Encoded {
+					if decoded, err := base64.StdEncoding.DecodeString(resp.Body); err == nil {
+						body = decoded
+					}
+				}
+				for k, v := range resp.Headers {
+					w.Header().Set(k, v)
+				}
+				if w.Header().Get("Content-Type") == "" {
+					w.Header().Set("Content-Type", "application/json")
+				}
+				status := resp.StatusCode
+				if status == 0 {
+					status = 200
+				}
+				w.WriteHeader(status)
+				_, _ = w.Write(body)
+				return
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, _ = w.Write(payload)
+}
+
+// buildURLEvent converts an HTTP request into payload format 2.0.
+func (s *Server) buildURLEvent(r *http.Request, path string, body []byte) urlEvent {
+	headers := map[string]string{}
+	for name, values := range r.Header {
+		// LOWER-CASED, and several values joined with a comma: that is
+		// what format 2.0 specifies, and a handler looking up
+		// `headers["content-type"]` finds nothing otherwise. The same
+		// trap Azure blob metadata and S3 object metadata both have.
+		headers[strings.ToLower(name)] = strings.Join(values, ",")
+	}
+	query := map[string]string{}
+	for name, values := range r.URL.Query() {
+		query[name] = strings.Join(values, ",")
+	}
+	event := urlEvent{
+		Version:        "2.0",
+		RawPath:        path,
+		RawQueryString: r.URL.RawQuery,
+		Headers:        headers,
+		RequestContext: urlRequestContext{
+			RequestID: uuidLike(),
+			TimeEpoch: time.Now().UnixMilli(),
+			HTTP: urlHTTP{
+				Method:    r.Method,
+				Path:      path,
+				Protocol:  strOr(r.Proto, "HTTP/1.1"),
+				SourceIP:  sourceIP(r),
+				UserAgent: r.Header.Get("User-Agent"),
+			},
+		},
+	}
+	if len(query) > 0 {
+		event.QueryStringParameters = query
+	}
+	if len(body) > 0 {
+		// Text goes through as text and anything else as base64, with
+		// isBase64Encoded saying which -- a handler reads that field to
+		// know whether to decode.
+		if utf8Printable(body) {
+			event.Body = string(body)
+		} else {
+			event.Body = base64.StdEncoding.EncodeToString(body)
+			event.IsBase64Encoded = true
+		}
+	}
+	return event
+}
+
+// functionForURLID finds the function whose URL id this is.
+//
+// By walking the functions rather than keeping an index: an index beside
+// the store is the shape that broke CloudWatch log groups across a
+// restart, and there are never many functions.
+func (s *Server) functionForURLID(id string) *lambdaFunction {
+	for _, fn := range s.functionsWithURLs() {
+		if fn.NimbusURLConfig == nil {
+			continue
+		}
+		if urlIDFor(fn.FunctionArn) == id {
+			return fn
+		}
+	}
+	return nil
+}
+
+// functionsWithURLs reads every function out of the store.
+func (s *Server) functionsWithURLs() []*lambdaFunction {
+	var out []*lambdaFunction
+	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == typeLambdaFunction }) {
+		var fn lambdaFunction
+		if json.Unmarshal(res.Body, &fn) == nil {
+			out = append(out, &fn)
+		}
+	}
+	return out
+}
+
+func strOr(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+	return v
+}
+
+// utf8Printable reports whether a body can travel as text. A NUL byte is
+// the clearest sign it cannot; a full UTF-8 validation would reject
+// legitimate latin-1 text a handler could still read.
+func utf8Printable(b []byte) bool {
+	for _, c := range b {
+		if c == 0 {
+			return false
+		}
+	}
+	return true
+}

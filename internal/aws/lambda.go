@@ -93,6 +93,11 @@ type lambdaFunction struct {
 	NimbusPolicy      map[string]any    `json:"nimbusPolicy,omitempty"`
 	NimbusInvocations int               `json:"nimbusInvocations"`
 	NimbusLogGroup    string            `json:"nimbusLogGroup"`
+	// NimbusURLConfig is the function URL's configuration, when one has
+	// been created. A field on the function rather than a resource of its
+	// own, because that is what it is in AWS: a sub-resource addressed
+	// under the function and deleted with it. See lambda_url.go.
+	NimbusURLConfig *functionURLConfig `json:"nimbusUrlConfig,omitempty"`
 	// NimbusImage is recorded on a PUBLISHED VERSION so its container can
 	// be started later. It is re-derivable from Runtime for a Zip
 	// function and not at all for a PackageType: Image one, so it is
@@ -145,6 +150,21 @@ func (s *Server) serveLambda(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.updateAlias(w, r, parts[2], parts[4])
 	case len(parts) == 5 && parts[1] == "functions" && parts[3] == "aliases" && r.Method == http.MethodDelete:
 		aerr = s.deleteAlias(w, parts[2], parts[4])
+
+	// A function URL: an HTTPS endpoint straight onto the handler. POST
+	// creates and PUT updates, and both write the whole configuration.
+	// See lambda_url.go, and note the path version is 2021-10-31 where
+	// an invoke is 2015-03-31 -- Lambda versions its paths per operation.
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodPost:
+		aerr = s.createFunctionURL(w, r, parts[2])
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodPut:
+		aerr = s.createFunctionURL(w, r, parts[2])
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodGet:
+		aerr = s.getFunctionURL(w, parts[2])
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodDelete:
+		aerr = s.deleteFunctionURL(w, parts[2])
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "urls" && r.Method == http.MethodGet:
+		aerr = s.listFunctionURLs(w, parts[2])
 
 	// A resource policy. The provider reads it after a create and is
 	// written to tolerate exactly ResourceNotFoundException when there is

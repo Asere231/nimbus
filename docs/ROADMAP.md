@@ -776,7 +776,16 @@ deleted, because the decisions themselves are worth knowing:
   `routing_config` IS honoured: the split
   is random per request, as real Lambda's is, which is why
   `X-Amz-Executed-Version` names the version that really ran rather than
-  the alias. Still missing: layers, function URLs and concurrency settings. An
+  the alias. **Function URLs work**: `create-function-url-config` returns a
+  URL, `curl` of it invokes the handler with a payload format 2.0 event --
+  `rawPath`, `requestContext.http.method`, headers lower-cased -- and the
+  handler's `{statusCode, headers, body}` becomes the HTTP response, while
+  a plain value comes back verbatim as 200 JSON. A thrown handler is a 502
+  with a generic body, because there is no `X-Amz-Function-Error` header
+  for a browser to read. The URL is a path on Nimbus's AWS port rather
+  than `{id}.lambda-url.{region}.on.aws`, which would need DNS and TLS
+  that AWS here deliberately does not have -- the same bargain the Cloud
+  Run proxy makes. Still missing: layers and concurrency settings. An
   `Event` invocation runs immediately rather than being queued, so there is
   no retry behaviour to observe.
 - **DynamoDB streams work, and an event source mapping consumes them.** Every write

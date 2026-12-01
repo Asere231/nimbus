@@ -456,6 +456,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 	if strings.HasPrefix(r.URL.Path, oidcPrefix) {
 		return s.serveOIDC(w, r)
 	}
+	// A Lambda function URL, for the same reason: it is called by
+	// whatever holds the URL -- a browser, curl, another service -- and
+	// `AuthType: NONE` means it carries no credentials at all, so there
+	// is no credential scope to route on. See lambda_url.go.
+	if strings.HasPrefix(r.URL.Path, lambdaURLPrefix) {
+		return s.serveFunctionURL(w, r)
+	}
 	service := serviceOf(r)
 
 	// A presigned URL's deadline, checked before anything else looks at

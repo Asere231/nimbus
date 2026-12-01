@@ -387,6 +387,24 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		case http.MethodPost:
 			return target{Action: "lambda:PublishVersion", Resource: arn}, true
 		}
+	case "url":
+		// Note the action names: AWS spells them `...FunctionUrlConfig`,
+		// with Url rather than URL, and POST creates where PUT updates --
+		// two different permissions on one path and method pair.
+		switch r.Method {
+		case http.MethodPost:
+			return target{Action: "lambda:CreateFunctionUrlConfig", Resource: arn}, true
+		case http.MethodPut:
+			return target{Action: "lambda:UpdateFunctionUrlConfig", Resource: arn}, true
+		case http.MethodGet:
+			return target{Action: "lambda:GetFunctionUrlConfig", Resource: arn}, true
+		case http.MethodDelete:
+			return target{Action: "lambda:DeleteFunctionUrlConfig", Resource: arn}, true
+		}
+	case "urls":
+		if r.Method == http.MethodGet {
+			return target{Action: "lambda:ListFunctionUrlConfigs", Resource: arn}, true
+		}
 	case "aliases":
 		// An alias's own ARN is the resource for the calls that name one,
 		// and the function's for the calls that do not.

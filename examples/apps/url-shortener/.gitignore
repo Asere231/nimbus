@@ -2,4 +2,10 @@ payload.json
 out.json
 handler.zip
 terraform.tfstate*
-.terraform*
+# NOT `.terraform*`, which also matches `.terraform.lock.hcl` -- the one
+# file in here that IS committed, on purpose: it pins the provider
+# versions the example was proven against, with a hash per platform so a
+# Windows user's first `terraform init` does not rewrite it. This
+# directory's lock file was invisible for several milestones because of
+# that one glob.
+.terraform/

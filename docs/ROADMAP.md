@@ -712,13 +712,27 @@ deleted, because the decisions themselves are worth knowing:
   Google's older `/oauth2/v1/certs` document is not served either; the JWKS
   lives at `/oauth2/v3/certs`, and nothing in either measured client flow
   fetches the v1 shape.
-- **Four examples have no committed Terraform lock file** —
-  `azure-functions`, `azure-rbac-enforced`, `azure-vm` and, until
-  Milestone 26 touched it, `gcp-instance`. Every other example commits one
-  with all four platform hashes, so a Windows user's first `terraform init`
-  silently rewrites the ones that are there and creates the ones that are
-  not. Pre-existing and cosmetic; `terraform providers lock -platform=...`
-  four times is the whole fix.
+- **Every example's lock file now covers four platforms, and a test keeps
+  it that way.** This entry said four examples had no committed lock file
+  and that every other one carried all four platform hashes. **Both halves
+  were wrong.** `azure-rbac-enforced` had two all along -- one per root
+  module, and the check had looked in the directory above them -- so it
+  was two examples, not four; and of the twenty-five lock files that were
+  committed, seventeen carried a single platform, because a plain
+  `terraform init` records only the one it ran on.
+
+  The cause of the one genuinely missing file was a per-example
+  `.gitignore` containing `.terraform*`, which also matches
+  `.terraform.lock.hcl`: `azure-functions`' lock file was invisible for
+  several milestones because of that glob, and `examples/apps/url-shortener`
+  had the same line. Both say `.terraform/` now.
+
+  `TestEveryExampleLocksEveryPlatform` walks `examples/` for root modules
+  rather than listing them, which is how it immediately found
+  `examples/multicloud` -- a directory the hand survey that preceded it
+  had missed. It checks three things, each teeth-checked: a lock file
+  exists, it carries four platforms per provider, and no `.gitignore`
+  between the repository root and the module swallows it.
 - **EKS node groups are still k3s agent containers, not instances.** They do
   not appear in `DescribeInstances`, so a cluster's nodes and an account's
   instances are two separate worlds. NAT gateways are recorded but nothing

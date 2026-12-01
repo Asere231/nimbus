@@ -942,13 +942,32 @@ deleted, because the decisions themselves are worth knowing:
   what did not was reading its OUTPUTS — `reference('inner').outputs.x.value`
   needed a bare NAME to resolve within the template, and the outer deployment
   to wait for the inner one.
-- **Re-deploying a resource group with a different location silently keeps
-  the old one.** Real ARM refuses it (`Resource group location cannot be
-  changed`); Nimbus accepts the write and leaves the location as it was, so
-  a template whose location changed applies cleanly and does nothing. The
-  silent direction, which is the one this project usually avoids — it is
-  here because refusing would fail an otherwise-idempotent re-deploy, and
-  that trade has not been measured against a real client yet.
+- **A resource group's location is immutable now, as it is in real ARM.**
+  A write that changes it is refused 409 naming both locations; a write
+  that omits it carries the existing one forward, because an immutable
+  field that is absent has only one value it could be.
+
+  This entry used to say a location change was "silently kept", and
+  **measurement showed the opposite**: the group really moved. It also
+  missed a worse bug beside it — a PUT carrying only tags WIPED the
+  location, since a PUT replaces the body and nothing carried the old
+  value forward, and the store's Location field is what the visualizer
+  draws from. Found by the test written for the first bug.
+
+  The objection recorded here — that refusing "would fail an
+  otherwise-idempotent re-deploy" — does not hold, and measuring it is
+  what settled the item. `location` on `azurerm_resource_group` is
+  ForceNew: azurerm 4.x plans `must be replaced` / `# forces replacement`
+  and never sends a changing PUT, so Terraform cannot reach the refusal
+  at all. Proven end to end afterwards: clean apply, clean re-plan, and
+  the ForceNew replace still moves the group by destroying and recreating
+  it. The paths that CAN reach it, `az group create` on an existing group
+  and an ARM template redeploy, are refused by real Azure too.
+
+  The comparison is on NORMALISED locations, so re-deploying with the
+  display name "West Europe" against a group stored as "westeurope" is
+  not a change — a raw comparison would refuse an apply that asks for
+  nothing, which is the failure the old objection feared.
 - **Two spec types have nothing to fill**: `Microsoft.Compute/sshPublicKeys`
   and `Microsoft.Sql/servers/firewallRules` genuinely declare no read-only
   field and no default, so the table skips them.

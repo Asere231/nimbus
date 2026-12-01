@@ -284,6 +284,52 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 			t.Name = name
 		}
 	}
+	// A RESOURCE GROUP's location is immutable, exactly as in real ARM,
+	// and a write that omits it is not a request to remove it.
+	//
+	// Two bugs lived here, and the entry in docs/ROADMAP.md described
+	// neither correctly -- it said a location change was "silently kept",
+	// when measurement showed the group really moved:
+	//
+	//   - changing the location SUCCEEDED, where real ARM refuses;
+	//   - a PUT carrying only tags WIPED the location, because a PUT
+	//     replaces the body and nothing carried the old value forward.
+	//     The store's Location field drives the visualizer, so the group
+	//     came out of that write with nowhere to be drawn.
+	//
+	// Refusing a change costs Terraform nothing: measured with azurerm
+	// 4.x, `location` on `azurerm_resource_group` is ForceNew, so the
+	// provider plans a replace and never sends a changing PUT. What CAN
+	// reach this is `az group create` on an existing group and an ARM
+	// template redeploy -- both of which real Azure refuses too.
+	if t.Kind == "resourceGroup" && existing != nil {
+		was, _ := existing["location"].(string)
+		asked, named := body["location"].(string)
+		switch {
+		case was == "":
+			// Nothing to protect or to carry forward.
+		case !named || asked == "":
+			// Immutable AND absent, so there is only one value it could
+			// be. Carrying it forward rather than refusing keeps a
+			// tags-only write working, which is an ordinary thing to send.
+			body["location"] = was
+		case !strings.EqualFold(normalizeLocation(asked), normalizeLocation(was)):
+			// Compared NORMALISED, because ARM accepts a display name:
+			// re-deploying with "West Europe" against a group stored as
+			// "westeurope" asks for no change at all, and a raw string
+			// comparison would refuse an idempotent apply.
+			//
+			// The wording is modelled on what Azure reports and is not
+			// verified against it -- Nimbus never calls a real endpoint --
+			// so it names both locations, which is the part a reader needs
+			// whatever the exact phrasing.
+			writeError(w, http.StatusConflict, "InvalidResourceGroupLocation",
+				"Invalid resource group location %q. The resource group already exists in location %q, "+
+					"and a resource group's location cannot be changed.", asked, was)
+			return "resource group location cannot be changed"
+		}
+	}
+
 	// From here on t carries the canonical identity, so hooks, the store key
 	// and the async-operation URL all agree with what reads will report.
 	body["id"] = t.ID

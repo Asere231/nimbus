@@ -788,8 +788,19 @@ deleted, because the decisions themselves are worth knowing:
   Nested
   attribute paths (`a.b`, `a[0]`), parentheses and `size()` in an expression
   are refused rather than guessed at.
-- **CloudWatch Logs keeps 10,000 events per stream, in memory.** They do not
-  survive a restart even with `--persist`. `filterPattern` now implements the
+- **CloudWatch Logs keeps 10,000 events per stream, and they SURVIVE a
+  restart with `--persist`.** They used not to, defended in the code as
+  deliberate: "logs are the one thing nobody expects to survive a restart
+  of the service that wrote them, and a file per stream would be a lot of
+  small writes". Neither half held. With `--persist` the container that
+  wrote the lines outlives the process, so it is Nimbus that restarted
+  rather than the service; and a file per GROUP on a three-second timer is
+  what Log Analytics already did for a workspace's rows. The deciding
+  argument is the one that made those rows persist: a query coming back
+  empty is indistinguishable from "nothing has run yet". Two stores of the
+  same kind were answering differently, which was an inconsistency rather
+  than a decision. Pub/Sub messages and DynamoDB stream records are still
+  memory-only. `filterPattern` now implements the
   TEXT language — required terms, `?optional`, `-excluded`, quoted phrases,
   case-sensitively as CloudWatch is — and the two forms it does not, a JSON
   pattern (`{ $.level = "ERROR" }`) and a space-delimited one (`[w1, w2]`),

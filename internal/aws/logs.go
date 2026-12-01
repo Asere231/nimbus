@@ -29,14 +29,25 @@ const (
 	defaultLogStore = 10000 // events kept per stream
 )
 
-// logStore holds log events. In memory only, deliberately: logs are the one
-// thing nobody expects to survive a restart of the service that wrote them,
-// and a file per stream would be a lot of small writes for data that is
-// read once.
+// logStore holds log events, in memory and -- with --persist -- on disk.
+//
+// It used to be memory-only "deliberately", and logsdisk.go records why
+// that reasoning did not hold: with --persist the container that wrote the
+// lines outlives the process, so it is Nimbus that restarted rather than
+// the service, and a query coming back empty is indistinguishable from
+// "nothing has run yet". Log Analytics already persisted its rows for
+// exactly that reason.
 type logStore struct {
 	mu sync.RWMutex
 	// group -> stream -> events, in arrival order
 	streams map[string]map[string][]logEvent
+
+	// dir is where groups are written, empty without --persist -- and
+	// then nothing is written or read, exactly as before.
+	dir string
+	// dirty is the groups whose events have changed since the last flush,
+	// so a tick rewrites what moved rather than everything there is.
+	dirty map[string]bool
 }
 
 type logEvent struct {
@@ -47,8 +58,12 @@ type logEvent struct {
 	IngestionTime int64 `json:"ingestionTime"`
 }
 
-func newLogStore() *logStore {
-	return &logStore{streams: map[string]map[string][]logEvent{}}
+func newLogStore(dir string) *logStore {
+	return &logStore{
+		streams: map[string]map[string][]logEvent{},
+		dir:     dir,
+		dirty:   map[string]bool{},
+	}
 }
 
 func (l *logStore) ensureGroup(group string) {
@@ -68,8 +83,12 @@ func (l *logStore) hasGroup(group string) bool {
 
 func (l *logStore) dropGroup(group string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	delete(l.streams, group)
+	l.mu.Unlock()
+	// And from disk, or a group created again under the same name would
+	// inherit the previous one's lines -- the rule a DynamoDB stream's
+	// records already follow when its table goes.
+	l.removeLogGroupFile(group)
 }
 
 func (l *logStore) ensureStream(group, stream string) {
@@ -97,6 +116,7 @@ func (l *logStore) append(group, stream string, events []logEvent) {
 		kept = kept[len(kept)-defaultLogStore:]
 	}
 	l.streams[group][stream] = kept
+	l.dirty[group] = true
 }
 
 func (l *logStore) groups() []string {
@@ -139,6 +159,11 @@ func (l *logStore) expireBefore(group string, cutoff int64) int {
 			kept = append(kept, e)
 		}
 		l.streams[group][stream] = kept
+	}
+	if removed > 0 {
+		// A retention sweep changes what is on disk too, or the expired
+		// lines would come back on the next restart.
+		l.dirty[group] = true
 	}
 	return removed
 }

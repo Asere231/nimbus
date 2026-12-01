@@ -159,7 +159,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		objects: newObjectStore(cfg.DataDir), items: newItemStore(cfg.DataDir),
 		streams: newStreamStore(), esm: newPollers(),
 		uploads: newMultipartStore(),
-		logs:    newLogStore(), policies: newPolicyCache()}
+		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache()}
 	s.lambda = funcs.New(funcs.Config{
 		NamePrefix:   "nimbus-lambda",
 		PortBase:     orZero(cfg.FunctionPortBase, DefaultFunctionPortBase),
@@ -234,7 +234,32 @@ func (s *Server) Start() func() {
 	// session you are watching -- the smallest retention is a day -- which
 	// is why the sweep takes a time rather than reading the clock.
 	go s.startRetentionSweeper(ctx)
+	// Log events to disk, on a timer rather than on every PutLogEvents: a
+	// handler printing steadily would otherwise rewrite a group's whole
+	// file per line. Three seconds, the cadence Log Analytics ingestion
+	// already uses. See logsdisk.go.
+	go s.startLogFlusher(ctx)
 	return cancel
+}
+
+// startLogFlusher writes changed log groups to disk until ctx is done.
+func (s *Server) startLogFlusher(ctx context.Context) {
+	if s.logs.dir == "" {
+		return
+	}
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			// A final flush, so whatever arrived since the last tick is
+			// not lost to an orderly stop.
+			s.logs.flush()
+			return
+		case <-t.C:
+			s.logs.flush()
+		}
+	}
 }
 
 // reattach adopts everything a previous Nimbus left running.
@@ -256,6 +281,9 @@ func (s *Server) reattach(ctx context.Context) {
 	s.vms.Reattach(ctx, s.store.Exists)
 	s.lambda.Reattach(ctx, s.store.Exists)
 	s.reattachLogGroups()
+	// AFTER the index is rebuilt, because a group's events are only
+	// restored for a group that still exists -- see logStore.load.
+	s.logs.load()
 	// A mapping survives a restart in the store; its poller does not. A
 	// mapping reading Enabled and delivering nothing is the log-group
 	// index's bug in another costume.
@@ -314,6 +342,13 @@ func (s *Server) setClusterStatus(clusterARN string, found k3s.Found) {
 // Shutdown stops the clusters this cloud started, unless they are meant to
 // outlive Nimbus.
 func (s *Server) Shutdown(ctx context.Context) {
+	// Log events first, and ABOVE the --persist return below: --persist is
+	// precisely when they are wanted, and this function leaves early for
+	// it. That early return is the trap `funcs.Engine.Stop` and
+	// `run.Engine.Stop` both fell into -- a check below it never runs in
+	// the one mode it was written for.
+	s.logs.flush()
+
 	// The pollers stop whatever --persist says: they are goroutines in
 	// this process, not containers that outlive it, so there is nothing
 	// for KeepClusters to keep.

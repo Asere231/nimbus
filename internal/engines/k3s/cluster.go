@@ -66,16 +66,64 @@ type registry struct {
 
 func newRegistry() *registry { return &registry{m: map[string]*Cluster{}} }
 
+// A registry of mutable things hands out COPIES, on the way in and on the
+// way out. Six data races in this project have been the same shape, and
+// this registry was the widest of them: `Engine.Get` returned the stored
+// pointer to five call sites across all three clouds while a provisioning
+// goroutine wrote Port, the PEM material, the kubeconfig and Agents into
+// the very same object.
+//
+// Copying costs nothing at this scale -- a handful of clusters, read when
+// a client asks about one -- and it is the only discipline that does not
+// depend on remembering which fields are safe to touch.
+
+// clone is a copy deep enough to share nothing. The struct copy alone is
+// NOT enough: Agents and the four PEM fields are slices, so two copies
+// would still share a backing array.
+func (cl *Cluster) clone() *Cluster {
+	if cl == nil {
+		return nil
+	}
+	out := *cl
+	out.Agents = append([]string(nil), cl.Agents...)
+	out.Kubeconfig = append([]byte(nil), cl.Kubeconfig...)
+	out.CA = append([]byte(nil), cl.CA...)
+	out.Cert = append([]byte(nil), cl.Cert...)
+	out.Key = append([]byte(nil), cl.Key...)
+	out.ServerArgs = append([]string(nil), cl.ServerArgs...)
+	return &out
+}
+
 func (r *registry) get(id string) *Cluster {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.m[strings.ToLower(id)]
+	return r.m[strings.ToLower(id)].clone()
 }
 
 func (r *registry) put(cl *Cluster) {
+	stored := cl.clone()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.m[strings.ToLower(cl.ResourceID)] = cl
+	r.m[strings.ToLower(cl.ResourceID)] = stored
+}
+
+// update changes a registered cluster under the registry's lock: read,
+// change and write in one step.
+//
+// The same shape `core.Store.Update` has, for the same reason. Now that
+// `get` hands out a copy, a caller that read, changed and `put` it back
+// would lose whatever another goroutine wrote in between -- and this
+// engine has two writers by design, a provisioning goroutine and whatever
+// scales a cluster. Reports whether the cluster was there.
+func (r *registry) update(id string, change func(*Cluster)) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cl, ok := r.m[strings.ToLower(id)]
+	if !ok {
+		return false
+	}
+	change(cl)
+	return true
 }
 
 func (r *registry) remove(id string) *Cluster {
@@ -158,6 +206,12 @@ func (e *Engine) Start(ctx context.Context, cl *Cluster) error {
 		// it gave up.
 		if port := publishedPort(existing); port != 0 {
 			cl.Port = port
+			// Written back, because the registry hands out copies: every
+			// later "where is this cluster" goes through Engine.Get, and a
+			// mutation that only reaches the caller's own object is a lost
+			// update. Measured -- the registry kept the port FreePort had
+			// guessed while the cluster listened on another.
+			e.clusters.update(cl.ResourceID, func(stored *Cluster) { stored.Port = port })
 		}
 	} else {
 		var nf *docker.NotFoundError
@@ -226,6 +280,15 @@ func (e *Engine) waitReady(ctx context.Context, cl *Cluster) error {
 
 	cl.CA, cl.Cert, cl.Key = serverCA, adminCert, adminKey
 	cl.Kubeconfig = RenderKubeconfig(cl.Name, cl.Port, serverCA, adminCert, adminKey)
+	// And into the registry, which is where a credentials call reads them
+	// from. This is the field that matters most: an unwritten kubeconfig
+	// makes a cluster that is running perfectly well report
+	// ClusterNotReady for ever.
+	e.clusters.update(cl.ResourceID, func(stored *Cluster) {
+		stored.CA, stored.Cert, stored.Key = serverCA, adminCert, adminKey
+		stored.Kubeconfig = cl.Kubeconfig
+		stored.Port = cl.Port
+	})
 
 	// 2. Wait for the API to answer through the PUBLISHED port, which is the
 	// path kubectl will actually take. Checking readiness inside the container

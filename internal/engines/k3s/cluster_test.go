@@ -49,12 +49,32 @@ func TestAnExistingContainerIsAdoptedOnItsOwnPort(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cl.Port = 6801 // what FreePort would hand out, 6800 being taken
+	// What FreePort would hand out, 6800 being taken by the container
+	// above. Registered too, because that is the state a restart really
+	// leaves behind -- and because asserting against the registry below is
+	// meaningless if the registry already holds the right answer by
+	// coincidence. It did: FreePort ran before the container existed and
+	// returned 6800, so the first version of that assertion passed without
+	// the write-back it exists to check.
+	cl.Port = 6801
+	e.Put(cl)
 
 	_ = e.Start(context.Background(), cl) // the probe still times out here
 	if cl.Port != 6800 {
 		t.Errorf("port = %d; the cluster must be addressed where it listens", cl.Port)
 	}
+	// And the REGISTRY has to see it, not just the caller's own object.
+	// Everything that later asks "where is this cluster" goes through
+	// Engine.Get -- Azure's credentials call, GCP's node pool, both of
+	// AWS's EKS paths -- and the registry hands out copies, so a mutation
+	// that is not written back is a lost update. Asserting only `cl.Port`
+	// above passed while the registry still held 6801.
+	if got := e.Get("arn:aws:eks:us-east-1:0:cluster/nimbus"); got == nil {
+		t.Error("the cluster is not registered")
+	} else if got.Port != 6800 {
+		t.Errorf("the registry has port %d, the cluster listens on 6800 -- the adoption was lost", got.Port)
+	}
+
 	// And no second container was started for it.
 	if n := len(f.Containers()); n != 1 {
 		t.Errorf("containers = %d, want the one that was already there", n)

@@ -22,6 +22,7 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 			return fmt.Errorf("removing agent %s: %w", last, err)
 		}
 		cl.Agents = cl.Agents[:len(cl.Agents)-1]
+		e.rememberAgents(cl)
 	}
 
 	for len(cl.Agents) < target {
@@ -50,6 +51,19 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 			return fmt.Errorf("starting agent %s: %w", name, err)
 		}
 		cl.Agents = append(cl.Agents, name)
+		e.rememberAgents(cl)
 	}
 	return nil
+}
+
+// rememberAgents writes the agent list into the registry, which hands out
+// copies -- so a scale that only changed the caller's own cluster would be
+// invisible to everything that later asks how many nodes there are.
+//
+// Inside the loops rather than once at the end, because a scale that fails
+// half way has really started or removed those containers: the registry
+// has to match the world even when the call returns an error.
+func (e *Engine) rememberAgents(cl *Cluster) {
+	agents := append([]string(nil), cl.Agents...)
+	e.clusters.update(cl.ResourceID, func(stored *Cluster) { stored.Agents = agents })
 }

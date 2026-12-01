@@ -157,7 +157,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}
 	s := &Server{cfg: cfg, store: store, bus: bus,
 		objects: newObjectStore(cfg.DataDir), items: newItemStore(cfg.DataDir),
-		streams: newStreamStore(), esm: newPollers(),
+		streams: newStreamStore(streamsDir(cfg.DataDir)), esm: newPollers(),
 		uploads: newMultipartStore(),
 		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache()}
 	s.lambda = funcs.New(funcs.Config{
@@ -239,7 +239,37 @@ func (s *Server) Start() func() {
 	// file per line. Three seconds, the cadence Log Analytics ingestion
 	// already uses. See logsdisk.go.
 	go s.startLogFlusher(ctx)
+	// Stream records, on the same shape and cadence.
+	go s.startStreamFlusher(ctx)
 	return cancel
+}
+
+// startStreamFlusher writes changed stream records to disk until ctx is
+// done.
+func (s *Server) startStreamFlusher(ctx context.Context) {
+	if s.streams.dir == "" {
+		return
+	}
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			// Deliberately NO final flush here. `Shutdown` does it, and
+			// it is called just after the cancel that lands us in this
+			// branch -- so flushing here RACES it and wins in the worst
+			// way: this goroutine takes the dirty set under the lock and
+			// then writes outside it, so Shutdown's own flush finds
+			// nothing to do and the process exits before the write
+			// lands. Measured -- killing Nimbus within a tick of a write
+			// left no file at all, while waiting four seconds for a tick
+			// wrote one. Nobody waits for this goroutine; the ordered,
+			// synchronous flush is the one that can be relied on.
+			return
+		case <-t.C:
+			s.streams.flush()
+		}
+	}
 }
 
 // startLogFlusher writes changed log groups to disk until ctx is done.
@@ -252,9 +282,16 @@ func (s *Server) startLogFlusher(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			// A final flush, so whatever arrived since the last tick is
-			// not lost to an orderly stop.
-			s.logs.flush()
+			// Deliberately NO final flush here. `Shutdown` does it, and
+			// it is called just after the cancel that lands us in this
+			// branch -- so flushing here RACES it and wins in the worst
+			// way: this goroutine takes the dirty set under the lock and
+			// then writes outside it, so Shutdown's own flush finds
+			// nothing to do and the process exits before the write
+			// lands. Measured -- killing Nimbus within a tick of a write
+			// left no file at all, while waiting four seconds for a tick
+			// wrote one. Nobody waits for this goroutine; the ordered,
+			// synchronous flush is the one that can be relied on.
 			return
 		case <-t.C:
 			s.logs.flush()
@@ -284,6 +321,10 @@ func (s *Server) reattach(ctx context.Context) {
 	// AFTER the index is rebuilt, because a group's events are only
 	// restored for a group that still exists -- see logStore.load.
 	s.logs.load()
+	// Stream records, restored only for tables the store still holds, and
+	// seeding the sequence counter from the highest number on disk so no
+	// number is ever issued twice. See streamsdisk.go.
+	s.streams.load(s.store)
 	// A mapping survives a restart in the store; its poller does not. A
 	// mapping reading Enabled and delivering nothing is the log-group
 	// index's bug in another costume.
@@ -348,6 +389,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// `run.Engine.Stop` both fell into -- a check below it never runs in
 	// the one mode it was written for.
 	s.logs.flush()
+	s.streams.flush()
 
 	// The pollers stop whatever --persist says: they are goroutines in
 	// this process, not containers that outlive it, so there is nothing

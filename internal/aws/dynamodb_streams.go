@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,7 +73,9 @@ type streamRecord struct {
 	sequence int64 `json:"-"`
 }
 
-// streamStore holds every stream-enabled table's records.
+// streamStore holds every stream-enabled table's records, in memory and --
+// with --persist -- on disk. See streamsdisk.go, and in particular why the
+// sequence counter is seeded from what is on disk rather than from zero.
 type streamStore struct {
 	mu sync.Mutex
 	// table -> records, oldest first
@@ -84,10 +88,22 @@ type streamStore struct {
 	// trimmed counts the records dropped off the front of each table, so
 	// a sequence number stays meaningful after the buffer wraps.
 	trimmed map[string]int64
+
+	// dir is where records are written, empty without --persist -- and
+	// then nothing is written or read.
+	dir string
+	// dirty is the tables whose records have changed since the last
+	// flush.
+	dirty map[string]bool
 }
 
-func newStreamStore() *streamStore {
-	return &streamStore{records: map[string][]streamRecord{}, trimmed: map[string]int64{}}
+func newStreamStore(dir string) *streamStore {
+	return &streamStore{
+		records: map[string][]streamRecord{},
+		trimmed: map[string]int64{},
+		dir:     dir,
+		dirty:   map[string]bool{},
+	}
 }
 
 // append records one change. Called with the new and old images, either of
@@ -109,7 +125,7 @@ func (s *streamStore) appendAs(table, region, viewType string, keys, newImage, o
 	body := map[string]any{
 		"ApproximateCreationDateTime": float64(time.Now().Unix()),
 		"Keys":                        keys,
-		"SequenceNumber":              strconv.FormatInt(seq, 10),
+		"SequenceNumber":              formatSequenceNumber(seq),
 		"SizeBytes":                   float64(approxSize(newImage) + approxSize(oldImage)),
 		"StreamViewType":              viewType,
 	}
@@ -140,6 +156,27 @@ func (s *streamStore) appendAs(table, region, viewType string, keys, newImage, o
 		s.records[table] = s.records[table][over:]
 		s.trimmed[table] += int64(over)
 	}
+	s.dirty[table] = true
+}
+
+// sequenceNumberWidth is how wide a sequence number is written.
+//
+// **botocore VALIDATES this client-side**: `--sequence-number 1` is
+// refused with "Invalid length for parameter SequenceNumber, value: 1,
+// valid min length: 21" before any request is sent. So a consumer could
+// not resume from a Nimbus sequence number at all, however correct the
+// server was -- measured with aws-cli against a live Nimbus, and
+// invisible to the unit tests, which call the API directly and so skip
+// the client-side model.
+//
+// Real DynamoDB's are long decimal strings, so zero-padding to the same
+// width is both what a client expects and what makes the validation
+// pass. Leading zeros parse back identically, which is what keeps an
+// iterator comparable.
+const sequenceNumberWidth = 21
+
+func formatSequenceNumber(seq int64) string {
+	return fmt.Sprintf("%0*d", sequenceNumberWidth, seq)
 }
 
 // streamEventName is which of the three kinds of change this was. Derived
@@ -204,11 +241,24 @@ func (s *streamStore) bounds(table string) (first, last int64, any bool) {
 	return recs[0].sequence, recs[len(recs)-1].sequence, true
 }
 
+// dropTable forgets a table's records, from memory and from disk.
+//
+// Both, or a table created again under the same name would inherit the
+// previous one's change log -- which is the rule a CloudWatch group's
+// events and a Pub/Sub backlog already follow.
 func (s *streamStore) dropTable(table string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.records, table)
 	delete(s.trimmed, table)
+	delete(s.dirty, table)
+	dir := s.dir
+	s.mu.Unlock()
+	if dir == "" {
+		return
+	}
+	if name, ok := streamFileName(table); ok {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // --- the table's side -----------------------------------------------------
@@ -371,7 +421,7 @@ func (s *Server) describeStream(w http.ResponseWriter, req map[string]any) *apiE
 	first, last, has := s.streams.bounds(t.TableName)
 	rng := map[string]any{}
 	if has {
-		rng["StartingSequenceNumber"] = strconv.FormatInt(first, 10)
+		rng["StartingSequenceNumber"] = formatSequenceNumber(first)
 		// No EndingSequenceNumber: a shard that reports one is CLOSED, and
 		// a consumer then stops reading it. This shard never closes,
 		// because the table goes on accepting writes.

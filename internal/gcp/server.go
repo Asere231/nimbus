@@ -275,9 +275,16 @@ func (s *Server) startBacklogFlusher(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			// A final flush, so whatever arrived since the last tick
-			// survives an orderly stop.
-			s.messages.flush()
+			// Deliberately NO final flush here. `Shutdown` does it, and
+			// it is called just after the cancel that lands us in this
+			// branch -- so flushing here RACES it and wins in the worst
+			// way: this goroutine takes the dirty set under the lock and
+			// then writes outside it, so Shutdown's own flush finds
+			// nothing to do and the process exits before the write
+			// lands. Measured -- killing Nimbus within a tick of a write
+			// left no file at all, while waiting four seconds for a tick
+			// wrote one. Nobody waits for this goroutine; the ordered,
+			// synchronous flush is the one that can be relied on.
 			return
 		case <-t.C:
 			s.messages.flush()

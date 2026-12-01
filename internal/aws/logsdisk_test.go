@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,8 +96,13 @@ func TestLogEventsSurviveARestart(t *testing.T) {
 		`{"logGroupName": "`+logGroupName+`"}`); code != 200 && code != 400 {
 		t.Fatalf("recreating the group: %d %s", code, body)
 	}
-	next.reattachLogGroups()
-	next.logs.load()
+	// Through the cloud's own reattach rather than by calling
+	// `reattachLogGroups` and `logs.load` directly. Calling them proves
+	// the functions and not the WIRING -- the trap that left
+	// `vm.Engine.Reattach` unit-tested and called by nobody. This test
+	// did exactly that until the stream store's version of it was
+	// written and the difference became obvious.
+	next.reattach(context.Background())
 
 	code, body := logsCall(t, next, "GetLogEvents",
 		`{"logGroupName": "`+logGroupName+`", "logStreamName": "s1"}`)
@@ -181,8 +187,7 @@ func TestADeletedGroupsEventsDoNotResurrectIt(t *testing.T) {
 	writeLogGroup(filepath.Join(dir, "logs"), "/aws/lambda/ghost",
 		map[string][]logEvent{"s1": {{Timestamp: 1, Message: "orphan"}}})
 	next := newLogServer(t, dir)
-	next.reattachLogGroups()
-	next.logs.load()
+	next.reattach(context.Background())
 	if code, body := logsCall(t, next, "DescribeLogGroups", `{}`); code == 200 &&
 		strings.Contains(body, "ghost") {
 		t.Errorf("an orphaned file resurrected a group:\n%s", body)

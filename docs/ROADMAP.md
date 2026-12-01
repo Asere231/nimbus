@@ -768,8 +768,13 @@ deleted, because the decisions themselves are worth knowing:
   per table**, which is a simplification with a useful property: real
   DynamoDB only orders records within a shard, so one shard gives a total
   order — more than real DynamoDB promises. Records are in memory and bounded
-  at 10,000, so they do not survive a restart, which is what a real stream's
-  24-hour expiry produces anyway. Nothing splits a shard and nothing expires
+  at 10,000, and they SURVIVE a restart with --persist. They used not to,
+  defended as "what a real stream's 24-hour expiry produces anyway" --
+  which a five-second process restart is not. The sequence counter is
+  seeded from the highest number on disk, never from zero, so no number is
+  ever issued twice: a consumer resuming with AFTER_SEQUENCE_NUMBER would
+  otherwise skip new records or replay old ones, silently. Same rule as a
+  GCS generation number. Nothing splits a shard and nothing expires
   a record. An **event source mapping** polls a stream and invokes a Lambda
   with the records — the poller is a goroutine per mapping, restarted on a
   restart, and it is the only emulated source: Kinesis, SQS and Kafka are

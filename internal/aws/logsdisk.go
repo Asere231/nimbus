@@ -44,8 +44,8 @@ import (
 // logFileSuffix is what a group's events are stored under.
 //
 // It ends in "%" so it can never collide with an encoded group name:
-// fsname.Encode escapes a percent sign, so no name it produces ends in a
-// bare one. The S3 object store learned this the expensive way, when its
+// fsname escapes a percent sign, so no name it produces ends in a bare
+// one. The S3 object store learned this the expensive way, when its
 // ".json" sidecar swallowed every object key ending in .json.
 //
 // The encoding is not decoration here: a log group is named
@@ -65,7 +65,7 @@ func logFileName(group string) (string, bool) {
 	if group == "" {
 		return "", false
 	}
-	return fsname.Encode(strings.ToLower(group)) + logFileSuffix, true
+	return fsname.EncodeFlat(strings.ToLower(group)) + logFileSuffix, true
 }
 
 // flush writes every group whose events have changed since the last call.

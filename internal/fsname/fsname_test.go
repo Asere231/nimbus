@@ -189,3 +189,33 @@ func TestDecodeRefusesMalformedInput(t *testing.T) {
 		}
 	}
 }
+
+// Encode keeps a path; EncodeFlat does not. The difference is the whole
+// reason EncodeFlat exists, and getting it the wrong way round makes a
+// store write into directories that are not there.
+func TestEncodeFlatNeverProducesAPath(t *testing.T) {
+	cases := []string{
+		"projects/nimbus-local/subscriptions/nimbus-sub",
+		"my/group",
+		"/aws/lambda/demo",
+		"a//b",
+		"",
+	}
+	for _, name := range cases {
+		flat := EncodeFlat(name)
+		if strings.Contains(flat, "/") {
+			t.Errorf("EncodeFlat(%q) = %q, which is a path", name, flat)
+		}
+		// And it still round-trips, because the point is a safe NAME
+		// rather than a lossy one.
+		if got, ok := Decode(flat); !ok || got != name {
+			t.Errorf("Decode(EncodeFlat(%q)) = %q, %v", name, got, ok)
+		}
+	}
+
+	// Encode, by contrast, deliberately keeps the layout -- which is what
+	// an object store wants and what caught both log stores out.
+	if got := Encode("projects/p/subscriptions/s"); !strings.Contains(got, "/") {
+		t.Errorf("Encode no longer preserves a path: %q", got)
+	}
+}

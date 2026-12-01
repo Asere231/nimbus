@@ -108,6 +108,49 @@ func TestLogEventsSurviveARestart(t *testing.T) {
 	}
 }
 
+// A log group name need not begin with a slash, and may contain one:
+// `my/group` is legal in CloudWatch. Handed to fsname.Encode that becomes
+// a nested PATH and the write fails with "no such file or directory" --
+// which is how this was found, in the Pub/Sub store that followed. Every
+// group an example creates starts with "/aws/", whose empty leading
+// segment sends Encode down its flat path anyway, so nothing here caught
+// it.
+func TestALogGroupNameContainingASlashIsStillOneFile(t *testing.T) {
+	dir := t.TempDir()
+	s := newLogServer(t, dir)
+
+	const slashed = "my/group"
+	if code, body := logsCall(t, s, "CreateLogGroup",
+		`{"logGroupName": "`+slashed+`"}`); code != 200 {
+		t.Fatalf("CreateLogGroup: %d %s", code, body)
+	}
+	if code, body := logsCall(t, s, "PutLogEvents", `{
+		"logGroupName": "`+slashed+`",
+		"logStreamName": "s1",
+		"logEvents": [{"timestamp": 1700000000000, "message": "nested name"}]
+	}`); code != 200 {
+		t.Fatalf("PutLogEvents: %d %s", code, body)
+	}
+	s.logs.flush()
+
+	entries, err := os.ReadDir(filepath.Join(dir, "logs"))
+	if err != nil {
+		t.Fatalf("no logs directory: %v", err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.IsDir() {
+			t.Errorf("the group was written as a directory: %q", e.Name())
+		}
+		if strings.HasSuffix(e.Name(), logFileSuffix) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no %s file was written for %q: %v", logFileSuffix, slashed, names(entries))
+	}
+}
+
 // A group that is GONE must not come back, because DescribeLogGroups reads
 // the in-memory index: a stray file would report a group Terraform does
 // not know about. The file is reported as ignored rather than dropped in

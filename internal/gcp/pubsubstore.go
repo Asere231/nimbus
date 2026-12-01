@@ -2,6 +2,8 @@ package gcp
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,10 +17,12 @@ import (
 // thousand boxes in the visualizer. This is the same split AWS made for
 // DynamoDB's items and S3's objects, and the reason is the same.
 //
-// They are in memory and bounded, like CloudWatch Logs': they do not
-// survive a restart even with --persist. That is the harmless direction to
-// diverge in -- a queue that lost its backlog, rather than a resource that
-// forgot it existed.
+// They are bounded, and with --persist they SURVIVE a restart. This note
+// used to say they did not, calling it "the harmless direction to diverge
+// in" -- see pubsubdisk.go for why that was a hedge rather than a
+// measurement: real Pub/Sub keeps an unacknowledged message for seven
+// days, so an empty pull after a restart is indistinguishable from
+// nothing ever having been published.
 
 // maxQueued is how many messages a subscription holds before the oldest
 // are dropped. Generous for a local apply, small enough that a runaway
@@ -55,10 +59,21 @@ type messageStore struct {
 	// bySub is keyed on a subscription's resource name.
 	bySub map[string][]*queued
 	seq   atomic.Uint64
+
+	// dir is where backlogs are written, empty without --persist -- and
+	// then nothing is written or read.
+	dir string
+	// dirty is the subscriptions whose backlog has changed since the last
+	// flush, so a tick rewrites what moved rather than everything.
+	dirty map[string]bool
 }
 
-func newMessageStore() *messageStore {
-	return &messageStore{bySub: map[string][]*queued{}}
+func newMessageStore(dir string) *messageStore {
+	return &messageStore{
+		bySub: map[string][]*queued{},
+		dir:   dir,
+		dirty: map[string]bool{},
+	}
 }
 
 // nextID numbers messages and ack ids. Pub/Sub's own ids are opaque
@@ -77,6 +92,7 @@ func (m *messageStore) publish(sub string, msg message) {
 		q = q[len(q)-maxQueued:]
 	}
 	m.bySub[sub] = q
+	m.dirty[sub] = true
 }
 
 // pull leases up to max available messages and returns them.
@@ -102,6 +118,11 @@ func (m *messageStore) pull(sub string, max int, deadline time.Duration) []*queu
 		}
 		q.leaseUntil = now.Add(deadline)
 		q.deliveries++
+		// The delivery COUNT is persisted (the lease is not), so a pull
+		// changes what is on disk. modifyAckDeadline deliberately does
+		// not mark anything dirty: it only moves a lease, and a lease is
+		// not written.
+		m.dirty[sub] = true
 		// A new ack id per delivery, as Pub/Sub does.
 		q.ackID = m.nextID("ack")
 		out = append(out, q)
@@ -129,6 +150,9 @@ func (m *messageStore) ack(sub string, ackIDs []string) int {
 		kept = append(kept, q)
 	}
 	m.bySub[sub] = kept
+	if removed > 0 {
+		m.dirty[sub] = true
+	}
 	return removed
 }
 
@@ -155,10 +179,23 @@ func (m *messageStore) modifyAckDeadline(sub string, ackIDs []string, seconds in
 }
 
 // drop forgets a subscription's queue, when the subscription is deleted.
+//
+// From disk as well as from memory, or a subscription created again under
+// the same name would inherit the previous one's messages -- the rule a
+// DynamoDB stream's records and a CloudWatch group's events already
+// follow.
 func (m *messageStore) drop(sub string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	delete(m.bySub, sub)
+	delete(m.dirty, sub)
+	dir := m.dir
+	m.mu.Unlock()
+	if dir == "" {
+		return
+	}
+	if name, ok := subFileName(sub); ok {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // depth is how many messages a subscription is holding, which the

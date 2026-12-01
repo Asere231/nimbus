@@ -674,10 +674,17 @@ deleted, because the decisions themselves are worth knowing:
   is no scale-to-zero, no concurrency limit, no CPU or memory limit, and
   no Cloud Run jobs. `gcloud run deploy` is not implemented — the Knative
   API is served read-only, for `list` and `describe`.
-- **Pub/Sub messages live in memory and are bounded**, like CloudWatch
-  Logs' events: they do not survive a restart even with `--persist`. Log
-  Analytics rows DO, so the three are no longer alike — if a restart loses
-  something it should lose, it is one of these two. There is no
+- **Pub/Sub messages are bounded and SURVIVE a restart** with `--persist`,
+  like CloudWatch Logs' events and Log Analytics' rows. This entry used to
+  say they did not, and that "if a restart loses something it should lose,
+  it is one of these two" — a hedge rather than a measurement. Real
+  Pub/Sub keeps an unacknowledged message for seven days, so publishing,
+  restarting and pulling nothing is indistinguishable from never having
+  published. **A LEASE is deliberately not persisted**: it says somebody
+  is holding a delivery, and after a restart nobody is, which is the case
+  real Pub/Sub redelivers. The delivery COUNT does carry over, being a
+  property of the message rather than of whoever held it. Only DynamoDB
+  stream records are still memory-only. There is no
   ordering guarantee, no dead-letter topic, no `seek` and no snapshots;
   an `oidcToken` on a push subscription is recorded and never minted or
   verified. Push only reaches endpoints on this machine, by design.

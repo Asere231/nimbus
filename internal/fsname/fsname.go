@@ -138,6 +138,25 @@ func encodeSegment(s string) string {
 // Decode reverses Encode. It reports false for anything it cannot read, so a
 // stray file in the data directory is skipped rather than loaded under an
 // invented name.
+// EncodeFlat is Encode for a name that must become exactly ONE filesystem
+// segment, never a path.
+//
+// Encode deliberately keeps "/" as a separator, so an object key keeps its
+// folder layout on disk -- which is right for a store that holds a tree
+// and wrong for one that wants a file per thing. A Pub/Sub subscription is
+// named `projects/{p}/subscriptions/{s}` and a CloudWatch log group may be
+// `my/group`: handed to Encode, each becomes a nested path, and a writer
+// that did not create the parent directories fails with "no such file or
+// directory" on a name that looks perfectly ordinary.
+//
+// Measured, twice: Pub/Sub failed that way the first time it was wired up,
+// and the CloudWatch store only escaped it because every group an example
+// creates begins with "/aws/", whose empty leading segment sends Encode
+// down its flat path anyway. One of those was luck rather than design.
+func EncodeFlat(name string) string {
+	return encodeSegment(name)
+}
+
 func Decode(path string) (string, bool) {
 	var b strings.Builder
 	b.Grow(len(path))

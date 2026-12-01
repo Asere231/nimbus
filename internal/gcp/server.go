@@ -187,7 +187,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}
 	s := &Server{cfg: cfg, store: store, bus: bus,
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
-		lros: newLROs(), messages: newMessageStore(),
+		lros: newLROs(), messages: newMessageStore(pubsubDir(cfg.DataDir)),
 		tokens: newTokenRegistry(), signing: cfg.SigningKey}
 
 	k3sCfg := k3s.Config{
@@ -237,6 +237,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}, docker.NewCLI())
 
 	s.objects.load()
+	// Backlogs are restored only for subscriptions the store still holds,
+	// so this reads the store -- which core.NewStore has already loaded by
+	// the time a cloud is built. See messageStore.load.
+	s.messages.load(store)
 	s.ensureProject()
 	return s
 }
@@ -252,11 +256,44 @@ func (s *Server) Start() func() {
 		done()
 		s.k3s.Watch(ctx)
 	}()
+	// A subscription's backlog to disk, on a timer rather than on every
+	// publish: a busy publisher would otherwise rewrite the whole queue
+	// per message. Three seconds, the cadence the other two stores of
+	// this kind use. See pubsubdisk.go.
+	go s.startBacklogFlusher(ctx)
 	return cancel
+}
+
+// startBacklogFlusher writes changed subscription backlogs until ctx is
+// done.
+func (s *Server) startBacklogFlusher(ctx context.Context) {
+	if s.messages.dir == "" {
+		return
+	}
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			// A final flush, so whatever arrived since the last tick
+			// survives an orderly stop.
+			s.messages.flush()
+			return
+		case <-t.C:
+			s.messages.flush()
+		}
+	}
 }
 
 // Shutdown stops what this cloud started, unless it is meant to outlive us.
 func (s *Server) Shutdown(ctx context.Context) {
+	// Backlogs first, and ABOVE the --persist return below: --persist is
+	// precisely when they are wanted, and this function leaves early for
+	// it. That early return is the trap `funcs.Engine.Stop` and
+	// `run.Engine.Stop` both fell into -- a check below it never runs in
+	// the one mode it was written for.
+	s.messages.flush()
+
 	if s.cfg.KeepClusters {
 		return
 	}

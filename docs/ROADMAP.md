@@ -1,5 +1,21 @@
 # Roadmap
 
+**0.27.0 is Milestone 26: GCP speaks OAuth, and the signature decides.** A
+service-account key Nimbus issued signs a JWT assertion; Nimbus verifies it
+against the public half it kept and mints an opaque `ya29.` access token;
+and that token is subject to the service account's IAM bindings. Code
+running inside Nimbus gets a token from the GCE metadata server with no key
+file at all. Proven with real `gcloud` and the real provider: a forged key
+is refused, a `compute.viewer` token lists networks and cannot create one,
+and an identity token minted inside a container verifies against the JWKS
+Nimbus publishes.
+
+**Every cloud's credentials now decide something.** Azure enforces a SAS
+(M22), AWS verifies a projected service-account token (M25), GCP verifies a
+service-account assertion (M26). That was the last place a credential was
+taken purely on faith, and it closes the comparison this project exists to
+make.
+
 **0.26.0 is Milestone 25: a pod gets AWS credentials from its Kubernetes
 service account, and the signature decides.** An EKS cluster has an OIDC
 issuer served over TLS; its API server signs projected tokens with a key
@@ -9,10 +25,21 @@ exactly as it would be in real AWS. Proven on macOS with Docker, and
 exercised in CI on Linux every push: the pod reports its role, reads the bucket its role grants, and
 is refused the one it does not, with `--enforce-iam` on.
 
-**Current: Milestone 26, GCP OAuth and token exchange** — prompt in
-`docs/prompts/m26-gcp-oauth.md`, blocking measurements done and both
-owner decisions taken. GCP's bearer token is the last credential in the
-project taken entirely on faith.
+**Milestone 26 is done.** Prompt in `docs/prompts/m26-gcp-oauth.md`.
+
+What is NOT in it, and why. **`gcloud auth login` is out of reach and
+always will be**: it needs a browser and a round trip to real Google.
+`gcloud auth activate-service-account --key-file` is the offline path, and
+it is what the example uses. **Scopes are recorded and not enforced** — a
+token carries the scopes it was minted with and the metadata server
+reports them, but nothing narrows a request by them. Enforcing would mean
+a table mapping every API to the scopes it requires, which would drift the
+way this project's other hand-maintained tables have, and every real
+client asks for `cloud-platform` anyway, so it would mostly be a no-op
+that looked like a feature. **Impersonation (`generateAccessToken`) and
+workload identity federation** are not implemented: WIF's credential
+config is a different file format that has not been measured, and an
+unmeasured unknown inside a milestone is how one stops finishing.
 
 **0.25.0 cleared the "Later" backlog of everything that was not a milestone
 in its own right.**
@@ -645,9 +672,26 @@ deleted, because the decisions themselves are worth knowing:
   history only shrinks when something deletes a generation by number; and
   there are still no signed URLs, no composite objects and no
   customer-managed keys.
-- **No OAuth.** The provider is given an `access_token` directly and Nimbus
-  never looks at it. There is no token exchange, no metadata server and no
-  `gcloud auth login`.
+- **OAuth works, since Milestone 26, and here is its shape.** A
+  service-account key Nimbus issued signs a JWT assertion, the signature is
+  VERIFIED against the public half Nimbus kept, and a `ya29.` token comes
+  back and resolves to that account. The GCE metadata server mints one too,
+  for code inside Nimbus. A member-shaped `access_token` still works
+  exactly as before, which is what keeps every other example unchanged.
+
+  Not implemented: `gcloud auth login` (needs a browser and real Google),
+  scope enforcement (recorded, never checked — see above),
+  `generateAccessToken` impersonation, and workload identity federation.
+  Google's older `/oauth2/v1/certs` document is not served either; the JWKS
+  lives at `/oauth2/v3/certs`, and nothing in either measured client flow
+  fetches the v1 shape.
+- **Four examples have no committed Terraform lock file** —
+  `azure-functions`, `azure-rbac-enforced`, `azure-vm` and, until
+  Milestone 26 touched it, `gcp-instance`. Every other example commits one
+  with all four platform hashes, so a Windows user's first `terraform init`
+  silently rewrites the ones that are there and creates the ones that are
+  not. Pre-existing and cosmetic; `terraform providers lock -platform=...`
+  four times is the whole fix.
 - **EKS node groups are still k3s agent containers, not instances.** They do
   not appear in `DescribeInstances`, so a cluster's nodes and an account's
   instances are two separate worlds. NAT gateways are recorded but nothing

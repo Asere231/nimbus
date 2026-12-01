@@ -36,6 +36,7 @@ var unmappedOnPurpose = map[string]string{
 	"aws_s3_object":                                     "object bytes, not a control-plane resource",
 	"azurerm_subnet_network_security_group_association": "a reference stored on the subnet",
 	"google_project_iam_member":                         "a binding, stored on the project's IAM policy",
+	"google_service_account_key":                        "a key, stored on the service account -- a credential, not a thing in an architecture",
 	"google_storage_bucket_iam_member":                  "a binding, stored on the bucket's IAM policy",
 	"google_cloud_run_v2_service_iam_member":            "a binding, stored on the service's IAM policy",
 	"google_storage_bucket_object":                      "object bytes, not a control-plane resource",
@@ -44,6 +45,7 @@ var unmappedOnPurpose = map[string]string{
 	"kubernetes_deployment": "the kubernetes provider; pods reach the graph through the k3s watcher",
 	"kubernetes_secret":     "the kubernetes provider; not an ARM or AWS resource",
 	"local_file":            "a file on disk, not a cloud resource",
+	"local_sensitive_file":  "a file on disk, not a cloud resource -- the gcp-oauth example's key file",
 	"terraform_data":        "Terraform's own resource, with nothing behind it",
 }
 

@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.27.0 — 2026-12-01
+
+**Milestone 26: GCP speaks OAuth, and the signature decides.** The last
+credential in the project that was taken purely on faith now decides
+something.
+
+- **A service-account key, issued by Nimbus.**
+  `serviceAccounts/{email}/keys:create` returns a complete key file whose
+  `token_uri` points back at Nimbus — which is the entire mechanism, since
+  `google-auth` requires that field and posts the JWT-bearer flow to
+  whatever it names. There is no OAuth endpoint override in any client and
+  none is needed. Only the public half is kept, as real GCP does.
+- **A token endpoint that verifies.** The assertion's RS256 signature is
+  checked against that public half, so a key Nimbus did not issue is
+  refused with `invalid_grant`. The expiry and the issuer are checked too;
+  `aud` deliberately is not, because gcloud and the Terraform provider send
+  different values for it. `alg: none` is refused by name.
+- **An opaque `ya29.` access token** that resolves to its service account,
+  so with `--enforce-iam` the credential decides who you are and the policy
+  decides what you may do. An unrecognised token holds no bindings rather
+  than becoming the unrestricted default.
+- **The GCE metadata server mints tokens**, so code inside a Nimbus
+  instance authenticates with no key file: `.../service-accounts/default/`
+  answers `token`, `identity`, `email`, `scopes` and `aliases`. An identity
+  token is signed for real and verifies against the JWKS at
+  `/oauth2/v3/certs`. `metadata.go` has said since Milestone 11 that none
+  of this existed.
+- **`examples/terraform/gcp-oauth`**, with a `verify.sh` that runs real
+  gcloud: the key authenticates, a `compute.viewer` token lists networks
+  and cannot create one, and a forged key is refused. The `gcp-instance`
+  example gained a service account, which is what makes its metadata token
+  endpoint answer, and CI proves both on Linux.
+- A fourth exception to GCP's derivable permission names:
+  `iam.serviceAccountKeys.*`, not `iam.keys.*`.
+
+Not implemented, and `docs/ROADMAP.md` says why: `gcloud auth login`,
+scope enforcement, impersonation and workload identity federation.
+
 ## 0.26.0 — 2026-11-25
 
 **Milestone 25: EKS OIDC and IRSA.** A pod gets AWS credentials from its

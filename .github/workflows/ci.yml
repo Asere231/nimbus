@@ -1194,6 +1194,84 @@ jobs:
             exit 1
           fi
 
+  # Milestone 26: the OAuth token endpoint, proven with gcloud.
+  gcp-oauth:
+    name: terraform gcp-oauth (a key, a token, and a refusal)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.mod
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Start Nimbus
+        run: |
+          go build -o bin/nimbus ./cmd/nimbus
+          # --enforce-iam is what makes the refusal in verify.sh real.
+          # Without it nothing is ever denied and this job would pass
+          # while proving half of what it claims.
+          ./bin/nimbus start --clouds gcp --enforce-iam &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4700/api/info >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:4700/api/info
+
+      - name: apply, authenticate with the key, be refused, destroy
+        working-directory: examples/terraform/gcp-oauth
+        run: |
+          set -euo pipefail
+          terraform init -input=false
+          terraform apply -auto-approve -input=false
+
+          # The key file is a real credential and must not be world
+          # readable: local_sensitive_file is asked for 0600.
+          mode=$(stat -c '%a' nimbus-key.json)
+          [ "$mode" = "600" ] || { echo "::error::the key file is mode $mode"; exit 1; }
+
+          ./verify.sh | tee /tmp/gcp-oauth.log
+
+          # gcloud got a token from NIMBUS, not from Google.
+          grep -q 'token_uri     http://localhost:4703/token' /tmp/gcp-oauth.log || {
+            echo "::error::the key file does not point at Nimbus"; exit 1; }
+          grep -q 'token         ya29\.' /tmp/gcp-oauth.log || {
+            echo "::error::gcloud did not obtain an access token"; exit 1; }
+          # The token worked, within its role...
+          grep -q 'oauth-example' /tmp/gcp-oauth.log || {
+            echo "::error::the token could not list networks"; exit 1; }
+          # ...and not outside it. Asserting the PERMISSION, because "the
+          # command failed" is also what a broken endpoint looks like.
+          grep -q "compute.networks.create" /tmp/gcp-oauth.log || {
+            echo "::error::creating a network was not refused by permission"; exit 1; }
+          # And the signature decides: a forged key is refused.
+          grep -q 'invalid_grant' /tmp/gcp-oauth.log || {
+            echo "::error::a forged key was not refused"; exit 1; }
+
+          set +e; terraform plan -detailed-exitcode -input=false; code=$?; set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::plan -detailed-exitcode returned $code; expected 0"
+            exit 1
+          fi
+
+          terraform destroy -auto-approve -input=false
+
+      - name: The key file is gone
+        working-directory: examples/terraform/gcp-oauth
+        run: |
+          # A destroy removes it, because it is a managed resource. Said
+          # out loud because a leftover private key in a working tree is
+          # the kind of thing nobody notices.
+          if [ -e nimbus-key.json ]; then
+            echo "::error::destroy left a service-account key file behind"
+            exit 1
+          fi
+
   # Milestone 11's GCE example, beside the EC2 one.
   gce-instance:
     name: terraform gcp-instance (GCE on the vm engine)
@@ -1251,6 +1329,48 @@ jobs:
           cat /tmp/bootlog.txt
           grep -q "apt is present: /usr/bin/apt-get" /tmp/bootlog.txt || {
             echo "::error::the startup script did not run in a real debian"; exit 1; }
+
+          # The metadata server mints a token for the instance's own
+          # service account, which is how code INSIDE Nimbus
+          # authenticates with no key file. Done from the container,
+          # because that is the only place GCE_METADATA_HOST means
+          # anything -- real GCE's 169.254.169.254 is link-local and a
+          # container cannot reach it without a route only root can add.
+          #
+          # bash's own /dev/tcp, because debian:12 ships NEITHER curl nor
+          # wget. A missing tool reports "executable file not found",
+          # which reads as a network failure and is not one.
+          C=$(docker ps --format '{{.Names}}' --filter label=nimbus.role=instance | head -1)
+          [ -n "$C" ] || { echo "::error::no instance container"; exit 1; }
+          docker exec "$C" bash -c '
+            H=${GCE_METADATA_HOST%%:*}; P=${GCE_METADATA_HOST##*:}
+            get () {
+              exec 3<>/dev/tcp/$H/$P
+              printf "GET %s HTTP/1.0\r\nHost: %s\r\nMetadata-Flavor: Google\r\n\r\n" \
+                "$1" "$GCE_METADATA_HOST" >&3
+              sed -n "/^\r\{0,1\}$/,\$p" <&3 | tail -n +2
+              exec 3<&-
+            }
+            get /computeMetadata/v1/instance/service-accounts/default/email
+            echo
+            get /computeMetadata/v1/instance/service-accounts/default/token
+          ' > /tmp/metatoken.txt 2>&1 || true
+          cat /tmp/metatoken.txt
+          grep -q "instance-sa@nimbus-local.iam.gserviceaccount.com" /tmp/metatoken.txt || {
+            echo "::error::the metadata server did not name the instance's service account"; exit 1; }
+          grep -q '"access_token":"ya29.' /tmp/metatoken.txt || {
+            echo "::error::the metadata server minted no access token"; exit 1; }
+
+          # And it is a REAL credential: the API attributes it to that
+          # service account. Asserting only that a token came back would
+          # pass for a token that resolves to nothing.
+          # grep rather than a JSON parse: a multi-line `python3 -c` in a
+          # YAML block scalar needs its own indentation and silently ends
+          # the block when it does not have it.
+          TOK=$(grep -o -m1 'ya29\.[A-Za-z0-9_-]*' /tmp/metatoken.txt)
+          curl -sf -H "Authorization: Bearer $TOK" \
+            http://localhost:4703/v1/projects/nimbus-local/serviceAccounts >/dev/null || {
+            echo "::error::the metadata token was not accepted by the API"; exit 1; }
 
           set +e; terraform plan -detailed-exitcode -input=false; code=$?; set -e
           if [ "$code" -ne 0 ]; then

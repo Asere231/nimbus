@@ -96,6 +96,19 @@ resource "google_compute_firewall" "ssh" {
 
 # --- the instance -------------------------------------------------------------
 
+# A service account for the instance to BE.
+#
+# This is what makes the metadata server's token endpoint answer: without
+# a service account an instance has no identity, and
+# `.../service-accounts/default/token` 404s, which is what real GCE does
+# too. With one, code inside the instance gets an access token from the
+# metadata server and needs no key file at all -- see the output at the
+# bottom of this file.
+resource "google_service_account" "web" {
+  account_id   = "instance-sa"
+  display_name = "the identity the instance runs as"
+}
+
 resource "google_compute_instance" "web" {
   name         = "web"
   machine_type = "e2-micro"
@@ -133,6 +146,15 @@ resource "google_compute_instance" "web" {
   # pairs EC2 calls tags. Those are `labels`, below.
   tags = ["web", "ssh"]
 
+  # The identity the instance runs as. `cloud-platform` is the scope
+  # everything asks for; Nimbus records the scopes and reports them on the
+  # metadata server, and does not narrow a token by them -- see
+  # docs/ROADMAP.md for why.
+  service_account {
+    email  = google_service_account.web.email
+    scopes = ["cloud-platform"]
+  }
+
   labels = {
     example = "gcp-instance"
   }
@@ -155,4 +177,27 @@ output "shell" {
 output "startup_log" {
   value       = "nimbus ssh web -- cat /var/log/nimbus-boot.log"
   description = "What the startup script printed."
+}
+
+output "service_account" {
+  value       = google_service_account.web.email
+  description = "The identity the instance runs as, and whose token its metadata server mints."
+}
+
+output "metadata_token" {
+  value       = "nimbus ssh web -- sh -c 'echo $GCE_METADATA_HOST'"
+  description = <<-TXT
+    Where the instance's metadata server is. Real GCE serves metadata at
+    169.254.169.254, a link-local address a container cannot reach without
+    a route only root can add -- so Nimbus serves each instance's metadata
+    on its own port and puts the address in GCE_METADATA_HOST, which
+    Google's client libraries read. Fetch a token from inside the instance
+    with any HTTP client:
+
+      GET http://$GCE_METADATA_HOST/computeMetadata/v1/instance/service-accounts/default/token
+
+    (debian:12 ships neither curl nor wget, so use a language runtime --
+    or `nimbus gcp kubeconfig`-style tooling -- rather than a shell
+    one-liner.)
+  TXT
 }

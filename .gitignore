@@ -41,6 +41,17 @@ examples/terraform/gcp-functions/src/*
 !examples/terraform/gcp-functions/src/requirements.txt
 examples/terraform/gcp-functions/src.zip
 
+# A service-account KEY FILE, which is a real credential: the gcp-oauth
+# example writes one so a real client can use it, and `terraform destroy`
+# removes it again. Ignored anyway, because a destroy that was interrupted
+# or skipped must not leave a committable private key -- and the throwaway
+# gcloud configuration verify.sh creates beside it holds the token minted
+# from that key.
+/examples/terraform/*/nimbus-key.json
+/examples/terraform/*/.forged-key.json
+/examples/terraform/*/.gcloud/
+/examples/terraform/*/.gcloud-forged/
+
 # Python harness virtualenvs (test/storage-sdk/run.sh creates one)
 .venv/
 __pycache__/

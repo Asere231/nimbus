@@ -20,6 +20,7 @@ it never calls a real cloud endpoint.
 | know every command and flag | [CLI.md](CLI.md) |
 | know exactly what it supports | [RESOURCES.md](RESOURCES.md) |
 | fix something that went wrong | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
+| know what it cannot do, and where that differs by platform | [LIMITATIONS.md](LIMITATIONS.md) |
 
 ## The full set
 
@@ -47,6 +48,11 @@ it never calls a real cloud endpoint.
   three clouds' policy languages, and how to ask "why was this denied".
 - **[CROSS-CLOUD.md](CROSS-CLOUD.md)** — calling one cloud from another,
   measured from five vantage points, including the limits.
+- **[LIMITATIONS.md](LIMITATIONS.md)** — what Nimbus *cannot* do, as
+  distinct from what it has not done yet: what blocks each one, whether it
+  differs by operating system or CPU architecture, and whether the claim
+  was measured or reasoned. Ends with the claims that turned out to be
+  wrong, because the genre of mistake is worth knowing.
 
 ### How it works
 

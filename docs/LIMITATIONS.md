@@ -1,0 +1,294 @@
+# Structural limitations
+
+What Nimbus **cannot** do, as distinct from what it has not done yet.
+
+A limitation is structural when closing it would mean breaking one of the
+project's own rules, or when the host simply will not allow it. Everything
+else — however large — is work, and lives in
+[ROADMAP.md](ROADMAP.md) under "Later".
+
+Each entry says whether the claim is **measured** (with what, and where)
+or **reasoned**, and whether it varies by operating system or CPU
+architecture. Where a limitation is platform-specific the comparison is
+the point: Azure Functions work perfectly on an amd64 Linux runner and
+not at all on the Mac most people now buy.
+
+> **Read a "cannot" here sceptically, including ours.** Five claims in
+> `ROADMAP.md` turned out to be false in a single audit, all of the same
+> shape: a limitation written in the present tense and then shipped, or
+> an absent Go *package* read as an absent *capability*. The last section
+> of this file lists them, because the genre of mistake is worth knowing.
+
+---
+
+## Varies by platform or architecture
+
+### Azure Functions need an amd64 host
+
+| Host | Works |
+|---|---|
+| Linux amd64, Windows amd64, Intel Mac | yes |
+| Apple Silicon (arm64) | **no — 503 for ever** |
+
+Microsoft publishes the Functions host for linux/amd64 only. Measured
+live against the registry:
+
+```
+mcr.microsoft.com/azure-functions/python:4-python3.11  →  amd64 only
+public.ecr.aws/lambda/python:3.12                      →  amd64 + arm64
+```
+
+Under emulation the image pulls, the build succeeds, the container runs
+and the web host binds — and the *script* host faults and serves 503
+indefinitely at about 1% CPU. Rosetta does not fix it; it changes the
+failure (`0 functions loaded` / `WorkerConfig for runtime: python not
+found` instead of QEMU's `Did not find functions with language
+[python]`) and both are fatal. Proven not to be image drift: CI passed
+the identical digest on amd64 two days before.
+
+This is the only image Nimbus pulls without an arm64 build — `rancher/k3s`,
+`public.ecr.aws/lambda/*`, `nginx`, `debian`, `registry` and `python` all
+have one. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#azure-functions-on-an-apple-silicon-mac).
+
+### Server certificates must be short-lived, because of macOS
+
+macOS rejects a server certificate whose validity **span** is too long,
+with `x509: "localhost" certificate is not standards compliant` — a
+message that never mentions dates. Measured on macOS 27: a 824-day span
+passes, 825 fails. Linux and Windows impose no such limit.
+
+Nimbus issues 397 days everywhere rather than branching, which is under
+Apple's documented 398. The consequence is a yearly reissue; `EnsureCerts`
+does it automatically within 30 days of expiry and keeps the CA, so no
+re-trust is needed.
+
+### A case-insensitive filesystem decides how object keys are stored
+
+| Filesystem | Case-sensitive |
+|---|---|
+| APFS (macOS), NTFS (Windows) | **no** |
+| ext4 / xfs (Linux) | yes |
+
+Measured on this disk: writing `Case.txt` and `case.txt` leaves **one**
+file. So two S3 or blob keys differing only in case would collide, and
+they failed *differently* in the two stores — S3 listed a key that 404'd
+while the key that worked was not listed; the blob store returned the
+same content under both names. Loss on one side, silent corruption on the
+other, and only the Linux CI leg was ever immune.
+
+`internal/fsname` percent-encodes anything that is not a lowercase
+letter, digit, `-`, `_` or `.`, which makes the encoding injective and
+case-comparison equivalent to exact comparison. It is load-bearing on two
+of the three platforms, not overhead.
+
+### Windows has no executable bit
+
+A file mode on Windows drives only the read-only flag, so an unpacked
+Lambda `bootstrap` comes out `-rw-rw-rw-` however it was written.
+Measured here on macOS for contrast: `chmod 755` yields `-rwxr-xr-x`.
+
+Nothing is lost, because the bit matters inside the Linux container that
+runs the handler — but an assertion about it is skipped on Windows rather
+than weakened everywhere.
+
+### `host.docker.internal` is a Docker Desktop convenience
+
+| Runtime | Address |
+|---|---|
+| Docker Desktop (macOS, Windows) | `192.168.65.254` |
+| Docker Engine (Linux) | the bridge gateway, usually `172.17.0.1` |
+
+It does not exist at all on Engine without
+`--add-host host.docker.internal:host-gateway`, which Nimbus passes on
+**every** container unconditionally — a per-cloud opt-in is exactly what
+left the EKS and GKE jobs red for three milestones. Both addresses are
+measured, which is why the test compares the alias against whatever
+`host.docker.internal` resolves to rather than against a literal.
+
+Needs Docker 20.10+ for `host-gateway`.
+
+### A bind mount's ownership is enforced only on Linux
+
+Docker Desktop presents a bind mount permissively; Linux enforces Unix
+ownership. So a Python handler's `__pycache__`, written as root inside the
+container, could not be unlinked by the ordinary user Nimbus runs as — and
+redeploying the same function failed. Invisible on macOS and Windows, and
+invisible to CI because no job had ever deployed the same function twice.
+Proven both ways by running the test binary under WSL.
+
+Fixed by mounting `/var/task` read-only, which is what real Lambda does.
+
+### Windows blocks unsigned binaries, unpredictably
+
+Smart App Control is on by default on Windows 11 Home and blocked `go
+test` binaries out of the build cache, then one package's tests, then
+`nimbus.exe` itself. Rebuilding, renaming, relocating, changing build
+flags and `Unblock-File` all failed; there is no exclusion mechanism. The
+only remedy is turning it off, which Windows cannot undo without a reset.
+Nothing in this repo can fix it.
+
+---
+
+## Universal — the same on every platform
+
+### There is no hypervisor, so an instance is a container
+
+No kernel of its own, no block device, no systemd, no cloud-init, no
+guest agent. Instance types are recorded and nothing limits CPU or memory
+to match: a `t3.micro` has whatever the machine has. There are no EBS
+volumes, managed disks or persistent disks — the root filesystem is the
+container's, and it survives a stop/start, which is as far as it goes.
+
+Running real VMs would mean depending on an external hypervisor and a
+different project. Reasoned, not measured.
+
+### The metadata service cannot live at `169.254.169.254`
+
+**Two independent blockers, and they are different errors.** Measured on
+macOS 27:
+
+```
+169.254.169.254:80     bind: can't assign requested address   (EADDRNOTAVAIL)
+169.254.169.254:8080   bind: can't assign requested address   (EADDRNOTAVAIL)
+127.0.0.1:80           bind: permission denied                (EACCES)
+127.0.0.1:8080         bound ok
+```
+
+The address is assigned to no interface, so the bind fails whatever the
+port; and port 80 is privileged, so it fails even on an address that *is*
+local. Assigning the address (`ifconfig lo0 alias` on macOS, `ip addr
+add` on Linux, `netsh` on Windows) needs root on all three, and then port
+80 needs root again.
+
+From **inside a container** the address is not local either: measured,
+it is not in the container's namespace, and a request routes to the
+default gateway and comes back `Connection refused` — so the obstacle is
+not routing, it is the same bind problem one layer out. On real EC2 and
+GCE the address is served by the hypervisor and routed into the instance.
+There is no hypervisor here to do it.
+
+Nimbus serves each instance's metadata on its own ordinary port instead
+and tells the container where through `AWS_EC2_METADATA_SERVICE_ENDPOINT`
+(a full URL) and `GCE_METADATA_HOST` (host:port, no scheme), which the
+SDKs read. **Code written against the literal address cannot work.**
+Azure has no such override at all, so a VM there gets `NIMBUS_VM_*`
+environment variables.
+
+### Azure storage's RBAC `dataActions` cannot be enforced
+
+Shared Key carries **no principal at all** — it is an HMAC over the
+request with the account key — so there is nothing to evaluate a blob data
+action against. Enforcing them would mean requiring OAuth on that data
+plane, which would break `examples/terraform/azure-storage` and
+`test/storage-sdk`. So a "Storage Blob Data Reader" assignment governs
+nothing, while a "Key Vault Secrets User" one decides, because Key
+Vault's clients send a bearer token after its own 401 challenge.
+
+Not the same as "storage's data plane is unenforced": a **SAS** carries
+its own authorization and is verified in full, and a container's
+`PublicAccess` decides what an anonymous request may do — both
+unconditionally, because neither needs a principal.
+
+### A mid-apply restart fails the apply
+
+Terraform polls while the port is closed; azurerm reports
+`unimplemented polling status "Unknown"`. The request never arrives, so
+nothing Nimbus returns can change it. Surviving it would mean holding the
+listener open across a restart.
+
+Worth knowing: the **aws** provider does not fail fast — it retries, so an
+apply interrupted by a restart can complete once Nimbus is back. Measured
+by killing the process seven seconds into an apply.
+
+### A remote build is the one thing an offline emulator cannot have
+
+Real Cloud Functions and real Azure Functions install
+`requirements.txt` during a build on the provider's infrastructure. Nimbus
+has no network, so a source archive must **carry** its dependencies,
+installed by one documented `pip install --target` step. Cloud Build is
+not emulated at all: images are built with the local Docker daemon, so
+there is no build to submit or poll.
+
+A deploy with no vendored dependencies is **refused**, rather than
+accepted so that every invocation fails on an import.
+
+### `gcloud auth login` needs a browser and real Google
+
+It is an interactive OAuth flow against Google's own authorization server.
+`gcloud auth activate-service-account --key-file` is the offline path, and
+it works against Nimbus because a service-account key file names its own
+`token_uri` — see `examples/terraform/gcp-oauth`. Worse on a headless
+Linux host, where there is no browser to open at all.
+
+### Three cryptographic primitives are genuinely absent
+
+All platform-independent, since this is pure Go. Verified with
+`go list std` on Go 1.27:
+
+| Needed for | Primitive | In stdlib |
+|---|---|---|
+| `registry:2` htpasswd auth | bcrypt (and Blowfish beneath it) | no |
+| Key Vault's P-256K curve | secp256k1 | no |
+| Reading an arbitrary PKCS#12 | the legacy PKCS#12 KDF, RC2-40 | no |
+
+Each is implementable from scratch in principle — they are algorithms,
+not syscalls — but each means hand-writing cryptography, which is a
+different kind of risk from hand-writing a protocol. Note the first does
+not block the *feature*: `REGISTRY_AUTH=token` verifies RS256 JWTs, which
+`crypto/rsa` and `crypto/x509` cover entirely.
+
+And note what is NOT on this list. **Writing** a modern PKCS#12 is
+stdlib-only — `crypto/pbkdf2` (Go 1.24), `crypto/aes`, `crypto/des`,
+`encoding/asn1`, `crypto/x509` — so encoding and decoding are not
+symmetric. An **SSH server** is stdlib-only too: `crypto/ecdh` provides
+X25519 and P-256, `crypto/ed25519` signs a host key, `crypto/aes` with
+`crypto/cipher` gives AES-CTR and AES-GCM, and `crypto/hmac` with
+`crypto/sha256` gives the MAC. Checked against OpenSSH on macOS 27, which
+offers `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
+`hmac-sha2-256` and `ssh-ed25519` — every one covered.
+ChaCha20-Poly1305 is the only common algorithm outside the stdlib and is
+not required. Both are **work**, and are in ROADMAP rather than here.
+
+### Nothing authenticates a caller's genuineness, by design
+
+The credential IS the claim of identity on the control plane. So
+`--enforce-iam` answers "would these permissions work", never "is this
+caller genuine", and a SigV4 signature is never verified — a local
+emulator rejecting one could only ever be reporting a clock skew.
+
+Three deliberate exceptions, where a signature really decides, because
+Nimbus itself issued the key: an Azure **SAS**, an AWS **projected
+service-account token** (IRSA), and a **GCP service-account assertion**.
+The asymmetry is the rule: an emulator can honestly check what it issued
+and nothing else.
+
+### Certificate rotation has never been observed
+
+`EnsureCerts` reissues the leaf within 30 days of expiry and keeps the
+trusted CA. Tested by deleting the leaf; never by waiting a year. There is
+no clock seam to fake it through, which is why this is recorded rather
+than asserted to work.
+
+---
+
+## Claims that were wrong
+
+Kept because the genre matters more than the individual errors. Every one
+survived because nothing failed when it was false.
+
+| Claim | Reality |
+|---|---|
+| "EKS has no OIDC provider" | Milestone 25 built one. The entry was that milestone's own planning note, left in the present tense |
+| "No cloud mints instance credentials" | Milestone 26 made GCP's metadata server mint both an access token and an ID token |
+| "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The true claim is narrower: RBAC `dataActions` cannot be |
+| "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
+| "Nimbus cannot implement an SSH server" | Every primitive is present; it is a large piece of work |
+
+Two shapes, both avoidable:
+
+- **A limitation written in the present tense and then shipped.** The fix
+  is to keep measurements as dated records — in `CLAUDE.md` and the
+  milestone prompts — and to let a test carry anything a test can carry.
+- **An absent *package* read as an absent *capability*.** `go list std`
+  answers the first question. Only reading the algorithm answers the
+  second.

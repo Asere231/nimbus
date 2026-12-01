@@ -490,13 +490,20 @@ deleted, because the decisions themselves are worth knowing:
   enough here. An account-level `Principal` (`...:root`) refuses rather
   than approximating that rule.
 
-  **Azure STORAGE's data plane cannot be enforced**, and the reason is
-  structural rather than unfinished: Shared Key carries no principal at
-  all, so there is nothing to evaluate a blob data action against. Doing
-  it would mean requiring OAuth on that data plane, which would break
-  `examples/terraform/azure-storage` and `test/storage-sdk`. So a
-  "Storage Blob Data Reader" assignment still governs nothing, while a
+  **Azure storage's RBAC `dataActions` cannot be enforced**, and the
+  reason is structural rather than unfinished: Shared Key carries no
+  principal at all, so there is nothing to evaluate a blob data action
+  against. Doing it would mean requiring OAuth on that data plane, which
+  would break `examples/terraform/azure-storage` and `test/storage-sdk`.
+  So a "Storage Blob Data Reader" assignment governs nothing, while a
   "Key Vault Secrets User" one decides.
+
+  That is the NARROW claim, and this paragraph used to make the wide one
+  -- "Azure storage's data plane cannot be enforced" -- which Milestone 22
+  falsified and CLAUDE.md records as corrected. A SAS carries its own
+  authorization and is verified in full, and a container's `PublicAccess`
+  decides what an anonymous request may do, both unconditionally. Two
+  entries further down said so while this one still said the opposite.
 
   Nothing authenticates either: the credential IS the claim of identity,
   so enforcement answers "would these permissions work", never "is this
@@ -584,19 +591,39 @@ deleted, because the decisions themselves are worth knowing:
   There are no EBS volumes, managed disks or persistent disks — the root
   filesystem is the container's and it survives a stop/start, which is as far
   as it goes.
-- **There is no `sshd` in an instance, on any cloud.** Nimbus is stdlib-only
-  and cannot implement an SSH server, and no vendor-official base image ships
-  one. `nimbus ssh` is `docker exec`. Key pairs round-trip and the public key
-  is written to `authorized_keys`, so a configuration is honest, but
-  `ssh -i key.pem` does not work. Running a real `sshd` would mean depending
-  on a community image for the headline feature, which was weighed and
-  declined; it is the obvious thing to revisit.
+- **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
+  `docker exec`. Key pairs round-trip and the public key is written to
+  `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`
+  does not work.
+
+  This used to say Nimbus "cannot implement an SSH server" because it is
+  stdlib-only, and that is **not true**: every primitive a server needs is
+  in the standard library -- `crypto/ecdh` does X25519 and P-256,
+  `crypto/ed25519` signs a host key, `crypto/aes` with `crypto/cipher`
+  gives AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` gives
+  the MAC. Checked against this machine's OpenSSH client: it offers
+  `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
+  `hmac-sha2-256` and `ssh-ed25519`, all of which that set covers.
+  ChaCha20-Poly1305 is the only common algorithm outside the stdlib and
+  is not required.
+
+  So it is WORK -- the SSH binary packet protocol, key exchange, user auth
+  and channels, which is a lot of it -- rather than a closed door. The
+  "no vendor-official base image ships one" half also stops mattering
+  under the design that avoids it: a server on the HOST side, proxying a
+  session into `docker exec`, needs nothing in the image at all.
 - **The metadata service is not at 169.254.169.254.** It is reachable through
   `AWS_EC2_METADATA_SERVICE_ENDPOINT` and `GCE_METADATA_HOST`, which the SDKs
   read, so an SDK inside an instance can find out which instance it is. Code
   written against the literal address cannot. Azure has no such override at
-  all, so a VM there gets `NIMBUS_VM_*` environment variables instead. No
-  cloud mints instance credentials, so the IAM-role paths answer nothing.
+  all, so a VM there gets `NIMBUS_VM_*` environment variables instead.
+
+  **GCP mints instance credentials since Milestone 26**: its metadata
+  server answers `.../service-accounts/default/token` with a real access
+  token for the instance's own service account, and `identity` with a
+  signed ID token. AWS and Azure still mint none, so EC2's
+  `iam/security-credentials/` path and Azure's IMDS token path answer
+  nothing -- this entry said "no cloud" until the GCP half shipped.
 - **Cloud Functions Gen 2 runs** since Milestone 24, built from source on
   the `run` engine, so all three clouds run code. `python310` through
   `python313`; a runtime Nimbus has not been measured against is refused

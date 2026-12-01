@@ -1052,5 +1052,20 @@ deleted, because the decisions themselves are worth knowing:
 - Table `$filter` supports `eq` joined by `and`. Anything else matches
   everything rather than excluding on a guess.
 - The **visualizer re-renders on `requestAnimationFrame`**, which browsers
-  pause in a hidden tab, so a backgrounded visualizer can show a stale layout
-  until it is brought forward. Harmless, but confusing once noticed.
+  pause in a hidden tab — and coming forward with a render outstanding now
+  draws immediately, through a `visibilitychange` listener. Browsers do
+  fire a pending animation-frame callback when a tab returns, so the
+  queued render probably always arrived; the listener removes the
+  dependence on a behaviour that is a convention rather than a guarantee.
+
+  Deliberately NOT a timer fallback: drawing into a tab nobody is looking
+  at is work for nothing, and a layout cannot be stale to a reader who
+  cannot see it.
+
+  Verified in a real browser rather than by a unit test, because
+  `render.js` is not importable under `node --test` — it reaches
+  `location` through a transitive import — and a test asserting the
+  listener appears in the SOURCE is the weak kind this file warns about.
+  Measured by stubbing `requestAnimationFrame` to swallow callbacks,
+  emptying the SVG, scheduling a render (nothing drew, one frame
+  swallowed) and then firing `visibilitychange` (redrawn).

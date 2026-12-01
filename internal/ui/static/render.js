@@ -12,11 +12,41 @@ import { networkModel, networkLayout, draw as drawNetwork } from "./network.js";
 import { kubernetesModel, kubernetesLayout, draw as drawKubernetes } from "./kubernetes.js";
 import { planIndex, withGhosts, actionFor, MARKS } from "./plan.js";
 
+// Renders are coalesced onto one animation frame, so a burst of events --
+// azurerm creates concurrently, so several arrive in the same millisecond
+// -- draws once rather than once each.
+//
+// A HIDDEN TAB does not get animation frames. Browsers fire a pending
+// callback when the tab comes forward again, so the queued render does
+// eventually run, but that is a behaviour to rely on rather than a
+// guarantee to read. `visibilitychange` removes the dependence: coming
+// forward with a render outstanding draws immediately. Deliberately NOT a
+// timer fallback -- drawing into a tab nobody is looking at is work for
+// nothing, and the layout cannot be stale to a reader who cannot see it.
 let renderQueued = false;
 export function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => { renderQueued = false; render(); });
+  requestAnimationFrame(runQueuedRender);
+}
+
+// Exported for the test, which has no animation frames to wait for.
+export function runQueuedRender() {
+  if (!renderQueued) return;
+  renderQueued = false;
+  render();
+}
+
+export function renderIsQueued() {
+  return renderQueued;
+}
+
+// `document` is absent when a module is loaded under `node --test`, which
+// is how the pure parts of the visualizer are tested at all.
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) runQueuedRender();
+  });
 }
 
 export function select(key) {

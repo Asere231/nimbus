@@ -758,41 +758,22 @@ deleted, because the decisions themselves are worth knowing:
   sweeper, though CloudWatch's smallest retention is a DAY, so nothing
   expires in a session you are watching; the sweep takes a time, so a test
   pins the behaviour rather than leaving it hypothetical.
-- **EKS has no Fargate, no add-ons, no OIDC provider and no access entries.**
-  Every request to the cluster is authenticated as `system:masters`, because
-  the token webhook says yes to everything; the aws-auth ConfigMap and IAM
-  role mapping are not modelled.
+- **EKS has no Fargate, no add-ons and no access entries.** Every request
+  to the cluster is authenticated as `system:masters`, because the token
+  webhook says yes to everything; the aws-auth ConfigMap and IAM role
+  mapping are not modelled.
 
-  **The blocking question is measured, and the answer is encouraging.** IRSA's
-  canonical Terraform pattern runs `data.tls_certificate` against the
-  cluster's `identity.oidc.issuer`, and Nimbus serves AWS over plain HTTP, so
-  whether that data source could work at all decided the design. Measured
-  against the `tls` provider 4.x:
+  It DOES have an OIDC provider, since Milestone 25 — this entry said
+  otherwise, and the rest of it was that milestone's planning note, still
+  describing its blocking measurement as work ahead and claiming
+  `Federated` principals "are refused by name today". Both were false the
+  moment M25 landed, and M25's own close-out did not catch it. The
+  measurements are kept in CLAUDE.md and in
+  `docs/prompts/m25-eks-irsa.md`, where they are dated records rather
+  than present-tense claims. **A stale claim is the same bug as a stale
+  test**, and the way this file keeps producing them is by describing
+  planned work in the present tense and then shipping it.
 
-  - `http://` is **refused outright** — `Invalid URL scheme`. The issuer
-    cannot live on the AWS endpoint as it stands.
-  - Nimbus's **existing TLS listener answers it**, returning a two-element
-    chain: `[CN=Nimbus Local CA (is_ca), CN=localhost]`. The canonical
-    pattern reads `certificates[0].sha1_fingerprint` for the provider's
-    thumbprint, and index 0 is the CA — which is what real EKS gives too.
-  - It needs **the CA trusted**, and the original note here said the
-    opposite. "Run with `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` unset it
-    still fetched" was measured on a machine whose keychain already held
-    the Nimbus CA, so the unset variables proved nothing. A CI runner,
-    which trusts nothing, is the control: `x509: certificate signed by
-    unknown authority`. `nimbus cert` once is enough.
-  - `host.docker.internal` has been in the certificate's SANs since
-    Milestone 2, so the same issuer URL is reachable from inside the k3s
-    container, which is what `--service-account-issuer` needs.
-
-  So the design question is not "can this work" but "where does the issuer
-  live" — the Azure TLS port serving an AWS-shaped path is odd, and a TLS
-  listener for AWS is the alternative. That is the first decision for the
-  milestone, and it is now an informed one. The rest is unchanged and is
-  what makes this a milestone rather than an item: k3s signing
-  service-account tokens with a key Nimbus holds, an OIDC discovery
-  document and JWKS, `sts:AssumeRoleWithWebIdentity`, and `Federated`
-  principals in the authorization core, which are refused by name today.
 - **S3 lifecycle rules are stored, served and applied; what nothing does is
   fire one in a session you are watching.** S3's own minimum is a DAY —
   `Days` and `NoncurrentDays` are whole days and the API refuses 0 — so no

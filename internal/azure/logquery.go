@@ -76,6 +76,9 @@ func columnsForTable(table string, rows []logLine) []queryColumn {
 	if strings.EqualFold(table, tableAzureActivity) {
 		return activityColumns
 	}
+	if strings.EqualFold(table, tableContainerLog) {
+		return containerLogColumns
+	}
 	seen := map[string]string{}
 	for _, l := range rows {
 		for name := range l.Fields {

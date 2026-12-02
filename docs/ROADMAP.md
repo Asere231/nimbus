@@ -435,9 +435,26 @@ deleted, because the decisions themselves are worth knowing:
   opposite things about the same store, and nothing failed because
   nothing read either. Ingestion
   polls each running app's console every three seconds, so a line can be
-  up to three seconds late, and only a CONTAINER APP's output is ingested:
-  nothing else writes to a workspace, so diagnostic settings, the AKS
-  monitoring add-on and the agent ingestion API still record nothing.
+  up to three seconds late.
+
+  **All four sources now reach a workspace** (0.28.0 onwards), where for
+  several milestones only a container app's output did:
+
+  | source | table | mechanism |
+  |---|---|---|
+  | container app console | `ContainerAppConsoleLogs` | the environment's `appLogsConfiguration` |
+  | AKS monitoring add-on | `ContainerLogV2` | `addonProfiles.omsagent`, pod logs through the Kubernetes API |
+  | diagnostic settings | `AzureActivity` | ARM control-plane operations within the setting's scope |
+  | agent ingestion API | `{Log-Type}_CL` | `POST /api/logs`, signature verified against the workspace's shared keys |
+
+  What is NOT modelled: the monitoring agent's inventory tables
+  (`KubePodInventory`, `KubeNodeInventory`, `Perf`), which need a metrics
+  pipeline Nimbus has nothing to fill from; a resource's own diagnostic
+  CATEGORIES, since the only platform log here is the ARM request, so a
+  resource-scoped setting collects those into `AzureActivity` rather than
+  into a resource-specific table; and a setting naming a storage account or
+  an event hub instead of a workspace, which collects nothing rather than
+  guessing a workspace was meant.
 - **The KQL subset is `where`, `project`, `summarize`, `order by`,
   `sort by`, `top`, `distinct`, `take`, `limit` and `count`.** `where` is
   a real recursive-descent parser now: **parentheses group**, `not`

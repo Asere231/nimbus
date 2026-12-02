@@ -2,10 +2,15 @@ package azure
 
 import "testing"
 
-// A Log Analytics workspace is a stub here: nothing ingests logs. It exists
-// because the AKS monitoring add-on, diagnostic settings and half the Azure
-// modules on the registry refuse to apply without one, and because the two
-// things they read -- customerId and the shared keys -- are server-generated.
+// A workspace's two server-generated fields are its identity.
+//
+// This comment used to say a workspace was a stub that nothing ingested
+// into, which stopped being true in Milestone 15 for container apps and is
+// now wrong three times over: the AKS monitoring add-on, diagnostic
+// settings and the agent ingestion API all fill one. What this test is
+// still about is the identity -- customerId, which is also what the data
+// plane is addressed by, and the shared keys, which the ingestion API
+// verifies against.
 func TestLogAnalyticsWorkspaceServerFields(t *testing.T) {
 	srv, _ := newTestServer(t)
 	rg := sub + "/resourceGroups/rg-law"

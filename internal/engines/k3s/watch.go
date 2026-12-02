@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -244,4 +245,48 @@ func fetchList(ctx context.Context, client *http.Client, port int, path string) 
 		return nil, err
 	}
 	return &list, nil
+}
+
+// PodLogs reads one pod's container log through the Kubernetes API.
+//
+// This is how a cloud plugin gets at a pod's output -- the AKS monitoring
+// add-on's whole job, and the GKE and EKS equivalents' too -- so it lives on
+// the engine beside the watcher rather than in any one cloud. The engine
+// still knows about no cloud: it is handed a cluster, a namespace and a pod.
+//
+// The real oms agent reads the node's container log FILES, which exist only
+// inside the k3s container and are rotated by the kubelet. The API route is
+// what k3s itself serves, needs nothing installed, and gives the same bytes
+// -- and it is the route `kubectl logs` takes, so a divergence here would
+// show up against a client somebody can run.
+//
+// tailLines bounds the read, because a pod that has been running for a while
+// would otherwise return its whole history on every poll. The caller
+// de-duplicates, since the API has no cursor: `sinceTime` is second-granular
+// and a busy container writes several lines in one second, which is the same
+// reason the container-app tailer compares on the last line it saw rather
+// than on a timestamp.
+func (e *Engine) PodLogs(ctx context.Context, cl *Cluster, namespace, pod string, tailLines int) ([]byte, error) {
+	client := e.APIClient(cl)
+	if client == nil {
+		return nil, fmt.Errorf("cluster %s is not ready", cl.Name)
+	}
+	url := fmt.Sprintf("https://127.0.0.1:%d/api/v1/namespaces/%s/pods/%s/log?tailLines=%d",
+		cl.Port, namespace, pod, tailLines)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		// A pod that has not started has no log yet, which is an ordinary
+		// state and not worth distinguishing from any other refusal: the
+		// caller skips it either way and tries again on the next tick.
+		return nil, fmt.Errorf("pod %s/%s logs: %s", namespace, pod, res.Status)
+	}
+	return io.ReadAll(res.Body)
 }

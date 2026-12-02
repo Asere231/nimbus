@@ -326,6 +326,7 @@ func (s *Server) Start() func() {
 	// rather than a step in the one above, because k3s.Watch blocks for
 	// the life of the process.
 	go s.tailContainerApps(ctx)
+	go s.tailAKSPods(ctx)
 	return cancel
 }
 

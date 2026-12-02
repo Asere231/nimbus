@@ -263,22 +263,66 @@ func (s *Server) startRegistry(ctx context.Context, reg *registry) error {
 		}
 	}
 
-	if _, err := d.Run(ctx, docker.RunOptions{
+	opts := docker.RunOptions{
 		Name:  reg.Container,
 		Image: s.cfg.RegistryImage,
-		// Loopback only. The registry has no authentication at all, so
-		// publishing it on every interface would put an open, writable
-		// registry on whatever network the machine is attached to.
+		// Loopback only. Even with authentication on, there is no reason
+		// to put a writable registry on whatever network the machine is
+		// attached to -- and authentication is OFF whenever Nimbus has no
+		// signing key, which is the case this has always had to survive.
 		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", reg.Port): "5000"},
 		Labels: map[string]string{
 			docker.LabelRegistry: reg.Name,
 			docker.LabelResource: reg.ResourceID,
 			docker.LabelRole:     "registry",
 		},
-	}); err != nil {
+	}
+	s.applyRegistryAuth(&opts)
+	if _, err := d.Run(ctx, opts); err != nil {
 		return fmt.Errorf("starting the registry container: %w", err)
 	}
 	return nil
+}
+
+// applyRegistryAuth turns token authentication on, when there is a key to
+// sign with and a plain-HTTP realm to point clients at.
+//
+// It is an opt-in rather than the default because both halves can be
+// absent: a Nimbus started with no signing key has nothing to sign, and one
+// with no second HTTP listener has nowhere to send a client. A registry
+// configured to verify tokens nobody can issue would refuse every pull with
+// an authentication error naming none of that, so the honest fallback is
+// the open registry this ran as before.
+//
+// The realm's HOST is not negotiable; see acr_token.go, where it was
+// measured. `localhost` is unreachable from the Docker daemon's VM.
+func (s *Server) applyRegistryAuth(opts *docker.RunOptions) {
+	if s.registryTokenDER == nil || s.registryTokenCert == "" || s.cfg.RegistryTokenURL == "" {
+		return
+	}
+	const bundle = "/etc/nimbus/registry-token.crt"
+	if opts.VolumesRO == nil {
+		opts.VolumesRO = map[string]string{}
+	}
+	// Read-only, because the registry only reads it -- and a writable
+	// bind mount is how /var/task once left root-owned files on the host.
+	opts.VolumesRO[s.registryTokenCert] = bundle
+	if opts.Env == nil {
+		opts.Env = map[string]string{}
+	}
+	opts.Env["REGISTRY_AUTH"] = "token"
+	opts.Env["REGISTRY_AUTH_TOKEN_REALM"] = s.cfg.RegistryTokenURL + registryTokenPath
+	opts.Env["REGISTRY_AUTH_TOKEN_SERVICE"] = opts.Labels[docker.LabelRegistry]
+	// The issuer must match what the token's `iss` says exactly, or every
+	// token is refused for a reason the registry states only in its own log.
+	opts.Env["REGISTRY_AUTH_TOKEN_ISSUER"] = registryTokenIssuer
+	opts.Env["REGISTRY_AUTH_TOKEN_ROOTCERTBUNDLE"] = bundle
+}
+
+// RegistryAuthOn reports whether registries run with token authentication,
+// which decides whether a cluster mirror has to carry credentials.
+func (s *Server) RegistryAuthOn() bool {
+	return s.registryTokenDER != nil && s.registryTokenCert != "" && s.cfg.RegistryTokenURL != ""
 }
 
 // waitForRegistry blocks until the registry answers its API version check,
@@ -342,10 +386,15 @@ func (s *Server) reattachRegistries(ctx context.Context) {
 
 // registryAction answers listCredentials.
 //
-// The credentials are decorative: `registry:2` runs without authentication,
-// so anything is accepted. They exist because azurerm reads them when
-// admin_enabled is set, and because a Kubernetes imagePullSecret built from
-// them has to contain something.
+// These credentials DECIDE, since Milestone 27: the registry runs with
+// token authentication and `registryForCredentials` checks a username and
+// password against exactly these values. Until then they were decorative --
+// the comment here said so plainly, which is the only reason the gap was
+// easy to find.
+//
+// Two passwords, as in real ACR, and either is accepted. That is the whole
+// point of the second one: it exists so one can be rotated while the other
+// still works.
 func (s *Server) registryAction(t target) (any, bool) {
 	res, err := s.store.Get(t.ID)
 	if err != nil || !eq(res.Type, typeRegistry) {

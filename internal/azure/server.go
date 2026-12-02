@@ -63,6 +63,25 @@ type Config struct {
 	// to be. Empty means the default identity, which holds no assignments
 	// and is treated as unrestricted -- see principal.go.
 	Principal string
+
+	// SigningKey signs the bearer tokens the container registry verifies.
+	// Shared with AWS and GCP, because it is Nimbus's own identity rather
+	// than a cloud's -- see core.EnsureSigningKey.
+	//
+	// Settled here rather than through a setter, for the reason the AWS
+	// side learned the expensive way: acr.go builds the registry
+	// container's arguments, and a key supplied after New would reach no
+	// container at all -- every registry would run open, with nothing
+	// erroring.
+	SigningKey *core.SigningKey
+	// RegistryTokenURL is the PLAIN HTTP base a registry tells its clients
+	// to fetch tokens from. Empty switches registry authentication off,
+	// which is what a Nimbus with no signing key falls back to.
+	//
+	// It must name a host the Docker daemon can reach, which on macOS and
+	// Windows is not `localhost` -- see acr_token.go, where that was
+	// measured.
+	RegistryTokenURL string
 }
 
 // Defaults for the AKS engine.
@@ -89,6 +108,13 @@ type Server struct {
 	// knows nothing about either -- see internal/engines/k3s.
 	k3s        *k3s.Engine
 	registries *registries
+	// signingKey and registryTokenDER sign the registry's bearer tokens
+	// and present the signer as a certificate; see acr_token.go.
+	signingKey       *core.SigningKey
+	registryTokenDER []byte
+	// registryTokenCert is the PEM on disk, bind-mounted into every
+	// registry container as its rootcertbundle.
+	registryTokenCert string
 	// vms runs the virtual machines, on the engine every cloud's
 	// instances use. vmMu is held across check-and-act on one, so a boot
 	// cannot overtake the delete that tears it down.
@@ -150,6 +176,18 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		vaults:        newDeletedVaults(),
 		docker:        docker.NewCLI(),
 		registries:    newRegistries(),
+		signingKey:    cfg.SigningKey,
+	}
+	// The certificate the registry verifies tokens against, issued once
+	// and read by the container at startup. A failure here switches
+	// registry authentication off rather than leaving a registry
+	// configured to verify tokens nobody can sign -- which would refuse
+	// every pull with an error naming nothing.
+	if cfg.SigningKey != nil && cfg.RegistryTokenURL != "" {
+		if path, der, err := cfg.SigningKey.EnsureCertificate(); err == nil {
+			s.registryTokenDER = der
+			s.registryTokenCert = path
+		}
 	}
 	s.k3s = k3s.New(k3s.Config{
 		Image:       cfg.K3sImage,
@@ -382,6 +420,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	}
 	if name, ok := parseAppHost(r.Host, s.functionsSuffix()); ok {
 		return s.serveFunctionApp(w, r, name)
+	}
+
+	// The registry's token realm, BEFORE authorization, because the Basic
+	// credentials in the request are the credential being checked -- there
+	// is no caller identity to resolve yet. Same shape as AWS routing
+	// AssumeRoleWithWebIdentity ahead of its SigV4 dispatch, and as the
+	// token endpoint below.
+	if r.URL.Path == registryTokenPath {
+		s.serveRegistryToken(w, r)
+		return "registry token"
 	}
 
 	// Authorization, in one place in front of ARM.

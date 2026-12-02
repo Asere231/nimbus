@@ -43,7 +43,17 @@ const (
 // registry's Docker name, which is how the nodes will actually reach it.
 // Warnings come back rather than going to an event bus, because what to
 // call a cluster and which cloud it belongs to are the caller's business.
-func (e *Engine) MirrorRegistry(ctx context.Context, cl *Cluster, host, container string) []string {
+// Credentials, when the registry wants them, are passed as a plain username
+// and password: containerd does the same token dance a Docker client does,
+// so what it needs is the Basic credential to present at the realm. An
+// empty username leaves both files as they were, which is the open-registry
+// case every cloud ran as before registry authentication existed.
+type Credentials struct {
+	Username string
+	Password string
+}
+
+func (e *Engine) MirrorRegistry(ctx context.Context, cl *Cluster, host, container string, creds Credentials) []string {
 	var warnings []string
 
 	// The registry has to be ON the cluster's network before its name
@@ -56,6 +66,27 @@ func (e *Engine) MirrorRegistry(ctx context.Context, cl *Cluster, host, containe
 	hosts := fmt.Sprintf("server = %q\n\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n  skip_verify = true\n",
 		endpoint, endpoint)
 	yaml := fmt.Sprintf("mirrors:\n  %q:\n    endpoint:\n      - %q\n", host, endpoint)
+
+	// With authentication on, a mirror that carries no credentials turns a
+	// working pull into `401 Unauthorized` from inside the cluster, which
+	// says nothing about the registry being the emulator's.
+	//
+	// The two files spell it differently, and neither spelling is
+	// guessable from the other: certs.d takes a literal `authorization`
+	// HEADER, because containerd's host configuration has no notion of a
+	// username, while registries.yaml has a `configs` section keyed by the
+	// mirror's host with username and password as fields. The header's
+	// host key is the ENDPOINT, as the capabilities above are, while
+	// registries.yaml keys on the host an image reference names -- so the
+	// same credential is filed under two different keys in the two files.
+	if creds.Username != "" {
+		basic := base64.StdEncoding.EncodeToString(
+			[]byte(creds.Username + ":" + creds.Password))
+		hosts += fmt.Sprintf("\n[host.%q.header]\n  authorization = [\"Basic %s\"]\n",
+			endpoint, basic)
+		yaml += fmt.Sprintf("configs:\n  %q:\n    auth:\n      username: %q\n      password: %q\n",
+			host, creds.Username, creds.Password)
+	}
 
 	for _, node := range append([]string{cl.Container}, cl.Agents...) {
 		// certs.d is per registry host, and the directory name is the host

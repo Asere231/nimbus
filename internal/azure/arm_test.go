@@ -30,6 +30,26 @@ func newTestServer(t *testing.T) (*httptest.Server, *core.Store) {
 	return srv, store
 }
 
+// newTestServerWith is newTestServer with the configuration adjusted before
+// New reads it. It has to be a callback rather than a field set afterwards,
+// because New builds the registry's certificate and the k3s arguments from
+// the configuration it is handed -- the trap that once left a signing key
+// reaching no cluster at all.
+func newTestServerWith(t *testing.T, adjust func(*Config)) (*httptest.Server, *core.Store) {
+	t.Helper()
+	bus := core.NewBus(100)
+	store, _ := core.NewStore(bus, "")
+	var az *Server
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { az.ServeHTTP(w, r) }))
+	cfg := Config{PublicURL: srv.URL}
+	adjust(&cfg)
+	az = New(cfg, store, bus)
+	az.useDocker(docker.NewFake())
+	testServers[srv] = az
+	t.Cleanup(srv.Close)
+	return srv, store
+}
+
 func newTestServerWithBus(t *testing.T) (*httptest.Server, *core.Store, *core.Bus) {
 	t.Helper()
 	bus := core.NewBus(100)

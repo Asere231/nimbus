@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+**The container registry's credentials decide.** ACR ran `registry:2` open:
+`listCredentials` returned values nothing checked, so an imagePullSecret
+built from them worked because anything would have. The registry now runs
+with `REGISTRY_AUTH=token` against a realm Nimbus serves, verifying RS256
+JWTs signed with the process signing key and chained to a certificate it
+issues itself. An anonymous pull is refused, a wrong password is refused,
+and `docker login` with either of the account's two passwords succeeds.
+The `azure-app` example logs in before pushing, as `az acr login` does, and
+the AKS mirror carries the credential into containerd both ways k3s reads
+one. With no signing key the registry still runs open, so nothing that
+worked stops working.
+
+The realm is a second, plain-HTTP Azure listener on `--azure-http-port`
+(4705), mirroring the extra TLS listener AWS runs for its OIDC issuer.
+Three measurements force that: neither the Docker daemon nor k3s's
+containerd trusts the Nimbus CA, and the daemon's VM can reach a host
+process only at `host.docker.internal` — not at `localhost`, not at the
+bridge gateway.
+
 **A certificate's secret is a real PKCS#12.** `internal/pkcs12` is a PFX
 encoder written from the standard library's own primitives, and the secret
 under a Key Vault certificate now carries what `application/x-pkcs12` means:

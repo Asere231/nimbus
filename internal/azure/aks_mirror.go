@@ -31,7 +31,16 @@ func (s *Server) announceRegistryToClusters(ctx context.Context, reg *registry) 
 }
 
 func (s *Server) mirrorOne(ctx context.Context, cl *k3s.Cluster, reg *registry) {
-	for _, warning := range s.k3s.MirrorRegistry(ctx, cl, reg.LoginServer(), reg.Container) {
+	// The admin credentials, which are exactly what listCredentials
+	// reports -- so a cluster pulls with the same credential a person
+	// would, rather than with a second mechanism that could diverge from
+	// it. Empty when authentication is off, which leaves the mirror
+	// unchanged.
+	var creds k3s.Credentials
+	if s.RegistryAuthOn() {
+		creds = k3s.Credentials{Username: reg.Name, Password: registryPassword(reg.ResourceID, "1")}
+	}
+	for _, warning := range s.k3s.MirrorRegistry(ctx, cl, reg.LoginServer(), reg.Container, creds) {
 		s.bus.Publish(core.Event{
 			Kind: "resource", Action: "update", Cloud: "azure",
 			ResourceID: cl.ResourceID, ResourceType: typeManagedCluster, Name: cl.Name,

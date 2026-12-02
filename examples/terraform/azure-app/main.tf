@@ -96,6 +96,12 @@ resource "azurerm_container_registry" "app" {
 # Pushing happens during the apply so the example is one command. The login
 # server is localhost:<port>, which Docker treats as insecure by default, so
 # this needs no daemon configuration.
+#
+# A `docker login` FIRST, because the registry really checks credentials now
+# -- which is what `az acr login` does against real ACR, and why
+# admin_enabled is set above. Before Milestone 27 the registry ran open and
+# these credentials were decorative, so the push worked with no login at
+# all; that is the gap this closes, and the login is the visible cost of it.
 resource "terraform_data" "push" {
   triggers_replace = [azurerm_container_registry.app.login_server, var.source_image]
 
@@ -113,7 +119,11 @@ resource "terraform_data" "push" {
     #
     # `&&` is understood by both interpreters, so one line needs no
     # per-OS `interpreter` and behaves the same everywhere.
-    command = "docker tag ${var.source_image} ${azurerm_container_registry.app.login_server}/app:v1 && docker push ${azurerm_container_registry.app.login_server}/app:v1"
+    # --password-stdin rather than --password, so the password never
+    # reaches a process listing or a shell history. `echo | docker login`
+    # is one more link in the same `&&` chain, for the Windows reason
+    # above.
+    command = "echo ${azurerm_container_registry.app.admin_password} | docker login ${azurerm_container_registry.app.login_server} -u ${azurerm_container_registry.app.admin_username} --password-stdin && docker tag ${var.source_image} ${azurerm_container_registry.app.login_server}/app:v1 && docker push ${azurerm_container_registry.app.login_server}/app:v1"
   }
 }
 

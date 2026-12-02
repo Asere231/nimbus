@@ -40,6 +40,7 @@ Runs the emulator and the visualizer.
 | `--aws-port N` | `4702` | AWS (http) |
 | `--gcp-port N` | `4703` | Google Cloud (http) |
 | `--aws-tls-port N` | `4704` | AWS over https, for the EKS OIDC issuer |
+| `--azure-http-port N` | `4705` | Azure over http, for the container registry's token realm |
 | `--enforce-iam` | off | actually refuse requests the caller's policies do not allow |
 | `--principal ID` | — | act as this principal rather than the account root |
 
@@ -58,6 +59,15 @@ cannot live there: `data.tls_certificate`, which every IRSA module uses to
 read the issuer's thumbprint, refuses an `http://` url outright. So the
 discovery document and the JWKS are served on this second, TLS listener,
 and nothing else about AWS moves.
+
+**On `--azure-http-port`.** The mirror image of `--aws-tls-port`. Azure is
+served over https, and a container registry's token realm cannot live there:
+the realm is fetched by the Docker daemon and by containerd inside a k3s
+node, and neither trusts the Nimbus CA — their trust stores are inside
+Docker's own VM. So the realm is served on this second, plain-HTTP listener,
+and nothing else about Azure moves. The URL a registry advertises names
+`host.docker.internal` rather than `localhost`, because a host process is
+not reachable at `localhost` from inside that VM.
 
 **On `--enforce-iam`.** Off by default, and with it off nothing is ever
 refused. With it on, an unmapped caller is the account **root**, which in

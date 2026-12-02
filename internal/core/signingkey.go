@@ -6,12 +6,14 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // The service-account signing key: the one key in Nimbus whose signature
@@ -156,4 +158,72 @@ func (s *SigningKey) JWKS() map[string]any {
 		"n":   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
 		"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
 	}}}
+}
+
+// EnsureCertificate writes a self-signed certificate over this key's public
+// half and returns its path and its DER, creating it once if it is not
+// already there.
+//
+// The registry Nimbus runs for ACR verifies its bearer tokens against a
+// `rootcertbundle`: a PEM file it reads AT STARTUP, against which it builds
+// a chain from the `x5c` a token carries. So a token's signature alone is
+// not enough -- the signer has to be presentable as a certificate, which is
+// the one thing a bare JWKS key cannot do.
+//
+// It must be STABLE across restarts, for a reason that only bites with
+// --persist: there the registry container outlives the process and goes on
+// holding the bundle it was started with. A certificate regenerated per run
+// carries the same KEY and is still a different certificate, so the chain
+// no longer verifies against the old pool and every pull fails with an
+// authentication error naming nothing. The same rule the signing key itself
+// follows, one level up.
+// It takes no directory on purpose: it goes BESIDE the private key, whose
+// location this type already knows. An explicit directory invites the
+// caller to pass the data directory, which is EMPTY without --persist --
+// the trap that once made a function app's build context relative and
+// committed 157 vendored files into git.
+func (s *SigningKey) EnsureCertificate() (path string, der []byte, err error) {
+	path = filepath.Join(filepath.Dir(s.Private), "acr-token.crt")
+	if body, err := os.ReadFile(path); err == nil {
+		if block, _ := pem.Decode(body); block != nil {
+			// Only if it really is this key's certificate. A bundle left
+			// behind by a different key would be trusted by the registry
+			// and verify nothing Nimbus signs.
+			if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
+				if pub, ok := cert.PublicKey.(*rsa.PublicKey); ok && pub.Equal(&s.key.PublicKey) {
+					return path, block.Bytes, nil
+				}
+			}
+		}
+	}
+
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return "", nil, err
+	}
+	notBefore := time.Now().UTC().Add(-time.Hour)
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "Nimbus Registry Token Signer"},
+		NotBefore:    notBefore,
+		// A plain duration in UTC, not AddDate: AddDate works in the local
+		// zone, so crossing a daylight-saving boundary shifts the span by
+		// an hour. The same care the server certificates needed, and the
+		// same 397 days, well under Apple's documented 398 -- this one is
+		// read by a Linux registry rather than by macOS, but there is no
+		// reason for two numbers.
+		NotAfter:              notBefore.Add(397 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, &s.key.PublicKey, s.key)
+	if err != nil {
+		return "", nil, fmt.Errorf("issuing the registry token certificate: %w", err)
+	}
+	if err := os.WriteFile(path, pem.EncodeToMemory(
+		&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		return "", nil, err
+	}
+	return path, der, nil
 }

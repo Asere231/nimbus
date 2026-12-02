@@ -158,6 +158,8 @@ func start(args []string) {
 	awsTLSPort := fs.Int("aws-tls-port", 4704,
 		"AWS port (https), which serves the EKS OIDC issuer")
 	gcpPort := fs.Int("gcp-port", 4703, "Google Cloud port (http)")
+	azHTTPPort := fs.Int("azure-http-port", 4705,
+		"Azure port (http), which serves the container registry's token realm")
 	clouds := fs.String("clouds", "azure", "which clouds to run, comma separated: "+strings.Join(knownClouds, ", "))
 	persist := fs.Bool("persist", false, "save state to disk so it survives restarts")
 	host := fs.String("host", "localhost", "hostname clients use to reach Nimbus")
@@ -230,8 +232,28 @@ func start(args []string) {
 
 	if running["azure"] {
 		azURL := fmt.Sprintf("https://%s:%d", *host, *azPort)
+		// A second listener for the SAME handler over plain HTTP, whose
+		// only reason to exist is the container registry's token realm --
+		// the mirror image of the extra TLS listener AWS gets for its
+		// OIDC issuer, and for the mirror-image reason. The realm is
+		// fetched by the Docker daemon and by containerd, neither of
+		// which trusts the Nimbus CA: their trust stores are inside
+		// Docker's own VM, out of reach.
+		//
+		// The HOST in it is host.docker.internal, not *host: measured on
+		// Docker Desktop 29.9.2, a realm on localhost times out from the
+		// daemon's VM while this name reaches the host process. See
+		// internal/azure/acr_token.go.
+		azTokenURL := fmt.Sprintf("http://host.docker.internal:%d", *azHTTPPort)
 		azCfg := azure.Config{PublicURL: azURL, KeepClusters: *persist,
-			EnforceIAM: *enforceIAM, Principal: *principal}
+			EnforceIAM: *enforceIAM, Principal: *principal,
+			// Signs the registry's bearer tokens. With no key the
+			// registry runs open, as it did before Milestone 27, rather
+			// than verifying tokens nobody can issue.
+			SigningKey: signingKey, RegistryTokenURL: azTokenURL}
+		if signingKey == nil {
+			azCfg.RegistryTokenURL = ""
+		}
 		if dataDir != "" {
 			azCfg.DataDir = dataDir
 		}
@@ -252,6 +274,18 @@ func start(args []string) {
 			back:   az.Start(),
 			stop:   az.Shutdown,
 		})
+		// Only when there is something for it to serve. A listener
+		// advertising a realm that cannot sign is worse than no listener,
+		// which is the same argument the AWS TLS one makes.
+		if az.RegistryAuthOn() {
+			servers = append(servers, &cloudServer{
+				name:  "azure-http",
+				label: fmt.Sprintf(`Azure (HTTP) http://%s:%d     ACR token realm`, *host, *azHTTPPort),
+				url:   fmt.Sprintf("http://%s:%d", *host, *azHTTPPort),
+				srv: &http.Server{Addr: fmt.Sprintf(":%d", *azHTTPPort), Handler: az,
+					ReadHeaderTimeout: 10 * time.Second},
+			})
+		}
 	}
 
 	if running["aws"] {

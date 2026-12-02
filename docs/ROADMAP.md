@@ -1209,23 +1209,30 @@ deleted, because the decisions themselves are worth knowing:
   remaining gap is PKCS#12 IMPORT (see above): reading an arbitrary file
   from real tooling needs RC2-40 and the legacy KDF, which writing one does
   not.
-- **The registry has no authentication, and the easy route is closed.**
-  `registry:2` runs open, `listCredentials` returns decorative values, and an
-  imagePullSecret built from them works because nothing checks it. The
-  obvious fix — `REGISTRY_AUTH=htpasswd` — cannot be built here: measured on
-  registry 2.8.3, htpasswd auth accepts **bcrypt only** (MD5-crypt and SHA-1
-  lines both answer 401 "authentication failure", naming no format), and Go's
-  standard library has no bcrypt. The viable route is `REGISTRY_AUTH=token`,
-  where the registry is given a `rootcertbundle` and verifies RS256 JWTs
-  Nimbus signs — all stdlib — but that is a token server rather than a flag,
-  and it needs a decision about `admin_enabled = false` (azurerm's default),
-  where real ACR has no admin credentials and only an AAD token gets in.
-  **That decision is taken** (owner, Nov 2026): such a registry issues a
-  token to any caller rather than refusing, so `docker login` with anything
-  works and the default configuration stays usable — the same rule as
-  "an unmapped caller is unrestricted" under `--enforce-iam`. Refusing
-  would be more faithful and would make most real configurations unable to
-  push.
+- **The registry's credentials DECIDE now** (Nov 2026), through
+  `REGISTRY_AUTH=token`: `registry:2` is given a `rootcertbundle` holding a
+  certificate Nimbus issues from its own signing key, and it verifies RS256
+  JWTs Nimbus signs at a token realm of its own. `listCredentials` stopped
+  being decorative -- an anonymous pull is refused, a wrong password is
+  refused, and `docker login` with either of the account's two passwords
+  succeeds. The easy route stays closed and the note is kept because the
+  reason is a project rule rather than effort: htpasswd auth on registry
+  2.8.3 accepts **bcrypt only** (MD5-crypt and SHA-1 lines both answer 401
+  "authentication failure", naming no format), and Go's standard library has
+  no bcrypt.
+  - **The token realm must be plain HTTP on `host.docker.internal`.** Neither
+    the Docker daemon nor k3s's containerd trusts the Nimbus CA, and the
+    daemon's VM cannot reach a host process at `localhost` or at the bridge
+    gateway -- only at that name. So Azure gets a second, plain-HTTP listener
+    (`--azure-http-port`, 4705), which mirrors the extra TLS listener AWS
+    already runs for its OIDC issuer.
+  - `admin_enabled = false` is **not** refused: such a registry issues a token
+    to any caller, so the default configuration stays usable -- the same rule
+    as "an unmapped caller is unrestricted" under `--enforce-iam`. Refusing
+    would be more faithful and would make most real configurations unable to
+    push.
+  - With no signing key the registry runs **open**, exactly as before, so
+    nothing that worked stops working.
 - **Azure role assignments ARE enforced** since Milestone 14, behind
   `--enforce-iam`, including scope inheritance from a subscription or
   resource group — and since Milestone 17 that includes `dataActions` on

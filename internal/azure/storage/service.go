@@ -94,6 +94,15 @@ func (h *Handler) Store() *Store { return h.store }
 // activity feed, so unimplemented operations are visible in the visualizer
 // while the service is being built out.
 func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string {
+	// A HEAD cannot carry a body, so it must not claim one. See
+	// headlessWriter: this wrapper is here rather than in each of the
+	// seventy-odd WriteError callers because this is the one place every
+	// service passes through -- the same argument that put the credential
+	// check here.
+	if r.Method == http.MethodHead {
+		w = &headlessWriter{ResponseWriter: w}
+	}
+
 	a := h.store.Account(t.Account)
 	if a == nil {
 		// What Azure returns for a host whose account does not exist.
@@ -189,6 +198,73 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(storageError{Code: code, Message: message})
+}
+
+// headlessWriter stops a HEAD response advertising a body length it cannot
+// send.
+//
+// net/http suppresses the body of a HEAD response, correctly, and still
+// computes the Content-Length the handler's write WOULD have produced. RFC
+// 9110 even says a HEAD response SHOULD carry the length a GET would, so
+// Nimbus was arguably the more correct of the two -- and this project's rule
+// is that real clients are the spec.
+//
+// The client that found it is the Azure Functions host. Its timer-trigger
+// listener HEADs a status blob that does not exist yet; the .NET storage SDK
+// reads the error DETAILS out of the body, found 142 bytes promised and none
+// delivered, and threw:
+//
+//	The listener for function 'Functions.ticker' was unable to start.
+//	 ---> System.Xml.XmlException: Root element is missing.
+//	     at Azure.Core.Pipeline.StorageRequestFailedDetailsParser.TryParse
+//
+// which names neither HEAD, nor storage, nor the blob -- so a timer trigger
+// simply never started, and the reason pointed at XML.
+//
+// Setting Content-Length to "0" explicitly is what stops net/http computing
+// one, and the WRITES are swallowed so the encoder's output cannot change
+// that back. The error code stays in `x-ms-error-code`, which is why a
+// client can still tell what happened: with no body, the header is the only
+// place the reason can be.
+//
+// # Only a length the handler did NOT set
+//
+// The zero is written only when the handler set no Content-Length of its
+// own, and that condition is load-bearing rather than defensive. A
+// SUCCESSFUL blob HEAD is Get Blob Properties, which goes through the same
+// getBlob as a GET and sets Content-Length to the BLOB's size -- that is
+// where the SDK reads the size from, so zeroing it would report every blob
+// as empty. RFC 9110's "the length a GET would carry" is exactly right for
+// that case; what it is wrong about is a length net/http inferred from an
+// error body nobody will receive. So the rule is not "a HEAD has no length"
+// but "a HEAD must not advertise a length that came from a discarded body".
+type headlessWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (h *headlessWriter) WriteHeader(status int) {
+	if !h.wroteHeader {
+		h.wroteHeader = true
+		// A handler that set its own length is describing the RESOURCE, as
+		// Get Blob Properties does; only an unset one would be computed
+		// from the body that is about to be thrown away.
+		if h.Header().Get("Content-Length") == "" {
+			h.Header().Set("Content-Length", "0")
+		}
+	}
+	h.ResponseWriter.WriteHeader(status)
+}
+
+// Write reports the length it was given rather than zero, because a handler
+// that checks the count would otherwise see a short write and could retry or
+// error. Nothing is sent: net/http would drop it anyway, and swallowing it
+// here keeps the promised Content-Length of 0 honest.
+func (h *headlessWriter) Write(p []byte) (int, error) {
+	if !h.wroteHeader {
+		h.WriteHeader(http.StatusOK)
+	}
+	return len(p), nil
 }
 
 // APIVersion is the x-ms-version Nimbus reports. Clients send their own and

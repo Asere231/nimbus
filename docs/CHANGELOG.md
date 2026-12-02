@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**A startup could delete the write it was racing.** `load` removes stale
+`.tmp` files -- the right cleanup for a temporary left by a killed process
+-- and `reattach` runs it in a goroutine, so on a loaded machine it lands
+between a flush's write and its rename and deletes the file being written.
+The rename then fails naming a path that no longer exists, and the records
+are lost. Both AWS stores that persist beside a resource had it, stream
+records and log events; GCP's and Azure's equivalents do not, because they
+load from `New` before any flusher exists. The window is there because the
+write is deliberately outside the data lock, so closing it takes a second
+mutex held across the whole of both operations. Found on the macOS CI leg
+and reproduced with concurrent copies, six of eight failing, where 200
+sequential runs all passed.
+
 **A subnet the network view cannot place is now drawn, on the orphan
 strip.** It used to be drawn nowhere at all -- not inside a network, not on
 the strip, because subnets and networks were excluded from it outright --

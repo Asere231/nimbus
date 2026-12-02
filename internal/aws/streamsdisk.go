@@ -80,6 +80,12 @@ type storedStreamRecord struct {
 
 // flush writes every table whose records have changed.
 func (s *streamStore) flush() {
+	// One flush at a time, start to finish -- see streamStore.writeMu. A
+	// Shutdown that arrives while a tick is writing waits here, so by the
+	// time it looks at the dirty set the tick's rename has happened.
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	s.mu.Lock()
 	dir := s.dir
 	if dir == "" || len(s.dirty) == 0 {
@@ -133,7 +139,20 @@ func writeStreamRecords(dir, table string, stored storedStream) {
 
 // load reads records back for the tables that EXIST, and seeds the
 // sequence counter from the highest number it finds.
+//
+// It takes writeMu for its whole run, because load and flush CANNOT
+// overlap: load removes stale `.tmp` files -- the right cleanup for a
+// temporary left by a killed process -- and a flush in progress has one
+// of those on disk between its WriteFile and its Rename. Server.Start
+// calls reattach, and so load, in a GOROUTINE, so on a loaded machine it
+// really does land in that window: the rename then fails with ENOENT on a
+// file load had just deleted, and the records are lost with nothing but a
+// log line about a name that no longer exists. Measured with eight
+// concurrent copies of the package's own shutdown test, where six failed.
 func (s *streamStore) load(store *core.Store) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	s.mu.Lock()
 	dir := s.dir
 	s.mu.Unlock()

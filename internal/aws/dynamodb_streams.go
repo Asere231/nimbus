@@ -78,6 +78,19 @@ type streamRecord struct {
 // sequence counter is seeded from what is on disk rather than from zero.
 type streamStore struct {
 	mu sync.Mutex
+	// writeMu serialises a flush AS A WHOLE, which mu cannot: flush takes
+	// the dirty set under mu and clears it, then writes OUTSIDE the lock
+	// so a slow disk cannot stall a PutItem. That left a window where the
+	// records were in neither place -- no longer dirty, not yet on disk --
+	// so Shutdown's own flush found nothing to do and returned while a
+	// tick was still mid-write, and the process could exit before the
+	// rename. CLAUDE.md records the ctx.Done half of this; an ORDINARY
+	// tick overlapping Shutdown is the half that was left.
+	//
+	// Held across the copy as well as the write. That costs nothing: a
+	// PutItem only ever needs mu, so nothing that serves a request waits
+	// on this.
+	writeMu sync.Mutex
 	// table -> records, oldest first
 	records map[string][]streamRecord
 	// seq is the sequence number last issued, across every table: real

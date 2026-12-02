@@ -39,6 +39,14 @@ const (
 // exactly that reason.
 type logStore struct {
 	mu sync.RWMutex
+	// writeMu serialises a flush AS A WHOLE, and load against it. mu
+	// cannot: both take the snapshot under mu and then write OUTSIDE it,
+	// so a slow disk does not stall a PutLogEvents -- which leaves an
+	// in-flight `.tmp` on disk that load's stale-temporary cleanup will
+	// delete. reattach runs load in a GOROUTINE, so the two really do
+	// overlap. Identical to streamStore.writeMu; see the note there for
+	// the measurement.
+	writeMu sync.Mutex
 	// group -> stream -> events, in arrival order
 	streams map[string]map[string][]logEvent
 

@@ -75,6 +75,11 @@ func logFileName(group string) (string, bool) {
 // the cost grow with how much history there is rather than with how much
 // changed.
 func (l *logStore) flush() {
+	// One flush at a time, and never beside a load -- see
+	// logStore.writeMu.
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+
 	l.mu.Lock()
 	dir := l.dir
 	if dir == "" || len(l.dirty) == 0 {
@@ -159,6 +164,11 @@ func (l *logStore) removeLogGroupFile(group string) {
 // rather than ignored in silence, which is the rule every other store's
 // data directory follows.
 func (l *logStore) load() {
+	// Against flush, because load deletes the stale `.tmp` files a flush
+	// in progress legitimately has on disk -- see logStore.writeMu.
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+
 	l.mu.Lock()
 	dir := l.dir
 	known := make(map[string]string, len(l.streams))

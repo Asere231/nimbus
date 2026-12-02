@@ -1083,14 +1083,6 @@ deleted, because the decisions themselves are worth knowing:
   nest one. Waiting for everything would be closer to ARM and is a bigger
   change: a template with a VM would then take as long as the VM, which is
   correct and worth measuring before it is assumed.
-- **The network view DROPS a subnet it cannot place, where the topology view
-  shows it.** Subnets and networks are deliberately excluded from the orphan
-  list, so a subnet whose network is missing — pending or live — is simply not
-  drawn, while the topology view's rule is the opposite ("a create we cannot
-  place still shows, labelled with its Terraform address"). The two
-  disagreeing is a real inconsistency. Making subnets orphanable would change
-  what the view does with LIVE resources too, so it is recorded rather than
-  changed in passing.
 - **The Kubernetes view has been checked against the fixture and a real
   cluster on each of the three clouds**, including a workload in a namespace
   of its own. What it has not been checked against is a big cluster: the

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**A subnet the network view cannot place is now drawn, on the orphan
+strip.** It used to be drawn nowhere at all -- not inside a network, not on
+the strip, because subnets and networks were excluded from it outright --
+while the topology view's rule is the opposite. "Do not guess which network
+was meant" and "do not show it" had been treated as one claim and are two:
+an orphan card invents no container, so it honours the first while still
+saying the subnet exists. The exclusion now applies only to a subnet some
+network really claimed, which is why this changes live behaviour and not
+just the plan overlay, and is why it had been recorded in the roadmap
+rather than fixed in passing. The card's tooltip says which kind of orphan
+it is, since "not attached to any subnet" is false of a subnet.
+
 **The registry token realm is probed, not assumed.** The realm is fetched
 by the Docker daemon, which sits in a VM on Docker Desktop and on this
 machine on Docker Engine -- so `host.docker.internal`, measured as the only

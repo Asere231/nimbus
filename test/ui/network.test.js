@@ -397,14 +397,23 @@ test("a GCE instance is drawn in the subnetwork its interface names", () => {
 });
 
 // The shared rule, stated once per cloud: a subnet whose network is not
-// here is simply not drawn, rather than inventing a box to put it in.
-test("a subnet whose network is missing is not drawn anywhere", () => {
+// here gets no box invented for it -- and it is not dropped either.
+//
+// This test used to assert that it was drawn NOWHERE, which is what the
+// view really did for twelve milestones. That was never the same claim as
+// "do not guess": an orphan card invents no container, so it honours the
+// rule the comment was protecting while still saying the subnet exists.
+// Changed deliberately rather than deleted, because a test asserting that
+// a working behaviour is absent is the kind this repo keeps finding.
+test("a subnet whose network is missing is drawn as an orphan", () => {
   const orphanSubnet = awsRes("subnet-999", "AWS::EC2::Subnet", "stray", {
     subnetId: "subnet-999", vpcId: "vpc-gone", cidrBlock: "10.9.0.0/24",
   });
   const m = networkModel(map(orphanSubnet), "aws");
-  assert.equal(m.vnets.length, 0);
-  assert.equal(m.orphans.length, 0, "a subnet is not an unattached network resource either");
+  assert.equal(m.vnets.length, 0, "no box is invented for the missing VPC");
+  assert.deepEqual(m.orphans.map((o) => o.name), ["stray"]);
+  assert.equal(m.orphans[0].note, "its network is not here",
+    "and it says WHY it is on the strip, not 'not attached to any subnet'");
 });
 
 // The fixture is what the view is eyeballed against, so every cloud's
@@ -511,17 +520,18 @@ test("a pending subnet is drawn inside its pending network", () => {
   assert.equal(model.orphans.length, 0, "nothing should be left over");
 });
 
-// Without the reference there is nothing to go on, and NOT drawing it is
-// better than guessing which network was meant.
+// Without the reference there is nothing to go on, so it is not PLACED --
+// and it is still shown, on the orphan strip.
 //
-// Note what that means: this view drops an unplaceable subnet entirely,
-// because subnets and networks are deliberately excluded from the orphan
-// list -- the same thing it already did to a real subnet whose network is
-// missing. The topology view's rule is the opposite ("a create we cannot
-// place still shows"), and the two disagreeing is a real inconsistency,
-// recorded in docs/ROADMAP.md rather than changed here: making subnets
-// orphanable would change what the view does with LIVE resources too.
-test("a pending subnet with no reference is not placed, and not guessed at", () => {
+// That second half is new. This view used to drop an unplaceable subnet
+// entirely, pending or live, while the topology view's rule is the
+// opposite ("a create we cannot place still shows, labelled with its
+// Terraform address"). The two disagreeing was recorded in
+// docs/ROADMAP.md rather than resolved, because the fix changes what the
+// view does with LIVE resources too. It is resolved now, and the
+// not-guessing property is unchanged: nothing puts this subnet inside a
+// network it never named.
+test("a pending subnet with no reference is shown but not placed", () => {
   const live = new Map();
   const overlay = {
     changes: [
@@ -534,8 +544,8 @@ test("a pending subnet with no reference is not placed, and not guessed at", () 
   const model = networkModel(withGhosts(overlay, live, "gcp"), "gcp");
   assert.equal(model.vnets[0].subnets.length, 0,
     "no reference means no placement");
-  assert.equal(model.orphans.length, 0,
-    "and this view does not orphan subnets, as it does not for live ones");
+  assert.deepEqual(model.orphans.map((o) => o.name), ["nimbus-private"],
+    "but it is visible rather than silently dropped");
 });
 
 // A reference to something that is NOT the network type must not be taken

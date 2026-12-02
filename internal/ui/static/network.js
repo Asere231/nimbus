@@ -103,8 +103,11 @@ export function networkModel(resources, cloud) {
     list.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // Subnets, grouped by the network each one names.
+  // Subnets, grouped by the network each one names. placements keeps the
+  // subnet beside the key it asked for, so a subnet nothing claims can be
+  // told apart afterwards from one that simply sorted elsewhere.
   const subnetsByNetwork = new Map();
+  const placements = [];
   for (const r of all) {
     if (!isType(r, shape.subnetType)) continue;
     const netKey = networkKeyOf(r, resources, shape);
@@ -125,6 +128,7 @@ export function networkModel(resources, cloud) {
       };
     });
     if (!subnetsByNetwork.has(netKey)) subnetsByNetwork.set(netKey, []);
+    placements.push({ r, netKey });
     subnetsByNetwork.get(netKey).push({
       id: r.id,
       key: lower(r.id),
@@ -174,12 +178,34 @@ export function networkModel(resources, cloud) {
   // Networking resources that belong to nobody: a security group or route
   // table nothing references, a public IP, a gateway. Worth showing -- an
   // unattached rule is usually a mistake, and it is invisible in the tree.
+  //
+  // A SUBNET whose network is not here belongs on this strip too, and for
+  // twelve milestones it did not: subnets were excluded outright, so an
+  // unplaceable one was drawn NOWHERE -- not in a network, not here --
+  // while the topology view's rule is the opposite ("a create we cannot
+  // place still shows"). The two disagreeing was recorded in
+  // docs/ROADMAP.md rather than resolved, because the exclusion is RIGHT
+  // for a placed subnet and the fix changes what the view does with live
+  // resources. It is resolved here: the exclusion now applies only to a
+  // subnet some network really claimed. Not drawing it was never the same
+  // as not guessing -- an orphan card invents no container, which is what
+  // that rule was protecting against.
+  const claimed = new Set();
+  for (const r of all) {
+    if (isType(r, shape.networkType)) claimed.add(lower(r.id));
+  }
+  const stranded = placements
+    .filter((pl) => !claimed.has(pl.netKey))
+    .map((pl) => ({ ...pl.r, note: "its network is not here" }));
+
   const orphans = all
     .filter((r) => {
       if (!shape.isNetworkResource || !shape.isNetworkResource(r.type)) return false;
       if (isType(r, shape.subnetType) || isType(r, shape.networkType)) return false;
       return !attached.has(lower(r.id));
     })
+    .map((r) => ({ ...r, note: "not attached to any subnet" }))
+    .concat(stranded)
     .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
 
   return { vnets, peerings, orphans };
@@ -353,7 +379,7 @@ export function draw(svg, model, { selected, filter, onSelect }) {
     const ty = el("text", { class: "ty", x: 54, y: 36 }, g);
     ty.textContent = fit(human, 22);
     const tip = el("title", {}, g);
-    tip.textContent = `${o.name}\n${o.type}\nnot attached to any subnet`;
+    tip.textContent = `${o.name}\n${o.type}\n${o.note || "not attached to any subnet"}`;
     g.addEventListener("click", () => onSelect(lower(o.id)));
     g.addEventListener("keydown", (ev) => { if (ev.key === "Enter") onSelect(lower(o.id)); });
   }

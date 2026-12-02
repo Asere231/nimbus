@@ -1,5 +1,31 @@
 # Roadmap
 
+**Milestone 28 is in progress: the enterprise offline contract.** Three
+gaps where Nimbus accepted something and then quietly did nothing with
+it. A persisted store written before Milestone 18 could let a LEGACY
+filename outvote the encoded file that replaced it, because both decode
+to the same key and the winner was whichever the directory walk reached
+last -- measured as a write that was silently served back as its
+predecessor. A Log Analytics workspace had exactly ONE way in, so the
+documented Data Collector API, a diagnostic setting and the AKS
+monitoring add-on all recorded nothing and a query came back empty, which
+is indistinguishable from "nothing has been logged yet". And Azure
+Functions could not run a TIMER or QUEUE trigger: both are built on
+storage, and the listener takes a blob LEASE for its singleton lock,
+which Nimbus had no implementation of at all. All three fixed and
+measured against real clients; the timer fires in CI.
+
+**0.28.0 is Milestone 27: registry credentials decide.** `docker login`
+succeeds with the right password and an anonymous pull is refused, with
+the EKS Pod Identity Webhook and a real PKCS#12 certificate secret
+alongside. The release shipped without a number, which is what let this
+file and `docs/CHANGELOG.md` disagree about whether M27 existed -- the
+roadmap had no "Milestone 27" string in it anywhere. Named in Milestone
+28, along with the rule that follows: NAME the milestone in the
+changelog's prose, because the minor version stopped tracking the
+milestone number at 0.25.0 and cannot be relied on to say which one it
+was.
+
 **0.27.0 is Milestone 26: GCP speaks OAuth, and the signature decides.** A
 service-account key Nimbus issued signs a JWT assertion; Nimbus verifies it
 against the public half it kept and mints an opaque `ya29.` access token;
@@ -26,6 +52,15 @@ exercised in CI on Linux every push: the pod reports its role, reads the bucket 
 is refused the one it does not, with `--enforce-iam` on.
 
 **Milestone 26 is done.** Prompt in `docs/prompts/m26-gcp-oauth.md`.
+
+**Milestone 27 has no prompt file**, and one is deliberately not written
+after the fact. M25 and M26 each have the prompt that drove them; M27's
+work was done and released without a number, so no prompt was ever filed,
+and composing one now would be inventing a document that did not exist.
+What M27 did is in `docs/CHANGELOG.md` under 0.28.0, which is the record
+that is real. Milestone 28's prompts are
+`docs/prompts/m28-enterprise-offline-contract.md` and the per-entry
+triage beside it.
 
 What is NOT in it, and why. **`gcloud auth login` is out of reach and
 always will be**: it needs a browser and a round trip to real Google.

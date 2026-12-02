@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
@@ -20,11 +18,11 @@ import (
 // the visualizer needs no Kubernetes knowledge at all -- it draws resources,
 // and these are just more resources.
 //
-// Polling rather than watching: the Kubernetes watch API is a long-lived
-// chunked stream with resourceVersion bookkeeping and re-sync semantics, and
-// a poll every couple of seconds is plenty for something a person is looking
-// at. The cost is one request per collection per interval against a local
-// container.
+// WATCHING rather than polling, since the measurement in watchstream.go:
+// a three-second poll observed two states of a pod's life where the watch
+// API reported four events, so the scheduling sequence never reached the
+// store at all. That file holds the protocol, the list-then-watch
+// ordering and the re-sync.
 
 // Types used for the mirrored objects. No cloud calls a pod one of its own
 // resources, so these sit under a Nimbus namespace to make that obvious in
@@ -37,25 +35,6 @@ const (
 	typeK8sPod        = "Nimbus.Kubernetes/pods"
 	typeK8sService    = "Nimbus.Kubernetes/services"
 )
-
-// watchInterval is how often each running cluster is polled.
-const watchInterval = 3 * time.Second
-
-// startClusterWatcher polls every running cluster until ctx is cancelled.
-func (e *Engine) Watch(ctx context.Context) {
-	ticker := time.NewTicker(watchInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			for _, cl := range e.clusters.all() {
-				e.sync(ctx, cl)
-			}
-		}
-	}
-}
 
 // k8sObject is the slice of a Kubernetes object the visualizer needs.
 type k8sObject struct {
@@ -182,70 +161,6 @@ func k8sBody(typ, id, name string, item k8sObject) map[string]any {
 // k8sList is the shape of a Kubernetes collection response.
 type k8sList struct {
 	Items []k8sObject `json:"items"`
-}
-
-// sync mirrors one cluster's contents into the resource store.
-func (e *Engine) sync(ctx context.Context, cl *Cluster) {
-	client := e.APIClient(cl)
-	if client == nil {
-		return
-	}
-
-	type collection struct {
-		path string
-		typ  string
-	}
-	// Only the kinds worth drawing. Everything k3s runs in kube-system is
-	// filtered below, or the graph would be mostly infrastructure.
-	wanted := []collection{
-		{"/api/v1/nodes", typeK8sNode},
-		{"/apis/apps/v1/deployments", typeK8sDeployment},
-		{"/apis/apps/v1/replicasets", typeK8sReplicaSet},
-		{"/api/v1/pods", typeK8sPod},
-		{"/api/v1/services", typeK8sService},
-	}
-
-	seen := map[string]bool{}
-	for _, c := range wanted {
-		list, err := fetchList(ctx, client, cl.Port, c.path)
-		if err != nil {
-			// A cluster that has gone away stops being polled; its resources
-			// are cleaned up when the ARM resource is deleted.
-			return
-		}
-		for _, item := range list.Items {
-			ns := item.Metadata.Namespace
-			if isSystemNamespace(ns) {
-				continue
-			}
-			name := item.Metadata.Name
-			id := fmt.Sprintf("%s/kubernetes/%s/%s", cl.ResourceID, strings.TrimPrefix(c.typ, "Nimbus.Kubernetes/"), name)
-			if ns != "" {
-				id = fmt.Sprintf("%s/kubernetes/%s/%s/%s", cl.ResourceID,
-					strings.TrimPrefix(c.typ, "Nimbus.Kubernetes/"), ns, name)
-			}
-			seen[strings.ToLower(id)] = true
-
-			body, _ := json.Marshal(k8sBody(c.typ, id, name, item))
-			// Put is idempotent and only publishes an event when something
-			// changed, so re-storing an unchanged pod every few seconds does
-			// not spam the activity feed.
-			e.putIfChanged(&core.Resource{
-				Cloud: e.cloud, ID: id, Type: c.typ, Name: name,
-				ParentID: cl.ResourceID, Backing: "real", Body: body,
-			})
-		}
-	}
-
-	// Anything previously mirrored for this cluster that is gone now.
-	prefix := strings.ToLower(cl.ResourceID + "/kubernetes/")
-	for _, res := range e.store.List(func(r *core.Resource) bool {
-		return strings.HasPrefix(strings.ToLower(r.ID), prefix)
-	}) {
-		if !seen[strings.ToLower(res.ID)] {
-			_, _ = e.store.Delete(res.ID)
-		}
-	}
 }
 
 // putIfChanged avoids republishing identical objects, which would otherwise

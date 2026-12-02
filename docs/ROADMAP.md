@@ -1201,9 +1201,24 @@ deleted, because the decisions themselves are worth knowing:
   Nimbus returns can change that — the request never arrives. Surviving it
   would mean holding the listener open across a restart, which is a much
   bigger change than it is worth today.
-- **Cluster watching polls every 3s per cluster.** Fine for a few clusters
-  someone is looking at; the Kubernetes watch API would scale better but needs
-  resourceVersion bookkeeping and re-sync handling.
+- **Cluster contents come from the Kubernetes WATCH API**, not from
+  polling, and the reason was measured rather than reasoned. Against k3s
+  v1.34.12, creating one deployment: the watch reported four events
+  (`ADDED Pending`, `MODIFIED PodScheduled`, `MODIFIED Initialized`,
+  `MODIFIED Running`) where a three-second poll observed **two** states.
+  The scheduling sequence never reached the store at all, so the feed
+  said "a pod appeared, then it was running" -- the interesting part
+  dropped, in a project whose purpose is showing what a cloud does. A pod
+  living less than one interval was never seen. Measured through Nimbus
+  itself afterwards: three published events for one pod, a delete
+  reflected in under two seconds, and a pod that lived about two seconds
+  captured. The sequence is LIST then WATCH from the list's
+  `resourceVersion` (a watch with no version starts from *now*, so
+  anything already there would never be reported); a 410 Gone, a dropped
+  connection or an unreadable line all re-LIST, which is also the only
+  thing that can notice a deletion missed while nothing was listening.
+  Only the SET of clusters is still scanned on a timer, never their
+  contents.
 - **The SYSTEM namespaces are hidden** from the graph — `kube-system`,
   `kube-public` and `kube-node-lease` — and every other namespace is
   mirrored. That is deliberate: k3s runs about ten pods of its own, and

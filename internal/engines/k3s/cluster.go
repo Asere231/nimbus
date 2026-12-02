@@ -344,6 +344,32 @@ func apiClient(caPEM, certPEM, keyPEM []byte) (*http.Client, error) {
 	}, nil
 }
 
+// watchAPIClient is the same client with NO overall timeout.
+//
+// `http.Client.Timeout` covers reading the BODY, and a watch's body is
+// never finished -- it is a stream held open for minutes. So the
+// ordinary client would kill every watch after ten seconds and send it
+// back to re-list, which is strictly worse than the polling this
+// replaced: the same request rate, plus a reconnect each time.
+//
+// A dead server is still detected, by `ResponseHeaderTimeout`: the
+// headers arrive promptly or not at all, and only the body is allowed to
+// take as long as it likes. That is the one timeout a streaming client
+// can safely keep.
+func watchAPIClient(caPEM, certPEM, keyPEM []byte) (*http.Client, error) {
+	client, err := apiClient(caPEM, certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("the API client's transport is not an *http.Transport")
+	}
+	tr.ResponseHeaderTimeout = 10 * time.Second
+	client.Timeout = 0
+	return client, nil
+}
+
 // renderKubeconfig writes a kubeconfig for the cluster.
 //
 // Generated with a fixed template rather than a YAML library: emitting YAML is

@@ -240,11 +240,15 @@ func start(args []string) {
 		// which trusts the Nimbus CA: their trust stores are inside
 		// Docker's own VM, out of reach.
 		//
-		// The HOST in it is host.docker.internal, not *host: measured on
-		// Docker Desktop 29.9.2, a realm on localhost times out from the
-		// daemon's VM while this name reaches the host process. See
-		// internal/azure/acr_token.go.
-		azTokenURL := fmt.Sprintf("http://host.docker.internal:%d", *azHTTPPort)
+		// The HOST in it is not *host, and it is not a constant either:
+		// the realm is fetched by the DAEMON, which sits in a VM on
+		// Docker Desktop and on this machine on Docker Engine, so the
+		// address that reaches Nimbus differs. Probed rather than
+		// assumed -- see docker.DaemonHostAddress, which records what
+		// was measured on each. Anything unexpected falls back to
+		// host.docker.internal, which is what shipped before the probe.
+		azRealmHost := docker.DaemonHostAddress(context.Background())
+		azTokenURL := fmt.Sprintf("http://%s:%d", azRealmHost, *azHTTPPort)
 		azCfg := azure.Config{PublicURL: azURL, KeepClusters: *persist,
 			EnforceIAM: *enforceIAM, Principal: *principal,
 			// Signs the registry's bearer tokens. With no key the

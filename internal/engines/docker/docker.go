@@ -362,7 +362,7 @@ func runArgs(opts RunOptions) []string {
 	// /etc/hosts this container does not own. It needs no mapping either:
 	// it already has the main container's, which was started with one.
 	if !sharesNamespace(opts.Network) {
-		args = append(args, "--add-host", "host.docker.internal:host-gateway")
+		args = append(args, "--add-host", HostAlias+":host-gateway")
 		// The addressable data planes, for the same reason and with the
 		// same exclusion: a shared namespace has the main container's
 		// /etc/hosts, which was written with all of these.

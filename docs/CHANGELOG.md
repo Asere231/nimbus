@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**The registry token realm is probed, not assumed.** The realm is fetched
+by the Docker daemon, which sits in a VM on Docker Desktop and on this
+machine on Docker Engine -- so `host.docker.internal`, measured as the only
+name reaching the host from Desktop's VM, does not resolve at all on
+Engine, where the daemon is an ordinary host process and there is no
+`--add-host` for one. CI caught it: `docker login` failed with "lookup
+host.docker.internal on 127.0.0.53:53: no such host". The realm has two
+consumers in different network positions -- the daemon, and containerd
+inside the k3s node -- and the bridge gateway satisfies both on Engine, so
+that is what Engine gets, discovered rather than hard-coded. Desktop is
+unchanged, and anything unreadable falls back to the previous name.
+
 **A pod that declares nothing gets AWS credentials.** Nimbus runs the EKS
 Pod Identity Webhook: a `MutatingWebhookConfiguration` registered in each
 EKS cluster as it becomes ready, injecting the projected-token volume, its

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+**A certificate's secret is a real PKCS#12.** `internal/pkcs12` is a PFX
+encoder written from the standard library's own primitives, and the secret
+under a Key Vault certificate now carries what `application/x-pkcs12` means:
+a base64 PFX with an empty password, holding the certificate plaintext and
+the private key under PBES2 (PBKDF2-HMAC-SHA256 + AES-256-CBC), MAC'd with
+HMAC-SHA256. A policy that explicitly asks for `application/x-pem-file`
+still gets PEM. Verified with openssl 4.1.0 against a PFX the live endpoint
+served: the MAC verifies with an empty password, `-clcerts` yields the
+certificate, `-nocerts` yields the key, and the two are a pair.
+
+Three things this cost, each worse than the feature:
+
+- The note claiming it was impossible said "the standard library has no
+  PKCS#12 encoder". It has no encoder PACKAGE, which is a different claim.
+- The correction to that note named `crypto/pbkdf2`, which arrived in Go
+  1.24 while this module's floor is `go 1.22` and CI has a job pinned to it.
+  PBKDF2 is hand-written and checked against RFC 6070's vectors.
+- `asn1.RawValue{FullBytes: ...}` silently bypasses an
+  `asn1:"tag:0,explicit"` struct tag, so the `[0]` wrapper never appeared
+  and openssl refused the file naming a PKCS#7 field rather than the tag.
+- A PFX with no `localKeyId` read as working — `-info` printed both bags —
+  while `-clcerts`, the canonical TLS load, found no certificate at all.
+
 ## 0.27.0 — 2026-12-01
 
 **Milestone 26: GCP speaks OAuth, and the signature decides.** The last

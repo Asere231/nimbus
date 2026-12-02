@@ -4,10 +4,13 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"math/big"
 	"strings"
 	"time"
+
+	"github.com/Asere231/nimbus/internal/pkcs12"
 )
 
 // Issuing a certificate: the crypto/x509 half, kept apart from the HTTP half
@@ -126,17 +129,55 @@ func keyUsageFrom(names []string) x509.KeyUsage {
 	return ku
 }
 
-// pemBundle is the certificate and its private key, which is what the SECRET
-// under a certificate returns.
-func pemBundle(ver *KeyVersion, der []byte) (string, error) {
-	var priv any
+// certSecret is the value the SECRET under a certificate carries, and the
+// content type that describes it.
+//
+// Real Key Vault returns a PKCS#12 (PFX) with an EMPTY password,
+// base64-encoded, which is what `application/x-pkcs12` means -- and what
+// azurerm asks for in its policy's secret_props. Nimbus answered a PEM
+// bundle for four milestones under a comment saying the standard library
+// had no PKCS#12 encoder; it has no encoder PACKAGE, which is not the same
+// claim, and `internal/pkcs12` is the encoder written from the primitives
+// that are there.
+//
+// The POLICY decides, because the policy is the client's own document: a
+// client that asked for PEM gets PEM. Anything else is PKCS#12, which is
+// Key Vault's default and what every real client sends.
+func certSecret(ver *KeyVersion, der []byte, contentType string) (value, ct string, err error) {
+	if contentType == pemContentType {
+		s, err := pemBundle(ver, der)
+		return s, pemContentType, err
+	}
+	pfx, err := pkcs12.Encode(der, certPrivateKey(ver), "")
+	if err != nil {
+		return "", "", err
+	}
+	// Base64, because a secret's value is a STRING and a PFX is binary.
+	// Real Key Vault does the same, which is why every documented way of
+	// loading one of these begins by base64-decoding it.
+	return base64.StdEncoding.EncodeToString(pfx), pkcs12ContentType, nil
+}
+
+const (
+	pkcs12ContentType = "application/x-pkcs12"
+	pemContentType    = "application/x-pem-file"
+)
+
+// certPrivateKey is the private half, whichever kind it is.
+func certPrivateKey(ver *KeyVersion) any {
 	switch {
 	case ver.RSA != nil:
-		priv = ver.RSA
+		return ver.RSA
 	case ver.EC != nil:
-		priv = ver.EC
+		return ver.EC
 	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	return nil
+}
+
+// pemBundle is the certificate and its private key as PEM, which is what a
+// policy explicitly asking for application/x-pem-file gets.
+func pemBundle(ver *KeyVersion, der []byte) (string, error) {
+	keyDER, err := x509.MarshalPKCS8PrivateKey(certPrivateKey(ver))
 	if err != nil {
 		return "", err
 	}

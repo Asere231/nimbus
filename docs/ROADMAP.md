@@ -1191,19 +1191,24 @@ deleted, because the decisions themselves are worth knowing:
   (the standard library has no secp256k1), key rotation policies, key and
   secret BACKUP, `storage` and `rng`, and any certificate issuer other than
   `Self` — DigiCert and GlobalSign need a network call.
-- **A certificate's SECRET returns PEM, not the PKCS#12 its policy asks for.**
-  The secret reports `application/x-pem-file` rather than claiming a format
-  it is not. azurerm never reads the secret, so nothing in Terraform sees
-  the difference; `az keyvault secret download` would.
+- **A certificate's SECRET is a real PKCS#12**, base64-encoded with an empty
+  password, which is what `application/x-pkcs12` means and what azurerm's
+  policy asks for. `internal/pkcs12` is the encoder, written from the
+  primitives the standard library does have; a policy that explicitly asks
+  for `application/x-pem-file` still gets PEM, because the policy is the
+  client's own document. Verified with openssl 4.1.0 against a PFX served
+  live by the Key Vault endpoint: the MAC verifies, `-clcerts` yields the
+  certificate, `-nocerts` yields the key, and the two are a pair.
 
-  This used to say the standard library "has no PKCS#12 encoder", which is
-  true of the PACKAGE and was wrong about the consequence: every primitive
-  an encoder needs is now in the stdlib — `crypto/pbkdf2` (added in Go
-  1.24, and verified to compile under this module's `go 1.22` directive),
-  `crypto/aes`, `crypto/des`, `encoding/asn1` and `crypto/x509`. So this is
-  WORK, not a blocked door, and the stdlib-only rule does not forbid it.
-  The same inference — "no package for it" read as "impossible" — is what
-  this project keeps catching elsewhere.
+  This item used to say the standard library "has no PKCS#12 encoder", which
+  is true of the PACKAGE and was wrong about the consequence — the same
+  inference, "no package for it" read as "impossible", that this project
+  keeps catching elsewhere. Note that the correction itself then named
+  `crypto/pbkdf2`, which arrived in **Go 1.24** while this module's floor is
+  `go 1.22` and CI has a job pinned to it, so PBKDF2 is hand-written. The
+  remaining gap is PKCS#12 IMPORT (see above): reading an arbitrary file
+  from real tooling needs RC2-40 and the legacy KDF, which writing one does
+  not.
 - **The registry has no authentication, and the easy route is closed.**
   `registry:2` runs open, `listCredentials` returns decorative values, and an
   imagePullSecret built from them works because nothing checks it. The

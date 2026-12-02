@@ -221,12 +221,12 @@ func (h *Handler) createCertificate(w http.ResponseWriter, r *http.Request, v *V
 	// The SECRET is the whole thing, private key included, which is how most
 	// clients actually consume a certificate -- the indirection that makes
 	// this three objects rather than one.
-	bundle, err := pemBundle(keyVer, der)
+	bundle, ct, err := certSecret(keyVer, der, pol.SecretProps.ContentType)
 	if err != nil {
 		WriteError(w, 400, "BadParameter", "Could not encode the certificate: %v", err)
 		return ""
 	}
-	secVer := v.SetSecret(name, bundle, certSecretContentType, nil, Attributes{})
+	secVer := v.SetSecret(name, bundle, ct, nil, Attributes{})
 
 	ver := v.AddCertificate(name, der, keyVer.Version, secVer.Version, req.Policy, req.Tags)
 	h.store.Save(v)
@@ -246,18 +246,6 @@ func (h *Handler) createCertificate(w http.ResponseWriter, r *http.Request, v *V
 	writeJSON(w, 202, h.certOperationJSON(v, v.Certificate(name)))
 	return "created certificate " + name
 }
-
-// certSecretContentType is what the SECRET under a certificate reports.
-//
-// azurerm asks for application/x-pkcs12 in secret_props, and Nimbus cannot
-// honour that: the Go standard library has no PKCS#12 ENCODER (crypto/x509
-// can only decode one, via pkcs12.ToPEM in a third-party package), and the
-// stdlib-only rule is not negotiable. So the secret carries a PEM bundle and
-// SAYS it is PEM rather than claiming a format it is not -- a stated
-// divergence instead of a hidden one. A client that loads it with a PEM
-// reader works; one that insists on PKCS#12 sees the content type and knows
-// why.
-const certSecretContentType = "application/x-pem-file"
 
 // certPolicy is the measured shape of what a client sends. Only the fields
 // Nimbus acts on are decoded; the policy is echoed back verbatim from the raw

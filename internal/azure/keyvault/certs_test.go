@@ -1,12 +1,18 @@
 package keyvault
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
-	"encoding/pem"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Asere231/nimbus/internal/pkcs12"
 )
 
 // A certificate is THREE objects under one name, and that indirection is the
@@ -67,17 +73,24 @@ func TestACertificateCreatesAKeyAndASecretUnderOneName(t *testing.T) {
 		t.Fatalf("the certificate's secret is not readable: %d %v", code, sec)
 	}
 	value, _ := sec["value"].(string)
-	if !strings.Contains(value, "PRIVATE KEY") || !strings.Contains(value, "CERTIFICATE") {
-		t.Errorf("the secret does not carry the key and the certificate: %q", value)
-	}
 
-	// Nimbus reports PEM rather than claiming the PKCS#12 azurerm asked for,
-	// because the standard library has no PKCS#12 encoder. A stated
-	// divergence instead of a hidden one -- and azurerm never reads the
-	// secret, so nothing in Terraform sees it.
-	if sec["contentType"] != "application/x-pem-file" {
-		t.Errorf("contentType = %v, want application/x-pem-file", sec["contentType"])
+	// The secret is a base64 PKCS#12, with an EMPTY password, which is what
+	// `application/x-pkcs12` means and what azurerm's policy asks for. For
+	// four milestones this was a PEM bundle under a comment saying the
+	// standard library had no PKCS#12 encoder -- it has no encoder PACKAGE,
+	// which is a different claim. `internal/pkcs12` is the encoder.
+	if sec["contentType"] != "application/x-pkcs12" {
+		t.Errorf("contentType = %v, want application/x-pkcs12", sec["contentType"])
 	}
+	pfx, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		t.Fatalf("the secret is not base64: %v", err)
+	}
+	// It is a PFX rather than something that merely decodes: version 3 and a
+	// MAC, checked by decoding it. A PEM bundle would be base64-able too
+	// (every PEM body is), so asserting only the decode would pass for the
+	// thing being replaced.
+	assertIsPFX(t, pfx, "")
 
 	// And the certificate really parses, with the subject that was asked for.
 	der, err := base64.StdEncoding.DecodeString(bundle["cer"].(string))
@@ -92,10 +105,11 @@ func TestACertificateCreatesAKeyAndASecretUnderOneName(t *testing.T) {
 		t.Errorf("subject CN = %q, want web.nimbus.localhost", cert.Subject.CommonName)
 	}
 
-	// The PEM in the secret is the SAME certificate, not a second one.
-	block, _ := pem.Decode([]byte(value[strings.Index(value, "-----BEGIN CERTIFICATE"):]))
-	if block == nil || string(block.Bytes) != string(der) {
-		t.Error("the secret's PEM certificate differs from the one the bundle published")
+	// The PFX holds the SAME certificate, not a second one. A certificate
+	// bag is NOT encrypted -- only the key bag is -- so the DER is there
+	// verbatim, which is what makes this checkable without a decoder.
+	if !bytes.Contains(pfx, der) {
+		t.Error("the secret's PFX does not hold the certificate the bundle published")
 	}
 }
 
@@ -277,4 +291,65 @@ func mustCreateCert(t *testing.T, srv *httptest.Server, name, body string) map[s
 		t.Fatalf("create certificate %s = %d: %v", name, code, out)
 	}
 	return out
+}
+
+// assertIsPFX decodes a PFX far enough to know it is one, and verifies the
+// MAC with the password given -- which is what a reader does first.
+func assertIsPFX(t *testing.T, der []byte, password string) {
+	t.Helper()
+	var outer struct {
+		Version  int
+		AuthSafe struct {
+			ContentType asn1.ObjectIdentifier
+			Content     asn1.RawValue `asn1:"tag:0,explicit"`
+		}
+		MacData struct {
+			Mac struct {
+				Algorithm pkix.AlgorithmIdentifier
+				Digest    []byte
+			}
+			MacSalt    []byte
+			Iterations int
+		}
+	}
+	if _, err := asn1.Unmarshal(der, &outer); err != nil {
+		t.Fatalf("the secret is not a PFX: %v", err)
+	}
+	if outer.Version != 3 {
+		t.Errorf("PFX version = %d, want 3", outer.Version)
+	}
+	if len(outer.MacData.Mac.Digest) == 0 {
+		t.Error("the PFX carries no MAC")
+	}
+	var authSafe []byte
+	if _, err := asn1.Unmarshal(outer.AuthSafe.Content.Bytes, &authSafe); err != nil {
+		t.Fatalf("the authenticated safe does not decode: %v", err)
+	}
+	key := pkcs12.MACKey(password, outer.MacData.MacSalt, outer.MacData.Iterations)
+	h := hmac.New(sha256.New, key)
+	h.Write(authSafe)
+	if !hmac.Equal(h.Sum(nil), outer.MacData.Mac.Digest) {
+		t.Error("the PFX's MAC does not verify with an empty password")
+	}
+}
+
+// A policy that explicitly asks for PEM gets PEM, because the policy is the
+// client's own document. Everything else is PKCS#12, which is Key Vault's
+// default.
+func TestAPolicyCanAskForPEMInstead(t *testing.T) {
+	srv, _ := newTestVault(t)
+	body := strings.Replace(selfSignedPolicy("CN=pem.nimbus.localhost"),
+		`"contentType":"application/x-pkcs12"`, `"contentType":"application/x-pem-file"`, 1)
+	mustCreateCert(t, srv, "pemcert", body)
+	code, sec, _ := call(t, srv, "GET", "/secrets/pemcert?api-version=7.4", "")
+	if code != 200 {
+		t.Fatalf("secret read = %d %v", code, sec)
+	}
+	if sec["contentType"] != "application/x-pem-file" {
+		t.Errorf("contentType = %v, want application/x-pem-file", sec["contentType"])
+	}
+	value, _ := sec["value"].(string)
+	if !strings.Contains(value, "PRIVATE KEY") || !strings.Contains(value, "CERTIFICATE") {
+		t.Errorf("the PEM secret does not carry both halves: %q", value)
+	}
 }

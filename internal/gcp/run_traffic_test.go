@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
 // Traffic splitting across Cloud Run revisions.
@@ -300,4 +303,48 @@ func TestAFreshWriteReportsReconciling(t *testing.T) {
 	if doc["reconciling"] != true {
 		t.Errorf("reconciling = %v, want true", doc["reconciling"])
 	}
+}
+
+// The `nimbus.service` LABEL must carry the SERVICE's name, not the
+// revision's. It is how everything finds a service's containers -- the
+// Log Analytics tailer, the group sweep, a CI step reading its logs --
+// and `docker.Name` already hashes the ResourceID into the container
+// name, so two revisions get two containers without this field
+// differing.
+//
+// Nothing pinned it, and putting the revision in `Service.Name` broke a
+// CI step that had nothing to do with traffic splitting: the filter
+// matched no container and `docker logs ""` reported "invalid container
+// name or ID: value is empty".
+func TestEveryRevisionsContainerIsLabelledWithTheServiceName(t *testing.T) {
+	s := newTestServer(t)
+	f := docker.NewFake()
+	// A service cannot reach ready against the Fake -- the readiness
+	// probe is a real HTTP GET -- so the start is expected to give up.
+	// What is asserted is what docker was ASKED for.
+	s.UseDocker(f)
+
+	base := "/v2/projects/nimbus-local/locations/us-central1/services"
+	must(t, s, http.MethodPost, base+"?serviceId=echo",
+		`{"template":{"containers":[{"image":"nginx:1.25"}]}}`)
+
+	// Through the LOCKED accessors, not `f.Runs` directly: the start
+	// happens in a background goroutine, and reading that slice while it
+	// appends is the data race `-race` catches.
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, c := range f.Containers() {
+			opts, ok := f.LastRunOptionsFor(c.Name)
+			if !ok || opts.Labels[docker.LabelRole] != "service" {
+				continue
+			}
+			if got := opts.Labels[docker.LabelService]; got != "echo" {
+				t.Fatalf("container %s is labelled nimbus.service=%q, want echo",
+					c.Name, got)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no service container was started")
 }

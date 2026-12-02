@@ -304,8 +304,20 @@ func (s *Server) provisionService(location, name, opName string) {
 			revBody = stored
 		}
 		svc := &run.Service{
-			ResourceID:    s.revisionName(location, name, rev),
-			Name:          name + "-" + rev,
+			ResourceID: s.revisionName(location, name, rev),
+			// The SERVICE's name, not the revision's. `docker.Name`
+			// already hashes the ResourceID into the container name, so
+			// two revisions get two containers without this field
+			// differing -- and `Name` is what the `nimbus.service`
+			// LABEL carries, which is how everything finds a service's
+			// containers: the Log Analytics tailer, `removeGroup`, and
+			// a CI step reading its logs. Putting the revision here
+			// made the label `echo-echo-00001-abc`, so
+			// `--filter label=nimbus.service=echo` matched nothing and
+			// `docker logs ""` reported "invalid container name or ID:
+			// value is empty" -- a regression in a step that had
+			// nothing to do with traffic splitting.
+			Name:          name,
 			Image:         firstImage(revBody),
 			Command:       containerCommand(revBody, "command"),
 			Args:          containerCommand(revBody, "args"),

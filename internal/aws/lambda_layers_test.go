@@ -570,3 +570,132 @@ func waitForArgs(t *testing.T, f *docker.Fake, fn, handler string) docker.RunOpt
 	t.Fatalf("no container for %s with handler %q was started", fn, handler)
 	return docker.RunOptions{}
 }
+
+// --- a layer version's resource policy ----------------------------------
+
+// The policy exists because a client READS IT BACK: an
+// `aws_lambda_layer_version_permission` stores the statement and
+// compares it on every refresh, so a 404 where one was just written is a
+// permanent diff. What it cannot do here is let a second account in,
+// because there is only one -- recorded and not enforced, and said so
+// where somebody will read it.
+func TestALayerVersionsPolicyRoundTrips(t *testing.T) {
+	s, _ := newLambdaTestServer(t)
+	publishLayer(t, s, "shared", map[string]string{"python/a.py": ""})
+	policyPath := layersPath + "/shared/versions/1/policy"
+
+	// Nothing set is ResourceNotFoundException, the one the provider is
+	// written to tolerate.
+	rec, doc := lambdaCall(t, s, http.MethodGet, policyPath, "")
+	if rec.Code != 404 || doc["__type"] != "ResourceNotFoundException" {
+		t.Fatalf("no policy gave %d %v", rec.Code, doc)
+	}
+
+	rec, doc = lambdaCall(t, s, http.MethodPost, policyPath,
+		`{"StatementId":"share","Action":"lambda:GetLayerVersion","Principal":"111122223333"}`)
+	if rec.Code != 201 {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	// The statement comes back as a JSON STRING, not a nested object --
+	// the same shape a function's policy has, and what clients parse.
+	stmt, _ := doc["Statement"].(string)
+	if !strings.Contains(stmt, `"Sid":"share"`) {
+		t.Errorf("Statement = %v", doc["Statement"])
+	}
+	if doc["RevisionId"] == nil {
+		t.Error("no RevisionId on the add")
+	}
+
+	rec, doc = lambdaCall(t, s, http.MethodGet, policyPath, "")
+	if rec.Code != 200 {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body)
+	}
+	policy, _ := doc["Policy"].(string)
+	if !strings.Contains(policy, "111122223333") || !strings.Contains(policy, "2012-10-17") {
+		t.Errorf("Policy = %v", doc["Policy"])
+	}
+
+	// Removing the last statement removes the whole policy, so a later
+	// read is the exception a client tolerates rather than an empty
+	// statement list it has to interpret.
+	rec, _ = lambdaCall(t, s, http.MethodDelete, policyPath+"/share", "")
+	if rec.Code != 204 {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	rec, _ = lambdaCall(t, s, http.MethodGet, policyPath, "")
+	if rec.Code != 404 {
+		t.Errorf("the policy survived its last statement: %d", rec.Code)
+	}
+	// Idempotent.
+	rec, _ = lambdaCall(t, s, http.MethodDelete, policyPath+"/share", "")
+	if rec.Code != 204 {
+		t.Errorf("a second remove gave %d, want 204", rec.Code)
+	}
+}
+
+// `*` means "any account", which real Lambda allows only with an
+// OrganizationId. Refused by name rather than quietly accepted, because
+// a layer shared with the world by accident is the one mistake this API
+// can make.
+func TestSharingALayerWithEveryoneNeedsAnOrganization(t *testing.T) {
+	s, _ := newLambdaTestServer(t)
+	publishLayer(t, s, "shared", map[string]string{"python/a.py": ""})
+	policyPath := layersPath + "/shared/versions/1/policy"
+
+	rec, _ := lambdaCall(t, s, http.MethodPost, policyPath,
+		`{"StatementId":"all","Action":"lambda:GetLayerVersion","Principal":"*"}`)
+	if rec.Code != 400 {
+		t.Fatalf("a bare `*` principal gave %d, want 400: %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "OrganizationId") {
+		t.Errorf("the refusal does not say what is missing:\n%s", rec.Body)
+	}
+	// With one, it is allowed, and the condition is recorded.
+	rec, doc := lambdaCall(t, s, http.MethodPost, policyPath,
+		`{"StatementId":"org","Action":"lambda:GetLayerVersion","Principal":"*",`+
+			`"OrganizationId":"o-abc123"}`)
+	if rec.Code != 201 {
+		t.Fatalf("with an organization: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(str(doc["Statement"]), "o-abc123") {
+		t.Errorf("the organization is not in the statement: %v", doc["Statement"])
+	}
+}
+
+// Two statements with one name cannot both be removed by name, so a
+// duplicate Sid is refused as real Lambda refuses it.
+func TestADuplicateStatementIdIsRefused(t *testing.T) {
+	s, _ := newLambdaTestServer(t)
+	publishLayer(t, s, "shared", map[string]string{"python/a.py": ""})
+	policyPath := layersPath + "/shared/versions/1/policy"
+	body := `{"StatementId":"share","Action":"lambda:GetLayerVersion","Principal":"111122223333"}`
+
+	if rec, _ := lambdaCall(t, s, http.MethodPost, policyPath, body); rec.Code != 201 {
+		t.Fatalf("first add: %d", rec.Code)
+	}
+	rec, _ := lambdaCall(t, s, http.MethodPost, policyPath, body)
+	if rec.Code != 409 {
+		t.Errorf("a duplicate Sid gave %d, want 409: %s", rec.Code, rec.Body)
+	}
+}
+
+// A policy goes with its version. A name reused later must not inherit
+// the previous version's sharing -- the same rule a DynamoDB stream's
+// records follow when its table goes.
+func TestAPolicyDiesWithItsLayerVersion(t *testing.T) {
+	s, _ := newLambdaTestServer(t)
+	publishLayer(t, s, "shared", map[string]string{"python/a.py": ""})
+	policyPath := layersPath + "/shared/versions/1/policy"
+	lambdaCall(t, s, http.MethodPost, policyPath,
+		`{"StatementId":"share","Action":"lambda:GetLayerVersion","Principal":"111122223333"}`)
+
+	if rec, _ := lambdaCall(t, s, http.MethodDelete, layersPath+"/shared/versions/1", ""); rec.Code != 204 {
+		t.Fatal("delete failed")
+	}
+	// A new version 1 under the same name, published fresh.
+	publishLayer(t, s, "shared", map[string]string{"python/a.py": ""})
+	rec, _ := lambdaCall(t, s, http.MethodGet, policyPath, "")
+	if rec.Code != 404 {
+		t.Errorf("a reused version inherited the old policy: %d %s", rec.Code, rec.Body)
+	}
+}

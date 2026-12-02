@@ -858,10 +858,15 @@ deleted, because the decisions themselves are worth knowing:
   proved with the real CLI. Several layers merge in the order the
   function lists them, later winning, because `/opt` is a single path and
   Docker cannot overlay two bind mounts there. Clearing the list
-  unmounts it. Not implemented: `AddLayerVersionPermission` and
-  `GetLayerVersionPolicy` (cross-account sharing), and `Content.Location`
-  is empty because there is no presigned URL to hand out rather than a
-  URL that would 404. A thrown handler is reported as
+  unmounts it. A version's resource policy is
+  recorded and round-trips (`AddLayerVersionPermission`,
+  `GetLayerVersionPolicy`, `RemoveLayerVersionPermission`), and is NOT
+  enforced -- it exists because a client reads it back, and there is only
+  one account here for it to let in. `Principal: "*"` without an
+  `OrganizationId` is refused by name, because a layer shared with the
+  world by accident is the one mistake that API can make.
+  `Content.Location` is empty because there is no presigned URL to hand
+  out rather than a URL that would 404. A thrown handler is reported as
   one: `FunctionError=Unhandled`, a 502 at a function URL, and a
   `PollingError` on an event source mapping -- which needed a fix,
   because RIE sends no `X-Amz-Function-Error` header and all three

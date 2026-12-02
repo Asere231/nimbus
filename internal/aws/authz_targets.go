@@ -357,6 +357,17 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 			return target{Action: "lambda:GetLayerVersion", Resource: layer + ":" + parts[4]}, true
 		case len(parts) == 5 && parts[3] == "versions" && r.Method == http.MethodDelete:
 			return target{Action: "lambda:DeleteLayerVersion", Resource: layer + ":" + parts[4]}, true
+		// The version's policy. Named against the VERSION, which is the
+		// resource the policy is about.
+		case len(parts) == 6 && parts[5] == "policy" && r.Method == http.MethodPost:
+			return target{Action: "lambda:AddLayerVersionPermission",
+				Resource: layer + ":" + parts[4]}, true
+		case len(parts) == 6 && parts[5] == "policy" && r.Method == http.MethodGet:
+			return target{Action: "lambda:GetLayerVersionPolicy",
+				Resource: layer + ":" + parts[4]}, true
+		case len(parts) == 7 && parts[5] == "policy" && r.Method == http.MethodDelete:
+			return target{Action: "lambda:RemoveLayerVersionPermission",
+				Resource: layer + ":" + parts[4]}, true
 		}
 		return target{}, false
 	}

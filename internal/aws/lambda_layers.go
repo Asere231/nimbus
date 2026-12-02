@@ -63,6 +63,10 @@ type lambdaLayerVersion struct {
 	// NimbusName is the layer name, which the ARN also carries but which
 	// is read far too often to re-parse every time.
 	NimbusName string `json:"nimbusName"`
+	// NimbusPolicy is the version's resource policy, when one has been
+	// added. Recorded and not enforced -- there is only one account here
+	// to share with -- and said so in the section that handles it.
+	NimbusPolicy *layerPolicy `json:"nimbusPolicy,omitempty"`
 	// NimbusZip is the archive itself, base64, because a layer's bytes are
 	// what a function mounts and there is nowhere else to keep them. A
 	// layer is small by construction -- real Lambda caps the unzipped
@@ -101,6 +105,17 @@ func (s *Server) serveLambdaLayers(w http.ResponseWriter, r *http.Request, parts
 		return s.getLayerVersion(w, parts[2], parts[4]), true
 	case len(parts) == 5 && parts[3] == "versions" && r.Method == http.MethodDelete:
 		return s.deleteLayerVersion(w, parts[2], parts[4]), true
+
+	// The version's resource policy, one segment deeper.
+	case len(parts) == 6 && parts[3] == "versions" && parts[5] == "policy" &&
+		r.Method == http.MethodPost:
+		return s.addLayerVersionPermission(w, r, parts[2], parts[4]), true
+	case len(parts) == 6 && parts[3] == "versions" && parts[5] == "policy" &&
+		r.Method == http.MethodGet:
+		return s.getLayerVersionPolicy(w, parts[2], parts[4]), true
+	case len(parts) == 7 && parts[3] == "versions" && parts[5] == "policy" &&
+		r.Method == http.MethodDelete:
+		return s.removeLayerVersionPermission(w, parts[2], parts[4], parts[6]), true
 	}
 	return nil, false
 }
@@ -449,4 +464,171 @@ func (s *Server) unpackLayers(fn *lambdaFunction) (string, *apiError) {
 		return "", &apiError{Status: 500, Code: "ServiceException", Message: err.Error()}
 	}
 	return dir, nil
+}
+
+// --- a layer version's resource policy ----------------------------------
+//
+// What `AddLayerVersionPermission` is FOR is cross-account sharing: a
+// layer published in one account, used by functions in another. Nimbus
+// has one account, so nothing it grants can ever be exercised -- and
+// that is why the surface exists anyway rather than being refused.
+//
+// Two reasons, and the second is the one that decided it. A policy is
+// what makes a layer SHAREABLE, so a client reads it back: an
+// `aws_lambda_layer_version_permission` resource stores the statement
+// and compares it on every refresh, so a 404 where a policy was just
+// written is a permanent diff. And a GetLayerVersionPolicy with nothing
+// set must be `ResourceNotFoundException` rather than a generic failure,
+// the same tolerance the function's own policy and Key Vault's
+// certificate contacts need.
+//
+// It is RECORDED AND NOT ENFORCED, and this file says so where someone
+// will read it -- because "recorded, never enforced" written in a
+// comment is exactly what Pub/Sub's `setIamPolicy` claimed while
+// throwing the policy away. The difference here is that the policy is
+// genuinely stored, round-trips, and is deleted with its version; what
+// it cannot do is let a second account in, because there is no second
+// account.
+
+// layerPolicy is the stored document plus the revision clients compare.
+type layerPolicy struct {
+	Document map[string]any `json:"document"`
+	Revision string         `json:"revision"`
+}
+
+func (s *Server) addLayerVersionPermission(w http.ResponseWriter, r *http.Request, name, version string) *apiError {
+	var req struct {
+		StatementId    string `json:"StatementId"`
+		Action         string `json:"Action"`
+		Principal      string `json:"Principal"`
+		OrganizationId string `json:"OrganizationId"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
+	}
+	if req.StatementId == "" || req.Action == "" || req.Principal == "" {
+		return &apiError{Status: 400, Code: "InvalidParameterValueException",
+			Message: "StatementId, Action and Principal are all required"}
+	}
+	lv, aerr := s.loadLayerVersion(name, version)
+	if aerr != nil {
+		return aerr
+	}
+
+	// `*` as a principal means "any account", which real Lambda allows
+	// only together with an OrganizationId. Refused by name rather than
+	// quietly accepted, because a layer shared with the world by
+	// accident is the one mistake this API can make.
+	if req.Principal == "*" && req.OrganizationId == "" {
+		return &apiError{Status: 400, Code: "InvalidParameterValueException",
+			Message: "Principal \"*\" requires an OrganizationId; " +
+				"name an account id to share with one account"}
+	}
+
+	statement := map[string]any{
+		"Sid":       req.StatementId,
+		"Effect":    "Allow",
+		"Action":    req.Action,
+		"Principal": req.Principal,
+		"Resource":  lv.LayerVersionArn,
+	}
+	if req.OrganizationId != "" {
+		statement["Condition"] = map[string]any{
+			"StringEquals": map[string]any{"aws:PrincipalOrgID": req.OrganizationId},
+		}
+	}
+
+	var out map[string]any
+	// Under the lock, because two permissions added at once would
+	// otherwise both read the same statement list and the second would
+	// overwrite the first -- the lost update, on a slice.
+	s.layerMu.Lock()
+	lv, aerr = s.loadLayerVersion(name, version)
+	if aerr == nil {
+		if lv.NimbusPolicy == nil {
+			lv.NimbusPolicy = &layerPolicy{
+				Document: map[string]any{"Version": "2012-10-17", "Statement": []any{}},
+			}
+		}
+		existing, _ := lv.NimbusPolicy.Document["Statement"].([]any)
+		// A duplicate Sid is refused, as real Lambda refuses it: two
+		// statements with one name cannot both be removed by name.
+		for _, raw := range existing {
+			if st, ok := raw.(map[string]any); ok && str(st["Sid"]) == req.StatementId {
+				aerr = &apiError{Status: 409, Code: "ResourceConflictException",
+					Message: "The statement id " + req.StatementId + " already exists"}
+				break
+			}
+		}
+		if aerr == nil {
+			lv.NimbusPolicy.Document["Statement"] = append(existing, statement)
+			lv.NimbusPolicy.Revision = uuidLike()
+			aerr = s.saveLayerVersion(lv)
+			body, _ := json.Marshal(statement)
+			out = map[string]any{"Statement": string(body), "RevisionId": lv.NimbusPolicy.Revision}
+		}
+	}
+	s.layerMu.Unlock()
+	if aerr != nil {
+		return aerr
+	}
+
+	writeJSON(w, 201, out)
+	return nil
+}
+
+func (s *Server) getLayerVersionPolicy(w http.ResponseWriter, name, version string) *apiError {
+	lv, aerr := s.loadLayerVersion(name, version)
+	if aerr != nil {
+		return aerr
+	}
+	if lv.NimbusPolicy == nil {
+		return &apiError{Status: 404, Code: "ResourceNotFoundException",
+			Message: "No policy is attached to " + lv.LayerVersionArn}
+	}
+	// A JSON STRING inside the response, not a nested object -- the same
+	// shape a function's policy has, and the shape every client parses.
+	body, err := json.Marshal(lv.NimbusPolicy.Document)
+	if err != nil {
+		return &apiError{Status: 500, Code: "ServiceException", Message: err.Error()}
+	}
+	writeJSON(w, 200, map[string]any{
+		"Policy": string(body), "RevisionId": lv.NimbusPolicy.Revision,
+	})
+	return nil
+}
+
+func (s *Server) removeLayerVersionPermission(w http.ResponseWriter, name, version, sid string) *apiError {
+	s.layerMu.Lock()
+	defer s.layerMu.Unlock()
+	lv, aerr := s.loadLayerVersion(name, version)
+	if aerr != nil {
+		// Already gone with its version: a destroy has to be idempotent.
+		w.WriteHeader(204)
+		return nil
+	}
+	if lv.NimbusPolicy != nil {
+		existing, _ := lv.NimbusPolicy.Document["Statement"].([]any)
+		kept := []any{}
+		for _, raw := range existing {
+			if st, ok := raw.(map[string]any); ok && str(st["Sid"]) == sid {
+				continue
+			}
+			kept = append(kept, raw)
+		}
+		if len(kept) == 0 {
+			// The whole policy goes, so a later GET is the
+			// ResourceNotFoundException a client tolerates rather than an
+			// empty statement list it has to interpret.
+			lv.NimbusPolicy = nil
+		} else {
+			lv.NimbusPolicy.Document["Statement"] = kept
+			lv.NimbusPolicy.Revision = uuidLike()
+		}
+		if aerr := s.saveLayerVersion(lv); aerr != nil {
+			return aerr
+		}
+	}
+	w.WriteHeader(204)
+	return nil
 }

@@ -140,13 +140,25 @@ func TestASignedURLIsRefusedWhenAnythingItCoversChanges(t *testing.T) {
 		t.Errorf("a URL signed for hello.txt served other.txt: %d", rec.Code)
 	}
 
-	// One character of the signature.
+	// One character of the signature -- CHANGED, not set to a constant.
+	// The first version of this wrote a literal "0" over the first hex
+	// digit, which is a no-op whenever the signature already begins with
+	// one: a fresh key per run made that a 1-in-16 flake that passed
+	// locally every time and failed on CI. A test that sometimes asserts
+	// nothing is worse than no test, because the pass is what you see.
 	tampered := url.Values{}
 	for k, v := range good {
 		tampered[k] = v
 	}
 	sig := tampered.Get("x-goog-signature")
-	tampered.Set("x-goog-signature", "0"+sig[1:])
+	flipped := "0"
+	if sig[0] == '0' {
+		flipped = "1"
+	}
+	tampered.Set("x-goog-signature", flipped+sig[1:])
+	if tampered.Get("x-goog-signature") == sig {
+		t.Fatal("the tampered signature is identical to the original")
+	}
 	rec := getSigned(t, s, "demo", "hello.txt", tampered)
 	if rec.Code != 403 {
 		t.Errorf("a tampered signature was accepted: %d", rec.Code)

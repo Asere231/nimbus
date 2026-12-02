@@ -3,6 +3,7 @@ package aws
 import (
 	"encoding/json"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -156,60 +157,29 @@ func isOpChar(s string) bool {
 
 // --- conditions -----------------------------------------------------------
 
-// condExpr is a parsed condition: a flat list of terms joined by AND or OR,
-// evaluated left to right. DynamoDB allows parentheses; nothing the SDKs
-// generate for a Terraform apply uses them, and pretending to support them
-// would be worse than saying no.
-type condExpr struct {
-	terms []condTerm
-	joins []string // len(terms)-1 of "AND"/"OR"
-}
-
 type condTerm struct {
-	fn    string // "", "begins_with", "contains", "attribute_exists", ...
-	attr  string
-	op    string // "=", "<>", "<", "<=", ">", ">=", "BETWEEN", "IN"
-	args  []any  // resolved attribute values
-	names map[string]string
-}
-
-// parseCondition reads an expression, resolving #names and :values as it
-// goes so evaluation has nothing left to look up.
-func parseCondition(expr string, names map[string]string, values map[string]any) (*condExpr, *apiError) {
-	if strings.TrimSpace(expr) == "" {
-		return nil, nil
-	}
-	toks := tokenise(expr)
-	out := &condExpr{}
-	i := 0
-	for i < len(toks) {
-		term, next, aerr := parseTerm(toks, i, names, values)
-		if aerr != nil {
-			return nil, aerr
-		}
-		out.terms = append(out.terms, *term)
-		i = next
-		if i >= len(toks) {
-			break
-		}
-		join := strings.ToUpper(toks[i])
-		if join != "AND" && join != "OR" {
-			return nil, dynamoBadRequest("expression %q: expected AND or OR near %q", expr, toks[i])
-		}
-		out.joins = append(out.joins, join)
-		i++
-	}
-	return out, nil
+	fn string // "", "begins_with", "contains", "attribute_exists", ...
+	// path is the attribute this term is about, as STEPS rather than a
+	// name, so `profile.name` and `tags[0]` are ordinary rather than
+	// special. A single-step path is the common case and reads
+	// identically.
+	path []pathStep
+	// size says the operand is `size(path)` rather than the attribute
+	// itself, which makes it a NUMBER compared against a value.
+	size bool
+	op   string // "=", "<>", "<", "<=", ">", ">=", "BETWEEN", "IN"
+	args []any  // resolved attribute values
 }
 
 func parseTerm(toks []string, i int, names map[string]string, values map[string]any) (*condTerm, int, *apiError) {
 	if i >= len(toks) {
 		return nil, i, dynamoBadRequest("expression ends where a condition was expected")
 	}
+	// Parentheses are the TREE's business now (see dynamodb_cond.go), so
+	// reaching one here means the parser is confused rather than that
+	// the feature is missing.
 	if toks[i] == "(" {
-		return nil, i, dynamoBadRequest(
-			"Nimbus does not support parentheses in a condition expression yet; " +
-				"split the condition or combine the results client-side")
+		return nil, i, dynamoBadRequest("expression has a `(` where a condition was expected")
 	}
 	head := toks[i]
 
@@ -225,16 +195,16 @@ func parseTerm(toks []string, i int, names map[string]string, values map[string]
 			if len(args) != 1 {
 				return nil, i, dynamoBadRequest("%s takes one argument", fn)
 			}
-			attr, aerr := resolveName(args[0], names)
+			path, aerr := parsePath(args[0], names)
 			if aerr != nil {
 				return nil, i, aerr
 			}
-			return &condTerm{fn: fn, attr: attr}, next, nil
+			return &condTerm{fn: fn, path: path}, next, nil
 		case "begins_with", "contains", "attribute_type":
 			if len(args) != 2 {
 				return nil, i, dynamoBadRequest("%s takes two arguments", fn)
 			}
-			attr, aerr := resolveName(args[0], names)
+			path, aerr := parsePath(args[0], names)
 			if aerr != nil {
 				return nil, i, aerr
 			}
@@ -242,18 +212,40 @@ func parseTerm(toks []string, i int, names map[string]string, values map[string]
 			if aerr != nil {
 				return nil, i, aerr
 			}
-			return &condTerm{fn: fn, attr: attr, args: []any{val}}, next, nil
+			return &condTerm{fn: fn, path: path, args: []any{val}}, next, nil
+		case "size":
+			// An OPERAND, not a condition: `size(tags) > :n`. So the
+			// comparison that follows is parsed by the ordinary path
+			// below, with the term marked as a size.
+			if len(args) != 1 {
+				return nil, i, dynamoBadRequest("size takes one argument")
+			}
+			path, aerr := parsePath(args[0], names)
+			if aerr != nil {
+				return nil, i, aerr
+			}
+			return parseComparison(toks, next, values, path, true)
 		default:
 			return nil, i, dynamoBadRequest(
 				"Nimbus does not support the function %q in an expression yet", head)
 		}
 	}
 
-	attr, aerr := resolveName(head, names)
+	path, aerr := parsePath(head, names)
 	if aerr != nil {
 		return nil, i, aerr
 	}
-	i++
+	return parseComparison(toks, i+1, values, path, false)
+}
+
+// parseComparison reads `<op> <operand...>` after an operand has already
+// been parsed -- an attribute path or a size() of one.
+func parseComparison(toks []string, i int, values map[string]any,
+	path []pathStep, size bool) (*condTerm, int, *apiError) {
+	attr := pathText(path)
+	if size {
+		attr = "size(" + attr + ")"
+	}
 	if i >= len(toks) {
 		return nil, i, dynamoBadRequest("condition on %q has no operator", attr)
 	}
@@ -269,7 +261,7 @@ func parseTerm(toks []string, i int, names map[string]string, values map[string]
 		if aerr != nil {
 			return nil, i, aerr
 		}
-		return &condTerm{attr: attr, op: op, args: []any{val}}, i + 1, nil
+		return &condTerm{path: path, size: size, op: op, args: []any{val}}, i + 1, nil
 
 	case "BETWEEN":
 		// lo AND hi -- which is why conditions cannot be split on " AND ".
@@ -284,7 +276,7 @@ func parseTerm(toks []string, i int, names map[string]string, values map[string]
 		if aerr != nil {
 			return nil, i, aerr
 		}
-		return &condTerm{attr: attr, op: "BETWEEN", args: []any{lo, hi}}, i + 3, nil
+		return &condTerm{path: path, size: size, op: "BETWEEN", args: []any{lo, hi}}, i + 3, nil
 
 	case "IN":
 		args, next, aerr := parseCallArgs(toks, i)
@@ -299,7 +291,7 @@ func parseTerm(toks []string, i int, names map[string]string, values map[string]
 			}
 			vals = append(vals, v)
 		}
-		return &condTerm{attr: attr, op: "IN", args: vals}, next, nil
+		return &condTerm{path: path, size: size, op: "IN", args: vals}, next, nil
 	}
 	return nil, i, dynamoBadRequest("unsupported operator %q in a condition on %q", op, attr)
 }
@@ -335,10 +327,6 @@ func resolveName(tok string, names map[string]string) (string, *apiError) {
 		}
 		name = got
 	}
-	if strings.ContainsAny(name, ".[]") {
-		return "", dynamoBadRequest(
-			"Nimbus does not support the nested attribute path %q yet", name)
-	}
 	return name, nil
 }
 
@@ -356,24 +344,24 @@ func resolveValue(tok string, values map[string]any) (any, *apiError) {
 
 // --- evaluating -----------------------------------------------------------
 
-func (e *condExpr) matches(item map[string]any) bool {
-	if e == nil || len(e.terms) == 0 {
-		return true
-	}
-	result := e.terms[0].matches(item)
-	for i, join := range e.joins {
-		next := e.terms[i+1].matches(item)
-		if join == "AND" {
-			result = result && next
-		} else {
-			result = result || next
-		}
-	}
-	return result
-}
-
 func (t condTerm) matches(item map[string]any) bool {
-	have, present := item[t.attr]
+	have, present := pathValue(item, t.path)
+
+	// `size(path)` turns the operand into a NUMBER, so the comparison
+	// below is between numbers rather than between attribute values. A
+	// type size() is not defined on reports absent rather than zero: a
+	// zero would compare as a real number and make `size(n) = :zero`
+	// true for a numeric attribute, which it is not.
+	if t.size {
+		if !present {
+			return t.fn == "attribute_not_exists"
+		}
+		n, ok := attrSize(have)
+		if !ok {
+			return false
+		}
+		have = map[string]any{"N": strconv.Itoa(n)}
+	}
 
 	switch t.fn {
 	case "attribute_exists":

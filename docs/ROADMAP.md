@@ -949,9 +949,21 @@ deleted, because the decisions themselves are worth knowing:
   secondary index works because its keys are ordinary attributes of the same
   items, so a query on it needs no separate storage — but a `KEYS_ONLY`
   index returns the whole item, which is too much rather than too little.
-  Nested
-  attribute paths (`a.b`, `a[0]`), parentheses and `size()` in an expression
-  are refused rather than guessed at.
+
+  **Condition expressions have real precedence, parentheses, `NOT`,
+  `size()` and nested attribute paths.** The old parser held a FLAT list
+  of terms and evaluated them left to right, which is not DynamoDB's
+  grouping -- measured against an item where a=1, b=9, c=9,
+  `a = 1 OR b = 2 AND c = 3` returned FALSE where DynamoDB returns true,
+  because it computed `(a OR b) AND c`. Silently wrong items, which is
+  worse than the parenthesis refusal beside it, because it looked like it
+  worked. Now `OR` < `AND` < `NOT` as in DynamoDB, brackets group,
+  `profile.address.city` and `tags[1]` resolve (through maps and lists,
+  with every `#name` component substituted), and `size()` is an operand
+  defined on the types real DynamoDB defines it on -- a binary's size is
+  its DECODED byte count, and a type it is not defined on reports absent
+  rather than zero. Proven with the real CLI. An expression that does not
+  parse as a WHOLE is still refused rather than partly applied.
 - **CloudWatch Logs keeps 10,000 events per stream, and they SURVIVE a
   restart with `--persist`.** They used not to, defended in the code as
   deliberate: "logs are the one thing nobody expects to survive a restart

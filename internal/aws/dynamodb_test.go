@@ -454,14 +454,22 @@ func TestScanFiltersAndPagesByKey(t *testing.T) {
 // An expression Nimbus cannot parse must be REFUSED. The tempting failure
 // is to treat it as matching everything, which turns an unimplemented
 // filter into a silently wrong answer discovered nowhere near here.
+//
+// Parentheses, `size()` and nested paths used to be in this list and all
+// three work now, so they MOVED to the tests below rather than being
+// deleted -- leaving them here would be a test asserting that working
+// features are refused, which is how a refusal list rots as the code
+// improves.
 func TestAnUnsupportedExpressionIsRefusedNotIgnored(t *testing.T) {
 	s := withItemsTable(t)
 	mustDynamo(t, s, "PutItem",
 		`{"TableName": "items", "Item": {"id": {"S": "1"}, "ts": {"N": "5"}}}`)
 	for _, expr := range []string{
-		"(kind = :k OR kind = :j)",
-		"size(note) > :n",
-		"profile.name = :k",
+		"attribute_exists(id) AND", // ends where a condition belongs
+		"(kind = :k OR kind = :j",  // unclosed bracket
+		"kind = :k)",               // a stray close
+		"begins_with(id)",          // too few arguments
+		"mystery(id) = :k",         // a function nobody implemented
 	} {
 		rec, doc := dynamo(t, s, "Scan", `{"TableName": "items",
 			"FilterExpression": `+quoteJSON(expr)+`,

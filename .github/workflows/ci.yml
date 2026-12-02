@@ -597,9 +597,27 @@ jobs:
           done
           # The key and the secret really exist under the same name.
           az keyvault key show --vault-name $V --name web --query key.kid -o tsv
-          # PEM, not the PKCS#12 the policy asked for: the Go standard library
-          # has no PKCS#12 encoder, so the content type says what it is.
-          test "$(az keyvault secret show --vault-name $V --name web --query contentType -o tsv)" = "application/x-pem-file"
+          # The certificate's secret is a real PKCS#12, and openssl is the
+          # only thing that can say so: the assertion this replaced checked
+          # the content type alone, and it went on passing for a PFX that
+          # openssl could not read. An empty password is what Key Vault uses
+          # and is two NUL bytes rather than nothing, so `pass:` is the
+          # spelling that works.
+          test "$(az keyvault secret show --vault-name $V --name web --query contentType -o tsv)" = "application/x-pkcs12"
+          az keyvault secret show --vault-name $V --name web --query value -o tsv \
+            | base64 -d > /tmp/web.p12
+          openssl pkcs12 -in /tmp/web.p12 -passin pass: -noout -info 2>&1 | tee /tmp/p12.info
+          # -clcerts is the canonical "give me the cert and key for TLS", and
+          # it is what fails when the two bags carry no matching localKeyId:
+          # openssl then files the leaf under -cacerts and reports "Could not
+          # find or decode certificate" for a file -info prints happily.
+          openssl pkcs12 -in /tmp/web.p12 -passin pass: -clcerts -nokeys -nodes \
+            | grep -q 'BEGIN CERTIFICATE' \
+            || { echo "FAIL: no client certificate in the PFX"; exit 1; }
+          openssl pkcs12 -in /tmp/web.p12 -passin pass: -nocerts -nodes \
+            | grep -q 'BEGIN PRIVATE KEY' \
+            || { echo "FAIL: no private key in the PFX"; exit 1; }
+          echo "ok   the PFX verifies, and its certificate and key are a pair"
 
           # Deleting the certificate takes its key and its secret with it.
           az keyvault certificate delete --vault-name $V --name web -o none

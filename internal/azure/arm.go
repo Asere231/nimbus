@@ -483,17 +483,32 @@ func (s *Server) provision(h Hook, t target, body map[string]any, op *operation)
 }
 
 func (s *Server) failProvision(t target, op *operation, aerr *armError) {
-	s.setProvisioningState(t.ID, "Failed")
-	// The reason goes on the RESOURCE as well as on the operation, because
-	// a client that reads the resource rather than polling the operation
-	// is otherwise told only that it failed. `az deployment ... show` is
-	// exactly that client, and real ARM puts properties.error there. Found
-	// by a test whose failure message read "the deployment failed: <nil>".
+	// The state and the reason go in ONE write, which is not tidiness.
+	//
+	// The reason goes on the RESOURCE as well as on the operation,
+	// because a client that reads the resource rather than polling the
+	// operation is otherwise told only that it failed. `az deployment
+	// ... show` is exactly that client, and real ARM puts
+	// properties.error there. Found by a test whose failure message read
+	// "the deployment failed: <nil>".
+	//
+	// Writing them SEPARATELY -- a setProvisioningState followed by an
+	// Update adding the error -- left an observable instant in which the
+	// resource said `Failed` with no reason at all. A poller is
+	// specifically looking for that state, so it is the most likely
+	// moment for it to read. Measured on CI's `-race` leg, whose
+	// slowdown widened the window: the test reported `Failed with no
+	// error recorded` while passing locally every time. One
+	// `store.Update` holds the store's lock across read, change and
+	// write, so a reader sees the state and the reason together or
+	// neither -- the same reason every parent/child mirror goes through
+	// Update rather than get-then-put.
 	_ = s.store.Update(t.ID, func(body map[string]any) error {
 		props, _ := body["properties"].(map[string]any)
 		if props == nil {
 			props = map[string]any{}
 		}
+		props["provisioningState"] = "Failed"
 		props["error"] = map[string]any{"code": aerr.Code, "message": aerr.Message}
 		body["properties"] = props
 		return nil

@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -325,4 +326,56 @@ func failureOf(t *testing.T, doc map[string]any) string {
 		return "(Failed with no error recorded)"
 	}
 	return str(e["message"])
+}
+
+// A deployment that reports Failed ALWAYS carries its reason.
+//
+// Asserted directly rather than waited for, because the bug was an
+// observable instant rather than a wrong final value: the state and the
+// error used to be two separate store writes, so a client polling for
+// `Failed` -- which is exactly the state it is watching for -- could
+// read it with no reason at all. It passed locally every time and was
+// caught by CI's `-race` leg, whose slowdown widened the window, which
+// is the same reason the operation registries' invariants are asserted
+// instead of timed.
+//
+// This polls hard from the first instant, so it lands in the window if
+// one exists, and it checks EVERY observation rather than the last.
+func TestAFailedDeploymentNeverReportsFailedWithoutAReason(t *testing.T) {
+	s, _ := newTestServerWithGroup(t)
+
+	for round := 0; round < 25; round++ {
+		path := fmt.Sprintf("/providers/Microsoft.Resources/deployments/boom%d", round)
+		body := `{"location":"eastus","properties":{"mode":"Incremental",` +
+			`"template":{"$schema":"x","contentVersion":"1.0.0.0","resources":[],` +
+			`"outputs":{"o":{"type":"string","value":"[resourceGroup().name]"}}}}}`
+		req := httptest.NewRequest(http.MethodPut, path+"?api-version=2021-04-01",
+			strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		if rec.Code != 200 && rec.Code != 201 && rec.Code != 202 {
+			t.Fatalf("PUT %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+
+		deadline := time.Now().Add(10 * time.Second)
+		settled := false
+		for !settled {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: the deployment never settled", round)
+			}
+			doc, _ := getResource(t, s, path)
+			props, _ := doc["properties"].(map[string]any)
+			switch props["provisioningState"] {
+			case "Failed":
+				e, _ := props["error"].(map[string]any)
+				if e == nil || str(e["message"]) == "" {
+					t.Fatalf("round %d: Failed with no reason recorded (error=%v)",
+						round, props["error"])
+				}
+				settled = true
+			case "Succeeded":
+				t.Fatalf("round %d: the deployment was expected to fail", round)
+			}
+		}
+	}
 }

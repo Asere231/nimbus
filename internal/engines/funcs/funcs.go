@@ -83,7 +83,15 @@ type Function struct {
 	Command []string
 	Env     map[string]string
 	// Dir is the unpacked code, mounted at /var/task.
-	Dir       string
+	Dir string
+	// LayerDir is the merged layer tree, mounted at /opt when it is set.
+	// ONE directory for every layer, not one mount per layer: /opt is a
+	// single path and Docker cannot overlay two bind mounts there, so the
+	// caller unpacks them into one tree in order. Empty when the function
+	// has no layers, and then nothing is mounted at /opt at all -- the
+	// base image has its own /opt, and shadowing it with an empty
+	// directory would be a change nobody asked for.
+	LayerDir  string
 	Container string
 	Port      int
 	// Started is when the container came up, so a log read can ask for
@@ -145,6 +153,35 @@ func (e *Engine) CodeDir(resourceID string) string {
 	return filepath.Join(e.cfg.Dir, docker.SanitiseName(hashOf(resourceID)))
 }
 
+// volumesFor is what the container gets, all of it read-only.
+//
+// /opt is where Lambda puts a LAYER, and the AWS base images already have
+// it on the runtime's search path -- measured against
+// public.ecr.aws/lambda/python:3.12, whose `sys.path` begins
+// `/var/task`, `/opt/python/lib/python3.12/site-packages`, `/opt/python`.
+// So a layer needs nothing but the bytes in the right place: no
+// PYTHONPATH, no NODE_PATH, no runtime wiring of any kind. The same
+// bargain RIE itself is: the base image already implements the contract.
+func volumesFor(fn *Function) map[string]string {
+	v := map[string]string{fn.Dir: "/var/task"}
+	if fn.LayerDir != "" {
+		// Read-only for the same reason /var/task is, and more plainly:
+		// a layer is immutable in real Lambda -- a published version's
+		// content can never change.
+		v[fn.LayerDir] = "/opt"
+	}
+	return v
+}
+
+// LayersDir is where a function's MERGED layer tree goes. Keyed on the
+// function rather than on a layer, because what is mounted is the merge
+// of everything the function asked for -- two functions naming the same
+// layers still get a tree each, which costs a little disk and removes
+// every question about sharing one directory between containers.
+func (e *Engine) LayersDir(resourceID string) string {
+	return filepath.Join(e.cfg.Dir, docker.SanitiseName(hashOf(resourceID))+"-layers")
+}
+
 // Start unpacks nothing and assumes the directory is already filled: the
 // caller writes the code, because only it knows where the zip came from.
 // Start runs the container and waits until it answers.
@@ -188,7 +225,7 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 		// Invisible on Windows and macOS, where Docker Desktop presents a
 		// bind mount permissively; the Linux CI never saw it because no job
 		// deploys the same function twice.
-		VolumesRO: map[string]string{fn.Dir: "/var/task"},
+		VolumesRO: volumesFor(fn),
 		Labels: map[string]string{
 			docker.LabelFunction: fn.Name,
 			docker.LabelResource: fn.ResourceID,
@@ -355,5 +392,13 @@ func (e *Engine) RemoveCode(resourceID string) {
 	// nothing said was still there.
 	if err := os.RemoveAll(dir); err != nil {
 		log.Printf("nimbus: could not remove the code for %s: %v", resourceID, err)
+	}
+	// The merged layer tree goes with it. It is a second directory beside
+	// the code, so forgetting it here would leak one per function -- the
+	// quiet kind of leak, since nothing in `docker ps` shows a directory.
+	if layers := e.LayersDir(resourceID); layers != "" && layers != e.cfg.Dir {
+		if err := os.RemoveAll(layers); err != nil {
+			log.Printf("nimbus: could not remove the layers for %s: %v", resourceID, err)
+		}
 	}
 }

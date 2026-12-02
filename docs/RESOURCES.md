@@ -159,6 +159,7 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::Lambda::Alias` | hook |
 | `AWS::Lambda::EventSourceMapping` | **runs** |
 | `AWS::Lambda::Function` | **runs** |
+| `AWS::Lambda::LayerVersion` | hook |
 | `AWS::Lambda::Version` | **runs** |
 | `AWS::Logs::LogGroup` | hook |
 | `AWS::S3::Bucket` | hook |

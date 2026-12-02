@@ -140,6 +140,27 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 		fn.Environment = env
 		restart = true
 	}
+	// A change of layers is a restart, because /opt is a bind mount and a
+	// mount is decided when the container starts. `Layers` arriving at
+	// all replaces the list -- including as an EMPTY array, which is how
+	// the provider says "no layers any more", so it must not be treated
+	// as absent.
+	if raw, ok := req["Layers"]; ok {
+		refs := []string{}
+		if list, ok := raw.([]any); ok {
+			for _, v := range list {
+				if a, ok := v.(string); ok {
+					refs = append(refs, a)
+				}
+			}
+		}
+		layers, aerr := s.layerConfig(refs)
+		if aerr != nil {
+			return aerr
+		}
+		fn.Layers = layers
+		restart = true
+	}
 	fn.LastModified = lambdaTime()
 	fn.RevisionId = uuidLike()
 	if aerr := s.saveFunction(fn); aerr != nil {
@@ -174,9 +195,21 @@ func (s *Server) restartFunction(name string) {
 	if fn.Handler == "" {
 		command = nil
 	}
+	// The layer tree is rebuilt, not reused: the configuration may name a
+	// different set now, and the mount is start-time.
+	layerDir, aerr := s.unpackLayers(fn)
+	if aerr != nil {
+		_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {
+			body["State"] = "Failed"
+			body["StateReason"] = aerr.Message
+			return nil
+		})
+		return
+	}
 	running := &funcs.Function{
 		ResourceID: fn.FunctionArn, Name: fn.FunctionName, Image: image,
-		Command: command, Dir: s.lambda.CodeDir(fn.FunctionArn), Env: s.lambdaEnv(fn),
+		Command: command, Dir: s.lambda.CodeDir(fn.FunctionArn),
+		LayerDir: layerDir, Env: s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {
 		_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {

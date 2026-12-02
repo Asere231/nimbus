@@ -81,6 +81,12 @@ type lambdaFunction struct {
 	Architectures    []string       `json:"Architectures"`
 	EphemeralStorage map[string]any `json:"EphemeralStorage,omitempty"`
 	LoggingConfig    map[string]any `json:"LoggingConfig,omitempty"`
+	// Layers is what GetFunctionConfiguration reports: an object per
+	// layer with its ARN and code size, NOT the bare ARN list the create
+	// accepted. Two shapes for one field, in and out, which is a thing
+	// the provider depends on -- it flattens this into `layers` and
+	// compares against the ARNs its configuration holds.
+	Layers []map[string]any `json:"Layers,omitempty"`
 
 	// State is what the provider waits on before it will invoke anything.
 	State            string `json:"State"`
@@ -191,6 +197,18 @@ func (s *Server) serveLambda(w http.ResponseWriter, r *http.Request) string {
 	case len(parts) == 3 && parts[1] == "event-source-mappings" && r.Method == http.MethodDelete:
 		aerr = s.deleteEventSourceMapping(w, parts[2])
 
+	// Layers: a zip the runtime finds at /opt. Their own path version
+	// (2018-10-31) and their own collection, dispatched in
+	// lambda_layers.go, which reports whether it recognised the path so
+	// an unknown one still reaches the default below.
+	case len(parts) >= 2 && parts[1] == "layers":
+		var handled bool
+		if aerr, handled = s.serveLambdaLayers(w, r, parts); !handled {
+			aerr = &apiError{Status: 404, Code: "ResourceNotFoundException",
+				Message: fmt.Sprintf("Nimbus does not implement %s %s for Lambda layers yet",
+					r.Method, r.URL.Path)}
+		}
+
 	case len(parts) == 3 && parts[1] == "tags":
 		aerr = s.lambdaTags(w, r, parts[2])
 
@@ -269,7 +287,10 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		// the CREATE body and the provider never POSTs to .../versions.
 		// Measured against aws provider 5.100.0.
 		Publish bool `json:"Publish"`
-		Code    struct {
+		// Layers arrives as a list of version ARNs, in the order they
+		// should merge into /opt.
+		Layers []string `json:"Layers"`
+		Code   struct {
 			ZipFile  string `json:"ZipFile"`
 			S3Bucket string `json:"S3Bucket"`
 			S3Key    string `json:"S3Key"`
@@ -292,6 +313,14 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		return aerr
 	}
 	code, aerr := s.lambdaCode(req.Code.ZipFile, req.Code.S3Bucket, req.Code.S3Key)
+	if aerr != nil {
+		return aerr
+	}
+	// The layers are resolved HERE rather than in the background
+	// goroutine, so a reference to a layer that does not exist fails the
+	// create with a reason the client can read, instead of leaving a
+	// function in Failed with the explanation only in its StateReason.
+	layers, aerr := s.layerConfig(req.Layers)
 	if aerr != nil {
 		return aerr
 	}
@@ -325,6 +354,7 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		LastUpdateStatus: "Successful",
 		NimbusTags:       req.Tags,
 		NimbusLogGroup:   "/aws/lambda/" + req.FunctionName,
+		Layers:           layers,
 	}
 	if len(fn.Architectures) == 0 {
 		fn.Architectures = []string{"x86_64"}
@@ -427,6 +457,15 @@ func (s *Server) startFunction(name, image string, code []byte) {
 		fail(err.Error())
 		return
 	}
+	// Every layer merges into ONE tree, in the order the function listed
+	// them, because /opt is a single path -- see funcs.UnpackAll. A
+	// function with no layers gets no tree and nothing mounted there, so
+	// the image's own /opt is left alone.
+	layerDir, aerr := s.unpackLayers(fn)
+	if aerr != nil {
+		fail(aerr.Message)
+		return
+	}
 	// The handler is the image's command for every AWS base image.
 	command := []string{fn.Handler}
 	if fn.Handler == "" {
@@ -438,6 +477,7 @@ func (s *Server) startFunction(name, image string, code []byte) {
 		Image:      image,
 		Command:    command,
 		Dir:        dir,
+		LayerDir:   layerDir,
 		Env:        s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {

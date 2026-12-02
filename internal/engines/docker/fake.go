@@ -362,6 +362,25 @@ func (f *Fake) RunOptionsFor(name string) (RunOptions, bool) {
 	return RunOptions{}, false
 }
 
+// LastRunOptionsFor returns how a container was started MOST RECENTLY.
+//
+// The difference from RunOptionsFor matters whenever something restarts a
+// container under the same name -- a Lambda whose configuration changed,
+// say. Runs holds both calls, so the first-match answer describes the
+// container that was replaced, and an assertion about the new one reads
+// the old one's options and passes. That is the very trap
+// RunOptionsFor's own comment warns about, in another form.
+func (f *Fake) LastRunOptionsFor(name string) (RunOptions, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.Runs) - 1; i >= 0; i-- {
+		if f.Runs[i].Name == name {
+			return f.Runs[i], true
+		}
+	}
+	return RunOptions{}, false
+}
+
 // Build records a build and marks the image present.
 //
 // Marking it present is the half that matters: a caller that builds an

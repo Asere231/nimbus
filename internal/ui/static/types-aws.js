@@ -29,6 +29,7 @@ export const TYPES = {
   "aws::eks::nodegroup": ["NG", "#79c0ff", "Node group"],
   "aws::dynamodb::table": ["DDB", "#e3b341", "DynamoDB table"],
   "aws::lambda::function": ["FN", "#ff9900", "Lambda function"],
+  "aws::lambda::layerversion": ["LYR", "#ff9900", "Lambda layer version"],
   "aws::lambda::version": ["VER", "#ffb84d", "Published version"],
   "aws::lambda::alias": ["ALIAS", "#ffd199", "Function alias"],
   "aws::lambda::eventsourcemapping": ["ESM", "#ffc266", "Event source mapping"],

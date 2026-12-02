@@ -1655,6 +1655,119 @@ jobs:
           [ "$result" = "OK" ] || {
             echo "::error::the mapping reports LastProcessingResult=$result"; exit 1; }
 
+          # --- layers ------------------------------------------------
+          #
+          # A layer is a zip unpacked to /opt, and the AWS base image
+          # already has /opt/python on sys.path -- measured against
+          # public.ecr.aws/lambda/python:3.12, whose handler sees
+          # sys.path beginning /var/task,
+          # /opt/python/lib/python3.12/site-packages, /opt/python. So the
+          # only assertion worth making is the end-to-end one: a handler
+          # that does NOT ship a module imports it from a layer.
+          #
+          # Driven with the CLI rather than Terraform, because the point
+          # is what the container gets rather than what the provider
+          # sends, and this job already has a working endpoint.
+          mkdir -p layerwork/first/python layerwork/second/python layerwork/code
+          cat > layerwork/first/python/greeting.py <<'PY2'
+          def hello():
+              return "from the FIRST layer"
+          PY2
+          cat > layerwork/second/python/greeting.py <<'PY2'
+          def hello():
+              return "from the SECOND layer"
+          PY2
+          cat > layerwork/code/app.py <<'PY2'
+          def handler(event, context):
+              # greeting.py is in neither the code nor the image.
+              import greeting
+              return {"said": greeting.hello()}
+          PY2
+          (cd layerwork/first && zip -qr ../first.zip python)
+          (cd layerwork/second && zip -qr ../second.zip python)
+          (cd layerwork/code && zip -q ../code.zip app.py)
+
+          first=$(aws $E lambda publish-layer-version --layer-name shared \
+            --compatible-runtimes python3.12 \
+            --zip-file fileb://layerwork/first.zip \
+            --query LayerVersionArn --output text)
+          second=$(aws $E lambda publish-layer-version --layer-name override \
+            --zip-file fileb://layerwork/second.zip \
+            --query LayerVersionArn --output text)
+          echo "layers: $first $second"
+
+          aws $E lambda create-function --function-name layered \
+            --runtime python3.12 --role arn:aws:iam::000000000000:role/lambda \
+            --handler app.handler --layers "$first" \
+            --zip-file fileb://layerwork/code.zip > /dev/null
+          for i in $(seq 1 60); do
+            state=$(aws $E lambda get-function-configuration --function-name layered \
+              --query State --output text)
+            [ "$state" = "Active" ] && break
+            [ "$state" = "Failed" ] && {
+              aws $E lambda get-function-configuration --function-name layered \
+                --query StateReason --output text
+              echo "::error::the layered function failed to start"; exit 1; }
+            sleep 2
+          done
+
+          aws $E lambda invoke --function-name layered --payload fileb:///dev/null \
+            layered.json > /dev/null
+          cat layered.json
+          grep -q "from the FIRST layer" layered.json || {
+            echo "::error::the handler could not import from its layer"; exit 1; }
+
+          # /opt is mounted READ-ONLY, as /var/task is and as real Lambda
+          # has it: a layer version's content can never change.
+          cid=$(docker ps --filter label=nimbus.function=layered -q)
+          docker inspect "$cid" \
+            --format '{{range .Mounts}}{{.Destination}} {{.RW}}{{"\n"}}{{end}}' > mounts.txt
+          cat mounts.txt
+          grep -q "^/opt false$" mounts.txt || {
+            echo "::error::/opt is not mounted read-only"; exit 1; }
+
+          # LATER layers overwrite earlier ones, because /opt is ONE path
+          # and so there is one merged tree. The order is the order the
+          # function lists them in, which is the whole reason the order
+          # is part of the configuration.
+          aws $E lambda update-function-configuration --function-name layered \
+            --layers "$first" "$second" > /dev/null
+          sleep 12
+          aws $E lambda invoke --function-name layered --payload fileb:///dev/null \
+            layered2.json > /dev/null
+          cat layered2.json
+          grep -q "from the SECOND layer" layered2.json || {
+            echo "::error::the later layer did not win the merge"; exit 1; }
+
+          # And clearing them UNMOUNTS /opt, so the import fails: an
+          # empty array is not the same as the field being absent.
+          #
+          # Sent as --cli-input-json rather than a bare `--layers`,
+          # because the two CLI versions have disagreed three times
+          # already (--payload, aws-chunked framing, presign) and whether
+          # v2 accepts a list option with no values is not worth finding
+          # out from a red CI leg. The JSON also states the empty array,
+          # which is the thing under test.
+          aws $E lambda update-function-configuration \
+            --cli-input-json '{"FunctionName":"layered","Layers":[]}' > /dev/null
+          sleep 12
+          aws $E lambda invoke --function-name layered --payload fileb:///dev/null \
+            layered3.json > /dev/null
+          cat layered3.json
+          grep -q "ModuleNotFoundError" layered3.json || {
+            echo "::error::clearing the layers left /opt mounted"; exit 1; }
+
+          aws $E lambda delete-function --function-name layered
+          aws $E lambda delete-layer-version --layer-name shared --version-number 1
+          aws $E lambda delete-layer-version --layer-name override --version-number 1
+          # A name whose every version is gone stops existing, as in AWS.
+          aws $E lambda list-layers --output json > layers.json
+          cat layers.json
+          python3 -c "
+          import json
+          assert json.load(open('layers.json'))['Layers'] == [], 'a layer outlived its versions'
+          "
+
           terraform destroy -auto-approve -input=false
 
       - name: No containers left behind

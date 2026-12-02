@@ -138,6 +138,12 @@ type Server struct {
 	// reported success, which is the lost update at engine level.
 	vms  *vm.Engine
 	vmMu sync.Mutex
+	// layerMu is held across allocating a layer's next version number.
+	// The number is derived from what the store already holds, so two
+	// concurrent publishes would otherwise both see the same highest one
+	// and the second would overwrite the first -- the lost update this
+	// project has a rule about, here on a counter rather than a body.
+	layerMu sync.Mutex
 	// policies compiles IAM documents once per distinct document set.
 	// Keyed by the documents themselves, so there is no invalidation to
 	// get wrong -- see authz_iam.go.

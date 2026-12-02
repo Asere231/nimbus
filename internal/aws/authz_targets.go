@@ -313,6 +313,44 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
+	// Layers: their own collection under a path version of their own.
+	// Classified beside the routing it mirrors, as everything here is --
+	// a classifier that disagrees with its router authorizes one thing
+	// and serves another.
+	//
+	// Note which ARN each action names, because the two are different
+	// resources in a policy: publishing and listing versions name the
+	// LAYER, while getting and deleting name one VERSION. A policy
+	// granting `lambda:GetLayerVersion` on `...:layer:shared:*` is the
+	// ordinary way to write "any version of this layer", and it can only
+	// match if the request's resource is the version.
+	if len(parts) >= 2 && parts[1] == "layers" {
+		if len(parts) == 2 {
+			if r.Method != http.MethodGet {
+				return target{}, false
+			}
+			// GetLayerVersionByArn is a GET on the collection with the
+			// version ARN in the query. Real AWS authorizes it as
+			// GetLayerVersion, not as a listing.
+			if a := r.URL.Query().Get("Arn"); a != "" {
+				return target{Action: "lambda:GetLayerVersion", Resource: a}, true
+			}
+			return target{Action: "lambda:ListLayers", Resource: all.Resource}, true
+		}
+		layer := s.layerARN(parts[2])
+		switch {
+		case len(parts) == 4 && parts[3] == "versions" && r.Method == http.MethodPost:
+			return target{Action: "lambda:PublishLayerVersion", Resource: layer}, true
+		case len(parts) == 4 && parts[3] == "versions" && r.Method == http.MethodGet:
+			return target{Action: "lambda:ListLayerVersions", Resource: layer}, true
+		case len(parts) == 5 && parts[3] == "versions" && r.Method == http.MethodGet:
+			return target{Action: "lambda:GetLayerVersion", Resource: layer + ":" + parts[4]}, true
+		case len(parts) == 5 && parts[3] == "versions" && r.Method == http.MethodDelete:
+			return target{Action: "lambda:DeleteLayerVersion", Resource: layer + ":" + parts[4]}, true
+		}
+		return target{}, false
+	}
+
 	if len(parts) < 2 || parts[1] != "functions" {
 		return target{}, false
 	}

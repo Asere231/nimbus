@@ -820,8 +820,7 @@ deleted, because the decisions themselves are worth knowing:
   instances are two separate worlds. NAT gateways are recorded but nothing
   routes. IAM itself IS enforced now, behind `--enforce-iam`; what is not is
   any of EKS's own authorization — see the entry below.
-- **Lambda publishes versions and has aliases; what it still lacks is
-  layers.** `publish = true` snapshots the configuration AND the code, an
+- **Lambda publishes versions, has aliases and has LAYERS.** `publish = true` snapshots the configuration AND the code, an
   alias is a stable name with a qualified ARN of its own, and invoking a
   pinned version really runs that version's handler — proved by changing
   the handler, re-applying, and watching version 1 answer with the old code
@@ -842,7 +841,17 @@ deleted, because the decisions themselves are worth knowing:
   for a browser to read. The URL is a path on Nimbus's AWS port rather
   than `{id}.lambda-url.{region}.on.aws`, which would need DNS and TLS
   that AWS here deliberately does not have -- the same bargain the Cloud
-  Run proxy makes. Still missing: layers and concurrency settings. An
+  Run proxy makes. **Layers work**: a published layer version
+  is a zip unpacked into one merged `/opt` tree, read-only, and the AWS
+  base image already has `/opt/python` on `sys.path` -- so a handler
+  imports a module it does not ship with no runtime wiring at all,
+  proved with the real CLI. Several layers merge in the order the
+  function lists them, later winning, because `/opt` is a single path and
+  Docker cannot overlay two bind mounts there. Clearing the list
+  unmounts it. Not implemented: `AddLayerVersionPermission` and
+  `GetLayerVersionPolicy` (cross-account sharing), and `Content.Location`
+  is empty because there is no presigned URL to hand out rather than a
+  URL that would 404. Still missing: concurrency settings. An
   `Event` invocation runs immediately rather than being queued, so there is
   no retry behaviour to observe.
 - **DynamoDB streams work, and an event source mapping consumes them.** Every write

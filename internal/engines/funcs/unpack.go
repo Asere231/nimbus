@@ -52,7 +52,21 @@ read-only. Remove it once with:
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	return writeEntries(zr, dir)
+}
 
+// unpackInto writes a zip's contents into a directory that already
+// exists, leaving whatever is there. Only UnpackAll uses it, and only
+// because a merge of several archives must not empty between them.
+func unpackInto(archive []byte, dir string) error {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return fmt.Errorf("the archive is not a readable zip: %w", err)
+	}
+	return writeEntries(zr, dir)
+}
+
+func writeEntries(zr *zip.Reader, dir string) error {
 	for _, f := range zr.File {
 		target, err := safeJoin(dir, f.Name)
 		if err != nil {
@@ -69,6 +83,34 @@ read-only. Remove it once with:
 		}
 		if err := copyEntry(f, target); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// UnpackAll merges several zips into one directory, in order.
+//
+// This is what a function's LAYERS are: Lambda extracts every layer into
+// /opt, and /opt is one path, so there is one tree and later layers
+// overwrite earlier ones. Docker cannot overlay two bind mounts at a
+// single destination, so the merge has to happen on this side -- which is
+// also what real Lambda does, and the order is the order the function
+// listed them in.
+//
+// The directory is emptied ONCE, before the first archive, rather than
+// per archive: emptying per archive would leave only the last layer, and
+// not emptying at all would leave a layer behind after it was removed
+// from the function's configuration.
+func UnpackAll(archives [][]byte, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for i, archive := range archives {
+		if err := unpackInto(archive, dir); err != nil {
+			return fmt.Errorf("layer %d of %d: %w", i+1, len(archives), err)
 		}
 	}
 	return nil

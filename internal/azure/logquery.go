@@ -52,6 +52,68 @@ var logColumns = []queryColumn{
 	{Name: "Log_s", Type: "string"},
 }
 
+// columnsForTable says what columns a result table has.
+//
+// A built-in table has a fixed set, because its rows come from a source
+// Nimbus itself wrote and every row carries the same shape. A CUSTOM table
+// -- anything the agent ingestion API created -- has whatever columns its
+// records carried, which is the entire point of one: a query reading
+// `NovaBankAudit_CL` names the fields the sender chose, and a fixed list
+// could not contain them.
+//
+// Custom columns are sorted, so two queries over the same rows answer with
+// the same column order. First-seen order would be friendlier to read and
+// would make the order depend on which record happened to arrive first,
+// which is the sort of thing that looks like the data changing underneath
+// you -- the same argument the grouped-result order already makes.
+//
+// TimeGenerated is always present and always first, because every row has a
+// time whatever else it carries and every tutorial query projects it.
+func columnsForTable(table string, rows []logLine) []queryColumn {
+	if strings.EqualFold(table, tableContainerAppConsole) {
+		return logColumns
+	}
+	seen := map[string]string{}
+	for _, l := range rows {
+		for name := range l.Fields {
+			seen[strings.ToLower(name)] = name
+		}
+	}
+	if len(seen) == 0 {
+		// A table with no rows yet: answer the built-in shape rather than
+		// a bare TimeGenerated, so an empty result from a known table
+		// still looks like that table.
+		return logColumns
+	}
+	keys := make([]string, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := []queryColumn{{Name: "TimeGenerated", Type: "datetime"}}
+	for _, k := range keys {
+		out = append(out, queryColumn{Name: seen[k], Type: columnTypeFor(seen[k])})
+	}
+	return out
+}
+
+// columnTypeFor reads the type off the column's own SUFFIX, which is Log
+// Analytics' convention and not a guess: the service appends `_s`, `_d`,
+// `_b` and `_t` when it creates a custom column, precisely so the type is
+// visible in the name. A column with no recognised suffix is a string,
+// which is what an unsuffixed custom column is in Azure too.
+func columnTypeFor(name string) string {
+	switch {
+	case strings.HasSuffix(name, "_d"):
+		return "real"
+	case strings.HasSuffix(name, "_b"):
+		return "bool"
+	case strings.HasSuffix(name, "_t"):
+		return "datetime"
+	}
+	return "string"
+}
+
 type queryColumn struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
@@ -114,7 +176,11 @@ func runKQL(query string, lines []logLine) (queryTable, error) {
 	}
 	sortLines(rows)
 
-	columns := logColumns
+	// The columns come from the TABLE, not from a global list. A built-in
+	// table has a fixed set; a custom table's columns are whatever the
+	// records sent to it carried, which is the whole point of one.
+	tableCols := columnsForTable(table, rows)
+	columns := tableCols
 	var agg *kqlResult
 
 	for _, stage := range stages[1:] {
@@ -128,7 +194,7 @@ func runKQL(query string, lines []logLine) (queryTable, error) {
 			if agg != nil {
 				return queryTable{}, errAfterAggregation(verb)
 			}
-			col, desc, err := parseOrderBy(verb, rest)
+			col, desc, err := parseOrderBy(verb, rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
@@ -156,13 +222,13 @@ func runKQL(query string, lines []logLine) (queryTable, error) {
 
 		switch lower {
 		case "where":
-			filtered, err := applyWhere(rows, rest)
+			filtered, err := applyWhere(rows, rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
 			rows = filtered
 		case "project":
-			cols, err := applyProject(rest)
+			cols, err := applyProject(rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
@@ -176,19 +242,19 @@ func runKQL(query string, lines []logLine) (queryTable, error) {
 				rows = rows[:n]
 			}
 		case "top":
-			trimmed, err := applyTop(rows, rest)
+			trimmed, err := applyTop(rows, rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
 			rows = trimmed
 		case "summarize":
-			res, err := applySummarize(rows, rest)
+			res, err := applySummarize(rows, rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
 			agg = res
 		case "distinct":
-			res, err := applyDistinct(rows, rest)
+			res, err := applyDistinct(rows, rest, tableCols)
 			if err != nil {
 				return queryTable{}, err
 			}
@@ -237,7 +303,7 @@ func rowCount(verb, rest string) (int, error) {
 // KQL's default is DESCENDING, which is the opposite of what the word
 // suggests and of what every SQL dialect does. Getting it wrong silently
 // reverses a log, so the default is explicit here and pinned by a test.
-func parseOrderBy(verb, rest string) (column string, desc bool, err error) {
+func parseOrderBy(verb, rest string, cols []queryColumn) (column string, desc bool, err error) {
 	rest = strings.TrimSpace(rest)
 	fields := strings.Fields(rest)
 	if len(fields) == 0 || !strings.EqualFold(fields[0], "by") {
@@ -265,9 +331,9 @@ func parseOrderBy(verb, rest string) (column string, desc bool, err error) {
 			"`%s` here takes one column and an optional asc/desc, not %q -- sorting on "+
 				"several columns is refused rather than half-applied", verb, rest)
 	}
-	if !knownColumn(column) {
+	if !knownColumn(cols, column) {
 		return "", false, fmt.Errorf("%q is not a column this emulator knows (known: %s)",
-			column, columnNames())
+			column, columnNames(cols))
 	}
 	return column, desc, nil
 }
@@ -289,7 +355,7 @@ func sortRowsBy(rows []logLine, column string, desc bool) {
 
 // applyTop is `top N by Col [asc|desc]`: a sort and a limit in one
 // operator, which is how it is defined and how people use it.
-func applyTop(rows []logLine, rest string) ([]logLine, error) {
+func applyTop(rows []logLine, rest string, cols []queryColumn) ([]logLine, error) {
 	rest = strings.TrimSpace(rest)
 	i := strings.IndexAny(rest, " \t")
 	if i <= 0 {
@@ -300,7 +366,7 @@ func applyTop(rows []logLine, rest string) ([]logLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	column, desc, err := parseOrderBy("top", strings.TrimSpace(rest[i+1:]))
+	column, desc, err := parseOrderBy("top", strings.TrimSpace(rest[i+1:]), cols)
 	if err != nil {
 		return nil, err
 	}
@@ -311,8 +377,8 @@ func applyTop(rows []logLine, rest string) ([]logLine, error) {
 	return rows, nil
 }
 
-func applyDistinct(rows []logLine, rest string) (*kqlResult, error) {
-	cols, err := applyProject(rest)
+func applyDistinct(rows []logLine, rest string, tableCols []queryColumn) (*kqlResult, error) {
+	cols, err := applyProject(rest, tableCols)
 	if err != nil {
 		return nil, err
 	}
@@ -364,8 +430,8 @@ func splitVerb(stage string) (verb, rest string) {
 // Parentheses are NOT supported: a query carrying them is refused rather
 // than evaluated with the wrong grouping, which is the one outcome worse
 // than a refusal here.
-func applyWhere(rows []logLine, expr string) ([]logLine, error) {
-	cond, err := parseCondition(expr)
+func applyWhere(rows []logLine, expr string, cols []queryColumn) ([]logLine, error) {
+	cond, err := parseCondition(expr, cols)
 	if err != nil {
 		return nil, err
 	}
@@ -434,8 +500,8 @@ func indexKeyword(expr, keyword string) int {
 func isSpaceByte(c byte) bool { return c == ' ' || c == '\t' }
 
 // parseOneComparison turns a single comparison into a predicate.
-func parseOneComparison(expr string) (func(logLine) bool, error) {
-	column, op, value, err := parseComparison(expr)
+func parseOneComparison(expr string, cols []queryColumn) (func(logLine) bool, error) {
+	column, op, value, err := parseComparison(expr, cols)
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +652,7 @@ func stringHolds(op, have, value string) bool {
 var whereOperators = []string{"!contains", "startswith", "endswith", "contains",
 	"==", "!=", ">=", "<=", ">", "<"}
 
-func parseComparison(expr string) (column, op, value string, err error) {
+func parseComparison(expr string, cols []queryColumn) (column, op, value string, err error) {
 	expr = strings.TrimSpace(expr)
 	for _, candidate := range whereOperators {
 		// Surrounded by space, or `==` style with none: `a=="b"` is legal
@@ -602,9 +668,9 @@ func parseComparison(expr string) (column, op, value string, err error) {
 			// function call, a second term. Not readable here.
 			break
 		}
-		if !knownColumn(column) {
+		if !knownColumn(cols, column) {
 			return "", "", "", fmt.Errorf(
-				"%q is not a column this emulator knows (known: %s)", column, columnNames())
+				"%q is not a column this emulator knows (known: %s)", column, columnNames(cols))
 		}
 		return column, candidate, strings.Trim(value, `"'`), nil
 	}
@@ -615,7 +681,7 @@ func parseComparison(expr string) (column, op, value string, err error) {
 }
 
 // applyProject narrows and reorders the columns.
-func applyProject(rest string) ([]queryColumn, error) {
+func applyProject(rest string, cols []queryColumn) ([]queryColumn, error) {
 	var out []queryColumn
 	for _, name := range strings.Split(rest, ",") {
 		name = strings.TrimSpace(name)
@@ -627,10 +693,10 @@ func applyProject(rest string) ([]queryColumn, error) {
 				"`project` can name columns and nothing else here; %q looks like an "+
 					"expression, which is refused rather than guessed at", name)
 		}
-		col, ok := columnByName(name)
+		col, ok := columnByName(cols, name)
 		if !ok {
 			return nil, fmt.Errorf("%q is not a column this emulator knows (known: %s)",
-				name, columnNames())
+				name, columnNames(cols))
 		}
 		out = append(out, col)
 	}
@@ -640,13 +706,13 @@ func applyProject(rest string) ([]queryColumn, error) {
 	return out, nil
 }
 
-func knownColumn(name string) bool {
-	_, ok := columnByName(name)
+func knownColumn(cols []queryColumn, name string) bool {
+	_, ok := columnByName(cols, name)
 	return ok
 }
 
-func columnByName(name string) (queryColumn, bool) {
-	for _, c := range logColumns {
+func columnByName(cols []queryColumn, name string) (queryColumn, bool) {
+	for _, c := range cols {
 		if strings.EqualFold(c.Name, name) {
 			return c, true
 		}
@@ -654,9 +720,9 @@ func columnByName(name string) (queryColumn, bool) {
 	return queryColumn{}, false
 }
 
-func columnNames() string {
+func columnNames(cols []queryColumn) string {
 	var names []string
-	for _, c := range logColumns {
+	for _, c := range cols {
 		names = append(names, c.Name)
 	}
 	return strings.Join(names, ", ")
@@ -674,6 +740,15 @@ func columnValue(l logLine, column string) string {
 		return l.Stream
 	case "log_s":
 		return l.Message
+	}
+	// A custom table's columns live on the record itself. Matched without
+	// regard to case, as every other column name here is, so a query that
+	// spells a field the way the sender did and one that lower-cases it
+	// both find it.
+	for name, v := range l.Fields {
+		if strings.EqualFold(name, column) {
+			return v
+		}
 	}
 	return ""
 }

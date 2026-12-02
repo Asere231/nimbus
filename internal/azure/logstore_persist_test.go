@@ -171,3 +171,57 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	})
 	return &buf
 }
+
+// A custom record's own columns survive a restart too.
+//
+// Worth its own test rather than trusting that logLine round-trips as a
+// whole: Fields is a MAP and carries `omitempty`, and the whole value of an
+// ingested audit row is the fields the sender chose. A row that came back
+// with its Time and its Table and an empty Fields would look like a row
+// that had arrived -- the count would be right -- while every column
+// anybody queries had gone.
+func TestACustomRecordsFieldsSurviveARestart(t *testing.T) {
+	dir := t.TempDir()
+	const customerID = "99999999-8888-7777-6666-555555555555"
+
+	first := newLogStore()
+	if err := first.Persist(dir); err != nil {
+		t.Fatal(err)
+	}
+	first.append(customerID, logLine{
+		Time:  "2026-12-02T09:00:00Z",
+		Table: "CareLinkAudit_CL",
+		Fields: map[string]string{
+			"Action_s": "read", "Patient_s": "p-1", "Latency_d": "12.5",
+		},
+	})
+
+	second := newLogStore()
+	if err := second.Persist(dir); err != nil {
+		t.Fatal(err)
+	}
+	got := second.all(customerID)
+	if len(got) != 1 {
+		t.Fatalf("expected the row back, got %d: %+v", len(got), got)
+	}
+	if got[0].Table != "CareLinkAudit_CL" {
+		t.Errorf("table did not round-trip: %q", got[0].Table)
+	}
+	want := map[string]string{"Action_s": "read", "Patient_s": "p-1", "Latency_d": "12.5"}
+	for k, v := range want {
+		if got[0].Fields[k] != v {
+			t.Errorf("field %s = %q, want %q (all fields: %v)", k, got[0].Fields[k], v, got[0].Fields)
+		}
+	}
+
+	// And a built-in row still writes no Fields key, so an on-disk file
+	// from before this existed is unchanged in shape.
+	third := newLogStore()
+	if err := third.Persist(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	third.append(customerID, logLine{Time: "x", Table: tableContainerAppConsole, Message: "m"})
+	if f := third.all(customerID)[0].Fields; f != nil {
+		t.Errorf("a built-in row grew a Fields map: %v", f)
+	}
+}

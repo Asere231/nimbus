@@ -452,6 +452,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	case p == "/metadata/endpoints":
 		s.handleMetadata(w, r)
 		return "metadata"
+	case p == logIngestPath || p == LogAnalyticsPrefix+strings.TrimPrefix(logIngestPath, "/"):
+		// The ingestion data plane. Routed before authorization for the
+		// reason the ACR token endpoint is: the shared key in the request
+		// IS the thing being checked, so asking whether this caller may
+		// ingest would be asking it of a caller who has no ARM identity
+		// at all.
+		return s.serveLogIngest(w, r)
 	case strings.HasPrefix(p, LogAnalyticsPrefix):
 		// The query data plane. Reached through the metadata document's
 		// logAnalyticsResourceId, which has pointed here since Milestone

@@ -47,11 +47,15 @@ import (
 type condParser struct {
 	expr string
 	pos  int
+	// cols is the table's own column set, so a comparison naming a custom
+	// column is validated against the table it is reading rather than
+	// against a global list that could not know about it.
+	cols []queryColumn
 }
 
 // parseCondition builds a predicate from a `where` expression.
-func parseCondition(expr string) (func(logLine) bool, error) {
-	p := &condParser{expr: expr}
+func parseCondition(expr string, cols []queryColumn) (func(logLine) bool, error) {
+	p := &condParser{expr: expr, cols: cols}
 	pred, err := p.parseOr()
 	if err != nil {
 		return nil, err
@@ -139,7 +143,7 @@ func (p *condParser) parsePrimary() (func(logLine) bool, error) {
 		return nil, fmt.Errorf("`where` has an empty condition in %q", p.expr)
 	}
 	p.pos = end
-	return parseOneComparison(text)
+	return parseOneComparison(text, p.cols)
 }
 
 // comparisonEnd finds where a comparison stops: at a top-level `and`,

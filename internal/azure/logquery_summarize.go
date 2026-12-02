@@ -45,7 +45,7 @@ type aggregation struct {
 }
 
 // applySummarize groups rows and reduces each group.
-func applySummarize(rows []logLine, rest string) (*kqlResult, error) {
+func applySummarize(rows []logLine, rest string, cols []queryColumn) (*kqlResult, error) {
 	aggText, byText, err := splitSummarize(rest)
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func applySummarize(rows []logLine, rest string) (*kqlResult, error) {
 
 	var aggs []aggregation
 	for _, part := range splitTopLevelCommas(aggText) {
-		agg, err := parseAggregation(strings.TrimSpace(part))
+		agg, err := parseAggregation(strings.TrimSpace(part), cols)
 		if err != nil {
 			return nil, err
 		}
@@ -81,10 +81,10 @@ func applySummarize(rows []logLine, rest string) (*kqlResult, error) {
 	var groupCols []queryColumn
 	for _, raw := range splitTopLevelCommas(byText) {
 		name := strings.TrimSpace(raw)
-		col, ok := columnByName(name)
+		col, ok := columnByName(cols, name)
 		if !ok {
 			return nil, fmt.Errorf("%q is not a column this emulator knows (known: %s)",
-				name, columnNames())
+				name, columnNames(cols))
 		}
 		groupCols = append(groupCols, col)
 	}
@@ -193,7 +193,7 @@ func splitTopLevelCommas(s string) []string {
 }
 
 // parseAggregation reads one call, with an optional `name =` in front.
-func parseAggregation(text string) (aggregation, error) {
+func parseAggregation(text string, cols []queryColumn) (aggregation, error) {
 	name := ""
 	// `n = count()` renames the output column, which real KQL allows and
 	// which a query that goes on to reference the column depends on. The
@@ -234,7 +234,7 @@ func parseAggregation(text string) (aggregation, error) {
 		if arg == "" {
 			return aggregation{}, fmt.Errorf("countif() needs a condition")
 		}
-		cond, err := parseCondition(arg)
+		cond, err := parseCondition(arg, cols)
 		if err != nil {
 			return aggregation{}, fmt.Errorf("countif(%s): %w", arg, err)
 		}
@@ -252,7 +252,7 @@ func parseAggregation(text string) (aggregation, error) {
 		}, nil
 
 	case "dcount":
-		col, err := aggColumn(fn, arg)
+		col, err := aggColumn(fn, arg, cols)
 		if err != nil {
 			return aggregation{}, err
 		}
@@ -268,7 +268,7 @@ func parseAggregation(text string) (aggregation, error) {
 		}, nil
 
 	case "min", "max":
-		col, err := aggColumn(fn, arg)
+		col, err := aggColumn(fn, arg, cols)
 		if err != nil {
 			return aggregation{}, err
 		}
@@ -302,7 +302,7 @@ func parseAggregation(text string) (aggregation, error) {
 			"%s() needs a numeric column and this table has none -- every column is a "+
 				"string or a datetime (%s), so there is nothing to add up. count(), "+
 				"countif(), dcount(), min() and max() all work here",
-			fn, columnNames())
+			fn, columnNames(cols))
 	}
 	return aggregation{}, fmt.Errorf(
 		"`summarize %s(...)` is not supported: Nimbus implements count(), countif(), "+
@@ -311,14 +311,14 @@ func parseAggregation(text string) (aggregation, error) {
 }
 
 // aggColumn reads an aggregation's single column argument.
-func aggColumn(fn, arg string) (queryColumn, error) {
+func aggColumn(fn, arg string, cols []queryColumn) (queryColumn, error) {
 	if arg == "" {
 		return queryColumn{}, fmt.Errorf("%s() needs a column", fn)
 	}
-	col, ok := columnByName(arg)
+	col, ok := columnByName(cols, arg)
 	if !ok {
 		return queryColumn{}, fmt.Errorf("%s(%s): %q is not a column this emulator knows "+
-			"(known: %s)", fn, arg, arg, columnNames())
+			"(known: %s)", fn, arg, arg, columnNames(cols))
 	}
 	return col, nil
 }

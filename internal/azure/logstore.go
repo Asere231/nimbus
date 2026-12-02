@@ -62,6 +62,20 @@ type logLine struct {
 	Revision string
 	Stream   string
 	Message  string
+
+	// Fields is a custom record's own columns, for a row that came from
+	// the agent ingestion API rather than from a container's console.
+	//
+	// A built-in table's rows all have one shape, so they get named
+	// struct fields; a custom table's shape is chosen by whoever sent the
+	// record, so there is nothing to name. Values are strings because
+	// that is what a query compares and what the JSON came in as -- the
+	// column's TYPE is carried by its name's suffix, which is Log
+	// Analytics' own convention rather than something invented here.
+	//
+	// Nil for every built-in row, and omitted from the persisted JSON
+	// when nil, so an existing on-disk file is unchanged.
+	Fields map[string]string `json:",omitempty"`
 }
 
 // logStore holds every workspace's rows.

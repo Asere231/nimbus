@@ -3495,6 +3495,45 @@ jobs:
             echo "::error::the host did not record the invocation"
             cat logs.txt; exit 1; }
 
+          # The TIMER trigger, which is the assertion about blob leases.
+          #
+          # An HTTP trigger needs no storage at all. A timer one must fire
+          # ONCE however many host instances are running, so before its
+          # listener will start the host takes a LEASE on a blob under
+          # azure-webjobs-hosts/locks/ -- so this firing proves the lease,
+          # the connection string azurerm composed (whose EndpointSuffix
+          # carries our port and which the .NET client refuses until
+          # Nimbus rewrites it to explicit endpoints), and the extension
+          # bundle the image already ships. None of those is touched by
+          # anything above.
+          #
+          # POLLED rather than read once: the schedule is every ten
+          # seconds, and how long the host has been up by this point
+          # depends on how fast the runner got through the calls above.
+          fired=""
+          for i in $(seq 1 60); do
+            if docker logs "$C" 2>&1 | grep -q NIMBUS-TIMER-FIRED; then
+              fired=yes; echo "the timer fired after ${i}s"; break
+            fi
+            sleep 1
+          done
+          [ -n "$fired" ] || {
+            echo "::error::the timer trigger never fired; without a working blob lease its listener cannot start"
+            docker logs "$C" 2>&1 | tail -60; exit 1; }
+          docker logs "$C" 2>&1 | grep -q "Executed 'Functions.ticker' (Succeeded" || {
+            echo "::error::the host did not record the timer invocation"
+            docker logs "$C" 2>&1 | tail -60; exit 1; }
+
+          # And the listener must not be RETRYING. A lease that refuses
+          # the holder, or one Nimbus answers wrongly, shows up here as a
+          # listener that fails and is retried rather than as no firing at
+          # all -- so "it fired" on its own is not enough.
+          if docker logs "$C" 2>&1 | grep -q "was unable to start"; then
+            echo "::error::a listener failed to start even though the timer fired"
+            docker logs "$C" 2>&1 | grep -A6 "was unable to start" | head -40
+            exit 1
+          fi
+
           # Does a CONTAINER actually reach Azure's data plane?
           #
           # The unit tests prove Nimbus puts the right --add-host flags and

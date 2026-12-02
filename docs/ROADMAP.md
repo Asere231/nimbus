@@ -290,9 +290,16 @@ deleted, because the decisions themselves are worth knowing:
 
 ## Left to confirm
 
-- **`az bicep install` needs a shell without `REQUESTS_CA_BUNDLE`** set, since
-  that variable replaces the trust store rather than adding to it. Verified on
-  macOS with Bicep 0.48.1; `main.json` is now the compiler's own output.
+- ~~**`az bicep install` needs a shell without `REQUESTS_CA_BUNDLE`** set~~ --
+  **confirmed stale, and corrected.** It needs a shell without a bundle that
+  trusts ONLY the Nimbus CA, which is a different claim: `nimbus az register`
+  writes a COMBINED bundle, and with that set `az` reaches the internet
+  normally. Measured both ways on macOS with az 2.90.0, by a fetch that really
+  leaves the machine (`az bicep list-versions`, which reads aka.ms):
+  the combined bundle lists the versions, and the Nimbus CA alone fails with
+  `CERTIFICATE_VERIFY_FAILED ... self-signed certificate in certificate
+  chain`. The entry near the end of this file about the combined bundle is
+  the one that survives. `main.json` is the compiler's own output either way.
 - **No Key Vault SDK harness.** `test/storage-sdk` drives blobs, queues and
   tables with Microsoft's Python SDKs; the vault has no equivalent, so the
   challenge flow is only proven against azurerm and the az CLI.
@@ -1083,9 +1090,14 @@ deleted, because the decisions themselves are worth knowing:
   and to propose the fix as "a small change if it ever grates" -- the change
   was made, in `core.Bus.RecentEvents`, which reads the journal and falls back
   to the in-memory ring, excluding `kind: "snapshot"` records so a restart
-  does not look like somebody recreating the world. What remains true is that
-  log EVENTS are not persisted: an empty feed on a fresh data directory means
-  nothing has run yet, which is accurate.
+  does not look like somebody recreating the world. What remains true is that the
+  journal lives in the DATA DIRECTORY, so without `--persist` there is none
+  and the feed falls back to the ring: an empty feed on a fresh data
+  directory means nothing has run yet, which is accurate. This used to read
+  "log EVENTS are not persisted", which collided with two other entries --
+  CloudWatch Logs' events and Log Analytics' rows both survive a restart
+  now -- by using "log events" for the journal, a term that since Milestone
+  19 names something else that does persist.
 - **The plan overlay's type tables are complete for the examples, and a test
   keeps them that way.** They used to be "deliberately partial: add a line
   when an example needs one", which is how a table drifts — measured when the

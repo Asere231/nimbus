@@ -34,6 +34,16 @@ import (
 // whether an upload needs repeating.
 
 func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, bucket, object string) string {
+	// A SIGNED URL carries its own authorization, so it is checked here
+	// rather than in the authorization path: it names no principal, there
+	// is nothing for `--enforce-iam` to resolve, and it is enforced
+	// unconditionally -- the same reasoning a SAS follows on the Azure
+	// side and a presigned URL's expiry on the AWS one. A request with no
+	// signature is untouched. See signedurl.go.
+	if aerr := s.verifySignedURL(r, bucket, object); aerr != nil {
+		writeError(w, aerr)
+		return "signed URL refused: " + aerr.Message
+	}
 	if _, aerr := s.loadBucket(bucket); aerr != nil {
 		writeError(w, aerr)
 		return "storage object: no bucket"

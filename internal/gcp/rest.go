@@ -47,6 +47,13 @@ func badRequest(format string, args ...any) *apiError {
 	return errorf(http.StatusBadRequest, "invalid", "INVALID_ARGUMENT", format, args...)
 }
 
+// forbidden is what Cloud Storage answers for a credential that does not
+// permit what was asked -- a signed URL whose signature, expiry or scope
+// does not hold.
+func forbidden(format string, args ...any) *apiError {
+	return errorf(http.StatusForbidden, "forbidden", "PERMISSION_DENIED", format, args...)
+}
+
 func internalError(err error) *apiError {
 	return errorf(http.StatusInternalServerError, "internalError", "INTERNAL", "%v", err)
 }

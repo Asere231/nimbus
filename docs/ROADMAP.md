@@ -744,25 +744,37 @@ deleted, because the decisions themselves are worth knowing:
   history only shrinks when something deletes a generation by number; and
   there are still no composite objects and no customer-managed keys.
 
-  **Signed URLs are MEASURED and not yet implemented**, which is the
-  useful half done: the GOOG4 canonical request and string-to-sign were
-  reproduced byte for byte against a URL `gcloud storage sign-url`
-  produced with a Nimbus-ISSUED service-account key, so nothing about the
-  wire format needs guessing. What it settled: gcloud LOWER-CASES the
-  query parameter names (`x-goog-signature`), where the documentation
-  capitalises them; the signature is HEX, where a SAS's is base64; the
-  canonical request ends in the literal `UNSIGNED-PAYLOAD`; and the
-  signed host and path are Google's VIRTUAL-HOSTED
-  `{bucket}.storage.googleapis.com` and `/{object}`, which gcloud emits
-  even with a storage endpoint override pointing at Nimbus.
+  **Signed URLs are VERIFIED, signature and all.**
+  A URL `gcloud storage sign-url` produced with a Nimbus-ISSUED
+  service-account key is honoured; one whose signature is tampered with,
+  whose object is swapped for a neighbour, whose expiry has passed or
+  which was signed by a key Nimbus never issued is refused naming the
+  reason. The GOOG4 canonical request and string-to-sign were settled by
+  reproducing a real one byte for byte — the oracle method the SAS work
+  used — which settled four things the documentation gets wrong or omits:
+  gcloud LOWER-CASES the query parameter names (`x-goog-signature`),
+  where the documentation capitalises them; the signature is HEX, where a
+  SAS's is base64; the canonical request ends in the literal
+  `UNSIGNED-PAYLOAD`; and the signed host and path are Google's
+  VIRTUAL-HOSTED `{bucket}.storage.googleapis.com` and `/{object}`, which
+  gcloud emits even with a storage endpoint override pointing at Nimbus.
 
-  That last one decides the design. A signed URL targets the XML API,
-  where the bytes come back with no `alt=media` — and adding that
-  parameter changes the canonical query and breaks the signature, as it
-  would in real GCS. So honouring one means serving the XML download
-  shape, matched only when a request carries `x-goog-signature` so there
-  is no ambiguity with `/v1/...`, which is the same narrow dispatch rule
-  the unsigned AWS `AssumeRoleWithWebIdentity` POST needed.
+  That last one decides the design, twice over. The signed host can never
+  be the host a request arrives on, so verification RECONSTRUCTS Google's
+  name for the bucket the path addresses — which costs nothing in
+  strictness, since the bucket and object still come from the path. And a
+  signed URL targets the XML API, where the bytes come back with no
+  `alt=media`: adding that parameter changes the canonical query and
+  breaks the signature, as it would in real GCS. So honouring one means
+  serving the XML download shape, at `/{bucket}/{object}`, matched only
+  when a request carries `x-goog-signature` — the same narrow dispatch
+  rule the unsigned AWS `AssumeRoleWithWebIdentity` POST needed. Using a
+  real signed URL against Nimbus therefore takes replacing the HOST and
+  nothing else.
+
+  What is NOT implemented: a signed URL for a PUT, DELETE or resumable
+  upload, refused by name rather than ignoring the verb it was signed
+  for; `x-goog-signedheaders` beyond `host`; and the V2 signing scheme.
 
   Worth knowing why this one CAN be verified where S3's cannot: an S3
   presigned URL is HMAC'd with a secret Nimbus does not hold, so only its

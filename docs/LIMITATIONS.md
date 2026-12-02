@@ -256,11 +256,16 @@ The credential IS the claim of identity on the control plane. So
 caller genuine", and a SigV4 signature is never verified — a local
 emulator rejecting one could only ever be reporting a clock skew.
 
-Three deliberate exceptions, where a signature really decides, because
+Four deliberate exceptions, where a signature really decides, because
 Nimbus itself issued the key: an Azure **SAS**, an AWS **projected
-service-account token** (IRSA), and a **GCP service-account assertion**.
-The asymmetry is the rule: an emulator can honestly check what it issued
-and nothing else.
+service-account token** (IRSA), a **GCP service-account assertion**, and
+a **GCS signed URL**. The asymmetry is the rule: an emulator can honestly
+check what it issued and nothing else — which is why an **S3 presigned
+URL**'s signature is NOT checked, only its expiry. It is HMAC'd with a
+secret access key Nimbus holds no copy of, so there is nothing to
+recompute against; its GCS counterpart is RSA-signed with a key Nimbus
+minted, so it is verified in full. One feature, two answers, decided
+entirely by which half of the key the emulator has.
 
 ### Certificate rotation has never been observed
 

@@ -441,6 +441,11 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 		return s.serveJWKS(w, r), true
 	case r.URL.Path == TokenReviewPath:
 		return s.serveTokenReview(w, r), true
+	// An XML-API signed download. Matched on the SIGNATURE being present,
+	// not on the path, because `/{bucket}/{object}` would otherwise
+	// shadow an API prefix for a bucket called `v1`. See signedurl.go.
+	case looksSignedDownload(r):
+		return s.serveSignedDownload(w, r), true
 	case strings.HasPrefix(r.URL.Path, RunProxyPrefix):
 		return s.serveRunProxy(w, r), true
 	case strings.HasPrefix(r.URL.Path, FunctionProxyPrefix):

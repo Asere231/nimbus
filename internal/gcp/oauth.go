@@ -208,21 +208,32 @@ func (s *Server) publicKeyFor(email, kid string) (*rsa.PublicKey, *apiError) {
 		if k.ID != kid {
 			continue
 		}
-		block, _ := pem.Decode([]byte(k.PublicKey))
-		if block == nil {
-			return nil, internalError(fmt.Errorf("key %s is not PEM", kid))
-		}
-		parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+		pub, err := rsaPublicFromPEM(k.PublicKey)
 		if err != nil {
-			return nil, internalError(err)
-		}
-		pub, ok := parsed.(*rsa.PublicKey)
-		if !ok {
-			return nil, internalError(fmt.Errorf("key %s is not RSA", kid))
+			return nil, internalError(fmt.Errorf("key %s: %w", kid, err))
 		}
 		return pub, nil
 	}
 	return nil, badRequest("%s has no key %s; it may have been deleted", email, kid)
+}
+
+// rsaPublicFromPEM reads a stored public half. Shared with the signed-URL
+// verifier, which needs the same thing for a different reason -- one
+// parser rather than two that could disagree about what a key is.
+func rsaPublicFromPEM(material string) (*rsa.PublicKey, error) {
+	block, _ := pem.Decode([]byte(material))
+	if block == nil {
+		return nil, fmt.Errorf("not PEM")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	pub, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("not an RSA key")
+	}
+	return pub, nil
 }
 
 func decodeJWTPart(seg string, into any) error {

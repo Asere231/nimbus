@@ -311,72 +311,6 @@ func applyTop(rows []logLine, rest string) ([]logLine, error) {
 	return rows, nil
 }
 
-// applySummarize supports `count()`, with or without a `by` column.
-//
-// Only count(). Every other aggregation is refused BY NAME: an avg or a
-// dcount approximated with a row count would be a wrong number presented
-// as a right one, which is worse than no answer at all. The output column
-// is `count_`, the name real KQL gives it, so a query that goes on to name
-// that column is reading the same thing it would in Azure.
-func applySummarize(rows []logLine, rest string) (*kqlResult, error) {
-	rest = strings.TrimSpace(rest)
-	if !strings.HasPrefix(strings.ToLower(rest), "count()") {
-		return nil, fmt.Errorf(
-			"`summarize %s` is not supported: Nimbus implements count() only, with an "+
-				"optional `by` column. Any other aggregation is refused rather than "+
-				"approximated with a count, which would be a wrong number that looks right",
-			rest)
-	}
-	after := strings.TrimSpace(rest[len("count()"):])
-	if after == "" {
-		return &kqlResult{
-			columns: []queryColumn{{Name: "count_", Type: "long"}},
-			rows:    [][]any{{len(rows)}},
-		}, nil
-	}
-	fields := strings.Fields(after)
-	if !strings.EqualFold(fields[0], "by") {
-		return nil, fmt.Errorf(
-			"`summarize count() %s` is not readable here; after count() Nimbus understands "+
-				"only `by <column>`", after)
-	}
-	column := strings.TrimSpace(after[len(fields[0]):])
-	if strings.Contains(column, ",") {
-		return nil, fmt.Errorf(
-			"`summarize count() by` here groups on ONE column, not %q -- grouping on several "+
-				"is refused rather than silently using the first", column)
-	}
-	column = strings.TrimSpace(column)
-	if !knownColumn(column) {
-		return nil, fmt.Errorf("%q is not a column this emulator knows (known: %s)",
-			column, columnNames())
-	}
-
-	// Counted in first-seen order, so the result is stable between runs.
-	// A map's iteration order would reshuffle the rows on every query,
-	// which looks like the data changing underneath you.
-	counts := map[string]int{}
-	var order []string
-	for _, l := range rows {
-		v := columnValue(l, column)
-		if _, seen := counts[v]; !seen {
-			order = append(order, v)
-		}
-		counts[v]++
-	}
-	col, _ := columnByName(column)
-	out := &kqlResult{
-		columns: []queryColumn{col, {Name: "count_", Type: "long"}},
-		rows:    [][]any{},
-	}
-	for _, v := range order {
-		out.rows = append(out.rows, []any{v, counts[v]})
-	}
-	return out, nil
-}
-
-// applyDistinct projects the named columns and drops repeats, keeping
-// first-seen order for the same reason summarize does.
 func applyDistinct(rows []logLine, rest string) (*kqlResult, error) {
 	cols, err := applyProject(rest)
 	if err != nil {
@@ -442,56 +376,6 @@ func applyWhere(rows []logLine, expr string) ([]logLine, error) {
 		}
 	}
 	return out, nil
-}
-
-// parseCondition builds a predicate from `a and b or c`.
-//
-// `or` is split first and `and` within each part, which is what makes
-// `and` bind tighter -- the result reads as (a and b) or c. Getting that
-// backwards silently returns the wrong rows, so a test pins it.
-func parseCondition(expr string) (func(logLine) bool, error) {
-	if strings.ContainsAny(expr, "()") && !strings.Contains(strings.ToLower(expr), "ago(") &&
-		!strings.Contains(strings.ToLower(expr), "datetime(") {
-		return nil, fmt.Errorf(
-			"parentheses are not supported in `where` here, so %q is refused rather than "+
-				"evaluated with a grouping Nimbus guessed at", expr)
-	}
-
-	var ors []func(logLine) bool
-	for _, orPart := range splitKeyword(expr, "or") {
-		var ands []func(logLine) bool
-		for _, andPart := range splitKeyword(orPart, "and") {
-			pred, err := parseOneComparison(andPart)
-			if err != nil {
-				return nil, err
-			}
-			ands = append(ands, pred)
-		}
-		if len(ands) == 0 {
-			return nil, fmt.Errorf("`where` has an empty condition in %q", expr)
-		}
-		all := ands
-		ors = append(ors, func(l logLine) bool {
-			for _, p := range all {
-				if !p(l) {
-					return false
-				}
-			}
-			return true
-		})
-	}
-	if len(ors) == 0 {
-		return nil, fmt.Errorf("`where` needs a condition")
-	}
-	any := ors
-	return func(l logLine) bool {
-		for _, p := range any {
-			if p(l) {
-				return true
-			}
-		}
-		return false
-	}, nil
 }
 
 // splitKeyword cuts an expression on a bare keyword, so a column or a

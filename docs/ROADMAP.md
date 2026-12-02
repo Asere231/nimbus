@@ -438,17 +438,28 @@ deleted, because the decisions themselves are worth knowing:
   up to three seconds late, and only a CONTAINER APP's output is ingested:
   nothing else writes to a workspace, so diagnostic settings, the AKS
   monitoring add-on and the agent ingestion API still record nothing.
-- **The KQL subset is `where`, `project`, `summarize count()`, `order by`,
-  `sort by`, `top`, `distinct`, `take`, `limit` and `count`.** `where`
-  takes several comparisons joined by `and` and `or`, with `and` binding
-  tighter, and understands `ago(10m)`, `ago(7d)` and
-  `datetime(...)` — so a time range can be written, where before it could
-  not be expressed at all. `contains` is case-insensitive, as KQL's is.
+- **The KQL subset is `where`, `project`, `summarize`, `order by`,
+  `sort by`, `top`, `distinct`, `take`, `limit` and `count`.** `where` is
+  a real recursive-descent parser now: **parentheses group**, `not`
+  works, `and` still binds tighter than `or`, and a quoted value may
+  contain brackets and the words `and`/`or`/`not` without being read as
+  syntax. It understands `ago(10m)`, `ago(7d)` and `datetime(...)`, and
+  `contains` is case-insensitive as KQL's is. An expression that does not
+  parse as a WHOLE is refused rather than partly applied.
 
-  Everything else is refused and named rather than guessed at:
-  parentheses in a `where`, any aggregation other than `count()`, grouping
-  or sorting on more than one column, `extend`, `join`, `mv-expand`,
-  `parse`, `render` and every other function. An aggregation is also
+  **`summarize` takes `count()`, `countif(<condition>)`,
+  `dcount(<col>)`, `min(<col>)` and `max(<col>)`, several at a time, with
+  `name =` renaming the output column and `by` grouping on several
+  columns.** `countif` reuses the `where` parser, so it understands
+  exactly what a `where` does. `sum()` and `avg()` are refused for a
+  REASON rather than as unimplemented: **this table has no numeric
+  column** — every one is a string or a datetime — so there is nothing to
+  add up, and parsing digits out of a log line would be inventing a
+  number the column does not have.
+
+  Everything else is refused and named rather than guessed at: sorting on
+  more than one column, `extend`, `join`, `mv-expand`, `parse`, `render`
+  and every other function. An aggregation is also
   TERMINAL here — after `summarize`, `distinct` or `count` only `take` and
   `limit` still apply, because carrying groups and numbers on through the
   rest of a pipeline would mean inventing semantics.

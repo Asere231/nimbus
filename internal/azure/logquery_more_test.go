@@ -133,18 +133,137 @@ func TestSummarizeCountWithoutByCountsEverything(t *testing.T) {
 	}
 }
 
-// Any other aggregation is refused BY NAME rather than approximated with a
-// count, which would be a wrong number presented as a right one.
-func TestOtherAggregationsAreRefusedAndNamed(t *testing.T) {
-	for _, agg := range []string{"avg(Log_s)", "sum(Log_s)", "dcount(Log_s)", "max(TimeGenerated)"} {
+// A NUMERIC aggregation is refused, and the reason is better than
+// "unimplemented": this table has no numeric column at all -- every one
+// is a string or a datetime -- so there is nothing to add up. Parsing
+// digits out of a log LINE would be inventing a number the column does
+// not have.
+//
+// `dcount` and `max` used to be in this list and work now, so they were
+// MOVED to the test below rather than deleted: leaving them here would
+// mean a test asserting that working features are refused, which is the
+// drift this file already warns about for `summarize count() by` and
+// `order by`.
+func TestNumericAggregationsAreRefusedForTheReasonTheyCannotWork(t *testing.T) {
+	for _, agg := range []string{"avg(Log_s)", "sum(Log_s)", "stdev(Log_s)"} {
 		_, err := runKQL(tableContainerAppConsole+" | summarize "+agg, sampleRows())
 		if err == nil {
 			t.Errorf("summarize %s was answered rather than refused", agg)
 			continue
 		}
-		if !strings.Contains(err.Error(), agg) && !strings.Contains(err.Error(), "count()") {
-			t.Errorf("the refusal of %s names neither it nor what IS supported: %v", agg, err)
+		// The refusal has to say WHY, not just that it cannot: "needs a
+		// numeric column and this table has none" tells somebody their
+		// query cannot work here, where "not supported" leaves them
+		// waiting for a later version.
+		if !strings.Contains(err.Error(), "numeric column") {
+			t.Errorf("the refusal of %s does not say why it cannot work: %v", agg, err)
 		}
+	}
+	// And something that is not an aggregation at all is still refused
+	// naming what IS supported.
+	_, err := runKQL(tableContainerAppConsole+" | summarize mystery(Log_s)", sampleRows())
+	if err == nil || !strings.Contains(err.Error(), "count()") {
+		t.Errorf("an unknown aggregation was not refused naming what works: %v", err)
+	}
+}
+
+// The aggregations that DO work, because each is defined on the types
+// this table actually has: a count needs nothing, a dcount needs only
+// equality, and min/max compare a datetime as a time and a string
+// lexicographically -- which is what KQL does with them too.
+func TestTheAggregationsThatWork(t *testing.T) {
+	rows := sampleRows()
+	for _, c := range []struct {
+		query string
+		want  any
+	}{
+		{tableContainerAppConsole + ` | summarize count()`, 3},
+		{tableContainerAppConsole + ` | summarize dcount(ContainerAppName_s)`, 2},
+		{tableContainerAppConsole + ` | summarize countif(ContainerAppName_s == "web")`, 2},
+		// countif reuses the `where` parser, so it understands brackets
+		// and `or` exactly as a where does -- two condition parsers over
+		// one language would be two things to keep in step.
+		{tableContainerAppConsole + ` | summarize countif(ContainerAppName_s == "web" or ` +
+			`ContainerAppName_s == "worker")`, 3},
+	} {
+		table, err := runKQL(c.query, rows)
+		if err != nil {
+			t.Errorf("%s: %v", c.query, err)
+			continue
+		}
+		if len(table.Rows) != 1 || table.Rows[0][0] != c.want {
+			t.Errorf("%s: got %v, want a single row of %v", c.query, table.Rows, c.want)
+		}
+	}
+
+	// min and max over the timestamps, which have to be the real ends.
+	table, err := runKQL(tableContainerAppConsole+
+		` | summarize first = min(TimeGenerated), last = max(TimeGenerated)`, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Rows) != 1 {
+		t.Fatalf("rows = %v", table.Rows)
+	}
+	first, last := table.Rows[0][0], table.Rows[0][1]
+	if first == last {
+		t.Errorf("min and max are the same value (%v), so neither is being computed", first)
+	}
+	// `name =` renames the output column, which a query that goes on to
+	// reference it depends on.
+	if table.Columns[0].Name != "first" || table.Columns[1].Name != "last" {
+		t.Errorf("the columns are %q and %q, want first and last",
+			table.Columns[0].Name, table.Columns[1].Name)
+	}
+}
+
+// SEVERAL aggregations in one summarize, and grouping on SEVERAL
+// columns. Grouping on one and silently ignoring the rest was refused
+// before, correctly; the fix is to honour them rather than keep
+// refusing.
+func TestSummarizeTakesSeveralAggregationsAndSeveralGroups(t *testing.T) {
+	rows := sampleRows()
+	table, err := runKQL(tableContainerAppConsole+
+		` | summarize count(), dcount(Log_s) by ContainerAppName_s, Stream_s`, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two group columns then two aggregation columns, in that order.
+	if len(table.Columns) != 4 {
+		t.Fatalf("columns = %v", table.Columns)
+	}
+	if table.Columns[0].Name != "ContainerAppName_s" || table.Columns[1].Name != "Stream_s" {
+		t.Errorf("the group columns are %q, %q", table.Columns[0].Name, table.Columns[1].Name)
+	}
+	if table.Columns[2].Name != "count_" || table.Columns[3].Name != "dcount_Log_s" {
+		t.Errorf("the derived names are %q, %q -- KQL derives them from the call",
+			table.Columns[2].Name, table.Columns[3].Name)
+	}
+	total := 0
+	for _, row := range table.Rows {
+		n, _ := row[2].(int)
+		total += n
+	}
+	if total != len(rows) {
+		t.Errorf("the groups cover %d rows, want %d -- a group was dropped", total, len(rows))
+	}
+}
+
+// A group key must not merge two groups whose values differ only by
+// where the boundary falls. `{"a","bc"}` and `{"ab","c"}` collide on a
+// plain concatenation, which would report one group where there are two.
+func TestAGroupKeyDoesNotMergeOnTheBoundary(t *testing.T) {
+	rows := []logLine{
+		{Time: "2026-11-11T10:00:00Z", Table: "ContainerAppConsoleLogs", App: "a", Stream: "bc"},
+		{Time: "2026-11-11T10:00:01Z", Table: "ContainerAppConsoleLogs", App: "ab", Stream: "c"},
+	}
+	table, err := runKQL(tableContainerAppConsole+
+		` | summarize count() by ContainerAppName_s, Stream_s`, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Rows) != 2 {
+		t.Errorf("%d groups, want 2 -- the key merged them", len(table.Rows))
 	}
 }
 

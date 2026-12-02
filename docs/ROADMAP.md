@@ -493,12 +493,20 @@ deleted, because the decisions themselves are worth knowing:
   clean, it survives a restart, and the destroy leaves no container and no
   built image. See `examples/terraform/azure-functions`.
 
-  **Except on Apple Silicon**, where they do not work at all: Microsoft
-  publishes the Functions host for linux/amd64 only, and under emulation
-  the host faults and serves 503 for ever. Rosetta does not fix it. An
-  amd64 host is the requirement -- `docs/TROUBLESHOOTING.md` has the
-  detail, and this paragraph exists because the line above said "WORK"
-  with nothing qualifying it, which on most Macs sold today is wrong.
+  **On Apple Silicon they run EMULATED**, and once did not run at all.
+  Microsoft publishes the Functions host for linux/amd64 only, so Nimbus
+  falls back to `--platform linux/amd64`. In Milestone 21 the emulated
+  host faulted and served 503 for ever (Rosetta included); re-measured in
+  Milestone 28 on the same hardware with a newer image digest it applies,
+  answers, fires a timer, plans clean and destroys clean. Slower than
+  native, and dependent on an image Nimbus does not control.
+  `docs/LIMITATIONS.md` and `docs/TROUBLESHOOTING.md` have the detail and
+  both digests.
+
+  **Timer and queue triggers work too**, which needed blob leases: a timer
+  must fire once however many host instances are running, so its listener
+  takes a lease on a blob before it will start. The example carries a
+  `ticker` function and CI asserts it fires.
 
   The host is Microsoft's own image, so the programming model is the real
   one -- both the classic `function.json` model and the v2 decorators were

@@ -10,8 +10,15 @@ else — however large — is work, and lives in
 Each entry says whether the claim is **measured** (with what, and where)
 or **reasoned**, and whether it varies by operating system or CPU
 architecture. Where a limitation is platform-specific the comparison is
-the point: Azure Functions work perfectly on an amd64 Linux runner and
-not at all on the Mac most people now buy.
+the point: a server certificate's validity span is rejected by macOS and
+nowhere else, and a case-insensitive filesystem changes what an object
+key can safely be written as.
+
+The first example this paragraph used to give was Azure Functions, "not
+at all on the Mac most people now buy" — which has since stopped being
+true, two paragraphs above the line telling you to read a "cannot" here
+sceptically. It is left described in place rather than deleted, because
+the entry that expires is the genre this file is about.
 
 > **Read a "cannot" here sceptically, including ours.** Five claims in
 > `ROADMAP.md` turned out to be false in a single audit, all of the same
@@ -23,32 +30,37 @@ not at all on the Mac most people now buy.
 
 ## Varies by platform or architecture
 
-### Azure Functions need an amd64 host
+### Azure Functions run under emulation on Apple Silicon — and once did not
 
 | Host | Works |
 |---|---|
 | Linux amd64, Windows amd64, Intel Mac | yes |
-| Apple Silicon (arm64) | **no — 503 for ever** |
+| Apple Silicon (arm64) | yes, emulated |
 
-Microsoft publishes the Functions host for linux/amd64 only. Measured
-live against the registry:
-
-```
-mcr.microsoft.com/azure-functions/python:4-python3.11  →  amd64 only
-public.ecr.aws/lambda/python:3.12                      →  amd64 + arm64
-```
-
-Under emulation the image pulls, the build succeeds, the container runs
-and the web host binds — and the *script* host faults and serves 503
-indefinitely at about 1% CPU. Rosetta does not fix it; it changes the
-failure (`0 functions loaded` / `WorkerConfig for runtime: python not
-found` instead of QEMU's `Did not find functions with language
-[python]`) and both are fatal. Proven not to be image drift: CI passed
-the identical digest on amd64 two days before.
-
-This is the only image Nimbus pulls without an arm64 build — `rancher/k3s`,
+Microsoft still publishes the Functions host for **linux/amd64 only** —
+the one image Nimbus pulls without an arm64 build, where `rancher/k3s`,
 `public.ecr.aws/lambda/*`, `nginx`, `debian`, `registry` and `python` all
-have one. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#azure-functions-on-an-apple-silicon-mac).
+have one. Nimbus falls back to `--platform linux/amd64` so the pull and
+the build succeed.
+
+What changed is that the emulated host now *works*. Measured on macOS 27,
+Docker Desktop 4.98.0, image digest `sha256:440baf2374e3`: the
+`azure-functions` example applies, the HTTP trigger answers, a **timer**
+trigger fires on schedule (which additionally exercises the blob lease
+its singleton lock needs), `terraform plan` comes back clean and the
+destroy leaves no container and no image.
+
+Milestone 21 measured the opposite on this same hardware — the script
+host faulted and served 503 indefinitely, under QEMU *and* under Rosetta
+— and that was not image drift at the time: CI passed the identical
+digest on amd64 two days before. The image has since changed
+(`sha256:5ba1aed559fb` then, `sha256:440baf2374e3` now), so the fix is
+Microsoft's rather than ours.
+
+Being emulated, it is slower than native and the arm64 story depends on
+an image Nimbus does not control, so this stays in the "varies by
+platform" list rather than moving out of it. An amd64 host remains the
+configuration CI exercises on every push.
 
 ### Server certificates must be short-lived, because of macOS
 

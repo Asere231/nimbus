@@ -563,13 +563,28 @@ plainly as a bug; the exception was an architecture nobody had pulled on.
   `Dockerfile:3`. State discovered in one place and needed in another,
   lost across a restart; the same shape as the log-group index and
   `vm.Engine.Reattach`.
-- **Azure Functions still does not WORK under emulation, and that is the
-  finding.** The image pulls, the build succeeds, the container runs and
-  the web host binds -- and the script host faults and stays at 503
-  indefinitely, idle at ~1% CPU rather than grinding. **Proven not to be
-  image drift**: CI passed the identical digest `sha256:5ba1aed559fb` on
-  amd64 two days earlier, so same image, different architecture. An
-  amd64 host is the requirement.
+- **Azure Functions did not WORK under emulation, and that has EXPIRED --
+  a dated measurement that stopped being true.** As measured in M21: the
+  image pulled, the build succeeded, the container ran and the web host
+  bound, and the script host faulted and stayed at 503 indefinitely, idle
+  at ~1% CPU rather than grinding. **Proven at the time not to be image
+  drift**: CI passed the identical digest `sha256:5ba1aed559fb` on amd64
+  two days earlier, so same image, different architecture.
+  **Re-measured in M28 on the same hardware and it now works**: macOS 27,
+  Docker Desktop 4.98.0, digest `sha256:440baf2374e3` -- the example
+  applies, the HTTP trigger answers, a timer trigger fires on schedule,
+  the plan is clean and the destroy leaves no container and no image. The
+  image is still `linux/amd64` only, so the `--platform` fallback below is
+  unchanged and still load-bearing; what changed is that emulating it is
+  now sufficient, and the change is Microsoft's rather than ours.
+  **The lesson is about the claim, not the feature**: this was recorded
+  with its provenance, which is what let it be re-measured instead of
+  argued about -- and "an amd64 host is the requirement" had already been
+  copied into `docs/LIMITATIONS.md` twice and `docs/TROUBLESHOOTING.md`
+  once by the time it stopped being true, one of them two paragraphs above
+  that file's own instruction to read a "cannot" sceptically. The notes
+  below about Rosetta and about the decision to accept it are kept as the
+  record of what was tried, and they describe the OLD failure.
 - **ROSETTA DOES NOT FIX IT, and that is worth knowing before anyone
   spends an afternoon on it.** It was the obvious candidate -- QEMU is
   poor at .NET and the Functions host is .NET -- so it was tried

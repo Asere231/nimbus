@@ -169,43 +169,36 @@ than letting `docker build` reach a registry.
 
 ### Azure Functions on an Apple Silicon Mac
 
-**It does not work, and an amd64 host is the requirement.** Microsoft
-publishes the Functions host image for `linux/amd64` only — it is the one
-image Nimbus pulls without an arm64 build, where Lambda's base images,
-k3s, nginx, debian and registry all have one.
+**It works, emulated.** Microsoft publishes the Functions host image for
+`linux/amd64` only — the one image Nimbus pulls without an arm64 build —
+so Nimbus falls back to `--platform linux/amd64` and the pull, the build
+and the run all succeed under emulation.
 
-Nimbus falls back to `--platform linux/amd64` so the pull and the build
-succeed, and under emulation the container starts and binds its port —
-but the script host faults with `Did not find functions with language
-[python]` and serves 503 for ever. The apply fails saying so:
+Measured on macOS 27, Docker Desktop 4.98.0, image digest
+`sha256:440baf2374e3`: the `azure-functions` example applies, the HTTP
+trigger answers, the timer trigger fires on schedule, the plan afterwards
+is clean and the destroy leaves no container and no image. Expect it to
+be slower than native.
 
+**If you are on this page because it is serving 503 for ever**, that was
+the behaviour until recently and the cause was the image. Milestone 21
+measured the script host faulting on this same hardware under QEMU
+(`1 functions loaded` → `Did not find functions with language [python]`)
+and under Rosetta (`0 functions loaded` → `WorkerConfig for runtime:
+python not found`), both fatal and both stuck at 503 — and it was not
+image drift at the time, since CI passed the identical digest on amd64
+two days before. The image has changed since
+(`sha256:5ba1aed559fb` → `sha256:440baf2374e3`). So:
+
+```bash
+docker pull mcr.microsoft.com/azure-functions/python:4-python3.11
 ```
-the server answered 503, which means it is not ready
-Check `docker logs nimbus-fnapp-...`
-```
 
-**Rosetta does not help — do not spend time on it.** It is the obvious
-thing to try, since Docker's default emulator is poor at .NET and the
-Functions host is .NET. It was tried properly (Rosetta installed, Docker
-restarted, `UseVirtualizationFrameworkRosetta: true` confirmed) and the
-failure only *changed*:
-
-| Emulator | What the host reports |
-|---|---|
-| QEMU (default) | `1 functions loaded` → `Did not find functions with language [python]` |
-| Rosetta | `0 functions loaded` → `WorkerConfig for runtime: python not found` |
-
-Both are fatal and both sit at 503. It is not a missing file:
-`/azure-functions-host/workers/python/` holds `worker.config.json` and
-`3.11/` inside the running container. The host and the Python worker are
-separate processes negotiating over gRPC, and that is more than a
-translation layer gets right.
-
-Nothing in Nimbus can fix it. Every other Nimbus feature — all 19
-examples, three Kubernetes clusters, Lambda, Container Apps, Cloud Run,
-VMs and every data plane — works natively on Apple Silicon. If you need
-Azure Functions specifically, use an amd64 machine; CI runs this example
-on `ubuntu-latest` every push.
+and try again. If it still sits at 503 on a current image, the fallback
+is an amd64 machine; CI runs this example on `ubuntu-latest` every push.
+Do not spend time on Rosetta — it was tried properly (installed, Docker
+restarted, `UseVirtualizationFrameworkRosetta: true` confirmed) and it
+only changed the failure rather than removing it.
 
 ### A `*.localhost` address fails from inside a container, but only with curl
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0 — 2026-12-02
 
 **The registry realm probe is cheap now, which is what makes it
 reliable.** It read `docker info`, which takes 2.4s because it

@@ -364,14 +364,24 @@ deleted, because the decisions themselves are worth knowing:
   `test (macos-latest)` cancelled and **zero test failures**, interleaved
   with passes of the same job on neighbouring commits. The job has
   `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
-  failing nor a configured timeout — it is the hosted macOS runner being
-  reclaimed. `gh run rerun <id> --failed` has cleared it every time.
+  failing nor a configured timeout — it is the hosted macOS runner never
+  being allocated. `gh run rerun <id> --failed` has cleared it every time.
+
+  **The sharp diagnostic is the STEP COUNT, not the log.** On `8355c50`
+  the job reported `steps=0` and a duration of exactly 15m01s
+  (00:49:52→01:04:53) while all twenty-eight other jobs passed: not one
+  step ever ran, so nothing was checked out, built or tested, and there
+  is no log to read. That is a runner that was queued and never handed
+  over, and 15 minutes is the queue giving up. `gh api
+  repos/<owner>/<repo>/actions/runs/<id>/jobs` answers it in one call;
+  the `--log-failed` output is empty, which on its own looks like a
+  tooling problem rather than an answer.
 
   Recorded because a red that means nothing teaches people to ignore
   reds, which is the opposite of this repo's rule that a job nobody looks
-  at stays red. The discriminator is whether any job's log contains a
-  `FAIL:` line: `051a92f` was marked failure with macOS PASSING, and that
-  one was a genuine data race on the Linux `-race` leg.
+  at stays red. The first discriminator is still whether any job's log
+  contains a `FAIL:` line: `051a92f` was marked failure with macOS
+  PASSING, and that one was a genuine data race on the Linux `-race` leg.
 
 - **The EKS Pod Identity Webhook is not implemented.** Real EKS mutates
   any pod whose service account carries the `eks.amazonaws.com/role-arn`

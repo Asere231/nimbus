@@ -54,6 +54,14 @@ func forbidden(format string, args ...any) *apiError {
 	return errorf(http.StatusForbidden, "forbidden", "PERMISSION_DENIED", format, args...)
 }
 
+// preconditionFailed is what GCS answers for an `ifGenerationMatch` that
+// does not hold: a client reads 412 as "somebody else changed it", which
+// is the whole reason it sent a precondition.
+func preconditionFailed(format string, args ...any) *apiError {
+	return errorf(http.StatusPreconditionFailed, "conditionNotMet", "FAILED_PRECONDITION",
+		format, args...)
+}
+
 func internalError(err error) *apiError {
 	return errorf(http.StatusInternalServerError, "internalError", "INTERNAL", "%v", err)
 }

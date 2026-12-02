@@ -97,6 +97,13 @@ func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []st
 	// is one object, not two.
 	if len(rest) >= 2 && rest[1] == "o" {
 		bucket := rest[0]
+		// Compose is a VERB on the destination object, told from an
+		// object whose name happens to end in `/compose` by reading the
+		// escaped path -- see compose.go, the one place in this package
+		// where that distinction matters.
+		if dest, ok := composeTarget(r); ok {
+			return s.composeObject(w, r, bucket, dest)
+		}
 		object := strings.Join(rest[2:], "/")
 		return s.serveObject(w, r, bucket, object)
 	}

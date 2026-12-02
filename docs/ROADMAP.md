@@ -752,7 +752,13 @@ deleted, because the decisions themselves are worth knowing:
   after the newest is deleted, and the counter survives a restart. What is
   NOT modelled: no lifecycle rule ever expires a noncurrent generation, so a
   history only shrinks when something deletes a generation by number; and
-  there are still no composite objects and no customer-managed keys.
+  **composite objects work** --
+  `POST .../o/{dest}/compose` joins up to 32 sources in the order given,
+  which is what `gcloud storage cp` uses for a parallel composite upload
+  -- and there are still no customer-managed keys. A composite object
+  reports its `componentCount` and has NO `md5Hash`, because real GCS
+  cannot compute one for a composition and omits it; the 1024-component
+  ceiling on a RESULT is counted but not enforced.
 
   **Signed URLs are VERIFIED, signature and all.**
   A URL `gcloud storage sign-url` produced with a Nimbus-ISSUED

@@ -255,6 +255,36 @@ func (s *objectStore) patchMeta(bucket, name string, patch map[string]any) (map[
 	return o.meta, true
 }
 
+// markComposite records that the live generation was COMPOSED.
+//
+// Separate from patchMeta deliberately. That one refuses to touch
+// `md5Hash` because a digest is not a client setting -- correct, and the
+// wrong tool here, where the point is precisely that a composite object
+// HAS no md5: real GCS cannot compute one for a composition and omits
+// it, reporting only the composable `crc32c`. A client that verifies an
+// md5 it was given finds none, which is right; one handed an invented
+// md5 would compare it against its own and report corruption that is not
+// there.
+//
+// It also does not bump `metageneration`: the object was just created,
+// so its metadata is at its first version, and going through the patch
+// path reported `2` for a freshly composed object.
+func (s *objectStore) markComposite(bucket, name string, components int) (map[string]any, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gens := s.data[bucket][name]
+	i := liveIndex(gens)
+	if i < 0 {
+		return nil, false
+	}
+	o := gens[i]
+	o.meta["componentCount"] = components
+	delete(o.meta, "md5Hash")
+	gens[i] = o
+	s.flush(bucket, name)
+	return o.meta, true
+}
+
 // delete removes the live generation, or ARCHIVES it when the bucket is
 // versioned. Deleting an object that is not live succeeds either way,
 // which is what makes a destroy idempotent.

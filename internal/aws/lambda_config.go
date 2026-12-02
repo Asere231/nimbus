@@ -23,7 +23,7 @@ func (s *Server) getFunction(w http.ResponseWriter, r *http.Request, name string
 	if aerr != nil {
 		return aerr
 	}
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"Configuration": fn,
 		"Code": map[string]any{
 			"RepositoryType": "S3",
@@ -32,7 +32,15 @@ func (s *Server) getFunction(w http.ResponseWriter, r *http.Request, name string
 			"Location": "",
 		},
 		"Tags": fn.NimbusTags,
-	})
+	}
+	// Reported under its own top-level key rather than on the
+	// configuration, which is where AWS puts it -- and omitted entirely
+	// when nothing is set, so the provider does not flatten an empty
+	// block its configuration never had.
+	if c := concurrencyBlock(fn); c != nil {
+		out["Concurrency"] = c
+	}
+	writeJSON(w, 200, out)
 	return nil
 }
 
@@ -145,6 +153,21 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 	// all replaces the list -- including as an EMPTY array, which is how
 	// the provider says "no layers any more", so it must not be treated
 	// as absent.
+	// A concurrency change needs NO restart: the ceiling is consulted per
+	// invocation, not baked into the container -- the same distinction a
+	// timeout has against an environment variable.
+	if raw, present := req["ReservedConcurrentExecutions"]; present {
+		if raw == nil {
+			fn.NimbusReserved = nil
+		} else if v, ok := raw.(float64); ok {
+			if v < 0 {
+				return &apiError{Status: 400, Code: "InvalidParameterValueException",
+					Message: "ReservedConcurrentExecutions cannot be negative"}
+			}
+			n := int(v)
+			fn.NimbusReserved = &n
+		}
+	}
 	if raw, ok := req["Layers"]; ok {
 		refs := []string{}
 		if list, ok := raw.([]any); ok {

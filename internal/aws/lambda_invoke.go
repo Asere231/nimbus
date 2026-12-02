@@ -35,6 +35,29 @@ func (s *Server) invokeFunction(w http.ResponseWriter, r *http.Request, name str
 	if aerr != nil {
 		return aerr
 	}
+	// Reserved concurrency is a CEILING, and this is where it decides --
+	// BEFORE anything looks at a container, because in real Lambda the
+	// throttle is the SERVICE refusing rather than the environment being
+	// busy. Measured consequence of getting it the other way round: a
+	// function whose container had failed answered "could not be
+	// started" instead of 429, so `reserved = 0` did not switch off the
+	// one kind of function somebody is most likely to be switching off.
+	// It also means a throttled request does not start a version's
+	// container, which real Lambda would not do either.
+	//
+	// The slot is released on every path out, including the error ones:
+	// a leaked slot throttles the function for ever after one failure,
+	// which looks exactly like the limit working.
+	//
+	// Counted against the FUNCTION, not the version: reserved
+	// concurrency is shared by every version and alias of one function,
+	// which is the whole reason it is called reserved.
+	limit := reservedLimitFor(fn)
+	if !s.inflight.enter(s.lambdaARN(fn.FunctionName), limit) {
+		return throttled(fn, limit)
+	}
+	defer s.inflight.leave(s.lambdaARN(fn.FunctionName))
+
 	// A published version's container is started on the FIRST invoke
 	// rather than at publish time, so a `publish = true` on every apply
 	// does not leave a container per version running for versions nobody

@@ -50,10 +50,23 @@ func writeJSONError(w http.ResponseWriter, e *apiError) {
 	// __type field in the body, and sending one without the other leaves
 	// whichever client reads the missing one with no exception type.
 	w.Header().Set("x-amzn-ErrorType", e.Code)
-	writeJSON(w, status, map[string]string{
+	for name, value := range e.Headers {
+		w.Header().Set(name, value)
+	}
+	doc := map[string]any{
 		"__type":  e.Code,
 		"message": e.Message,
-	})
+	}
+	// Extra members LAST, but they cannot overwrite the two above: a
+	// caller passing `message` would otherwise silently replace the
+	// error text with something the error itself did not say.
+	for name, value := range e.Fields {
+		if name == "__type" || name == "message" {
+			continue
+		}
+		doc[name] = value
+	}
+	writeJSON(w, status, doc)
 }
 
 // pathParts splits a request path into its non-empty segments.

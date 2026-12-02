@@ -865,8 +865,20 @@ deleted, because the decisions themselves are worth knowing:
   one: `FunctionError=Unhandled`, a 502 at a function URL, and a
   `PollingError` on an event source mapping -- which needed a fix,
   because RIE sends no `X-Amz-Function-Error` header and all three
-  silently read as success until now. Still missing: concurrency
-  settings. An
+  silently read as success until now. **Reserved concurrency is ENFORCED**: an
+  invocation beyond the ceiling is refused with the 429
+  `TooManyRequestsException` real Lambda sends, carrying
+  `Reason: ReservedFunctionConcurrentInvocationLimitExceeded` and a
+  `Retry-After`, so `reserved_concurrent_executions = 0` really does
+  switch a function off. The count is per FUNCTION, shared by every
+  version and alias, and it is checked BEFORE anything looks at a
+  container, because the throttle is the service refusing rather than
+  the environment being busy. **Provisioned concurrency round-trips and
+  reserves nothing**: Nimbus runs one container per function and has no
+  cold start to avoid, so there is nothing to pre-warm -- it reports
+  `READY` and allocated in full, which is honest about there being
+  nothing to wait for rather than leaving a client polling an
+  `IN_PROGRESS` that never completes. An
   `Event` invocation runs immediately rather than being queued, so there is
   no retry behaviour to observe.
 - **DynamoDB streams work, and an event source mapping consumes them.** Every write

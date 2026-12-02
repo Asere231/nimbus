@@ -110,6 +110,16 @@ type lambdaFunction struct {
 	// stored rather than guessed. Empty on the live function, which gets
 	// its image passed in at create.
 	NimbusImage string `json:"nimbusImage,omitempty"`
+	// NimbusReserved is the reserved-concurrency ceiling, or nil for
+	// none. A POINTER because zero is a real and meaningful setting --
+	// "allow nothing", which is how a function is switched off -- so
+	// "unset" and "zero" must not be the same value. See
+	// lambda_concurrency.go.
+	NimbusReserved *int `json:"nimbusReserved,omitempty"`
+	// NimbusProvisioned holds the provisioned-concurrency configurations
+	// by qualifier. On the function because that is what they are in
+	// AWS: sub-resources addressed under it and deleted with it.
+	NimbusProvisioned map[string]*provisionedConfig `json:"nimbusProvisioned,omitempty"`
 }
 
 func (s *Server) lambdaARN(name string) string {
@@ -196,6 +206,18 @@ func (s *Server) serveLambda(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.updateEventSourceMapping(w, r, parts[2])
 	case len(parts) == 3 && parts[1] == "event-source-mappings" && r.Method == http.MethodDelete:
 		aerr = s.deleteEventSourceMapping(w, parts[2])
+
+	// Concurrency: how many copies may run at once. Two families with
+	// two path versions, dispatched in lambda_concurrency.go.
+	case len(parts) == 4 && parts[1] == "functions" &&
+		(parts[3] == "concurrency" || parts[3] == "provisioned-concurrency" ||
+			parts[3] == "provisioned-concurrency-configs"):
+		var handled bool
+		if aerr, handled = s.serveLambdaConcurrency(w, r, parts); !handled {
+			aerr = &apiError{Status: 404, Code: "ResourceNotFoundException",
+				Message: fmt.Sprintf("Nimbus does not implement %s %s for Lambda yet",
+					r.Method, r.URL.Path)}
+		}
 
 	// Layers: a zip the runtime finds at /opt. Their own path version
 	// (2018-10-31) and their own collection, dispatched in
@@ -290,7 +312,12 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		// Layers arrives as a list of version ARNs, in the order they
 		// should merge into /opt.
 		Layers []string `json:"Layers"`
-		Code   struct {
+		// ReservedConcurrentExecutions rides in the CREATE body as well
+		// as having an endpoint of its own -- the same shape as
+		// `Publish`, measured the same way. A pointer because zero is a
+		// real setting.
+		ReservedConcurrentExecutions *int `json:"ReservedConcurrentExecutions"`
+		Code                         struct {
 			ZipFile  string `json:"ZipFile"`
 			S3Bucket string `json:"S3Bucket"`
 			S3Key    string `json:"S3Key"`
@@ -355,6 +382,7 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		NimbusTags:       req.Tags,
 		NimbusLogGroup:   "/aws/lambda/" + req.FunctionName,
 		Layers:           layers,
+		NimbusReserved:   req.ReservedConcurrentExecutions,
 	}
 	if len(fn.Architectures) == 0 {
 		fn.Architectures = []string{"x86_64"}

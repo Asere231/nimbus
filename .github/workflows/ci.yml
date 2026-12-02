@@ -1655,6 +1655,49 @@ jobs:
           [ "$result" = "OK" ] || {
             echo "::error::the mapping reports LastProcessingResult=$result"; exit 1; }
 
+          # --- reserved concurrency is a real ceiling ----------------
+          #
+          # Driven with curl rather than the CLI, because `aws lambda
+          # invoke` RETRIES a 429 four times -- correctly, it is a
+          # throttle -- so the CLI cannot show a refusal that a later
+          # attempt would get past.
+          A='Authorization: AWS4-HMAC-SHA256 Credential=nimbus/20261201/us-east-1/lambda/aws4_request, SignedHeaders=host, Signature=x'
+          INV="http://localhost:4702/2015-03-31/functions/nimbus-writer/invocations"
+
+          # Zero means "allow nothing", which is what that value is for.
+          aws $E lambda put-function-concurrency --function-name nimbus-writer \
+            --reserved-concurrent-executions 0 > /dev/null
+          code=$(curl -s -o zero.json -w '%{http_code}' -XPOST "$INV" -H "$A" --data '{}')
+          cat zero.json
+          [ "$code" = "429" ] || {
+            echo "::error::a zero ceiling answered $code, want 429"; exit 1; }
+          grep -q ReservedFunctionConcurrentInvocationLimitExceeded zero.json || {
+            echo "::error::the throttle does not name which limit was hit"; exit 1; }
+
+          # And removing it lifts the ceiling again.
+          aws $E lambda delete-function-concurrency --function-name nimbus-writer
+          code=$(curl -s -o lifted.json -w '%{http_code}' -XPOST "$INV" -H "$A" --data '{}')
+          [ "$code" = "200" ] || {
+            echo "::error::the function is still throttled after the ceiling was removed: $code"
+            cat lifted.json; exit 1; }
+
+          # An UNSET limit must not read back as zero: a client told the
+          # limit is 0 would believe the function was switched off.
+          #
+          # Read with curl, not the CLI: `aws lambda
+          # get-function-concurrency` prints NOTHING at all for an empty
+          # `{}` response, so the assertion would be parsing an empty
+          # file and the step would fail for a reason that has nothing to
+          # do with Nimbus. Found by running this step before committing
+          # it.
+          curl -s "http://localhost:4702/2017-10-31/functions/nimbus-writer/concurrency" \
+            -H "$A" > conc.json
+          cat conc.json; echo
+          grep -q ReservedConcurrentExecutions conc.json && {
+            echo "::error::an unset ceiling reported a value: $(cat conc.json)"; exit 1; }
+          grep -q '^{}$' conc.json || {
+            echo "::error::an unset ceiling answered $(cat conc.json), want {}"; exit 1; }
+
           # --- a handler that THREW must be reported as one ----------
           #
           # RIE does not send `X-Amz-Function-Error`, so the only thing

@@ -138,6 +138,13 @@ type Server struct {
 	// reported success, which is the lost update at engine level.
 	vms  *vm.Engine
 	vmMu sync.Mutex
+	// inflight counts the invocations running right now, per function,
+	// which is what makes reserved concurrency a real ceiling rather
+	// than a stored number. Deliberately NOT persisted: it describes
+	// this instant, and after a restart genuinely nothing is running --
+	// the opposite of the CloudWatch log-group index, which had to be
+	// reattached precisely because it described persisted state.
+	inflight *inFlight
 	// layerMu is held across allocating a layer's next version number.
 	// The number is derived from what the store already holds, so two
 	// concurrent publishes would otherwise both see the same highest one
@@ -165,7 +172,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		objects: newObjectStore(cfg.DataDir), items: newItemStore(cfg.DataDir),
 		streams: newStreamStore(streamsDir(cfg.DataDir)), esm: newPollers(),
 		uploads: newMultipartStore(),
-		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache()}
+		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache(),
+		inflight: newInFlight()}
 	s.lambda = funcs.New(funcs.Config{
 		NamePrefix:   "nimbus-lambda",
 		PortBase:     orZero(cfg.FunctionPortBase, DefaultFunctionPortBase),

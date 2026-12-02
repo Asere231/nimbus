@@ -29,6 +29,15 @@ type apiError struct {
 	Message string
 	// Resource is the S3 envelope's extra field: the bucket or key.
 	Resource string
+	// Headers are extra response headers. `Retry-After` on a throttle is
+	// the one that matters: a client reads it to decide how long to wait,
+	// and without it backs off on its own schedule.
+	Headers map[string]string
+	// Fields are extra members of the REST-JSON error document, beside
+	// `__type` and `message`. Lambda's throttle carries a `Reason` that
+	// says WHICH limit was hit, and only some of those are something the
+	// caller can do anything about.
+	Fields map[string]any
 }
 
 func errorf(status int, code, format string, args ...any) *apiError {

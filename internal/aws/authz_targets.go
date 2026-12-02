@@ -313,6 +313,16 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
+	// Concurrency, both families. Named against the FUNCTION's ARN,
+	// because that is the resource a policy writes about -- there is no
+	// separate concurrency resource to grant on.
+	if action, ok := concurrencyActionFor(r.Method, parts); ok {
+		if action == "" {
+			return target{}, false
+		}
+		return target{Action: action, Resource: s.lambdaARN(lambdaName(parts[2]))}, true
+	}
+
 	// Layers: their own collection under a path version of their own.
 	// Classified beside the routing it mirrors, as everything here is --
 	// a classifier that disagrees with its router authorizes one thing

@@ -1655,6 +1655,65 @@ jobs:
           [ "$result" = "OK" ] || {
             echo "::error::the mapping reports LastProcessingResult=$result"; exit 1; }
 
+          # --- a handler that THREW must be reported as one ----------
+          #
+          # RIE does not send `X-Amz-Function-Error`, so the only thing
+          # standing between a crashed handler and a reported SUCCESS is
+          # Nimbus recognising the error document -- see
+          # internal/engines/funcs/funcerror.go. Asserted here because
+          # the unit tests exercise the recogniser and only a real
+          # invocation exercises the emulator that made it necessary: if
+          # a future RIE starts sending the header, this still passes.
+          mkdir -p errwork
+          cat > errwork/app.py <<'PY2'
+          def crash(event, context):
+              raise ValueError("deliberate")
+          def decoy(event, context):
+              # A normal answer that MENTIONS an error but carries a
+              # field of its own, which is what keeps it safe.
+              return {"errorMessage": "not really", "errorType": "No", "items": []}
+          PY2
+          (cd errwork && zip -q ../errwork.zip app.py)
+          for h in crash decoy; do
+            aws $E lambda create-function --function-name "$h" \
+              --runtime python3.12 --role arn:aws:iam::000000000000:role/lambda \
+              --handler "app.$h" --zip-file fileb://errwork.zip > /dev/null
+          done
+          for h in crash decoy; do
+            for i in $(seq 1 60); do
+              state=$(aws $E lambda get-function-configuration --function-name "$h" \
+                --query State --output text)
+              [ "$state" = "Active" ] && break
+              sleep 2
+            done
+          done
+
+          got=$(aws $E lambda invoke --function-name crash \
+            --payload fileb:///dev/null crash.json --query FunctionError --output text)
+          cat crash.json
+          [ "$got" = "Unhandled" ] || {
+            echo "::error::a thrown handler reported FunctionError=$got, want Unhandled"
+            exit 1; }
+
+          got=$(aws $E lambda invoke --function-name decoy \
+            --payload fileb:///dev/null decoy.json --query FunctionError --output text)
+          cat decoy.json
+          [ "$got" = "None" ] || {
+            echo "::error::a payload that merely mentions an error reported $got"
+            exit 1; }
+
+          # A function URL turns the same failure into a 502, because
+          # there is no header for a browser to read.
+          url=$(aws $E lambda create-function-url-config --function-name crash \
+            --auth-type NONE --query FunctionUrl --output text)
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+          [ "$code" = "502" ] || {
+            echo "::error::a thrown handler at a function URL answered $code, want 502"
+            exit 1; }
+
+          aws $E lambda delete-function --function-name crash
+          aws $E lambda delete-function --function-name decoy
+
           # --- layers ------------------------------------------------
           #
           # A layer is a zip unpacked to /opt, and the AWS base image

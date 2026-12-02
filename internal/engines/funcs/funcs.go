@@ -300,9 +300,10 @@ type Result struct {
 	// produced, byte for byte.
 	Payload []byte
 	// FunctionError is "Unhandled" when the handler raised, empty
-	// otherwise. It is a HEADER on the response, not part of the payload,
-	// which is how a client tells a thrown exception from a returned value
-	// that happens to describe one.
+	// otherwise. In REAL Lambda it is a HEADER on the response, which is
+	// how a client tells a thrown exception from a returned value that
+	// happens to describe one -- see functionErrorOf for why that is not
+	// enough here.
 	FunctionError string
 	Logs          string
 	Duration      time.Duration
@@ -340,7 +341,7 @@ func (e *Engine) Invoke(ctx context.Context, fn *Function, payload []byte, timeo
 	}
 	out := &Result{
 		Payload:       body,
-		FunctionError: resp.Header.Get("X-Amz-Function-Error"),
+		FunctionError: functionErrorOf(resp.Header.Get("X-Amz-Function-Error"), body),
 		Duration:      time.Since(start),
 	}
 	// Whatever the handler printed went to the container's stdout, which is

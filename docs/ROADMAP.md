@@ -861,7 +861,12 @@ deleted, because the decisions themselves are worth knowing:
   unmounts it. Not implemented: `AddLayerVersionPermission` and
   `GetLayerVersionPolicy` (cross-account sharing), and `Content.Location`
   is empty because there is no presigned URL to hand out rather than a
-  URL that would 404. Still missing: concurrency settings. An
+  URL that would 404. A thrown handler is reported as
+  one: `FunctionError=Unhandled`, a 502 at a function URL, and a
+  `PollingError` on an event source mapping -- which needed a fix,
+  because RIE sends no `X-Amz-Function-Error` header and all three
+  silently read as success until now. Still missing: concurrency
+  settings. An
   `Event` invocation runs immediately rather than being queued, so there is
   no retry behaviour to observe.
 - **DynamoDB streams work, and an event source mapping consumes them.** Every write

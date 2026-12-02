@@ -2325,6 +2325,115 @@ jobs:
 
           terraform destroy -auto-approve -input=false
 
+      - name: Cloud Run traffic splitting -- the weight really decides
+        run: |
+          set -euo pipefail
+          docker pull nginx:1.25-alpine
+          docker pull nginx:1.27-alpine
+
+          G=http://localhost:4703
+          B=/v2/projects/nimbus-local/locations/us-central1/services
+          CT='Content-Type: application/json'
+
+          settle() {
+            for i in $(seq 1 60); do
+              st=$(curl -s "$G$B/web" | python3 -c \
+                "import sys,json;print(json.load(sys.stdin)['terminalCondition']['state'])")
+              [ "$st" = "CONDITION_SUCCEEDED" ] && return 0
+              [ "$st" = "CONDITION_FAILED" ] && {
+                curl -s "$G$B/web"; echo "::error::the service failed"; exit 1; }
+              sleep 2
+            done
+            echo "::error::the service never settled (last state $st)"; exit 1
+          }
+
+          curl -s -XPOST "$G$B?serviceId=web" -H "$CT" --data \
+            '{"template":{"containers":[{"image":"nginx:1.25-alpine","ports":[{"containerPort":80}]}]}}' \
+            -o /dev/null
+          # RECONCILING right after the write, not SUCCEEDED. It used to
+          # say succeeded before anything was running, which misled a
+          # measurement of this very feature into reporting one container
+          # where two were coming up.
+          state=$(curl -s "$G$B/web" | python3 -c \
+            "import sys,json;print(json.load(sys.stdin)['terminalCondition']['state'])")
+          [ "$state" = "CONDITION_RECONCILING" ] || {
+            echo "::error::a fresh service reports $state before its container is up"; exit 1; }
+          settle
+
+          rev1=$(curl -s "$G$B/web" | python3 -c \
+            "import sys,json;print(json.load(sys.stdin)['latestCreatedRevision'].rsplit('/',1)[-1])")
+          echo "first revision: $rev1"
+
+          # Redeploy with a DIFFERENT image, 90 to the old revision and 10
+          # to the new. The two sides are told apart by nginx's own Server
+          # header, which is the only honest observer here -- Cloud Run
+          # sends no header naming the revision, so inventing one would be
+          # a divergence a client could come to depend on.
+          curl -s -XPATCH "$G$B/web" -H "$CT" --data "{
+            \"template\":{\"containers\":[{\"image\":\"nginx:1.27-alpine\",\"ports\":[{\"containerPort\":80}]}]},
+            \"traffic\":[{\"type\":\"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION\",\"revision\":\"$rev1\",\"percent\":90},
+                        {\"type\":\"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST\",\"percent\":10}]}" -o /dev/null
+          settle
+
+          # One container PER SERVING REVISION: a split is not honoured by
+          # routing differently to one container.
+          running=$(docker ps --filter label=nimbus.role=service -q | wc -l | tr -d ' ')
+          docker ps --filter label=nimbus.role=service --format '{{.Names}} {{.Image}}'
+          [ "$running" = "2" ] || {
+            echo "::error::expected 2 revision containers, found $running"; exit 1; }
+
+          for i in $(seq 1 200); do
+            curl -s -D- -o /dev/null "$G/_nimbus/run/web/" | grep -i '^server:'
+          done | sort | uniq -c | tee /tmp/split.txt
+          python3 - <<'PY2'
+          import re
+          counts = {}
+          for line in open("/tmp/split.txt"):
+              m = re.search(r"(\d+)\s+Server:\s*nginx/(1\.\d+)", line, re.I)
+              if m:
+                  counts[m.group(2)] = int(m.group(1))
+          old, new = counts.get("1.25", 0), counts.get("1.27", 0)
+          assert old + new == 200, f"only {old + new} of 200 requests were answered: {counts}"
+          # BOTH sides must serve, and the WEIGHT must decide. The bounds
+          # are wide because the split is random per request, as real
+          # Cloud Run's is -- 90/10 over 200 draws has a standard
+          # deviation of about 4, so 150..199 is many sigma clear of both
+          # "ignored the split" (200/0) and "ignored the weight" (~100).
+          assert new >= 1, f"the canary never served: {counts}"
+          assert 150 <= old <= 199, f"the 90/10 weight was not honoured: {counts}"
+          print("split honoured:", counts)
+          PY2
+
+          # Pin everything to the old revision: nothing may reach the new one.
+          curl -s -XPATCH "$G$B/web" -H "$CT" --data "{\"traffic\":[
+            {\"type\":\"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION\",\"revision\":\"$rev1\",\"percent\":100}]}" \
+            -o /dev/null
+          settle
+          for i in $(seq 1 30); do
+            curl -s -D- -o /dev/null "$G/_nimbus/run/web/" | grep -i '^server:'
+          done | sort | uniq -c | tee /tmp/pinned.txt
+          grep -qi '1\.27' /tmp/pinned.txt && {
+            echo "::error::traffic reached a revision with 0%"; exit 1; }
+
+          # A percentage set that does not sum to 100 is REFUSED, as real
+          # Cloud Run refuses it: normalising would route traffic in
+          # proportions nobody wrote.
+          code=$(curl -s -o /tmp/bad.json -w '%{http_code}' -XPATCH "$G$B/web" -H "$CT" \
+            --data "{\"traffic\":[
+              {\"type\":\"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION\",\"revision\":\"$rev1\",\"percent\":50}]}")
+          cat /tmp/bad.json; echo
+          [ "$code" = "400" ] || {
+            echo "::error::a split summing to 50 answered $code, want 400"; exit 1; }
+
+          # The destroy takes EVERY revision's container, not just the
+          # service's own record.
+          curl -s -XDELETE "$G$B/web" -o /dev/null
+          sleep 3
+          left=$(docker ps -aq --filter label=nimbus.role=service | wc -l | tr -d ' ')
+          [ "$left" = "0" ] || {
+            echo "::error::$left revision containers survived the delete"
+            docker ps -a --filter label=nimbus.role=service; exit 1; }
+
       - name: No containers left behind
         run: |
           left=$(docker ps -aq --filter label=nimbus.resource-id)

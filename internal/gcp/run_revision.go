@@ -100,3 +100,31 @@ func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name s
 	writeJSON(w, http.StatusOK, op)
 	return nil
 }
+
+// loadRevisionBody returns a stored revision in SERVICE shape.
+//
+// `putRevision` copies the template's fields up one level, because that
+// is what a revision IS in Cloud Run: its containers, scaling and
+// service account are the template's own fields with no `template`
+// wrapper. But every container helper here -- `firstImage`,
+// `containerEnv`, `containerPort`, `serviceSidecars` -- reads
+// `body["template"]["containers"]`, so handing them a revision body
+// directly finds no containers and yields an empty image.
+//
+// That failure is quiet in the worst way: `docker run` is asked for an
+// image named "" and the error talks about an invalid reference, naming
+// nothing about revisions or templates. So the wrapper is put back here,
+// in one place, rather than teaching five helpers two shapes.
+func (s *Server) loadRevisionBody(location, service, name string) (map[string]any, *apiError) {
+	res, err := s.store.Get(s.revisionName(location, service, name))
+	if err != nil || res.Type != TypeRunRevision {
+		return nil, notFound(
+			"Resource 'projects/%s/locations/%s/services/%s/revisions/%s' was not found",
+			s.cfg.ProjectID, location, service, name)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(res.Body, &body); err != nil {
+		return nil, internalError(err)
+	}
+	return map[string]any{"template": body}, nil
+}

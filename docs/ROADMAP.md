@@ -710,17 +710,27 @@ deleted, because the decisions themselves are worth knowing:
   nodes are agent containers, not VM instances, so nothing answers
   `instances.list`; the instance group manager behind a pool is derived
   on demand purely so the provider can compute a node count.
-- **Cloud Run runs every container in a service, and the latest revision
-  only.** Sidecars share a network namespace as they do on Azure, since
-  both clouds sit on the same `run` engine. What it does NOT have is
-  Azure's replica count: `scaling.minInstanceCount` round-trips and one
-  copy runs, because no Cloud Run example here needs more and the engine
-  side is already done if one ever does. `traffic`
-  round-trips without splitting anything: running every revision at once
-  is what that would cost, and nothing a local apply does needs it. There
-  is no scale-to-zero, no concurrency limit, no CPU or memory limit, and
-  no Cloud Run jobs. `gcloud run deploy` is not implemented — the Knative
-  API is served read-only, for `list` and `describe`.
+- **Cloud Run SPLITS TRAFFIC across revisions.** `traffic` is honoured:
+  one container per serving revision, and the proxy picks a revision per
+  request by weight -- random, as real Cloud Run's is, so 90/10 is a 10%
+  chance rather than every tenth request. Proven live with two different
+  nginx images, told apart by their `Server` header: 91 and 9 out of 100
+  at 90/10, and pinning to one revision sends everything there. A
+  revision with 0% gets NO container, which is what keeps "a redeploy
+  leaves a history" from meaning "everything you ever deployed is
+  running", and a named revision serves what IT was deployed as rather
+  than what the service looks like now. A set of percentages that does
+  not sum to 100, a negative share, or an allocation type nobody
+  implemented is refused by the WRITE with a 400, as real Cloud Run
+  refuses it. Sidecars share a network namespace as they do on Azure,
+  since both clouds sit on the same `run` engine. What it does NOT have
+  is Azure's replica count: `scaling.minInstanceCount` round-trips and
+  one copy of each serving revision runs. A `tag` on a traffic target
+  round-trips and serves no per-tag hostname, which would need DNS the
+  GCP port deliberately does not have. There is no scale-to-zero, no
+  concurrency limit, no CPU or memory limit, and no Cloud Run jobs.
+  `gcloud run deploy` is not implemented — the Knative API is served
+  read-only, for `list` and `describe`.
 - **Pub/Sub messages are bounded and SURVIVE a restart** with `--persist`,
   as CloudWatch Logs' events, Log Analytics' rows and DynamoDB's stream
   records do. This entry used to

@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -54,6 +55,23 @@ func (s *Server) serveRunProxy(w http.ResponseWriter, r *http.Request) string {
 		return "run proxy: no service named"
 	}
 
+	// A SPLIT service picks a revision per request, by weight. Tried
+	// first, because a service with one revision at 100% still goes
+	// through here and resolves to that revision's own container -- so
+	// there is one path rather than a special case for "split" that
+	// could drift from the ordinary one.
+	if svc, location, aerr := s.pickRunningRevision(name); aerr != nil {
+		writeError(w, aerr)
+		return "run proxy: " + aerr.Message
+	} else if svc != nil {
+		if err := s.services.Proxy(w, r, svc, RunProxyPrefix+name); err != nil {
+			writeError(w, errorf(http.StatusBadGateway, "backendError", "UNAVAILABLE", "%v", err))
+			return "run proxy: " + err.Error()
+		}
+		_ = location
+		return ""
+	}
+
 	svc, location := s.findRunningService(name)
 	if svc == nil {
 		// 404, with the reason, because the two cases are different and
@@ -93,4 +111,51 @@ func (s *Server) findRunningService(name string) (svc *run.Service, location str
 		}
 	}
 	return nil, location
+}
+
+// pickRunningRevision chooses a revision for one request and returns its
+// running record.
+//
+// Returns (nil, "", nil) when the service is not one this path can
+// answer -- no such service, or its traffic cannot be read -- so the
+// caller falls back to the plain lookup and keeps its own two error
+// messages. A refusal is returned only when the service EXISTS, the
+// split is legible, and the chosen revision has no container: that is a
+// state worth naming, because the other revisions may be answering
+// perfectly and "the service is not running" would be false.
+func (s *Server) pickRunningRevision(name string) (*run.Service, string, *apiError) {
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return r.Type == TypeRunService && r.Name == name
+	}) {
+		var body map[string]any
+		if err := json.Unmarshal(res.Body, &body); err != nil {
+			continue
+		}
+		location := res.Location
+		if location == "" {
+			location = s.cfg.Region
+		}
+		latest := lastSegment(str(body["latestCreatedRevision"]))
+		targets, aerr := trafficTargetsOf(body, latest)
+		if aerr != nil {
+			// An illegible split is not this path's problem to report:
+			// the WRITE that carried it was refused with a reason, and
+			// the fallback's message is about the service.
+			return nil, "", nil
+		}
+		revision := pickRevision(targets, rollFor())
+		if revision == "" {
+			return nil, "", nil
+		}
+		svc := s.services.Get(s.revisionName(location, name, revision))
+		if svc == nil {
+			// Named, legible, and not running. Saying WHICH revision is
+			// the whole value of the message when a canary is half up.
+			return nil, "", errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
+				"The service %q routes to revision %q, whose container is not running (%s)",
+				name, revision, revisionSummary(targets))
+		}
+		return svc, location, nil
+	}
+	return nil, "", nil
 }

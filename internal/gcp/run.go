@@ -159,6 +159,18 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, location 
 		return badRequest("the service's template must name a container image")
 	}
 
+	// Traffic is validated at SUBMIT time, before anything is stored.
+	// Leaving it to the provisioning goroutine meant an illegible split
+	// was ACCEPTED with a 200 and failed only inside the operation, so a
+	// client reading the response it was already waiting on learned
+	// nothing -- the same rule `resourceGroup()` at subscription scope
+	// needed, and found by a CI step that expected the 400 real Cloud
+	// Run sends. The revision does not exist yet on a create, so the
+	// name is validated against the one about to be made.
+	if aerr := s.checkTraffic(body, revisionID(name, 1)); aerr != nil {
+		return aerr
+	}
+
 	s.fillService(body, location, name, 1)
 	if aerr := s.saveService(location, body); aerr != nil {
 		return aerr
@@ -193,7 +205,6 @@ func (s *Server) fillService(body map[string]any, location, name string, generat
 	body["lastModifier"] = "nimbus@nimbus.localhost"
 	body["launchStage"] = orDefault(body["launchStage"], "GA")
 	body["etag"] = etagOf(resourceName)
-	body["reconciling"] = false
 
 	revision := revisionID(name, generation)
 	body["latestCreatedRevision"] = s.revisionName(location, name, revision)
@@ -203,14 +214,32 @@ func (s *Server) fillService(body map[string]any, location, name string, generat
 			"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100,
 		}}
 	}
-	body["trafficStatuses"] = []any{map[string]any{
-		"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100,
-		"revision": revision,
-	}}
+	// DERIVED from `traffic`, not hardcoded: a client reads this to see
+	// which revisions are actually serving, and a status that always said
+	// "100% latest" would contradict a split the same document asked
+	// for. A traffic list that cannot be read leaves the statuses alone
+	// rather than inventing one, because the write that carries it is
+	// refused separately and with a reason.
+	if targets, aerr := trafficTargetsOf(body, revision); aerr == nil {
+		body["trafficStatuses"] = trafficStatusesOf(targets)
+	}
+	// RECONCILING on every write, and settled by provisionService when
+	// the containers are really up. It used to say CONDITION_SUCCEEDED
+	// here, which meant the resource claimed to be ready before
+	// anything was running -- on a redeploy as well as a create.
+	//
+	// Harmless for Terraform, which polls the OPERATION rather than the
+	// service (the pair CLAUDE.md warns about getting backwards), and
+	// not harmless for anything that reads the resource: `gcloud run
+	// services describe` would report a finished rollout mid-rollout.
+	// Found by being misled by it -- a measurement of traffic splitting
+	// polled this field after a PATCH, read the previous deploy's
+	// success, and reported one container where two were coming up.
 	body["terminalCondition"] = map[string]any{
-		"type": "Ready", "state": "CONDITION_SUCCEEDED",
+		"type": "Ready", "state": "CONDITION_RECONCILING",
 		"lastTransitionTime": timestamp(),
 	}
+	body["reconciling"] = true
 	body["conditions"] = []any{}
 }
 
@@ -240,38 +269,85 @@ func (s *Server) provisionService(location, name, opName string) {
 		s.lros.fail(opName, "the service was deleted while it was starting")
 		return
 	}
-	svc := &run.Service{
-		ResourceID:    id,
-		Name:          name,
-		Image:         firstImage(body),
-		Command:       containerCommand(body, "command"),
-		Args:          containerCommand(body, "args"),
-		Env:           containerEnv(body),
-		ContainerPort: containerPort(body),
-		Sidecars:      serviceSidecars(body),
-	}
-	// Cloud Run tells a container about itself through these, and a
-	// handler written for Cloud Run may read them.
-	if svc.Env == nil {
-		svc.Env = map[string]string{}
-	}
-	svc.Env["K_SERVICE"] = name
-	svc.Env["K_REVISION"] = lastSegment(str(body["latestCreatedRevision"]))
-	svc.Env["K_CONFIGURATION"] = name
-
-	if err := s.services.Start(ctx, svc); err != nil {
-		s.services.Forget(id)
-		_ = s.store.Update(id, func(b map[string]any) error {
-			b["terminalCondition"] = map[string]any{
-				"type": "Ready", "state": "CONDITION_FAILED",
-				"message": err.Error(), "lastTransitionTime": timestamp(),
-			}
-			return nil
-		})
-		// The message reaches the client here, which is what makes a
-		// failed image something it can read rather than a timeout.
-		s.lros.fail(opName, err.Error())
+	latest := lastSegment(str(body["latestCreatedRevision"]))
+	targets, aerr := trafficTargetsOf(body, latest)
+	if aerr != nil {
+		s.lros.fail(opName, aerr.Message)
 		return
+	}
+
+	// ONE CONTAINER PER SERVING REVISION. A split is not honoured by
+	// routing differently to one container: each revision is its own
+	// image, command and environment, so each needs its own process.
+	// Revisions with zero percent get nothing, which is what stops "a
+	// redeploy leaves a history" from meaning "everything you ever
+	// deployed is running".
+	//
+	// Keyed on the REVISION's resource id, so the engine holds one
+	// record per revision and the proxy can pick between them. The
+	// latest revision also keeps a record under the SERVICE's id, so
+	// everything written before traffic splitting existed -- the delete
+	// path, the reattach, `findRunningService` -- still finds it.
+	for _, rev := range servingRevisions(targets) {
+		revBody := body
+		if rev != latest {
+			// A named revision serves what IT was deployed as, not what
+			// the service looks like now. Reading the current service
+			// instead would make a canary run the new image on both
+			// sides of the split, which is the one thing a canary exists
+			// to avoid.
+			stored, aerr := s.loadRevisionBody(location, name, rev)
+			if aerr != nil {
+				s.lros.fail(opName, "traffic names revision "+rev+", which does not exist")
+				return
+			}
+			revBody = stored
+		}
+		svc := &run.Service{
+			ResourceID:    s.revisionName(location, name, rev),
+			Name:          name + "-" + rev,
+			Image:         firstImage(revBody),
+			Command:       containerCommand(revBody, "command"),
+			Args:          containerCommand(revBody, "args"),
+			Env:           containerEnv(revBody),
+			ContainerPort: containerPort(revBody),
+			Sidecars:      serviceSidecars(revBody),
+		}
+		// Cloud Run tells a container about itself through these, and a
+		// handler written for Cloud Run may read them. K_REVISION is how
+		// a handler reports which side of a split served a request,
+		// which is the only honest way to observe one -- Cloud Run sends
+		// no response header naming the revision, and inventing one
+		// would be a divergence a client could come to depend on.
+		if svc.Env == nil {
+			svc.Env = map[string]string{}
+		}
+		svc.Env["K_SERVICE"] = name
+		svc.Env["K_REVISION"] = rev
+		svc.Env["K_CONFIGURATION"] = name
+
+		if err := s.services.Start(ctx, svc); err != nil {
+			s.services.Forget(svc.ResourceID)
+			_ = s.store.Update(id, func(b map[string]any) error {
+				b["terminalCondition"] = map[string]any{
+					"type": "Ready", "state": "CONDITION_FAILED",
+					"message": err.Error(), "lastTransitionTime": timestamp(),
+				}
+				b["reconciling"] = false
+				return nil
+			})
+			// The message reaches the client here, which is what makes a
+			// failed image something it can read rather than a timeout.
+			s.lros.fail(opName, err.Error())
+			return
+		}
+		if rev == latest {
+			// The same record under the service's own id, so every path
+			// written before splitting existed still works unchanged.
+			alias := *svc
+			alias.ResourceID = id
+			s.services.Put(&alias)
+		}
 	}
 
 	_ = s.store.Update(id, func(b map[string]any) error {
@@ -279,6 +355,7 @@ func (s *Server) provisionService(location, name, opName string) {
 			"type": "Ready", "state": "CONDITION_SUCCEEDED",
 			"lastTransitionTime": timestamp(),
 		}
+		b["reconciling"] = false
 		return nil
 	})
 	if finished, aerr := s.loadService(location, name); aerr == nil {
@@ -331,6 +408,10 @@ func (s *Server) patchService(w http.ResponseWriter, r *http.Request, location, 
 		}
 		current[k] = v
 	}
+	if aerr := s.checkTraffic(current, revisionID(name, generation)); aerr != nil {
+		return aerr
+	}
+
 	s.fillService(current, location, name, generation)
 	if aerr := s.saveService(location, current); aerr != nil {
 		return aerr
@@ -351,11 +432,22 @@ func (s *Server) deleteService(w http.ResponseWriter, location, name string) *ap
 	if aerr != nil {
 		return aerr
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*20*1e9)
+	// EVERY revision's container, not just the service's own record.
+	// Since traffic splitting there is one container per serving
+	// revision, and stopping only the service id would leave a canary's
+	// container running after a destroy reported success -- the
+	// `--persist`-leak shape, by a new route.
+	//
+	// Collected from the STORE rather than from what this process
+	// started, for the same reason a sidecar is swept by label: after a
+	// restart the registry knows nothing about revisions it did not
+	// start, and a redeploy may have moved traffic since.
+	s.stopEveryRevision(ctx, location, name)
 	if svc := s.services.Get(id); svc != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*20*1e9)
 		s.services.Stop(ctx, svc)
-		cancel()
 	}
+	cancel()
 	if _, err := s.store.Delete(id); err != nil {
 		return internalError(err)
 	}

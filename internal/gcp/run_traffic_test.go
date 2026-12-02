@@ -291,6 +291,36 @@ func TestAnIllegibleSplitIsRefusedByTheWrite(t *testing.T) {
 // deploy's success, and reported one container where two were coming up.
 func TestAFreshWriteReportsReconciling(t *testing.T) {
 	s := newTestServer(t)
+
+	// The state has to be HELD STILL, not caught in passing.
+	//
+	// This package's default Fake is `Unavailable`, deliberately, so that
+	// no unit test can start a real container -- which means the
+	// provisioning goroutine does not merely finish quickly, it FAILS
+	// almost instantly and writes CONDITION_FAILED. Whether the GET below
+	// saw RECONCILING or that was therefore a question about the
+	// scheduler: it passed on every local run and failed on the Windows CI
+	// runner, reporting `docker is not available: fake daemon is stopped`
+	// as the condition -- which reads as a Docker problem and is a test
+	// problem. Exactly the trap CLAUDE.md records twice, for the AKS
+	// credentials test and for the VM one: a test that asserts a state
+	// must PUT the system in that state.
+	//
+	// So: a Fake that IS available, with Run blocked. The goroutine sits
+	// inside Run and the service stays reconciling for as long as the test
+	// needs, which is what makes the assertion about fillService rather
+	// than about timing.
+	//
+	// The channel is deliberately never closed. Releasing it would send
+	// the goroutine on to the readiness probe, which is a real HTTP GET
+	// against a port nothing is listening on, so it would wait out
+	// StartTimeout -- the three-minute mistake CLAUDE.md records about the
+	// sidecar tests. A goroutine parked on a channel costs nothing and
+	// goes when the process does.
+	f := docker.NewFake()
+	f.BlockRun = make(chan struct{})
+	s.UseDocker(f)
+
 	base := "/v2/projects/nimbus-local/locations/us-central1/services"
 	must(t, s, http.MethodPost, base+"?serviceId=web",
 		`{"template":{"containers":[{"image":"nginx:1.25"}]}}`)

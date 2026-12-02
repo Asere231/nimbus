@@ -509,11 +509,29 @@ func provisionFunctionApp(s *Server, t target, body map[string]any) error {
 
 // functionAppEnv is the app settings as container environment variables.
 //
-// AzureWebJobsStorage is deliberately NOT invented. An HTTP-triggered
-// function does not need it -- the host reports that one component
-// unhealthy and serves perfectly -- and pointing it at Nimbus's own
-// storage data plane is a real possibility that has not been measured, so
-// claiming it works would be a guess.
+// # AzureWebJobsStorage, which used to be left alone
+//
+// This comment used to say the setting was "deliberately NOT invented",
+// because an HTTP trigger does not need it: the host reports that one
+// component unhealthy and serves perfectly. True, and it stopped being
+// the whole story the moment a TIMER or QUEUE trigger was wanted, because
+// those are built ON storage -- a timer takes a blob lease for its
+// singleton lock and a queue trigger polls a queue. For those the setting
+// is not optional, and azurerm sends one.
+//
+// What it sends does not work, and the reason is the port. azurerm
+// composes the connection string from the metadata document's storage
+// suffix, which CARRIES OUR PORT -- real Azure's never does -- giving
+// `EndpointSuffix=storage.nimbus.localhost:4701`. The .NET storage client
+// validates that suffix as a DNS name and refuses the colon, so the
+// client never initialises: measured as a repeatedly unhealthy
+// AzureWebJobsStorage against zero once the endpoints are explicit.
+//
+// So the ADDRESSING is rewritten and nothing else. This is links.go's
+// rule -- a value is either IDENTITY or an instruction to go somewhere,
+// and only the second may be fixed -- and a connection string handed to a
+// container is squarely the second. The account name and key stay exactly
+// as the client sent them; only how to reach the service changes.
 func functionAppEnv(body map[string]any) map[string]string {
 	out := map[string]string{}
 	props, _ := body["properties"].(map[string]any)
@@ -529,7 +547,102 @@ func functionAppEnv(body map[string]any) map[string]string {
 	if _, ok := out["AzureWebJobsFeatureFlags"]; !ok {
 		out["AzureWebJobsFeatureFlags"] = "EnableWorkerIndexing"
 	}
+	// EVERY setting, not just AzureWebJobsStorage: a trigger names the
+	// setting its connection lives in (`"connection": "MyStorage"`), so a
+	// queue trigger's storage may be under any name at all. Anything that
+	// is not a storage connection string is returned untouched.
+	for name, value := range out {
+		out[name] = explicitStorageEndpoints(value)
+	}
 	return out
+}
+
+// explicitStorageEndpoints rewrites a storage connection string's
+// EndpointSuffix into explicit per-service endpoints, and returns anything
+// else unchanged.
+//
+// Only when the suffix carries a PORT, which is the case the .NET client
+// refuses. A suffix without one is a name that client can already resolve,
+// and rewriting it would be changing a value for no reason -- the sort of
+// helpfulness that makes a later divergence hard to find.
+func explicitStorageEndpoints(value string) string {
+	fields := map[string]string{}
+	var order []string
+	for _, part := range strings.Split(value, ";") {
+		if part == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(part, "=")
+		if !ok {
+			// Not a connection string at all, or one we do not
+			// understand. An ordinary app setting reaches here.
+			return value
+		}
+		key := strings.ToLower(strings.TrimSpace(k))
+		if _, seen := fields[key]; !seen {
+			order = append(order, key)
+		}
+		fields[key] = v
+	}
+
+	account := fields["accountname"]
+	suffix := fields["endpointsuffix"]
+	if account == "" || suffix == "" || !strings.Contains(suffix, ":") {
+		return value
+	}
+	// A client that named its endpoints itself has said where to go, and
+	// that instruction is not ours to overwrite.
+	if fields["blobendpoint"] != "" {
+		return value
+	}
+	proto := fields["defaultendpointsprotocol"]
+	if proto == "" {
+		proto = "https"
+	}
+
+	// Rebuilt in the order the client sent, minus the suffix, so the
+	// result is recognisably the string it handed over.
+	var out []string
+	for _, key := range order {
+		if key == "endpointsuffix" {
+			continue
+		}
+		out = append(out, canonicalConnKey(key)+"="+fields[key])
+	}
+	// All four, because which services a function needs depends on its
+	// triggers: a timer needs blob, a queue trigger needs queue, and the
+	// host's own bookkeeping touches both. Naming only the ones in front
+	// of us would leave the next trigger type to rediscover this.
+	for _, svc := range []struct{ name, label string }{
+		{"blob", "Blob"}, {"queue", "Queue"}, {"table", "Table"}, {"file", "File"},
+	} {
+		out = append(out, fmt.Sprintf("%sEndpoint=%s://%s.%s.%s/",
+			svc.label, proto, account, svc.name, suffix))
+	}
+	return strings.Join(out, ";")
+}
+
+// canonicalConnKey restores the capitalisation the .NET client expects: it
+// matches these names case-insensitively, but a string echoed back to a
+// person reading `docker inspect` should look like the one they wrote.
+func canonicalConnKey(lower string) string {
+	switch lower {
+	case "defaultendpointsprotocol":
+		return "DefaultEndpointsProtocol"
+	case "accountname":
+		return "AccountName"
+	case "accountkey":
+		return "AccountKey"
+	case "blobendpoint":
+		return "BlobEndpoint"
+	case "queueendpoint":
+		return "QueueEndpoint"
+	case "tableendpoint":
+		return "TableEndpoint"
+	case "fileendpoint":
+		return "FileEndpoint"
+	}
+	return lower
 }
 
 func deprovisionFunctionApp(s *Server, t target, body map[string]any) {

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**The registry realm probe is cheap now, which is what makes it
+reliable.** It read `docker info`, which takes 2.4s because it
+interrogates the daemon for everything it knows; on a loaded CI runner
+that timed out, and a timed-out probe fell back to the very hostname the
+probe exists to avoid -- silently, with the failure surfacing much later
+as a `docker login` error naming a host. Caught because `azure-app` passed
+twice and then failed identically on unchanged code. It reads `docker
+version` instead, 0.1s, whose `Server.Platform.Name` is the explicit
+product name rather than the host OS, with `info` kept as a fallback for
+an older daemon. The bridge gateway is read with a range rather than an
+index, because an index over an empty IPAM config is a template error, and
+an Engine host where no gateway can be found now says so instead of
+leaving a registry nothing can log in to.
+
 **A startup could delete the write it was racing.** `load` removes stale
 `.tmp` files -- the right cleanup for a temporary left by a killed process
 -- and `reattach` runs it in a goroutine, so on a loaded machine it lands

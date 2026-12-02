@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -153,28 +154,66 @@ const HostAlias = "host.docker.internal"
 // before this probe existed: a wrong answer here can only break a
 // registry that was already broken on that platform.
 func DaemonHostAddress(ctx context.Context) string {
-	return daemonHostAddress(ctx, &CLI{Timeout: 10 * time.Second})
+	return daemonHostAddress(ctx, &CLI{Timeout: 30 * time.Second})
 }
 
 // daemonHostAddress is DaemonHostAddress with the client handed in, so a
 // test can drive every branch against a stub binary instead of needing
 // one machine of each kind.
 func daemonHostAddress(ctx context.Context, short *CLI) string {
-	out, err := short.run(ctx, "info", "--format", "{{.OperatingSystem}}")
+	// `docker version` rather than `docker info`, for cost: measured on
+	// Docker Desktop 4.98.0, version takes 0.1s and info takes 2.4s,
+	// because info interrogates the daemon for everything it knows. On a
+	// loaded CI runner that difference is the difference between
+	// answering and timing out -- and a probe that times out falls back
+	// to a name that does not resolve on Engine, which is this feature's
+	// original bug wearing the probe's clothes. Server.Platform.Name is
+	// also the explicit PRODUCT name ("Docker Desktop 4.98.0 (245422)",
+	// "Docker Engine - Community") rather than the host OS, so the test
+	// below is about the thing it means. Available() already reads
+	// `docker version` for its own reason.
+	out, err := short.run(ctx, "version", "--format", "{{.Server.Platform.Name}}")
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		// An older daemon may not carry Platform.Name. Fall back to the
+		// heavier call rather than guessing from nothing.
+		out, err = short.run(ctx, "info", "--format", "{{.OperatingSystem}}")
+	}
 	if err != nil {
+		// Nothing is known about the daemon, which includes there being
+		// no daemon at all -- the ordinary case for somebody running
+		// Nimbus without Docker. Not worth a line of its own.
 		return HostAlias
 	}
-	// "Docker Desktop" on Desktop; the host distribution on Engine, e.g.
-	// "Ubuntu 24.04.3 LTS". Matched case-insensitively on the product
-	// name rather than on an OS list, which would need a new entry for
-	// every distribution that ever runs this.
+	// Desktop runs the daemon in a VM; anything else runs it here. Matched
+	// case-insensitively on the product name rather than on an OS list,
+	// which would need a new entry for every distribution that ever runs
+	// this.
 	if strings.Contains(strings.ToLower(string(out)), "docker desktop") {
 		return HostAlias
 	}
+	// Engine. The gateway is read with a RANGE rather than `index
+	// .IPAM.Config 0`, because index on an empty list is a template
+	// ERROR: docker exits non-zero, the probe falls back, and the realm
+	// silently becomes a name that does not resolve here -- which is the
+	// whole bug this probe exists to fix, reintroduced by the probe. A
+	// range over an empty list is simply empty.
 	gw, err := short.run(ctx, "network", "inspect", "bridge",
-		"--format", "{{(index .IPAM.Config 0).Gateway}}")
-	if addr := strings.TrimSpace(string(gw)); err == nil && addr != "" {
-		return addr
+		"--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}")
+	if err == nil {
+		for _, field := range strings.Fields(string(gw)) {
+			if field != "" {
+				return field
+			}
+		}
 	}
+	// Engine with no gateway to be found. HostAlias is the only answer
+	// left and it is known NOT to resolve for a process on this host, so
+	// the registry's token realm will be unreachable -- say so, because
+	// the alternative is a `docker login` that fails much later with an
+	// error naming a hostname and nothing about why it was chosen.
+	log.Printf("nimbus: could not read the Docker bridge gateway, so the "+
+		"registry token realm will use %s, which does not resolve for a "+
+		"process on this host; `docker login` to a Nimbus registry will "+
+		"fail (docker info reported %q)", HostAlias, strings.TrimSpace(string(out)))
 	return HostAlias
 }

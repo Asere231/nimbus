@@ -47,9 +47,11 @@ func (p *parser) call(name string, args []any) (any, error) {
 		// "/resourceGroups/" produced a ParentResourceNotFound naming a
 		// group with no name, which points nowhere near the template that
 		// asked. Measured against `az deployment sub create`.
-		if s.Deployment == SubscriptionScope {
-			return nil, fmt.Errorf("resourceGroup() is not available in a subscription-scope " +
-				"deployment; use subscription() or deploy the resource into a group")
+		if s.Deployment == SubscriptionScope || s.Deployment == ManagementGroupScope ||
+			s.Deployment == TenantScope {
+			return nil, fmt.Errorf("resourceGroup() is not available in a %s-scope "+
+				"deployment; deploy the resource into a group, or use the scope's "+
+				"own function", s.Deployment)
 		}
 		return map[string]any{
 			"id":       s.resourceGroupID(),
@@ -58,13 +60,52 @@ func (p *parser) call(name string, args []any) (any, error) {
 			"tags":     map[string]any{},
 		}, nil
 	case "subscription":
+		// REFUSED above a subscription, as real ARM refuses it: a
+		// management-group or tenant deployment has no one subscription
+		// to describe, and answering with an id for an empty one is the
+		// `FilterExpression` trap with a scope on it -- the same reason
+		// `resourceGroup()` is refused at subscription scope.
+		if s.Deployment == ManagementGroupScope || s.Deployment == TenantScope {
+			return nil, fmt.Errorf("subscription() is not available in a %s-scope "+
+				"deployment; there is no single subscription at that scope", s.Deployment)
+		}
 		return map[string]any{
 			"id":             "/subscriptions/" + s.SubscriptionID,
 			"subscriptionId": s.SubscriptionID,
 			"tenantId":       s.TenantID,
 			"displayName":    "Nimbus Local",
 		}, nil
+	case "managementgroup":
+		// Only at management-group scope. At tenant scope there is no
+		// group; at subscription or group scope ARM refuses it too,
+		// because a subscription may sit under several.
+		if s.Deployment != ManagementGroupScope {
+			return nil, fmt.Errorf("managementGroup() is only available in a "+
+				"management-group deployment, not a %s one", s.Deployment)
+		}
+		return map[string]any{
+			"id":   s.ManagementGroupID,
+			"name": s.ManagementGroupName,
+			"type": "Microsoft.Management/managementGroups",
+			"properties": map[string]any{
+				"displayName": s.ManagementGroupName,
+				"tenantId":    s.TenantID,
+			},
+		}, nil
 	case "tenant":
+		// Available at EVERY scope, unlike the other three: a tenant is
+		// what contains all of them. Real ARM answers the fuller object
+		// at tenant scope, so the extra fields are reported there and
+		// `tenantId` alone elsewhere, which is what a group-scope
+		// template has always read.
+		if s.Deployment == TenantScope || s.Deployment == ManagementGroupScope {
+			return map[string]any{
+				"tenantId":    s.TenantID,
+				"id":          "/tenants/" + s.TenantID,
+				"countryCode": "US",
+				"displayName": "Nimbus Local",
+			}, nil
+		}
 		return map[string]any{"tenantId": s.TenantID}, nil
 	case "copyindex":
 		if !s.inCopy {
@@ -348,10 +389,19 @@ func (s *Scope) subscriptionScopeID() string {
 
 // DeploymentBaseID is what a template resource's ID hangs off: the group
 // for a resource-group deployment, the subscription for a subscription
-// one. Exported because template.go builds resource IDs with it.
+// one, the management group for a management-group one, and NOTHING for
+// a tenant deployment -- the tenant's scope prefix is the empty string,
+// which is why it is the one scope that cannot be represented by a
+// field and needs its own case. Exported because template.go builds
+// resource IDs with it.
 func (s *Scope) DeploymentBaseID() string {
-	if s.Deployment == SubscriptionScope {
+	switch s.Deployment {
+	case SubscriptionScope:
 		return s.subscriptionScopeID()
+	case ManagementGroupScope:
+		return s.ManagementGroupID
+	case TenantScope:
+		return ""
 	}
 	return s.resourceGroupID()
 }

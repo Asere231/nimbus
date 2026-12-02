@@ -18,15 +18,24 @@ import (
 
 // target is what an ARM path points at.
 type target struct {
-	Kind          string // subscription, subscriptions, resourceGroup, resourceGroups, rgResources, subResources, providers, provider, providerRegister, locations, resource, collection
+	Kind          string // subscription, subscriptions, resourceGroup, resourceGroups, rgResources, subResources, providers, provider, providerRegister, locations, resource, collection, managementGroups
 	Subscription  string
 	ResourceGroup string
-	Namespace     string
-	ID            string // canonical ID of the resource (Kind == resource) or of the collection's parent
-	Type          string // full type, e.g. Microsoft.Network/virtualNetworks/subnets
-	Name          string
-	ParentID      string // for resources: the containing resource (RG, VNet, subscription, ...)
-	Action        string // last segment when a collection path is used with POST
+	// ManagementGroup is set when the path is rooted at one, which is a
+	// scope ABOVE a subscription. Empty for every other path.
+	ManagementGroup string
+	// Tenant is true when the path is rooted at the tenant itself --
+	// `/providers/{ns}/...` with no subscription and no management group.
+	// That is the widest scope ARM has, and the only one whose scope
+	// prefix is the empty string, which is why it needs a flag rather
+	// than being inferred from an empty field.
+	Tenant    bool
+	Namespace string
+	ID        string // canonical ID of the resource (Kind == resource) or of the collection's parent
+	Type      string // full type, e.g. Microsoft.Network/virtualNetworks/subnets
+	Name      string
+	ParentID  string // for resources: the containing resource (RG, VNet, subscription, ...)
+	Action    string // last segment when a collection path is used with POST
 }
 
 func splitPath(p string) []string {
@@ -43,16 +52,67 @@ func eq(a, b string) bool { return strings.EqualFold(a, b) }
 // are not ARM paths at all.
 func parseTarget(path string) (t target, ok bool) {
 	seg := splitPath(path)
-	if len(seg) == 0 || !eq(seg[0], "subscriptions") {
+	if len(seg) == 0 {
 		return t, false
 	}
-	if len(seg) == 1 {
-		t.Kind = "subscriptions"
-		return t, true
+
+	// The SCOPE ROOT, which is not always a subscription. ARM has four,
+	// and a deployment can be made at any of them:
+	//
+	//	/subscriptions/{sub}/resourceGroups/{rg}/...   group
+	//	/subscriptions/{sub}/...                       subscription
+	//	/providers/Microsoft.Management/managementGroups/{mg}/...
+	//	/providers/{ns}/...                            tenant
+	//
+	// Everything after the root goes through the same provider-path
+	// machinery below, so the two wider scopes needed a root rather than
+	// a parallel parser.
+	var subID string
+	var rest []string
+	switch {
+	case eq(seg[0], "subscriptions"):
+		if len(seg) == 1 {
+			t.Kind = "subscriptions"
+			return t, true
+		}
+		t.Subscription = seg[1]
+		subID = "/subscriptions/" + seg[1]
+		rest = seg[2:]
+
+	case isManagementGroupPath(seg):
+		// /providers/Microsoft.Management/managementGroups[/{mg}[/...]]
+		if len(seg) == 3 {
+			t.Kind = "managementGroups"
+			return t, true
+		}
+		t.ManagementGroup = seg[3]
+		subID = "/providers/Microsoft.Management/managementGroups/" + seg[3]
+		if len(seg) == 4 {
+			t.Kind = "resource"
+			t.ID = subID
+			t.Type = "Microsoft.Management/managementGroups"
+			t.Name = seg[3]
+			// A management group's parent is the TENANT, which has no id
+			// of its own -- so it is left empty rather than invented.
+			// Real ARM nests management groups under one another; Nimbus
+			// keeps them flat, which is stated in the roadmap.
+			return t, true
+		}
+		rest = seg[4:]
+
+	case eq(seg[0], "providers"):
+		// Rooted at the tenant: the scope prefix is the empty string,
+		// which is correct here and is exactly why `Tenant` is a flag.
+		// An empty field standing in for a scope is what produced
+		// "ParentResourceNotFound: Parent resource
+		// '/subscriptions/.../resourceGroups/' not found" at
+		// subscription scope.
+		t.Tenant = true
+		rest = seg
+
+	default:
+		return t, false
 	}
-	t.Subscription = seg[1]
-	subID := "/subscriptions/" + seg[1]
-	rest := seg[2:]
 
 	if len(rest) == 0 {
 		t.Kind, t.ID = "subscription", subID
@@ -178,4 +238,12 @@ func canonicalScope(subID string, seg []string) string {
 // normalizeLocation turns "East US" into "eastus", like Azure does.
 func normalizeLocation(l string) string {
 	return strings.ToLower(strings.ReplaceAll(l, " ", ""))
+}
+
+// isManagementGroupPath reports whether a path is rooted at a management
+// group. Matched on the literal provider and type, because
+// `/providers/{ns}/...` at tenant scope is otherwise the same shape.
+func isManagementGroupPath(seg []string) bool {
+	return len(seg) >= 3 && eq(seg[0], "providers") &&
+		eq(seg[1], "Microsoft.Management") && eq(seg[2], "managementGroups")
 }

@@ -151,6 +151,14 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		s.listByFilter(w, func(res *core.Resource) bool {
 			return eq(res.Type, "Microsoft.Resources/resourceGroups") && eq(res.ParentID, "/subscriptions/"+t.Subscription)
 		})
+	case "managementGroups":
+		// `az account management-group list` and `az deployment mg
+		// create` both read this. Management groups are flat here --
+		// real ARM nests them, and nesting would need a parent field
+		// nothing in Nimbus consults.
+		s.listByFilter(w, func(res *core.Resource) bool {
+			return eq(res.Type, "Microsoft.Management/managementGroups")
+		})
 	case "subResources":
 		// A subscription-wide resource list. azurerm populates its Key Vault
 		// cache from this: it asks for every Microsoft.KeyVault/vaults in the
@@ -618,13 +626,46 @@ func resourceTypeFilter(filter string) string {
 }
 
 func (s *Server) listCollection(w http.ResponseWriter, t target) {
-	subID := "/subscriptions/" + t.Subscription
+	// The SCOPE ROOT this collection is asked at, which is not always a
+	// subscription. Composing "/subscriptions/" + t.Subscription for a
+	// management-group or tenant path gives a bare "/subscriptions/" --
+	// the empty-scope-built-into-an-id trap that produced a
+	// ParentResourceNotFound naming a group with no name.
+	scopeRoot := "/subscriptions/" + t.Subscription
+	switch {
+	case t.Tenant:
+		// The tenant's scope prefix is the empty string, so a
+		// tenant-wide list is matched by the TYPE path alone below
+		// rather than by a prefix.
+		scopeRoot = ""
+	case t.ManagementGroup != "":
+		// Not currently load-bearing, and said so rather than defended:
+		// an injection removing this case broke no test, because for the
+		// types Nimbus has at that scope the `ParentID` branch below
+		// answers the same question. It is kept for two reasons -- the
+		// two branches diverge for a NESTED resource at that scope, and
+		// composing "/subscriptions/" + "" here is the
+		// empty-scope-built-into-an-id trap this project has already
+		// paid for once. The TENANT case above IS load-bearing, because
+		// the tenant has no prefix at all.
+		scopeRoot = "/providers/Microsoft.Management/managementGroups/" + t.ManagementGroup
+	}
+
 	s.listByFilter(w, func(res *core.Resource) bool {
 		if !eq(res.Type, t.Type) {
 			return false
 		}
-		if eq(t.ID, subID) { // subscription-wide list, e.g. all VNets
-			if !strings.HasPrefix(strings.ToLower(res.ID), strings.ToLower(subID)+"/") {
+		// A TENANT-scope list. Scoped by what the id does NOT contain,
+		// because the tenant has no prefix of its own: a tenant
+		// deployment's id is `/providers/Microsoft.Resources/deployments/x`
+		// and nothing else sits directly there.
+		if t.Tenant {
+			id := strings.ToLower(res.ID)
+			return !strings.HasPrefix(id, "/subscriptions/") &&
+				!strings.HasPrefix(id, "/providers/microsoft.management/")
+		}
+		if eq(t.ID, scopeRoot) { // scope-wide list, e.g. all VNets
+			if !strings.HasPrefix(strings.ToLower(res.ID), strings.ToLower(scopeRoot)+"/") {
 				return false
 			}
 			// A DEPLOYMENT's scope is part of its identity, which is not

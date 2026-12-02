@@ -31,6 +31,14 @@ type DeploymentScope string
 const (
 	GroupScope        DeploymentScope = "resourceGroup"
 	SubscriptionScope DeploymentScope = "subscription"
+	// ManagementGroupScope and TenantScope are the two scopes ABOVE a
+	// subscription. A template at either has no resource group and no
+	// subscription to describe, so `resourceGroup()` and
+	// `subscription()` are refused there rather than answering with a
+	// half-built id -- the same rule `resourceGroup()` already follows
+	// at subscription scope.
+	ManagementGroupScope DeploymentScope = "managementGroup"
+	TenantScope          DeploymentScope = "tenant"
 )
 
 // Scope is everything an expression can ask about where it is being deployed.
@@ -43,7 +51,12 @@ type Scope struct {
 	ResourceGroupID string
 	Location        string
 	TenantID        string
-	DeploymentName  string
+	// ManagementGroupID and ManagementGroupName describe the management
+	// group a template is deployed at, and are empty at every other
+	// scope.
+	ManagementGroupID   string
+	ManagementGroupName string
+	DeploymentName      string
 
 	Parameters map[string]any
 	Variables  map[string]any

@@ -1092,15 +1092,32 @@ deleted, because the decisions themselves are worth knowing:
   keeps its roots in a certificate store rather than a file**, so there
   certifi is the only route and without it the fallback says so rather than
   writing a bundle that trusts only us.
-- **Deployments work at resource-group AND subscription scope.**
+- **Deployments work at ALL FOUR ARM scopes**: resource group,
+  subscription, management group and tenant. Proven with real `az`:
+  `az account management-group create/list`, and
+  `az deployment mg|tenant create/show/list/validate/what-if`. Each
+  scope's own function resolves (`managementGroup()` reports the id,
+  name and display name; `tenant()` answers the fuller object above a
+  subscription and `tenantId` alone below), `deployment().location`
+  comes from the request's top-level `location` at every scope above a
+  group, and every WRONG-scope function is refused by name --
+  `resourceGroup()` and `subscription()` above a subscription,
+  `managementGroup()` anywhere but its own scope. `tenant()` is
+  deliberately available everywhere, because a tenant contains all of
+  them. The four listings stay apart, since a deployment's scope is part
+  of its identity. **Management groups are FLAT**: real ARM nests them
+  under a tenant root group, and Nimbus keeps one level because a
+  nesting nothing consults would be a claim it cannot honour. Its
+  `create` answers **200**, not 201 -- `az` refuses a 201 outright while
+  quoting a correct body back, the fourth time that confusion has come
+  up here.
   `az deployment sub create/validate/what-if/show/list` all work, a
   subscription template creates resource groups (and anything else at that
   scope), `deployment().location` comes from the request's own `location`,
   and `resourceGroup()` is REFUSED there by name rather than answering with
   an id for a group with no name. The two listings are kept apart, because a
   deployment's scope is part of its identity. Still unimplemented:
-  management-group and tenant scope, `templateLink` (which would fetch over
-  the network) and Complete mode. **Nested deployments work**: the resources
+  `templateLink` (which would fetch over the network) and Complete mode. **Nested deployments work**: the resources
   always did, because a nested deployment is an ordinary
   `Microsoft.Resources/deployments` resource going through the same PUT, and
   what did not was reading its OUTPUTS — `reference('inner').outputs.x.value`

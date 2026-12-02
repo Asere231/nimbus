@@ -96,6 +96,32 @@ func (s *Server) scopeFor(t target, body map[string]any) *deployments.Scope {
 		DeploymentName: t.Name,
 		Reference:      s.referenceResource,
 	}
+	// The two scopes ABOVE a subscription come first, because both have
+	// an empty ResourceGroup as well and would otherwise be read as
+	// subscription deployments.
+	if t.Tenant {
+		scope.Deployment = deployments.TenantScope
+		scope.SubscriptionID = ""
+		if loc := str(body["location"]); loc != "" {
+			scope.Location = loc
+		}
+		return scope
+	}
+	if t.ManagementGroup != "" {
+		scope.Deployment = deployments.ManagementGroupScope
+		scope.ManagementGroupName = t.ManagementGroup
+		scope.ManagementGroupID = "/providers/Microsoft.Management/managementGroups/" +
+			t.ManagementGroup
+		// A management-group deployment belongs to no subscription, so
+		// reporting one would let `subscription()` answer where ARM
+		// refuses it -- the field is cleared rather than left carrying
+		// whatever the request happened to arrive under.
+		scope.SubscriptionID = ""
+		if loc := str(body["location"]); loc != "" {
+			scope.Location = loc
+		}
+		return scope
+	}
 	if t.ResourceGroup == "" {
 		scope.Deployment = deployments.SubscriptionScope
 		// A subscription deployment's location is the DEPLOYMENT's own,

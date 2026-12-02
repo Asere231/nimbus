@@ -85,6 +85,20 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 			// Put Block and Put Block List are the multi-part upload path, and
 			// real Azure accepts add or create for them as well as write.
 			return sasOp{"put " + comp, "wac", 'o'}, true
+		case r.Method == http.MethodPut && comp == "page":
+			// A page write needs write. Real Azure does NOT accept add
+			// here: `a` exists for appending, and a page write can
+			// overwrite bytes that are already there.
+			return sasOp{"put page", "w", 'o'}, true
+		case r.Method == http.MethodPut && comp == "appendblock":
+			// Append Block is what the ADD permission is for -- the one
+			// letter that means "may extend and may not overwrite", and
+			// the reason `a` is not simply a weaker `w`.
+			return sasOp{"append block", "wa", 'o'}, true
+		case get && comp == "pagelist":
+			// Named rather than left to the generic read, so a refusal
+			// says which operation was refused.
+			return sasOp{"get page ranges", "r", 'o'}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "properties"):
 			return sasOp{"set blob " + comp, "w", 'o'}, true
 		case r.Method == http.MethodPut && comp == "":

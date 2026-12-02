@@ -21,6 +21,10 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		switch comp {
 		case "block":
 			return h.putBlock(w, r, c, blobName)
+		case "page":
+			return h.putPage(w, r, a, c, blobName)
+		case "appendblock":
+			return h.appendBlock(w, r, a, c, blobName)
 		case "blocklist":
 			return h.putBlockList(w, r, c, blobName)
 		case "metadata":
@@ -39,6 +43,12 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 				notFoundBlob(w)
 				return ""
 			}
+			// A page blob GROWS or SHRINKS here, which is the only way
+			// its size changes -- a page write past the end is refused
+			// rather than extending it.
+			if !resizePageBlob(w, r, b) {
+				return "blob: bad resize"
+			}
 			applyBlobHeaders(b, r.Header)
 			c.PutBlob(b)
 			writeBlobWriteResponse(w, b, 200)
@@ -52,6 +62,9 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		if b == nil {
 			notFoundBlob(w)
 			return ""
+		}
+		if comp == "pagelist" {
+			return h.getPageRanges(w, r, b)
 		}
 		if comp == "blocklist" {
 			writeXML(w, 200, struct {
@@ -83,9 +96,20 @@ func notFoundBlob(w http.ResponseWriter) {
 }
 
 func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
-	if t := r.Header.Get("x-ms-blob-type"); t != "" && t != "BlockBlob" {
-		WriteError(w, 400, "UnsupportedBlobType", "Nimbus emulates block blobs only; got "+t+".")
-		return "blob: unsupported blob type " + t
+	// The blob TYPE decides what a PUT means, and the three meanings are
+	// genuinely different operations: a block blob's PUT carries the
+	// bytes, while the other two create an empty blob and are written
+	// afterwards by range or by append. See blobtypes.go.
+	switch t := r.Header.Get("x-ms-blob-type"); t {
+	case "", "BlockBlob":
+	case "PageBlob":
+		return h.putPageBlob(w, r, a, c, name)
+	case "AppendBlob":
+		return h.putAppendBlob(w, r, a, c, name)
+	default:
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-blob-type must be BlockBlob, PageBlob or AppendBlob; got "+t+".")
+		return "blob: unknown blob type " + t
 	}
 	content, err := io.ReadAll(r.Body)
 	if err != nil {

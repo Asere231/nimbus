@@ -68,6 +68,19 @@ type persistedBlob struct {
 	ETag        string            `json:"etag"`
 	Modified    time.Time         `json:"modified"`
 	File        string            `json:"file"` // path relative to the account dir
+	// BlobType, and the two types' own state. OMITTED for a block blob,
+	// so a data directory written before page and append blobs existed
+	// loads unchanged -- an absent type reads as BlockBlob, which is
+	// what every blob in such a directory is.
+	BlobType string `json:"blobType,omitempty"`
+	// Written is a page blob's written spans. It cannot be recovered
+	// from the bytes: a page of real zeros is written and a sparse page
+	// is not, and they are byte-identical on disk. Losing it would make
+	// a restart report every page as unwritten, so a backup reading the
+	// page list after one would copy nothing.
+	Written  []pageRange `json:"written,omitempty"`
+	Sequence int64       `json:"sequenceNumber,omitempty"`
+	Blocks   int         `json:"committedBlocks,omitempty"`
 }
 
 type persistedQueue struct {
@@ -131,11 +144,19 @@ func (s *Store) save(a *Account) {
 				log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
 				continue
 			}
-			f.Blobs = append(f.Blobs, persistedBlob{
+			pb := persistedBlob{
 				Container: c.Name, Name: b.Name, ContentType: b.ContentType,
 				ContentMD5: b.ContentMD5, Cache: b.CacheControl, Metadata: b.Metadata,
 				ETag: b.ETag, Modified: b.Modified, File: rel,
-			})
+				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
+			}
+			if b.BlobType != "" && b.BlobType != "BlockBlob" {
+				// Written only for the types that need it, so the file a
+				// previous version wrote and the file this one writes
+				// are identical for a block blob.
+				pb.BlobType = b.BlobType
+			}
+			f.Blobs = append(f.Blobs, pb)
 		}
 	}
 	for _, q := range a.Queues() {
@@ -219,10 +240,16 @@ func (s *Store) load() error {
 				ignored++
 				continue
 			}
+			blobType := pb.BlobType
+			if blobType == "" {
+				blobType = "BlockBlob"
+			}
 			c.blobs[pb.Name] = &Blob{
 				Name: pb.Name, Content: content, ContentType: pb.ContentType,
 				ContentMD5: pb.ContentMD5, CacheControl: pb.Cache, Metadata: pb.Metadata,
-				BlobType: "BlockBlob", ETag: pb.ETag, Modified: pb.Modified,
+				BlobType: blobType, ETag: pb.ETag, Modified: pb.Modified,
+				Written: pb.Written, SequenceNumber: pb.Sequence,
+				CommittedBlocks: pb.Blocks,
 			}
 		}
 		for _, pq := range f.Queues {

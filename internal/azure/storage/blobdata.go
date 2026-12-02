@@ -27,9 +27,24 @@ type Blob struct {
 	// every plan.
 	ContentMD5 string
 	Metadata   map[string]string
-	BlobType   string // BlockBlob; Nimbus does not emulate page or append blobs
-	ETag       string
-	Modified   time.Time
+	// BlobType is BlockBlob, PageBlob or AppendBlob. See blobtypes.go:
+	// the last two are not files, and the difference is why they exist.
+	BlobType string
+	// SequenceNumber is a page blob's own counter, reported and never
+	// used in a condition -- `x-ms-if-sequence-number-*` is a
+	// lease-adjacent mechanism nothing here exercises.
+	SequenceNumber int64
+	// CommittedBlocks counts an append blob's blocks, which is what
+	// `x-ms-blob-committed-block-count` reports.
+	CommittedBlocks int
+	// Written is a page blob's written spans. TRACKED rather than
+	// derived from the bytes, because a client may legitimately write a
+	// page of zeros and scanning for non-zero content would report that
+	// page as never written -- which a backup tool reading the page list
+	// would then skip.
+	Written  []pageRange
+	ETag     string
+	Modified time.Time
 
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.

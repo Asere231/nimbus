@@ -1216,8 +1216,24 @@ deleted, because the decisions themselves are worth knowing:
   `EnsureCerts` reissues the leaf automatically within 30 days of expiry and
   keeps the trusted CA, so no re-trust is needed — but this has only been
   tested by deleting the leaf, never by actually waiting a year.
-- Only **block blobs** are emulated. Page and append blobs return
-  `UnsupportedBlobType`. Nothing needs them yet; disks and log appends would.
+- **All three blob types work.** A **page blob** is created empty at a
+  declared, 512-aligned length and written in place by range (`comp=page`,
+  `update` and `clear`), with `comp=pagelist` reporting the written spans;
+  an **append blob** takes `comp=appendblock`, reports the offset each
+  block landed at, and honours both conditional headers
+  (`x-ms-blob-condition-appendpos` and `-maxsize`) with the 412s real
+  Azure sends. Proven with the real `az` CLI: a 1 MiB page blob uploaded,
+  downloaded byte for byte and its page list read through an
+  `az`-generated SAS, and an append through a SAS carrying only the ADD
+  permission -- which a page write with that same SAS is refused, because
+  `a` means "may extend, may not overwrite" rather than a weaker `w`.
+  The written ranges are TRACKED rather than derived from the bytes: a
+  page of real zeros is written and a sparse page is not, and the two are
+  byte-identical. Not modelled: snapshots, so a `prevsnapshot` page diff
+  is refused by name rather than answered with the whole list; page-blob
+  tiers; and the sequence number is reported but never used in a
+  condition, since `x-ms-if-sequence-number-*` is lease-adjacent and
+  nothing here exercises it.
 - **A SAS is enforced in full** since Milestone 22 — signature, window,
   permissions, scope, `sip` and `spr` — and unconditionally, not behind
   `--enforce-iam`. What is *not* implemented is refused by name rather than

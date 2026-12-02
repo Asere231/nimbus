@@ -61,6 +61,34 @@ func mustRegistry(t *testing.T, srv *httptest.Server, name string) (id, password
 	return id, registryPassword(id, "1")
 }
 
+// waitForRegistryContainer waits until the registry's container has been
+// started, and returns what Docker was asked to run.
+//
+// A registry PROVISIONS: the create answers "Creating" and a goroutine
+// starts the container, so reading the run options the instant the PUT
+// returns is a race. This package won it on a fast machine and LOST it on
+// CI's Linux leg, reporting "no registry container was started" for a
+// registry that was about to start one.
+//
+// The wait cannot be on provisioningState, which is the obvious move and
+// is wrong here: waitForRegistry polls a real HTTP port, so against the
+// Docker Fake -- which has nothing listening -- a registry never reaches
+// Succeeded at all. Measured: it sits in Creating until the 90s deadline.
+// So the thing to wait for is the container itself, which is also exactly
+// what these tests are about.
+func waitForRegistryContainer(t *testing.T, f *docker.Fake, name string) docker.RunOptions {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if opts, ok := f.LastRunOptionsFor(name); ok {
+			return opts
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no registry container was started for %s", name)
+	return docker.RunOptions{}
+}
+
 func tokenRequest(t *testing.T, srv *httptest.Server, user, password, query string) (int, map[string]any) {
 	t.Helper()
 	req, err := http.NewRequest("GET", srv.URL+registryTokenPath+"?"+query, nil)
@@ -328,10 +356,7 @@ func TestTheRegistryContainerIsConfiguredForTokenAuth(t *testing.T) {
 	srv, az, f := newTokenTestServer(t)
 	id, _ := mustRegistry(t, srv, "acrnimbus")
 
-	opts, ok := f.LastRunOptionsFor(registryContainerName(id, "acrnimbus"))
-	if !ok {
-		t.Fatal("no registry container was started")
-	}
+	opts := waitForRegistryContainer(t, f, registryContainerName(id, "acrnimbus"))
 	for k, want := range map[string]string{
 		"REGISTRY_AUTH":                      "token",
 		"REGISTRY_AUTH_TOKEN_REALM":          "http://host.docker.internal:4705" + registryTokenPath,
@@ -367,10 +392,7 @@ func TestWithNoSigningKeyTheRegistryRunsOpen(t *testing.T) {
 		t.Fatal("authentication is on without a signing key")
 	}
 	id, _ := mustRegistry(t, srv, "acrnimbus")
-	opts, ok := f.LastRunOptionsFor(registryContainerName(id, "acrnimbus"))
-	if !ok {
-		t.Fatal("no registry container was started")
-	}
+	opts := waitForRegistryContainer(t, f, registryContainerName(id, "acrnimbus"))
 	if opts.Env["REGISTRY_AUTH"] != "" {
 		t.Errorf("REGISTRY_AUTH = %q with no key to sign with", opts.Env["REGISTRY_AUTH"])
 	}

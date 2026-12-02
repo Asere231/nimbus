@@ -111,6 +111,10 @@ func (s *objectStore) load() {
 	if s.dir == "" {
 		return
 	}
+	// Before anything is read: make the on-disk spelling unambiguous, or
+	// the walk below decides a legacy/encoded collision by lexical order.
+	s.reconcileLegacyNames()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -241,4 +245,139 @@ func cleanKey(key string) (string, bool) {
 
 func isASCIILetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// reconcileLegacyNames makes the on-disk spelling of every file canonical,
+// BEFORE load reads any of it.
+//
+// A path written before internal/fsname existed decodes to itself, which is
+// deliberately what lets an old data directory load unchanged. The price is
+// that a legacy path and an encoded one can decode to the SAME name, and
+// load recovers a key from the path -- so "Readme.txt" and "%52eadme.txt"
+// arrive as two versions of one key, both carrying ordinal -1, which means
+// "unsuffixed, so this is the current version". There is no rule for two
+// current versions and the sort is stable, so the winner is whichever
+// filepath.WalkDir reached last. It walks in lexical order and "%" (0x25)
+// sorts before "R" (0x52), so the LEGACY file wins: a write made after the
+// upgrade lands on the encoded name and the next start serves the bytes it
+// replaced, with the newer ones still sitting on disk.
+//
+// So there are two cases and they want opposite things:
+//
+//   - A legacy file with an encoded twin is STALE -- the twin is where
+//     every write since the upgrade has gone. Remove it.
+//   - A legacy file with no twin is the ONLY copy, and nothing is wrong
+//     with it yet. Rename it, which is the upgrade happening once while
+//     there is still no question which copy is current. Leaving it is what
+//     lets the first case form later.
+//
+// Deciding on the WHOLE relative path covers a legacy bucket DIRECTORY too
+// ("OldBucket" beside "%4fld%42ucket" collides the same way), without
+// needing a separate rule for merging directories: a file is simply moved to
+// where its canonical path says it belongs, and emptied legacy directories
+// are pruned afterwards.
+//
+// Nothing here is a safety check. A path that does not decode is left
+// completely alone -- load counts it as a file Nimbus did not write and says
+// so, which is the right answer for something a person dropped in the data
+// directory and not an invitation to rename it.
+func (s *objectStore) reconcileLegacyNames() (migrated, removed int) {
+	type action struct{ from, to string }
+	var actions []action
+	var stale []string
+
+	_ = filepath.WalkDir(s.dir, func(path string, d os.DirEntry, err error) error {
+		// The sidecar travels with its data file rather than being
+		// considered on its own, or a rename would separate them.
+		if err != nil || d.IsDir() || strings.HasSuffix(path, metaSuffix) {
+			return nil
+		}
+		rel, err := filepath.Rel(s.dir, path)
+		if err != nil {
+			return nil
+		}
+		slashed := filepath.ToSlash(rel)
+		parts := strings.SplitN(slashed, "/", 2)
+		if len(parts) != 2 {
+			return nil // no bucket segment: not ours, and load will say so
+		}
+		bucket, ok := fsname.Canonical(parts[0])
+		if !ok {
+			return nil
+		}
+		// The version suffix is appended by this package and is not part of
+		// any name, so it is carried across untouched.
+		stem, _ := splitVersionSuffix(parts[1])
+		suffix := parts[1][len(stem):]
+		key, ok := fsname.Canonical(stem)
+		if !ok {
+			return nil
+		}
+		want := bucket + "/" + key + suffix
+		if want == slashed {
+			return nil
+		}
+		target := filepath.Join(s.dir, filepath.FromSlash(want))
+		if _, err := os.Stat(target); err == nil {
+			stale = append(stale, path)
+			return nil
+		}
+		actions = append(actions, action{from: path, to: target})
+		return nil
+	})
+
+	// Applied after the walk, not during it: renaming a file into a
+	// directory the walk has yet to reach would have it visited twice.
+	for _, a := range actions {
+		if err := os.MkdirAll(filepath.Dir(a.to), 0o755); err != nil {
+			continue
+		}
+		if err := os.Rename(a.from, a.to); err != nil {
+			continue
+		}
+		_ = os.Rename(a.from+metaSuffix, a.to+metaSuffix)
+		migrated++
+		log.Printf("nimbus: s3: migrated %s to its encoded name %s",
+			relOrPath(s.dir, a.from), relOrPath(s.dir, a.to))
+	}
+	for _, p := range stale {
+		if err := os.Remove(p); err != nil {
+			continue
+		}
+		_ = os.Remove(p + metaSuffix)
+		removed++
+		log.Printf("nimbus: s3: removed %s, superseded by its encoded name",
+			relOrPath(s.dir, p))
+	}
+	if migrated > 0 || removed > 0 {
+		pruneEmptyDirs(s.dir)
+	}
+	return migrated, removed
+}
+
+// relOrPath names a file the way somebody looking for it would, relative to
+// the data directory, falling back to the full path rather than to nothing.
+func relOrPath(dir, path string) string {
+	if rel, err := filepath.Rel(dir, path); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return path
+}
+
+// pruneEmptyDirs removes directories a migration emptied, deepest first, so
+// a legacy bucket directory does not linger looking like a bucket.
+func pruneEmptyDirs(root string) {
+	var dirs []string
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && path != root {
+			dirs = append(dirs, path)
+		}
+		return nil
+	})
+	for i := len(dirs) - 1; i >= 0; i-- {
+		entries, err := os.ReadDir(dirs[i])
+		if err == nil && len(entries) == 0 {
+			_ = os.Remove(dirs[i])
+		}
+	}
 }

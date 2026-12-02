@@ -210,3 +210,26 @@ func isReserved(stem string) bool {
 	}
 	return false
 }
+
+// Canonical reports the spelling Encode would give the name a path already
+// decodes to, and whether the path is already that spelling.
+//
+// It exists because Decode is a percent-decoder, which is what makes a data
+// directory written before this package existed load unchanged -- a safe
+// name has nothing to decode, so it decodes to itself. The cost of that
+// compatibility is that two DIFFERENT paths can decode to one name: the
+// legacy "Readme.txt" and the encoded "%52eadme.txt" are both the key
+// "Readme.txt". A store that recovers a name from a path therefore cannot
+// tell which file is current, and whichever a directory walk reaches last
+// wins -- so the bytes served after a restart depend on lexical order.
+//
+// Canonical is how a store tells the two apart in order to reconcile them,
+// rather than the question being left to chance. It reports false for a path
+// Decode refuses, since there is no name to re-encode.
+func Canonical(encoded string) (string, bool) {
+	name, ok := Decode(encoded)
+	if !ok {
+		return "", false
+	}
+	return Encode(name), true
+}

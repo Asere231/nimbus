@@ -391,12 +391,18 @@ deleted, because the decisions themselves are worth knowing:
 - **A persisted store written before Milestone 18 may hold a stale file.**
   `fsname.Encode` is the identity for ordinary lowercase keys, so existing
   data loads unchanged, but a key that previously collided or failed to write
-  can leave one orphan file from the broken era. Clearing `~/.nimbus/data` is
-  the simple answer. Startup now SAYS how many such files it is ignoring, so
-  the orphan no longer sits there unmentioned — what it still does not do is
-  reconcile a legacy name with its encoded one, so a bucket whose directory
-  predates `fsname` can end up with a stale copy beside a current one and the
-  one that wins depends on walk order.
+  can leave one orphan file from the broken era. Startup SAYS how many such
+  files it is ignoring, so the orphan no longer sits there unmentioned.
+
+  **Reconciled since 0.28.0.** It used to be left to walk order, which was
+  silent data loss rather than untidiness: a legacy path and an encoded one
+  decode to the same key, so both arrived as current versions and the lexical
+  winner was the legacy one — a write after the upgrade went to the encoded
+  name and the next start served the bytes it replaced. The S3 store now
+  canonicalises every path before reading any of it: a legacy file with an
+  encoded twin is stale and removed, one without a twin is renamed, and both
+  are logged. Azure's blob store never had it, because it reads a blob's name
+  from its manifest rather than from the path.
 - **A container app runs EVERY container in its template, and `minReplicas`
   copies of the group.** They share one network namespace per replica, so a
   sidecar reaches the main container on localhost exactly as it does in

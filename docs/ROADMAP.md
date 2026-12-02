@@ -271,6 +271,33 @@ the work and Azure simply was not using it, and
   Milestone 18 and is done; see the Windows entry above and CLAUDE.md's
   "Windows, actually run" for what is now proven there and what is not.
 
+## Phase 6 — the clouds, as an enterprise would use them
+
+These seven were closed in prose and in `docs/CHANGELOG.md` and never got
+a table row, which is how Milestone 27 came to be shipped without a
+number -- the roadmap had no "Milestone 27" string in it at all while
+0.28.0 was already released. The rows exist now so that the table is the
+place to look.
+
+| # | Milestone | Done when |
+|---|---|---|
+| 21 | ~~**Apple Silicon and macOS, actually run**~~ **done** | Everything Milestones 18–20 built on one Windows machine is driven from a Mac, and what differs is written down |
+| 22 | ~~**A Shared Access Signature that decides**~~ **done** | A token `az` generated is honoured, one with a changed character is refused, and an anonymous request to a private container is refused |
+| 23 | ~~**A Key Vault that does cryptography**~~ **done** | `az keyvault key sign` round-trips through Nimbus, and a certificate's secret is a PKCS#12 `openssl` can read |
+| 24 | ~~**GCP runs code**~~ **done** | A Cloud Functions Gen 2 function deployed by Terraform answers, so all three clouds run code |
+| 25 | ~~**EKS OIDC and IRSA**~~ **done** | A pod holding only a service-account token calls AWS as its role, and is refused what the role may not do |
+| 26 | ~~**GCP speaks OAuth**~~ **done** | `gcloud` and Terraform authenticate with a Nimbus-issued service-account key, and a forged key is refused |
+| 27 | ~~**Registry credentials decide**~~ **done** | `docker login` succeeds with the right password and an anonymous pull is refused, with the EKS Pod Identity Webhook and a real PKCS#12 certificate secret alongside |
+| 28 | **The enterprise offline contract** — in progress | A stale persisted filename cannot outvote the file that replaced it; a Log Analytics workspace is filled by all three of its sources; and a timer-triggered function fires |
+
+Milestone 23 is the one worth reading the changelog entry for: three
+milestones shipped in one release (0.23.0), which is why 0.21.0 and
+0.22.0 do not exist, and the version has carried a one-ahead offset ever
+since 0.25.0 -- a release of backlog items rather than a milestone. The
+rule that follows from it is in CLAUDE.md: NAME the milestone in the
+changelog's prose, because the number cannot be relied on to say which
+one it was.
+
 ## Design decisions still open
 
 None. Both entries that stood here were DECIDED and never struck off --
@@ -370,6 +397,33 @@ deleted, because the decisions themselves are worth knowing:
   **Every item on the Windows list has now been run.**
 
 ## Later
+
+**Read this section as three different kinds of thing, because that is
+what it holds.** It was triaged entry by entry in Milestone 28 (the
+result is in `docs/prompts/m28-triage-report.md`, which is the
+authoritative per-entry classification), and of 62 entries:
+
+- about half describe behaviour that **is shipped**, usually with the
+  measurement that proved it and the residual gap beside it. A bold title
+  here is **not** a statement that the feature is missing — several read
+  "X works" and say so in the first clause.
+- about eighteen are **documented known limits**: deliberate consequences
+  of running offline in containers, with the reasoning for each. They are
+  not a backlog and nothing is waiting on them.
+- about twelve are genuine **intake**: work that is not built, bounded,
+  and worth doing when something actually needs it.
+
+Splitting them into three labelled subsections is itself still to do —
+the triage names which entry is which, and the regrouping has not been
+applied, because misfiling an entry would put shipped work under "not
+built" and make this worse rather than better. Until then, read each
+entry's own first sentence: it says which of the three it is.
+
+**Nothing here is a promise, and an entry can expire.** Two did in
+Milestone 28 alone — Azure Functions on Apple Silicon, and
+`az bicep install` needing a shell without `REQUESTS_CA_BUNDLE` — so a
+"cannot" in this file is worth re-measuring before it is believed,
+including ours. `docs/LIMITATIONS.md` makes the same point about itself.
 
 - **The macOS CI job is intermittently CANCELLED, and it is not a
   failure.** Four runs in one day were marked `failure` overall with

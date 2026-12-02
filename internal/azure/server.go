@@ -383,6 +383,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
 	note := s.route(rec, r)
+	durationMs := float64(time.Since(start).Microseconds()) / 1000
+	// The activity log, when a diagnostic setting asks for one. Here
+	// because this is the only place that knows the status and the
+	// duration -- and because the request event below is published after
+	// the resource event, so correlating the two backwards finds the
+	// previous call rather than this one.
+	s.ingestActivity(r, rec.status, durationMs)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
 		Action:     "call",
@@ -390,7 +397,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Method:     r.Method,
 		Path:       r.URL.Path,
 		Status:     rec.status,
-		DurationMs: float64(time.Since(start).Microseconds()) / 1000,
+		DurationMs: durationMs,
 		Note:       note,
 	})
 }

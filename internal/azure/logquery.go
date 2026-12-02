@@ -73,6 +73,9 @@ func columnsForTable(table string, rows []logLine) []queryColumn {
 	if strings.EqualFold(table, tableContainerAppConsole) {
 		return logColumns
 	}
+	if strings.EqualFold(table, tableAzureActivity) {
+		return activityColumns
+	}
 	seen := map[string]string{}
 	for _, l := range rows {
 		for name := range l.Fields {
@@ -80,10 +83,12 @@ func columnsForTable(table string, rows []logLine) []queryColumn {
 		}
 	}
 	if len(seen) == 0 {
-		// A table with no rows yet: answer the built-in shape rather than
-		// a bare TimeGenerated, so an empty result from a known table
-		// still looks like that table.
-		return logColumns
+		// A custom table with no rows: its schema is whatever was sent to
+		// it, and nothing has been, so TimeGenerated is all there is to
+		// say. Answering the container-app columns here -- which an
+		// earlier draft did -- reports `ContainerAppName_s` for a table
+		// called `CareLinkAudit_CL`, which is worse than saying little.
+		return []queryColumn{{Name: "TimeGenerated", Type: "datetime"}}
 	}
 	keys := make([]string, 0, len(seen))
 	for k := range seen {

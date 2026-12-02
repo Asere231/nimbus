@@ -45,6 +45,10 @@ type Blob struct {
 	Written  []pageRange
 	ETag     string
 	Modified time.Time
+	// Lease is the blob's lease, or nil. See lease.go: this is the one
+	// feature here whose purpose is to be CONTENDED, and it decides --
+	// a write without the lease id is refused.
+	Lease *Lease
 
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.
@@ -159,6 +163,17 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 	if b.BlobType == "" {
 		b.BlobType = "BlockBlob"
 	}
+	// A write by the lease HOLDER keeps the lease, as Azure does. Every
+	// write path builds a fresh Blob -- a block blob's PUT, a page or
+	// append create, a metadata or properties write -- so carrying it
+	// here is what stops a holder's own write silently releasing its own
+	// lock. Only the holder can get this far: checkLeaseForWrite has
+	// already refused a write that did not present the id.
+	if b.Lease == nil {
+		if existing, ok := c.blobs[b.Name]; ok {
+			b.Lease = existing.Lease
+		}
+	}
 	c.blobs[b.Name] = b
 	return b
 }
@@ -248,4 +263,20 @@ func (c *Container) CommitBlocks(blobName string, ids []string) (*Blob, bool) {
 		b.Metadata = map[string]string{}
 	}
 	return b, true
+}
+
+// SetLease stores a blob's lease under the container's lock.
+//
+// Deliberately NOT PutBlob: that regenerates the ETag and Last-Modified,
+// and taking a lease does not modify the blob -- a client holding an ETag
+// from before the lease would find its If-Match failing because somebody
+// else took a lock. Going through the container rather than mutating the
+// pointer a caller already holds is what keeps it off the race detector,
+// which CI runs.
+func (c *Container) SetLease(name string, l *Lease) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b, ok := c.blobs[name]; ok {
+		b.Lease = l
+	}
 }

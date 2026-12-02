@@ -251,6 +251,14 @@ func (h *headlessWriter) WriteHeader(status int) {
 		// from the body that is about to be thrown away.
 		if h.Header().Get("Content-Length") == "" {
 			h.Header().Set("Content-Length", "0")
+			// And no Content-Type either, for the same reason and because
+			// zeroing the length alone was NOT enough: measured against the
+			// Functions host, the .NET parser branches on the content type
+			// rather than the length, so `application/xml` with nothing
+			// behind it still sent it to XDocument.Load and still threw
+			// "Root element is missing". A response with no body has no
+			// media type to describe.
+			h.Header().Del("Content-Type")
 		}
 	}
 	h.ResponseWriter.WriteHeader(status)

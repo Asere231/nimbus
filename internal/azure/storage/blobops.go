@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // blobOp handles everything addressed at "/{container}/{blob}".
@@ -18,6 +19,19 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 
 	switch r.Method {
 	case http.MethodPut:
+		// A lease is only a lock if a write without it is refused, so the
+		// check is here, in front of every write comp, rather than in each
+		// of them -- the same argument that put the credential check in
+		// Serve. `comp=lease` is exempt because its own id handling is
+		// stricter: a renew or release with the wrong id is a conflict
+		// rather than a precondition failure, and a break needs no id at
+		// all. An absent blob falls through to each comp's own 404, which
+		// is a better answer than one about a lease.
+		if comp != "lease" {
+			if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, b) {
+				return "blob: write without the lease"
+			}
+		}
 		switch comp {
 		case "block":
 			return h.putBlock(w, r, c, blobName)
@@ -53,6 +67,16 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			c.PutBlob(b)
 			writeBlobWriteResponse(w, b, 200)
 			return ""
+		case "lease":
+			// Routed before the content operations because a lease is
+			// about the blob rather than its bytes: the blob must exist,
+			// but nothing is written.
+			b := c.Blob(blobName)
+			if b == nil {
+				notFoundBlob(w)
+				return ""
+			}
+			return h.leaseOp(w, r, a, c, b)
 		case "":
 			return h.putBlob(w, r, a, c, blobName)
 		}
@@ -76,6 +100,12 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return h.getBlob(w, r, b)
 
 	case http.MethodDelete:
+		// A leased blob cannot be deleted without its lease id either.
+		// Checked before the delete rather than after, or the refusal
+		// would arrive with the blob already gone.
+		if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, b) {
+			return "blob: delete without the lease"
+		}
 		if !c.DeleteBlob(blobName) {
 			notFoundBlob(w)
 			return ""
@@ -189,8 +219,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	w.Header().Set("ETag", b.ETag)
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
 	w.Header().Set("x-ms-blob-type", b.BlobType)
-	w.Header().Set("x-ms-lease-status", "unlocked")
-	w.Header().Set("x-ms-lease-state", "available")
+	setLeaseHeaders(w, b.Lease, time.Now().UTC())
 	w.Header().Set("x-ms-server-encrypted", "true")
 	w.Header().Set("Accept-Ranges", "bytes")
 	if md5 := b.MD5(); status == 200 && md5 != "" {

@@ -359,6 +359,20 @@ deleted, because the decisions themselves are worth knowing:
 
 ## Later
 
+- **The macOS CI job is intermittently CANCELLED, and it is not a
+  failure.** Four runs in one day were marked `failure` overall with
+  `test (macos-latest)` cancelled and **zero test failures**, interleaved
+  with passes of the same job on neighbouring commits. The job has
+  `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
+  failing nor a configured timeout — it is the hosted macOS runner being
+  reclaimed. `gh run rerun <id> --failed` has cleared it every time.
+
+  Recorded because a red that means nothing teaches people to ignore
+  reds, which is the opposite of this repo's rule that a job nobody looks
+  at stays red. The discriminator is whether any job's log contains a
+  `FAIL:` line: `051a92f` was marked failure with macOS PASSING, and that
+  one was a genuine data race on the Linux `-race` leg.
+
 - **The EKS Pod Identity Webhook is not implemented.** Real EKS mutates
   any pod whose service account carries the `eks.amazonaws.com/role-arn`
   annotation, injecting the projected-token volume and the environment
@@ -404,9 +418,12 @@ deleted, because the decisions themselves are worth knowing:
   matches exactly one label, so the environment cannot be in the name
   without a certificate per environment. Two environments holding apps of
   the same name is legal in Azure and collides here.
-- **A workspace's logs are in memory and bounded** at 10,000 lines, and
-  are NOT persisted even with `--persist` — like CloudWatch Logs' and
-  Pub/Sub's. The workspace survives a restart; its rows do not. Ingestion
+- **A workspace's logs are bounded** at 10,000 lines per workspace, and
+  they DO survive a restart with `--persist` — see the entry below, which
+  this one contradicted for several milestones by saying they were "NOT
+  persisted even with --persist". Two entries twenty lines apart said
+  opposite things about the same store, and nothing failed because
+  nothing read either. Ingestion
   polls each running app's console every three seconds, so a line can be
   up to three seconds late, and only a CONTAINER APP's output is ingested:
   nothing else writes to a workspace, so diagnostic settings, the AKS
@@ -425,8 +442,10 @@ deleted, because the decisions themselves are worth knowing:
   TERMINAL here — after `summarize`, `distinct` or `count` only `take` and
   `limit` still apply, because carrying groups and numbers on through the
   rest of a pipeline would mean inventing semantics.
-- **A workspace's rows survive a restart** with `--persist`, unlike
-  CloudWatch Logs' and Pub/Sub's. They used not to, and the failure was
+- **A workspace's rows survive a restart** with `--persist` — as
+  CloudWatch Logs' events, Pub/Sub's backlogs and DynamoDB's stream
+  records all do now too. It was the first of the four, and the reason it
+  was given is the one that eventually moved the other three. They used not to, and the failure was
   quiet rather than loud: a query against a reloaded workspace simply
   returned nothing, which is indistinguishable from a workspace nobody has
   used. They are still bounded at 10,000 lines per workspace.
@@ -693,7 +712,8 @@ deleted, because the decisions themselves are worth knowing:
   no Cloud Run jobs. `gcloud run deploy` is not implemented — the Knative
   API is served read-only, for `list` and `describe`.
 - **Pub/Sub messages are bounded and SURVIVE a restart** with `--persist`,
-  like CloudWatch Logs' events and Log Analytics' rows. This entry used to
+  as CloudWatch Logs' events, Log Analytics' rows and DynamoDB's stream
+  records do. This entry used to
   say they did not, and that "if a restart loses something it should lose,
   it is one of these two" — a hedge rather than a measurement. Real
   Pub/Sub keeps an unacknowledged message for seven days, so publishing,
@@ -722,8 +742,33 @@ deleted, because the decisions themselves are worth knowing:
   after the newest is deleted, and the counter survives a restart. What is
   NOT modelled: no lifecycle rule ever expires a noncurrent generation, so a
   history only shrinks when something deletes a generation by number; and
-  there are still no signed URLs, no composite objects and no
-  customer-managed keys.
+  there are still no composite objects and no customer-managed keys.
+
+  **Signed URLs are MEASURED and not yet implemented**, which is the
+  useful half done: the GOOG4 canonical request and string-to-sign were
+  reproduced byte for byte against a URL `gcloud storage sign-url`
+  produced with a Nimbus-ISSUED service-account key, so nothing about the
+  wire format needs guessing. What it settled: gcloud LOWER-CASES the
+  query parameter names (`x-goog-signature`), where the documentation
+  capitalises them; the signature is HEX, where a SAS's is base64; the
+  canonical request ends in the literal `UNSIGNED-PAYLOAD`; and the
+  signed host and path are Google's VIRTUAL-HOSTED
+  `{bucket}.storage.googleapis.com` and `/{object}`, which gcloud emits
+  even with a storage endpoint override pointing at Nimbus.
+
+  That last one decides the design. A signed URL targets the XML API,
+  where the bytes come back with no `alt=media` — and adding that
+  parameter changes the canonical query and breaks the signature, as it
+  would in real GCS. So honouring one means serving the XML download
+  shape, matched only when a request carries `x-goog-signature` so there
+  is no ambiguity with `/v1/...`, which is the same narrow dispatch rule
+  the unsigned AWS `AssumeRoleWithWebIdentity` POST needed.
+
+  Worth knowing why this one CAN be verified where S3's cannot: an S3
+  presigned URL is HMAC'd with a secret Nimbus does not hold, so only its
+  expiry is enforceable; a GCS signed URL is RSA-signed with a service
+  account key Nimbus issues and keeps the public half of, like an Azure
+  SAS. An emulator can honestly check what it issued.
 - **OAuth works, since Milestone 26, and here is its shape.** A
   service-account key Nimbus issued signs a JWT assertion, the signature is
   VERIFIED against the public half Nimbus kept, and a `ya29.` token comes

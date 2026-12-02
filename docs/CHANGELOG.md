@@ -1,6 +1,152 @@
 # Changelog
 
+## Unreleased
+
+Milestone 28: the enterprise offline contract. Three gaps where Nimbus
+accepted something and then quietly did nothing with it, each found by a
+real client rather than by reading.
+
+### A legacy filename could outvote the file that replaced it
+
+`internal/fsname` percent-encodes an object key so a case-insensitive
+filesystem cannot merge two keys into one file. `Decode` is a
+percent-decoder, so a name written BEFORE that package existed decodes to
+itself -- which is exactly what lets an old data directory load unchanged,
+and exactly what lets two different paths decode to one key. The S3 store
+recovers a key from its path, so a legacy `Readme.txt` and an encoded
+`%52eadme.txt` arrived as two versions of one key **both carrying ordinal
+-1**, meaning "unsuffixed, so current". There is no rule for two current
+versions and the sort is stable, so the winner was whichever
+`filepath.WalkDir` reached last -- lexical order, where `%` sorts before
+`R`, so the LEGACY file won. Measured: one write, one restart, and the
+store returned the copy that had been replaced, with the newer bytes still
+on disk and nothing saying which was which.
+
+The two cases want opposite things, which is why reconciling is the fix
+and deleting only the cleanup. A legacy file WITH an encoded twin is stale
+and is removed; one WITHOUT a twin is the only copy and is RENAMED, which
+is the upgrade happening once while there is still no question which copy
+is current. Leaving the second alone is what lets the first form later.
+Decided on the whole relative path, so a legacy bucket DIRECTORY is covered
+with no separate rule. A path that does not decode is left completely
+alone -- that is a file somebody dropped in, which `datadir.ReportIgnored`
+already names. Azure's blob store is immune and stays so: it reads a name
+from its manifest and never recovers one from a path.
+
+### A workspace had one way in, and it was not the documented one
+
+A Log Analytics workspace was filled only by a container app's console,
+so two of the three sources that are supposed to fill it recorded nothing
+and a query against them came back EMPTY -- indistinguishable from
+"nothing has been logged yet", the ordinary state of a workspace somebody
+is looking at for the first time. All three fill one workspace now,
+measured together on a live server: `ContainerLogV2` 5 rows from the AKS
+add-on, `AzureActivity` 3 from a subscription-scope diagnostic setting,
+and `CareLinkAudit_CL` 3 from Microsoft's own documented Data Collector
+sample.
+
+- **The HTTP Data Collector API** had no endpoint at all, though it is
+  what a diagnostic setting, the AKS add-on and every script in
+  Microsoft's samples use. Its signature signs the body's LENGTH and not
+  its content, with the base64-DECODED shared key; the `Log-Type` is not
+  signed, nor the api-version, nor the bytes. Verified rather than waved
+  through, because the key is DERIVED from the workspace's resource id, so
+  Nimbus holds the secret -- the SAS rule that an emulator can honestly
+  verify what it issued and nothing else. A custom column's TYPE rides in
+  its name's suffix (`_s`, `_d`, `_b`, `_t`), which is why a tutorial
+  query says `Action_s` for a field sent as `Action`, and a name that
+  already carries one is left alone or `Action_s_s` matches nothing.
+- **A diagnostic setting was STORABLE from the start and routed nothing**,
+  which is the worst of the three states: an apply succeeded, Terraform
+  read it back cleanly, and the workspace it named stayed empty for ever
+  while the configuration said the audit was ON. It is an ordinary ARM
+  extension resource, so the generic path already handled its PUT, GET and
+  DELETE with no hook. Nimbus's one platform log is the ARM control-plane
+  request, so a setting at any scope collects those into `AzureActivity`.
+  A GET is deliberately not collected -- Azure's activity log records
+  management writes, and including reads would bury them under Terraform's
+  own refresh.
+- **The AKS monitoring add-on** reads pod output through the Kubernetes
+  API rather than the node's log files, which exist only inside the k3s
+  container and are rotated by the kubelet. `k3s.Engine.PodLogs` takes the
+  route `kubectl logs` takes, so the bytes are ones a client can check for
+  itself. `enabled: false` DECIDES, which is the mirror of the
+  accepted-and-inert bug: reading the profile's mere existence would
+  collect logs from a cluster whose configuration says it is not
+  collecting them.
+
+### Azure Functions: triggers that are not HTTP
+
+An HTTP trigger needs no storage, which is why Milestone 20 could leave
+`AzureWebJobsStorage` alone. Everything else is built ON storage.
+
+- **Blob leases**, because a timer trigger is a distributed lock. It must
+  fire ONCE however many host instances are running, so its listener takes
+  a lease on a blob under `azure-webjobs-hosts/locks/` before it will
+  start -- and with none it never started, reporting `Unsupported blob
+  operation` from `AcquireLeaseAsync`, naming the HTTP verb rather than the
+  lock. The lease DECIDES: a second acquire is `LeaseAlreadyPresent`, a
+  renew or release with the wrong id is a mismatch, and a WRITE without
+  the id is `LeaseIdMissing`. A finite lease expires on the clock, or a
+  crashed holder stops the schedule for good; a write by the HOLDER keeps
+  the lease, or a holder releases its own lock by using it; and a lease is
+  NOT persisted, since it describes a live holder and an infinite one that
+  survived a restart would wedge the timer for ever.
+- **A function app's connection string needed explicit endpoints.**
+  azurerm composes it from the metadata document's storage suffix, which
+  carries our port, giving `EndpointSuffix=storage.nimbus.localhost:4701`
+  -- and the .NET client validates that suffix as a DNS NAME and refuses
+  the colon, so the storage client never initialises. Nimbus rewrites the
+  ADDRESSING into explicit per-service endpoints and nothing else, which
+  is `links.go`'s rule that only an instruction to go somewhere may be
+  fixed. Every app setting, not just that one, because a trigger names the
+  setting its connection lives in.
+- **A HEAD error must carry neither a Content-Length nor a Content-Type.**
+  net/http suppresses a HEAD body and still computes the length the write
+  would have produced, so a 404 promised 142 bytes of error XML and sent
+  none; the .NET SDK threw `XmlException: Root element is missing`, naming
+  neither HEAD nor storage nor the blob. Zeroing the length was not
+  enough -- the parser branches on the content type. Narrowly: only where
+  the handler set no length itself, because a successful blob HEAD is Get
+  Blob Properties and reports the BLOB's size there.
+
+Measured through real azurerm: the timer fires, the HTTP trigger still
+answers, the host reports zero unhealthy components where
+`AzureWebJobsStorage` was repeatedly unhealthy, the plan is clean and the
+destroy leaves no container and no image. The example carries a `ticker`
+function and CI asserts it fires and that no listener is retrying.
+
+### Documentation that had stopped being true
+
+- **Azure Functions run EMULATED on Apple Silicon now.** Milestone 21
+  measured the emulated host faulting at 503 for ever, under QEMU and
+  under Rosetta, and that was sound at the time -- CI passed the identical
+  digest on amd64 two days earlier. Re-measured on the same Mac with a
+  newer image (`sha256:5ba1aed559fb` then, `sha256:440baf2374e3` now) it
+  applies, answers, fires a timer, plans clean and destroys clean. The
+  image is still amd64-only, so the `--platform` fallback is unchanged.
+  "An amd64 host is the requirement" had been copied into four places, one
+  of them two paragraphs above `LIMITATIONS.md`'s own instruction to read
+  a "cannot" there sceptically.
+- **`az bicep install` does not need a shell without
+  `REQUESTS_CA_BUNDLE`** -- it needs one without a bundle that trusts ONLY
+  the Nimbus CA, which is a different claim, and `nimbus az register`
+  writes a combined one. Measured both ways by a fetch that really leaves
+  the machine: the combined bundle lists the versions, the Nimbus CA alone
+  fails with `CERTIFICATE_VERIFY_FAILED`.
+- An activity-feed entry ending "log EVENTS are not persisted" meant the
+  journal, and collided with two correct entries, since "log events" has
+  come to name CloudWatch's, which survive a restart.
+
 ## 0.28.0 — 2026-12-02
+
+**Milestone 27: registry credentials decide.** The Pod Identity Webhook
+and the PKCS#12 certificate secret are the supporting pieces. (Named here
+in Milestone 28: the release shipped without a number, which is what let
+the roadmap and this file disagree about whether M27 existed. The minor
+version has tracked the milestone with a +1 offset since 0.25.0, which
+was a release of backlog items rather than a milestone -- so 0.26.0 is
+M25, 0.27.0 is M26 and this is M27.)
 
 **The registry realm probe is cheap now, which is what makes it
 reliable.** It read `docker info`, which takes 2.4s because it

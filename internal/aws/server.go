@@ -51,6 +51,14 @@ type Config struct {
 	// advertising a URL that refuses. See eks_oidc.go.
 	TLSURL string
 
+	// CAFile is the path to the Nimbus CA certificate, which the EKS Pod
+	// Identity Webhook needs as a `caBundle`: an admission webhook must be
+	// HTTPS, and the API server is handed the CA in the configuration
+	// rather than having to trust it beforehand. Empty means that webhook
+	// is not registered, and IRSA then works only for a pod spec that
+	// declares the token volume itself. See eks_podidentity.go.
+	CAFile string
+
 	// SigningKey is the key a cluster's API server signs projected
 	// service-account tokens with, and whose public half the OIDC issuer
 	// publishes as a JWKS.
@@ -462,6 +470,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 	// be matched before anything looks at a credential scope.
 	if r.URL.Path == TokenReviewPath {
 		return s.serveTokenReview(w, r)
+	}
+	// The pod identity webhook, for the same reason and one step further:
+	// it is called by a cluster's API server over TLS, and it is the
+	// cluster that presents a credential here rather than the other way
+	// round. See eks_podidentity.go.
+	if strings.HasPrefix(r.URL.Path, podIdentityPrefix) {
+		return s.servePodIdentity(w, r)
 	}
 	// The OIDC issuer's documents, routed before anything looks at a
 	// credential scope for the same reason: they are fetched by clients

@@ -306,6 +306,12 @@ func start(args []string) {
 		// and STS become reachable over TLS at no extra cost.
 		awsTLSURL := fmt.Sprintf("https://%s:%d", *host, *awsTLSPort)
 		awsCfg.TLSURL = awsTLSURL
+		// The CA, for the pod identity webhook's caBundle. The path
+		// rather than the bytes, because the certificates are ensured
+		// further down -- they depend on the data-plane hostnames the
+		// Azure server reports, which needs the Azure server, which is
+		// built in this same loop.
+		awsCfg.CAFile = core.CACertPath(filepath.Join(*home, "certs"))
 		// k3s signs projected service-account tokens with this key and
 		// Nimbus publishes the public half as the issuer's JWKS. Settled
 		// BEFORE the server is built, because the k3s arguments that

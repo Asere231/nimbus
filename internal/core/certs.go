@@ -84,6 +84,16 @@ type Certs struct {
 	Key    string
 }
 
+// CACertPath is where the CA certificate lives in a certificate
+// directory, without creating anything.
+//
+// It exists so the filename has ONE spelling. The AWS server needs this
+// path for the pod identity webhook's caBundle, and it is configured
+// before EnsureCerts runs -- so without this it would have to repeat the
+// filename, and the two would eventually disagree about a file only one
+// of them writes.
+func CACertPath(dir string) string { return filepath.Join(dir, "nimbus-ca.pem") }
+
 // EnsureCerts creates a CA and a localhost server certificate in dir if they
 // do not exist yet, and returns their paths.
 // extraNames are the data-plane hostnames the running clouds need covered,
@@ -92,7 +102,7 @@ func EnsureCerts(dir string, extraNames ...string) (*Certs, error) {
 	names := dnsNames(extraNames)
 	c := &Certs{
 		Dir:    dir,
-		CACert: filepath.Join(dir, "nimbus-ca.pem"),
+		CACert: CACertPath(dir),
 		CAKey:  filepath.Join(dir, "nimbus-ca-key.pem"),
 		Cert:   filepath.Join(dir, "nimbus-server.pem"),
 		Key:    filepath.Join(dir, "nimbus-server-key.pem"),

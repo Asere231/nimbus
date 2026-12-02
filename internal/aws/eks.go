@@ -259,6 +259,20 @@ func (s *Server) provisionEKSCluster(name string) {
 		s.k3s.Stop(ctx, cl)
 		return
 	}
+	// The pod identity webhook, registered now rather than at start
+	// because a MutatingWebhookConfiguration is an object in the cluster
+	// and there is no cluster to put it in until this point. A failure
+	// here does NOT fail the cluster: without the webhook, IRSA still
+	// works for a pod spec that declares its own token volume, so losing
+	// the convenience is not worth losing the cluster.
+	if err := s.registerPodIdentityWebhook(ctx, cl, name); err != nil {
+		s.bus.Publish(core.Event{
+			Kind: "request", Action: "call", Cloud: "aws",
+			Method: "POST", Path: "/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations",
+			Status: 500, Note: err.Error(),
+		})
+	}
+
 	c.Status = "ACTIVE"
 	c.Endpoint = fmt.Sprintf("https://127.0.0.1:%d", cl.Port)
 	c.CertificateAuthority = eksCertificate{Data: base64.StdEncoding.EncodeToString(cl.CA)}

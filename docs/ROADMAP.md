@@ -79,16 +79,17 @@ their own reason. And then with a real pod in a real k3s cluster, where
 boto3 -- given no credentials at all, finding only `AWS_ROLE_ARN` and the
 projected token file -- did the same. CI runs that every push.
 
-**Nimbus does not run the EKS Pod Identity Webhook.** Real EKS has a
-mutating admission webhook that injects the projected token volume and
-`AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` and
-`AWS_STS_REGIONAL_ENDPOINTS` into any pod whose service account carries
-the `eks.amazonaws.com/role-arn` annotation. Here the pod spec carries
-them itself, and `examples/terraform/aws-irsa` keeps the annotation
-anyway, because it is what a real cluster reads and what anyone copying
-the example will look for. Writing the webhook would mean serving an
-admission endpoint and registering it in every cluster; it is a
-self-contained piece of work and is in "Later" below.
+**Nimbus runs the EKS Pod Identity Webhook.** A pod that declares nothing
+but a service account name gets AWS credentials: the webhook injects the
+projected-token volume, its mount and `AWS_ROLE_ARN`,
+`AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_STS_REGIONAL_ENDPOINTS` into any
+pod whose service account carries the `eks.amazonaws.com/role-arn`
+annotation. A pod that declares them itself still works and is the
+CONTROL in `examples/terraform/aws-irsa/verify.sh`, which exercises both
+paths -- so the mechanism is proven with and without the convenience. An
+`AWS_ROLE_ARN` a container already has is left alone, as real EKS leaves
+it, or a pod written before the webhook existed would silently start
+assuming a different role.
 
 **Registry authentication** was looked at and deliberately skipped — its
 entry says why the easy route is closed, and what was decided about
@@ -383,17 +384,6 @@ deleted, because the decisions themselves are worth knowing:
   contains a `FAIL:` line: `051a92f` was marked failure with macOS
   PASSING, and that one was a genuine data race on the Linux `-race` leg.
 
-- **The EKS Pod Identity Webhook is not implemented.** Real EKS mutates
-  any pod whose service account carries the `eks.amazonaws.com/role-arn`
-  annotation, injecting the projected-token volume and the environment
-  variables an SDK reads. IRSA works here without it -- a pod spec that
-  declares them itself gets credentials, which is what
-  `examples/terraform/aws-irsa` does -- so what is missing is the
-  convenience, not the mechanism. It would mean serving a mutating
-  admission endpoint and registering a `MutatingWebhookConfiguration` in
-  every cluster the k3s engine starts, which is a self-contained piece of
-  work and the obvious next thing if copying a real IRSA module verbatim
-  matters more than it does today.
 - **A persisted store written before Milestone 18 may hold a stale file.**
   `fsname.Encode` is the identity for ordinary lowercase keys, so existing
   data loads unchanged, but a key that previously collided or failed to write

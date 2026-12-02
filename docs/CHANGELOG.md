@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+**A pod that declares nothing gets AWS credentials.** Nimbus runs the EKS
+Pod Identity Webhook: a `MutatingWebhookConfiguration` registered in each
+EKS cluster as it becomes ready, injecting the projected-token volume, its
+mount and `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` and
+`AWS_STS_REGIONAL_ENDPOINTS` into any pod whose service account carries the
+`eks.amazonaws.com/role-arn` annotation. IRSA already worked for a pod that
+declared all of it itself; what was missing was the convenience a module
+copied from a real cluster depends on. Both paths are now exercised by
+`examples/terraform/aws-irsa/verify.sh`, the hand-written pod serving as
+the control.
+
+Three things the live cluster settled rather than the documentation. The
+webhook APPENDS to the pod's volume list and never creates it, because
+Kubernetes' own service-account admission plugin has already added
+`kube-api-access-*` before any webhook sees the pod. An `AWS_ROLE_ARN` a
+container already has is left alone, as real EKS leaves it -- otherwise a
+pod written before the webhook existed would silently begin assuming a
+different role. And the registration cannot happen at startup, because a
+`MutatingWebhookConfiguration` is an object in a cluster that does not
+exist yet; a failure to register is published to the bus and does not fail
+the cluster, since IRSA without the webhook is still IRSA.
+
+Also: `kubectl wait --for=condition=Ready` on a pod that runs to completion
+can expire on a pod that did exactly what it was asked, having reached
+`Succeeded` without ever being observed Ready. The example had that race
+from the start and had only been winning it.
+
 **The container registry's credentials decide.** ACR ran `registry:2` open:
 `listCredentials` returned values nothing checked, so an imagePullSecret
 built from them worked because anything would have. The registry now runs

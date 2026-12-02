@@ -54,12 +54,13 @@ echo "host.docker.internal -> $GATEWAY (read from $NODE)"
 
 echo
 echo "== 3. the service account, and a pod that uses it =="
-# Real EKS has a mutating admission webhook (the EKS Pod Identity
-# Webhook) that injects the projected volume and these three environment
-# variables into any pod whose service account carries the role
-# annotation. Nimbus does not run one, so the pod spec carries them
-# itself. The annotation is still here, because it is what a real cluster
-# reads and what anyone copying this example will expect to see.
+# This pod carries the projected volume and the environment variables
+# ITSELF, which is the hand-written form of IRSA and the CONTROL for step
+# 5 below: it proves the mechanism works without any help from the
+# cluster. Nimbus now also runs the EKS Pod Identity Webhook, which is
+# what injects all of it for you -- and because this pod already declares
+# AWS_ROLE_ARN, the webhook deliberately leaves it alone, exactly as real
+# EKS does. So the two pods together show both halves.
 k delete namespace "$NS" --ignore-not-found --wait >/dev/null 2>&1 || true
 k create namespace "$NS" >/dev/null
 k -n "$NS" create configmap probe --from-file=probe.py="$PWD/probe.py" >/dev/null
@@ -121,7 +122,16 @@ echo
 echo "== 4. the proof =="
 echo "   (boto3 is given no credentials: it finds AWS_ROLE_ARN and the token"
 echo "    file and calls AssumeRoleWithWebIdentity itself)"
-k -n "$NS" wait --for=condition=Ready pod/reader --timeout=180s >/dev/null || true
+# A pod that runs to completion may reach Succeeded without ever being
+# seen Ready, so either settles it. Waiting on Ready alone prints a
+# "timed out waiting for the condition" that is not a failure -- step 4
+# only ever avoided it by winning the race.
+waitForPod () {
+  k -n "$NS" wait --for=condition=Ready "pod/$1" --timeout=180s >/dev/null 2>&1 \
+    || k -n "$NS" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$1" --timeout=180s >/dev/null 2>&1 \
+    || true
+}
+waitForPod reader
 k -n "$NS" logs -f pod/reader
 echo
 # Note what "who am I" reports: the ROLE's ARN. Real AWS answers
@@ -130,3 +140,63 @@ echo
 # recoverable from the derived access key -- the key maps back to the
 # role and that is what authorization needs. A stated divergence, and
 # the ARN that matters for a policy is the same either way.
+
+echo
+echo "== 5. the same thing, with the pod declaring NOTHING =="
+echo "   (the EKS Pod Identity Webhook injects the volume, the mount and"
+echo "    the environment, because the SERVICE ACCOUNT is annotated)"
+# This is the convenience real EKS adds, and the reason it is worth
+# having: a module copied from a real cluster writes this pod, not the
+# one above. The only thing it says about AWS is the endpoint, which is
+# a Nimbus detail no real cluster needs.
+#
+# The webhook is registered as a MutatingWebhookConfiguration in the
+# cluster when the cluster becomes ready; it is an ordinary object and
+# `kubectl get mutatingwebhookconfigurations` lists it.
+k get mutatingwebhookconfigurations pod-identity-webhook >/dev/null 2>&1 \
+  || { echo "FAIL: the pod identity webhook is not registered in the cluster"; exit 1; }
+cat <<YAML | k apply -f - >/dev/null
+apiVersion: v1
+kind: Pod
+metadata:
+  name: webhook-only
+  namespace: $NS
+spec:
+  serviceAccountName: $SA
+  restartPolicy: Never
+  hostAliases:
+    - ip: "$GATEWAY"
+      hostnames: ["host.docker.internal"]
+  containers:
+    - name: reader
+      image: $IMAGE
+      command: ["python3", "/work/probe.py"]
+      env:
+        - name: AWS_ENDPOINT_URL
+          value: http://host.docker.internal:4702
+      volumeMounts:
+        - name: probe
+          mountPath: /work
+  volumes:
+    - name: probe
+      configMap:
+        name: probe
+YAML
+# What the webhook put there. Note that it APPENDED to the volume list
+# rather than creating it: the service account admission plugin has
+# already added kube-api-access-* by the time an admission webhook sees
+# the pod, so a real cluster never exercises the create-the-list path.
+echo "-- injected:"
+k -n "$NS" get pod webhook-only \
+  -o jsonpath='{range .spec.containers[0].env[*]}   {.name}={.value}{"\n"}{end}'
+for want in AWS_ROLE_ARN AWS_WEB_IDENTITY_TOKEN_FILE; do
+  k -n "$NS" get pod webhook-only -o jsonpath='{.spec.containers[0].env[*].name}' \
+    | grep -q "$want" \
+    || { echo "FAIL: the webhook did not inject $want"; exit 1; }
+done
+k -n "$NS" get pod webhook-only -o jsonpath='{.spec.volumes[*].name}' \
+  | grep -q aws-iam-token \
+  || { echo "FAIL: the webhook did not inject the projected token volume"; exit 1; }
+echo "-- and it works:"
+waitForPod webhook-only
+k -n "$NS" logs -f pod/webhook-only

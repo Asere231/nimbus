@@ -91,9 +91,13 @@ paths -- so the mechanism is proven with and without the convenience. An
 it, or a pod written before the webhook existed would silently start
 assuming a different role.
 
-**Registry authentication** was looked at and deliberately skipped — its
-entry says why the easy route is closed, and what was decided about
-`admin_enabled = false`.
+**Registry authentication DECIDES**, since 0.28.0: the registry runs with
+`REGISTRY_AUTH=token` against a realm Nimbus serves, verifying RS256 JWTs
+it signs. An anonymous pull and a wrong password are both refused. What
+stays closed is the htpasswd route (bcrypt-only, and the stdlib has no
+bcrypt), and `admin_enabled = false` is still deliberately not refused.
+This paragraph used to say the whole thing was "deliberately skipped",
+which was true when written and false the moment 0.28.0 shipped.
 
 Milestone 24 is done: **all three clouds run code.** Cloud Functions Gen 2
 applies, `curl` of its URL returns what the handler returned, the plan is
@@ -742,8 +746,7 @@ deleted, because the decisions themselves are worth knowing:
   published. **A LEASE is deliberately not persisted**: it says somebody
   is holding a delivery, and after a restart nobody is, which is the case
   real Pub/Sub redelivers. The delivery COUNT does carry over, being a
-  property of the message rather than of whoever held it. Only DynamoDB
-  stream records are still memory-only. There is no
+  property of the message rather than of whoever held it. There is no
   ordering guarantee, no dead-letter topic, no `seek` and no snapshots;
   an `oidcToken` on a push subscription is recorded and never minted or
   verified. Push only reaches endpoints on this machine, by design.
@@ -965,8 +968,7 @@ deleted, because the decisions themselves are worth knowing:
   argument is the one that made those rows persist: a query coming back
   empty is indistinguishable from "nothing has run yet". Two stores of the
   same kind were answering differently, which was an inconsistency rather
-  than a decision. Pub/Sub messages and DynamoDB stream records are still
-  memory-only. `filterPattern` now implements the
+  than a decision. `filterPattern` now implements the
   TEXT language — required terms, `?optional`, `-excluded`, quoted phrases,
   case-sensitively as CloudWatch is — and the two forms it does not, a JSON
   pattern (`{ $.level = "ERROR" }`) and a space-delimited one (`[w1, w2]`),

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -196,39 +197,9 @@ func TestDeletingAClusterReportsDeleting(t *testing.T) {
 
 // --- the token webhook ----------------------------------------------------
 
-// `aws eks get-token` builds its bearer token client-side out of a presigned
-// STS URL, so Nimbus can never predict it and no static token file can
-// match. Real EKS answers that with a token authentication webhook, and so
-// does this: the API server asks, and Nimbus says yes.
-func TestTokenReviewAuthenticatesAsClusterAdmin(t *testing.T) {
-	s := newEKSTestServer(t)
-	req := httptest.NewRequest(http.MethodPost, TokenReviewPath,
-		strings.NewReader(string(marshalTokenReview("k8s-aws-v1.aHR0cHM6Ly9zdHM"))))
-	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
-	}
-	var got tokenReview
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	// The API server rejects a response whose apiVersion differs from its
-	// request's, and says nothing useful when it does.
-	if got.APIVersion != "authentication.k8s.io/v1" || got.Kind != "TokenReview" {
-		t.Errorf("echoed %q/%q", got.APIVersion, got.Kind)
-	}
-	if got.Status == nil || !got.Status.Authenticated {
-		t.Fatalf("not authenticated: %s", rec.Body)
-	}
-	if !contains(got.Status.User.Groups, "system:masters") {
-		t.Errorf("groups = %v; without system:masters kubectl is forbidden straight after authenticating",
-			got.Status.User.Groups)
-	}
-	if got.Spec.Token != "" {
-		t.Error("the token must not be echoed back")
-	}
-}
+// What the token webhook answers -- an access entry's identity, or a
+// refusal -- is in eks_access_test.go. It used to say system:masters to
+// everyone, and the test asserting that is gone with the behaviour.
 
 // The webhook is reached FROM INSIDE a container, where the API server signs
 // nothing -- so it has to be routed before anything looks for a credential
@@ -245,23 +216,26 @@ func TestTheWebhookIsRoutedWithoutASignature(t *testing.T) {
 }
 
 func TestTheWebhookConfigAddressesTheHostFromInsideDocker(t *testing.T) {
-	dir := t.TempDir()
 	s := newEKSTestServer(t)
-	path, err := s.writeTokenWebhookConfig(Config{PublicURL: "http://localhost:4702", DataDir: dir})
-	if err != nil {
+	if _, err := s.accessWebhookArgs("c1"); err != nil {
 		t.Fatal(err)
 	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(body)
-	if strings.Contains(text, "localhost:4702") {
-		t.Error("localhost inside a container is the container; the webhook would never reach Nimbus")
-	}
-	for _, want := range []string{"host.docker.internal:4702", TokenReviewPath, "kind: Config"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("webhook kubeconfig is missing %q:\n%s", want, text)
+	for file, path := range map[string]string{
+		"c1-token-review.yaml": eksWebhookPrefix + "c1/token-review",
+		"c1-authorize.yaml":    eksWebhookPrefix + "c1/authorize",
+	} {
+		body, err := os.ReadFile(filepath.Join(s.webhookDir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(body)
+		if strings.Contains(text, "localhost:4702") {
+			t.Error("localhost inside a container is the container; the webhook would never reach Nimbus")
+		}
+		for _, want := range []string{"host.docker.internal:4702" + path, "kind: Config"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s is missing %q:\n%s", file, want, text)
+			}
 		}
 	}
 }

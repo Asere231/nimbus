@@ -57,6 +57,29 @@ type eksCluster struct {
 	// this, and a cluster stuck in CREATING with no reason is the worst
 	// thing a local emulator can do to someone's afternoon.
 	Health map[string]any `json:"health,omitempty"`
+
+	// AccessConfig says whether access entries decide who reaches the
+	// cluster. Absent means CONFIG_MAP, the EKS API's default -- and what
+	// the aws provider gets, since it sends no accessConfig at all when
+	// the block is left out (measured against 5.100.0). See eks_access.go.
+	AccessConfig *eksAccessConfig `json:"accessConfig,omitempty"`
+
+	// CreatorArn is who called CreateCluster. Not part of the Cluster
+	// shape -- public() strips it -- but it is what the bootstrap
+	// administrator rule needs, and it has to survive a restart.
+	CreatorArn string `json:"nimbusCreatorArn,omitempty"`
+}
+
+// public is the cluster as the API returns it: no creator, and the
+// authentication mode spelled out even when it was left to default.
+func (c eksCluster) public() eksCluster {
+	c.CreatorArn = ""
+	cfg := eksAccessConfig{AuthenticationMode: c.mode()}
+	if c.AccessConfig != nil {
+		cfg.BootstrapClusterCreatorAdminPermissions = c.AccessConfig.BootstrapClusterCreatorAdminPermissions
+	}
+	c.AccessConfig = &cfg
+	return c
 }
 
 type eksVpcConfig struct {
@@ -109,8 +132,16 @@ func (s *Server) eksNodegroupARN(cluster, name string) string {
 // serveEKS routes on the path, which for once actually says what is
 // wanted: /clusters, /clusters/{name}, /clusters/{name}/node-groups/{ng}.
 func (s *Server) serveEKS(w http.ResponseWriter, r *http.Request) string {
-	parts := pathParts(r.URL.Path)
+	parts := eksPathParts(r)
 	var aerr *apiError
+	handled := false
+	if aerr, handled = s.serveAccessEntries(w, r, parts); handled {
+		if aerr != nil {
+			writeJSONError(w, aerr)
+			return "eks " + r.Method + " " + r.URL.Path + ": " + aerr.Code
+		}
+		return ""
+	}
 
 	switch {
 	case len(parts) == 1 && parts[0] == "clusters" && r.Method == http.MethodPost:
@@ -176,12 +207,21 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 		RoleArn            string            `json:"roleArn"`
 		ResourcesVpcConfig eksVpcConfig      `json:"resourcesVpcConfig"`
 		Tags               map[string]string `json:"tags"`
+		AccessConfig       *eksAccessConfig  `json:"accessConfig"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterException", Message: err.Error()}
 	}
 	if req.Name == "" {
 		return &apiError{Status: 400, Code: "InvalidParameterException", Message: "name is required"}
+	}
+	if req.AccessConfig != nil {
+		switch req.AccessConfig.AuthenticationMode {
+		case "", authModeAPI, authModeBoth, authModeConfigMap:
+		default:
+			return &apiError{Status: 400, Code: "InvalidParameterException",
+				Message: "accessConfig.authenticationMode must be one of API, API_AND_CONFIG_MAP, CONFIG_MAP"}
+		}
 	}
 	if s.store.Exists(s.eksClusterARN(req.Name)) {
 		return &apiError{Status: 409, Code: "ResourceInUseException",
@@ -198,6 +238,10 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 		Tags:               req.Tags,
 		ResourcesVpcConfig: req.ResourcesVpcConfig,
 		PlatformVersion:    "eks.1",
+		AccessConfig:       req.AccessConfig,
+		// The same resolver IAM uses, so the creator here is the
+		// principal --enforce-iam judged the CreateCluster call as.
+		CreatorArn: s.resolveCaller(r, "eks").ID,
 	}
 	if issuer := s.IssuerURL(req.Name); issuer != "" {
 		c.Identity = &eksIdentity{OIDC: eksOIDC{Issuer: issuer}}
@@ -206,13 +250,14 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 	if aerr := s.saveEKSCluster(c); aerr != nil {
 		return aerr
 	}
+	s.bootstrapCreator(c)
 
 	// Starting a cluster takes a minute or two, and the provider polls
 	// DescribeCluster until it reports ACTIVE -- so answer now and finish
 	// in the background, as the ARM side does with its Provision hook.
 	go s.provisionEKSCluster(c.Name)
 
-	writeJSON(w, 200, map[string]any{"cluster": c})
+	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 
@@ -247,6 +292,16 @@ func (s *Server) provisionEKSCluster(name string) {
 	// eks_irsa.go for what the arguments do and why the issuer is the one
 	// that cannot be engine-level.
 	cl.ServerArgs = s.irsaClusterArgs(name)
+	// The cluster's own two webhooks: who a token belongs to, and what an
+	// access entry lets it do. Per cluster, because nothing in a token or
+	// a SubjectAccessReview says which cluster is asking. See eks_auth.go.
+	if args, err := s.accessWebhookArgs(name); err == nil {
+		cl.ServerArgs = append(cl.ServerArgs, args...)
+	} else {
+		fail("writing the cluster's webhook configuration: " + err.Error())
+		s.k3s.Remove(c.Arn)
+		return
+	}
 	if err := s.k3s.Start(ctx, cl); err != nil {
 		s.k3s.Remove(c.Arn)
 		fail(err.Error())
@@ -284,7 +339,7 @@ func (s *Server) describeEKSCluster(w http.ResponseWriter, name string) *apiErro
 	if aerr != nil {
 		return aerr
 	}
-	writeJSON(w, 200, map[string]any{"cluster": c})
+	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 
@@ -314,10 +369,11 @@ func (s *Server) deleteEKSCluster(w http.ResponseWriter, name string) *apiError 
 			cl = s.k3s.ClusterFor(arn, name)
 		}
 		s.k3s.Stop(ctx, cl)
+		s.removeAccessWebhooks(name)
 		_, _ = s.store.Delete(arn)
 	}(c.Arn, c.Name)
 
-	writeJSON(w, 200, map[string]any{"cluster": c})
+	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 

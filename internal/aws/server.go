@@ -111,6 +111,12 @@ const DefaultFunctionPortBase = 9100
 
 // Server is the AWS emulator.
 type Server struct {
+	// webhookDir is where each EKS cluster's webhook kubeconfigs are
+	// written, mounted into every k3s container; webhookEndpoint is the
+	// address those kubeconfigs name. See eks_auth.go.
+	webhookDir      string
+	webhookEndpoint string
+
 	cfg     Config
 	store   *core.Store
 	bus     *core.Bus
@@ -207,14 +213,15 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// does. The file has to be mounted rather than written afterwards:
 	// k3s reads its arguments at startup, so there is no moment between
 	// the container existing and needing the file.
-	if path, err := s.writeTokenWebhookConfig(cfg); err == nil {
-		k3sCfg.ServerArgs = []string{
-			"--kube-apiserver-arg=--authentication-token-webhook-config-file=" + webhookPathInContainer,
-			"--kube-apiserver-arg=--authentication-token-webhook-version=v1",
-		}
-		k3sCfg.ServerVolumes = map[string]string{path: webhookPathInContainer}
+	//
+	// Each cluster has its OWN pair of webhooks (who a token is, what an
+	// access entry lets it do), so the arguments are per cluster and are
+	// added in eks.go. What is engine-level is the DIRECTORY their
+	// kubeconfigs live in, mounted once for every cluster.
+	if dir, err := s.prepareWebhooks(cfg); err == nil {
+		k3sCfg.ServerVolumes = map[string]string{dir: webhookDirInContainer}
 	} else {
-		log.Printf("nimbus: EKS token webhook disabled: %v", err)
+		log.Printf("nimbus: EKS webhooks disabled: %v", err)
 	}
 	// IRSA: make the cluster's API server sign projected tokens with the
 	// key Nimbus publishes as a JWKS, so a pod's token verifies against
@@ -465,18 +472,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // route dispatches on the service in the credential scope, and returns the
 // note that goes in the activity feed.
 func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
-	// The token-review webhook is Nimbus's own, not an AWS API: it is
-	// called by a cluster's API server, which signs nothing, so it has to
-	// be matched before anything looks at a credential scope.
-	if r.URL.Path == TokenReviewPath {
-		return s.serveTokenReview(w, r)
-	}
-	// The pod identity webhook, for the same reason and one step further:
-	// it is called by a cluster's API server over TLS, and it is the
+	// The EKS webhooks are Nimbus's own, not AWS APIs, so they are matched
+	// before anything looks at a credential scope. The pod identity
+	// webhook goes one step further: it is called by a cluster's API server over TLS, and it is the
 	// cluster that presents a credential here rather than the other way
 	// round. See eks_podidentity.go.
 	if strings.HasPrefix(r.URL.Path, podIdentityPrefix) {
 		return s.servePodIdentity(w, r)
+	}
+	// A cluster's own token-review and authorize webhooks, called by its
+	// API server, which signs nothing. AFTER the pod identity webhook,
+	// whose prefix sits inside this one. See eks_auth.go.
+	if strings.HasPrefix(r.URL.Path, eksWebhookPrefix) {
+		return s.serveEKSWebhook(w, r)
 	}
 	// The OIDC issuer's documents, routed before anything looks at a
 	// credential scope for the same reason: they are fetched by clients

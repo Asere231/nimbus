@@ -502,11 +502,61 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 
 // --- EKS ------------------------------------------------------------------
 
+// accessEntryTarget classifies the access-entry calls. A create or list
+// names the CLUSTER; everything else names the entry's own ARN, which
+// carries a uuid and so is looked up. An entry that does not exist is
+// "*", the strictest request resource -- a narrow policy does not match
+// it -- rather than an invented ARN a broad one might.
+func (s *Server) accessEntryTarget(r *http.Request, parts []string) (target, bool) {
+	cluster := s.eksClusterARN(parts[1])
+	if len(parts) == 3 {
+		switch r.Method {
+		case http.MethodPost:
+			return target{Action: "eks:CreateAccessEntry", Resource: cluster}, true
+		case http.MethodGet:
+			return target{Action: "eks:ListAccessEntries", Resource: cluster}, true
+		}
+		return target{}, false
+	}
+	resource := "*"
+	if c, aerr := s.loadEKSCluster(parts[1]); aerr == nil {
+		if res, _ := s.findAccessEntry(c, parts[3]); res != nil {
+			resource = res.ID
+		}
+	}
+	var action string
+	switch {
+	case len(parts) == 4 && r.Method == http.MethodGet:
+		action = "eks:DescribeAccessEntry"
+	case len(parts) == 4 && r.Method == http.MethodPost:
+		action = "eks:UpdateAccessEntry"
+	case len(parts) == 4 && r.Method == http.MethodDelete:
+		action = "eks:DeleteAccessEntry"
+	case len(parts) == 5 && parts[4] == "access-policies" && r.Method == http.MethodPost:
+		action = "eks:AssociateAccessPolicy"
+	case len(parts) == 5 && parts[4] == "access-policies" && r.Method == http.MethodGet:
+		action = "eks:ListAssociatedAccessPolicies"
+	case len(parts) == 6 && parts[4] == "access-policies" && r.Method == http.MethodDelete:
+		action = "eks:DisassociateAccessPolicy"
+	default:
+		return target{}, false
+	}
+	return target{Action: action, Resource: resource}, true
+}
+
 // eksTarget mirrors serveEKS's switch.
 func (s *Server) eksTarget(r *http.Request) (target, bool) {
-	parts := pathParts(r.URL.Path)
+	// The ESCAPED path, as serveEKS splits it: a principal ARN is one
+	// segment with its slashes sent as %2F.
+	parts := eksPathParts(r)
+	if len(parts) == 1 && parts[0] == "access-policies" && r.Method == http.MethodGet {
+		return target{Action: "eks:ListAccessPolicies", Resource: "*"}, true
+	}
 	if len(parts) == 0 || parts[0] != "clusters" {
 		return target{}, false
+	}
+	if len(parts) >= 3 && parts[2] == "access-entries" {
+		return s.accessEntryTarget(r, parts)
 	}
 
 	switch len(parts) {

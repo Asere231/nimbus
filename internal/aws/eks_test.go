@@ -217,7 +217,7 @@ func TestTheWebhookIsRoutedWithoutASignature(t *testing.T) {
 
 func TestTheWebhookConfigAddressesTheHostFromInsideDocker(t *testing.T) {
 	s := newEKSTestServer(t)
-	if _, err := s.accessWebhookArgs("c1"); err != nil {
+	if err := s.writeAccessWebhooks("c1"); err != nil {
 		t.Fatal(err)
 	}
 	for file, path := range map[string]string{

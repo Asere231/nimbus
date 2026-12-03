@@ -363,28 +363,40 @@ func describeSAR(req *subjectAccessReview) string {
 // files are written before its container starts.
 const webhookDirInContainer = "/etc/rancher/k3s/nimbus-webhooks"
 
-// accessWebhookArgs writes a cluster's two webhook kubeconfigs and returns
-// the k3s arguments that point at them.
+// writeAccessWebhooks writes a cluster's two webhook kubeconfigs. It is
+// called from the CREATE handler, synchronously, and never from the
+// background start: a file written by a goroutine nobody waits for lands
+// in the data directory after whatever owns that directory may already be
+// removing it -- measured as "directory not empty" from t.TempDir's
+// cleanup on CI's Go 1.22 and Windows legs, and the same race on a real
+// server would be a write into a directory being torn down.
+func (s *Server) writeAccessWebhooks(cluster string) error {
+	if s.webhookDir == "" {
+		return fmt.Errorf("the webhook directory could not be created")
+	}
+	authn, authz := webhookFiles(cluster)
+	if err := os.WriteFile(filepath.Join(s.webhookDir, authn),
+		[]byte(webhookKubeconfig(s.webhookEndpoint+eksWebhookPrefix+cluster+"/token-review")), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(s.webhookDir, authz),
+		[]byte(webhookKubeconfig(s.webhookEndpoint+eksWebhookPrefix+cluster+"/authorize")), 0o644)
+}
+
+func webhookFiles(cluster string) (authn, authz string) {
+	return cluster + "-token-review.yaml", cluster + "-authorize.yaml"
+}
+
+// accessWebhookArgs returns the k3s arguments that point at a cluster's
+// two webhook files, which writeAccessWebhooks has already written.
 //
 // The cache TTLs are one second, not the defaults of two and five
 // minutes: deleting an access entry is meant to revoke it, and a cached
 // "yes" would keep a deleted principal in for minutes after the API said
 // it was gone. Kubernetes' own defaults would be faithful to nothing --
 // real EKS documents no such delay for access entries.
-func (s *Server) accessWebhookArgs(cluster string) ([]string, error) {
-	if s.webhookDir == "" {
-		return nil, fmt.Errorf("the webhook directory could not be created")
-	}
-	authn := cluster + "-token-review.yaml"
-	authz := cluster + "-authorize.yaml"
-	if err := os.WriteFile(filepath.Join(s.webhookDir, authn),
-		[]byte(webhookKubeconfig(s.webhookEndpoint+eksWebhookPrefix+cluster+"/token-review")), 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(s.webhookDir, authz),
-		[]byte(webhookKubeconfig(s.webhookEndpoint+eksWebhookPrefix+cluster+"/authorize")), 0o644); err != nil {
-		return nil, err
-	}
+func accessWebhookArgs(cluster string) []string {
+	authn, authz := webhookFiles(cluster)
 	return []string{
 		"--kube-apiserver-arg=--authentication-token-webhook-config-file=" + webhookDirInContainer + "/" + authn,
 		"--kube-apiserver-arg=--authentication-token-webhook-version=v1",
@@ -394,7 +406,7 @@ func (s *Server) accessWebhookArgs(cluster string) ([]string, error) {
 		"--kube-apiserver-arg=--authorization-webhook-version=v1",
 		"--kube-apiserver-arg=--authorization-webhook-cache-authorized-ttl=1s",
 		"--kube-apiserver-arg=--authorization-webhook-cache-unauthorized-ttl=1s",
-	}, nil
+	}
 }
 
 // removeAccessWebhooks deletes a cluster's two webhook files once its
@@ -404,8 +416,9 @@ func (s *Server) removeAccessWebhooks(cluster string) {
 	if s.webhookDir == "" {
 		return
 	}
-	_ = os.Remove(filepath.Join(s.webhookDir, cluster+"-token-review.yaml"))
-	_ = os.Remove(filepath.Join(s.webhookDir, cluster+"-authorize.yaml"))
+	authn, authz := webhookFiles(cluster)
+	_ = os.Remove(filepath.Join(s.webhookDir, authn))
+	_ = os.Remove(filepath.Join(s.webhookDir, authz))
 }
 
 // webhookKubeconfig is the file k3s reads to find a webhook.

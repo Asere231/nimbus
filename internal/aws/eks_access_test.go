@@ -866,16 +866,16 @@ func TestDeletingAClusterRemovesItsWebhookFiles(t *testing.T) {
 		filepath.Join(s.webhookDir, "gone-token-review.yaml"),
 		filepath.Join(s.webhookDir, "gone-authorize.yaml"),
 	}
-	// Written by the provisioning goroutine before it tries to start k3s.
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		_, err := os.Stat(files[1])
-		if err == nil {
-			break
+	// Both files must exist the INSTANT CreateCluster answers, written by
+	// the handler rather than by the background start: a file a goroutine
+	// writes after the response lands in a data directory that may already
+	// be going away (CI's Go 1.22 and Windows legs measured it as
+	// t.TempDir's "directory not empty"). Asserted immediately, with no
+	// poll, because a poll is what let the race through the first time.
+	for _, f := range files {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("the webhook file was not written by the create itself: %v", err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the webhook files were never written: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	if rec, _ := eksAs(t, s, "nimbus", http.MethodDelete, "/clusters/gone", ""); rec.Code != 200 {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body)

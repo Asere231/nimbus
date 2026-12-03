@@ -247,6 +247,15 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 		c.Identity = &eksIdentity{OIDC: eksOIDC{Issuer: issuer}}
 	}
 	c.ResourcesVpcConfig.EndpointPublicAccess = true
+	// The cluster's own two webhooks: who a token belongs to, and what an
+	// access entry lets it do. Per cluster, because nothing in a token or
+	// a SubjectAccessReview says which cluster is asking (eks_auth.go).
+	// Written HERE rather than in the background start, so no goroutine
+	// writes into the data directory after the request has been answered.
+	if err := s.writeAccessWebhooks(c.Name); err != nil {
+		return &apiError{Status: 500, Code: "ServerException",
+			Message: "writing the cluster's webhook configuration: " + err.Error()}
+	}
 	if aerr := s.saveEKSCluster(c); aerr != nil {
 		return aerr
 	}
@@ -292,16 +301,9 @@ func (s *Server) provisionEKSCluster(name string) {
 	// eks_irsa.go for what the arguments do and why the issuer is the one
 	// that cannot be engine-level.
 	cl.ServerArgs = s.irsaClusterArgs(name)
-	// The cluster's own two webhooks: who a token belongs to, and what an
-	// access entry lets it do. Per cluster, because nothing in a token or
-	// a SubjectAccessReview says which cluster is asking. See eks_auth.go.
-	if args, err := s.accessWebhookArgs(name); err == nil {
-		cl.ServerArgs = append(cl.ServerArgs, args...)
-	} else {
-		fail("writing the cluster's webhook configuration: " + err.Error())
-		s.k3s.Remove(c.Arn)
-		return
-	}
+	// The webhook files were written by the create handler; see
+	// writeAccessWebhooks for why not here.
+	cl.ServerArgs = append(cl.ServerArgs, accessWebhookArgs(name)...)
 	if err := s.k3s.Start(ctx, cl); err != nil {
 		s.k3s.Remove(c.Arn)
 		fail(err.Error())

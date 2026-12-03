@@ -28,10 +28,22 @@ import (
 const typeKeyVault = "Microsoft.KeyVault/vaults"
 
 // keyVaultAudience is the resource a vault's 401 challenge asks for a token
-// for. It is Azure's real audience rather than a Nimbus URL, because that is
-// what clients expect to see and our token endpoint issues tokens for any
-// scope anyway.
-const keyVaultAudience = "https://vault.azure.net"
+// for: https://vault.nimbus.localhost:{port}, the vault DNS suffix WITH our
+// port.
+//
+// It used to be Azure's own "https://vault.azure.net", on the reasoning that
+// clients expect it and our token endpoint issues tokens for any scope. The
+// second half is true; the first is not. azure-keyvault-secrets checks that
+// the vault's host ends with "." + the challenge resource's host:port, and
+// refuses to fetch a token otherwise ("The challenge resource
+// 'vault.azure.net' does not match the requested domain"), so an unmodified
+// SecretClient could not use a Nimbus vault at all. In real Azure the two
+// agree -- a vault IS {name}.vault.azure.net -- and here they have to agree
+// the same way. The port is part of the match (only 443 is dropped), which is
+// why the bare suffix is not enough. azurerm and `az` were never affected:
+// azure-cli builds its Key Vault clients with verify_challenge_resource=False
+// and the token endpoint issues for whatever scope it is asked.
+func (s *Server) keyVaultAudience() string { return "https://" + s.keyVaultSuffix() }
 
 // softDeleteRetention is how long a deleted vault is kept, matching Azure's
 // default. Nothing here actually expires one: a local emulator is not running

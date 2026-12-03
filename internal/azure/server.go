@@ -221,10 +221,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}, s.docker)
 	s.logs = newLogStore()
 	// The challenge a Key Vault client gets points at our own login endpoint,
-	// and asks for a token for Azure's Key Vault audience -- which our token
-	// endpoint will happily issue, since it issues tokens for any scope.
+	// and asks for a token for a resource the vault's host ends with -- see
+	// keyVaultAudience for why that has to carry our port.
 	s.keyvault.Login = cfg.PublicURL + "/" + cfg.TenantID
-	s.keyvault.Audience = keyVaultAudience
+	s.keyvault.Audience = s.keyVaultAudience()
 	s.keyvault.BaseURI = s.vaultURI
 	s.keyvault.Authorize = s.authorizeDataAction
 	if cfg.DataDir != "" {

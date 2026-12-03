@@ -26,6 +26,13 @@ nothing, in both us-a and eu-a.
   provider on every web app create.
 - An Event Grid topic carries its endpoint and access keys.
 
+**The Key Vault challenge names a resource the vault's host ends with.** It
+was Azure's `https://vault.azure.net`, which `azure-keyvault-secrets` refuses
+for a vault at `{name}.vault.nimbus.localhost:4701`, so an unmodified
+`SecretClient` could not use a Nimbus vault. It is now
+`https://vault.nimbus.localhost:4701` (the vault suffix with our port, which
+the SDK's match requires). azurerm and `az` re-proven unchanged.
+
 ## 0.29.0 — 2026-12-02
 
 **Milestone 28: the enterprise offline contract.** Four gaps where Nimbus

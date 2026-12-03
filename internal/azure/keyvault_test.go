@@ -244,6 +244,79 @@ func TestVaultDataPlaneIsReachableAtItsVaultURI(t *testing.T) {
 	}
 }
 
+// The challenge must name a resource the vault's own host ends with, because
+// azure-keyvault-secrets (4.12.0, and every SDK built on its shared policy)
+// refuses to fetch a token otherwise:
+//
+//	ValueError: The challenge resource 'vault.azure.net' does not match
+//	the requested domain.
+//
+// The rule, read from `_validate_challenge_resource`: take the scope's
+// host:port and require the request's host:port to end with "." + that. A
+// port is dropped only when it is 443. So the resource has to carry OUR port
+// -- `https://vault.nimbus.localhost` alone is still refused -- which is the
+// same reason the keyVaultDns suffix carries it. `az` never noticed, because
+// azure-cli builds every Key Vault client with verify_challenge_resource=False.
+func TestTheVaultChallengeNamesAResourceItsHostEndsWith(t *testing.T) {
+	srv, _ := newTestServer(t)
+	rg := sub + "/resourceGroups/rg-kvchal"
+	do(t, srv, "PUT", rg, map[string]any{"location": "eastus"})
+	_, body := do(t, srv, "PUT", rg+"/providers/Microsoft.KeyVault/vaults/kv-chal",
+		map[string]any{"location": "eastus", "properties": map[string]any{}})
+	uri, _ := url.Parse(str(body["properties"].(map[string]any)["vaultUri"]))
+
+	code, _, hdr := vaultCall(t, srv, uri.Host, "GET", "/secrets/x?api-version=7.5", "", false)
+	if code != 401 {
+		t.Fatalf("unauthenticated GET = %d, want the 401 challenge", code)
+	}
+	challenge := hdr.Get("WWW-Authenticate")
+
+	// The SDK prefers `scope` and falls back to `resource` + "/.default";
+	// older clients read `resource`. Both must pass the same rule.
+	for _, param := range []string{"scope", "resource"} {
+		raw := challengeParam(challenge, param)
+		if raw == "" {
+			t.Fatalf("challenge has no %s parameter: %s", param, challenge)
+		}
+		res, err := url.Parse(raw)
+		if err != nil || res.Host == "" {
+			t.Fatalf("challenge %s %q has no host", param, raw)
+		}
+		if !sdkHostMatches(uri.Host, res.Host) {
+			t.Errorf("challenge %s %q: vault host %q does not end with %q, so "+
+				"azure-keyvault-secrets refuses it", param, raw, uri.Host, "."+res.Host)
+		}
+	}
+}
+
+// sdkHostMatches is azure-keyvault's _validate_challenge_resource: the request
+// host must end with "." + the resource host, with a port ignored only when it
+// is HTTPS's default.
+func sdkHostMatches(requestHost, resourceHost string) bool {
+	norm := func(h string) string { return strings.ToLower(strings.TrimSuffix(h, ":443")) }
+	if strings.HasSuffix(strings.ToLower(requestHost), "."+strings.ToLower(resourceHost)) {
+		return true
+	}
+	return strings.HasSuffix(norm(requestHost), "."+norm(resourceHost))
+}
+
+// challengeParam reads one quoted parameter out of a Bearer challenge.
+func challengeParam(challenge, name string) string {
+	key := name + `="`
+	i := strings.Index(challenge, " "+key)
+	if i == -1 {
+		i = strings.Index(challenge, ","+key)
+	}
+	if i == -1 {
+		return ""
+	}
+	rest := challenge[i+1+len(key):]
+	if j := strings.Index(rest, `"`); j != -1 {
+		return rest[:j]
+	}
+	return ""
+}
+
 // vaultCall sends a data-plane request to the Azure listener with a vault Host
 // header, which is how the two planes share one port.
 func vaultCall(t *testing.T, srv *httptest.Server, host, method, path, body string, withToken bool) (int, map[string]any, http.Header) {

@@ -149,6 +149,7 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::EC2::SecurityGroup` | hook |
 | `AWS::EC2::Subnet` | hook |
 | `AWS::EC2::VPC` | hook |
+| `AWS::EKS::AccessEntry` | hook |
 | `AWS::EKS::Cluster` | **runs** |
 | `AWS::EKS::Nodegroup` | **runs** |
 | `AWS::IAM::InstanceProfile` | hook |
@@ -175,7 +176,7 @@ scope**, not the URL — every Query service POSTs to `/`.
 | Lambda | `lambda` | REST / JSON | versioned per operation, not per service |
 | DynamoDB | `dynamodb` | JSON 1.0 | action in `X-Amz-Target`; every error is 400 |
 | CloudWatch Logs | `logs` | JSON 1.1 | lowerCamelCase fields, unlike DynamoDB's TitleCase |
-| EKS | `eks` | REST / JSON | plus a TokenReview webhook the cluster calls back on |
+| EKS | `eks` | REST / JSON | plus per-cluster TokenReview and SubjectAccessReview webhooks the cluster calls back on |
 
 ## Google Cloud
 

@@ -27,6 +27,7 @@ export const TYPES = {
   "aws::iam::oidcprovider": ["OIDC", "#bc8cff", "OIDC identity provider"],
   "aws::eks::cluster": ["EKS", "#58a6ff", "EKS cluster"],
   "aws::eks::nodegroup": ["NG", "#79c0ff", "Node group"],
+  "aws::eks::accessentry": ["ACC", "#bc8cff", "EKS access entry"],
   "aws::dynamodb::table": ["DDB", "#e3b341", "DynamoDB table"],
   "aws::lambda::function": ["FN", "#ff9900", "Lambda function"],
   "aws::lambda::layerversion": ["LYR", "#ff9900", "Lambda layer version"],

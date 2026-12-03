@@ -1,163 +1,242 @@
-# Handoff: continuing Nimbus from a cold start
+# Handoff — Milestone 28, the enterprise offline contract
 
-You are picking up an in-progress project from another Claude session that
-has run out of credits. You have **no context**. Everything you need is in
-this repository. Read this file to the end before doing anything.
+Paste this whole file as the first message of a fresh session on
+`/Users/bryananeyrohernandez/nimbus` (branch `main`). It assumes nothing
+from the previous conversation.
 
-## 1. What Nimbus is
+Read `CLAUDE.md` first, then `docs/ROADMAP.md`'s head and its `Later`
+section. Follow the milestone workflow in CLAUDE.md: **plan first and wait
+for approval before editing**, test before implementing, prove it with the
+real client, and read CI on the pushed commit before calling anything
+finished.
 
-A from-scratch, **offline** cloud emulator written in Go. Azure, AWS and GCP
-all run on the same core, in one process, with a live web visualizer. The
-owner is learning cloud engineering by building it, so code is explained in
-comments and non-obvious protocol details are written down rather than
-merely worked around.
+No secrets are in this file and none should be added to it. The storage
+account key used while measuring lives only in the running server's memory
+and in `/tmp`; regenerate it rather than reusing anything written down.
 
-Repository: `github.com/Asere231/nimbus` (branch `main`). Module path
-`github.com/Asere231/nimbus`.
+---
 
-## 2. Read these first, in this order
+## The contract this milestone is judged against
 
-1. **`CLAUDE.md`** — the ground rules AND the accumulated protocol findings.
-   It is long and it is the most valuable file in the repo. It is not
-   optional reading: most of the ways to get this wrong are already recorded
-   in it. In particular it tells you that the main module is **stdlib-only**,
-   that the visualizer has **no build step and no CDN**, that **real clients
-   are the spec** (match what the azurerm provider / `az` / `aws` /
-   `gcloud` / `kubectl` actually send, not what the docs say), and that you
-   must **never call real cloud endpoints**.
-2. **`docs/ROADMAP.md`** — what is done, what is open. The "Later" section
-   near the bottom is the backlog.
-3. **`docs/prompts/m28-enterprise-offline-contract.md`** — the owner's own
-   brief for the work that remains. This is your task list.
-4. **`docs/prompts/m28-triage-report.md`** — an audit of the backlog that
-   sorts it into A/B/C/D buckets. **Treat it as a lead, not as truth** — see
-   §7.
+Five points, agreed with the owner:
 
-## 3. Current state, as of 2026-12-02
+1. **Offline always.** No Nimbus code path may reach a real cloud or a
+   network it does not control. DNS suffixes stay on `*.nimbus.localhost`.
+2. **Coverage follows the study designs, not the service catalogue.** A
+   type is built because a design needs it, not because Azure has it.
+3. **Terraform tells the truth across a restart.** Apply, restart Nimbus,
+   and the resource must still *work* — not merely still be listed. A
+   clean `plan -detailed-exitcode` is the assertion, because it proves
+   every field round-tripped exactly as sent.
+4. **A missing type gets a bounded intake**, not an open-ended backlog.
+5. **The documentation matches reality.** A claim with no test behind it
+   will drift; an expired claim is a defect.
 
-- **Released: 0.28.0.** `TestTheVersionIsTheSameEverywhere` pins the version
-  in three places (`cmd/nimbus/main.go`, `README.md`, `docs/CHANGELOG.md`).
-- **Working tree is clean and everything is committed and pushed.**
-- **All checks pass locally**: `gofmt -l .`, `go vet ./...`, `go test ./...`,
-  and `node --test 'test/ui/*.test.js'`.
-- **CI**: the last fully green run is commit `8747916` — all 29 jobs success,
-  including both Windows legs, macOS, Linux, and the Terraform example jobs
-  for `azure-app` and `aws-irsa`. The release commit `3856fd0` shows one
-  **cancelled** job, `test (macos-latest)`, with `steps=0`. That is a hosted
-  runner that was never allocated, not a test failure — `CLAUDE.md` records
-  this condition and how to tell it apart. It has been rerun; **confirm the
-  rerun went green before you trust it**, because nobody has read the result.
+The recurring defect all three of this milestone's engineering items
+shared: **Nimbus accepted something and then quietly did nothing with
+it.** An apply succeeds, Terraform reads it back clean, and the thing the
+configuration asked for never happens. That shape is worth hunting for
+directly.
 
-## 4. What the previous session did, and how well it is proven
+---
 
-| Change | Verification | Confidence |
-|---|---|---|
-| EKS Pod Identity Webhook — a pod declaring only a service-account name gets AWS credentials | Proven by hand on Docker Desktop AND exercised by CI on Linux (`examples/terraform/aws-irsa/verify.sh` step 5 asserts the injected env and volume) | **High** |
-| ACR token realm host is probed rather than hard-coded (`docker.DaemonHostAddress`) | Docker Desktop by hand: anonymous pull refused, `docker login` succeeded, push/pull round trip. Docker Engine via CI | **High** — but note it is a *probe with a fallback*, and one green run previously fooled the last session into calling it confirmed when it was not. It has since passed repeatedly |
-| A startup could delete the write it was racing (`writeMu` in the AWS stream and log stores) | Reproduced only with 8 concurrent copies (6 of 8 failed before the fix); 200 sequential runs all passed. Fixed and green | **High** on the fix; the bug is **not reproducible singly**, so do not expect a single test run to demonstrate it |
-| The network view draws a subnet whose network is missing, on the orphan strip | `test/ui/network.test.js`, two rewritten tests | **High** |
-| Three stale `docs/ROADMAP.md` claims corrected; two accidentally-tracked Azure Functions build directories removed | Checks pass; nothing references the directories | **High** |
+## What is DONE and verified (13 commits, `566011f`..`110c4b3`, pushed)
 
-**Nothing in the Enterprise Offline Contract brief (§2 item 3) has been
-started.** Do not assume otherwise.
+Every item below was proven against a real client, not only by unit test.
 
-## 5. The one correction that was already applied, so you do not redo it
+### A1 — a legacy filename could outvote the file that replaced it
 
-The triage report tells you to strike stale EKS OIDC / `Federated` principal
-sentences from the "Later" section. **Do not.** That entry is already
-self-corrected in the roadmap — it says in its own text that it was wrong and
-why. The previous session verified this and flagged the triage as mistaken on
-that point. This is a worked example of §7.
+`internal/fsname.Decode` is a percent-decoder, so a name written before
+that package existed decodes to itself. The S3 store recovers a key from
+its path, so legacy `Readme.txt` and encoded `%52eadme.txt` arrived as two
+versions of one key **both carrying ordinal -1** ("current"), and the
+winner was whichever `filepath.WalkDir` reached last — lexical order,
+where `%` sorts before `R`, so the **legacy** file won. Measured: one
+write, one restart, and the store served back the copy that had been
+replaced.
 
-## 6. How to work here
+Fixed by `reconcileLegacyNames()` in `internal/aws/s3store_disk.go`, run
+first in `load()`. A legacy file **with** an encoded twin is removed; one
+**without** is renamed. Azure's blob store is immune (it reads names from
+a manifest, never from a path). Tests in `s3store_legacy_test.go`, both
+branches teeth-checked. CI green.
 
-The milestone workflow is in `CLAUDE.md` and you are expected to follow it:
+### A2 — a Log Analytics workspace had one way in
 
-1. **Plan first.** Read the prompt, `CLAUDE.md` and `docs/ROADMAP.md`, inspect
-   the code, then present a short plan and wait for approval before editing.
-2. **Ask, do not guess**, on anything the prompt marks "ask the owner".
-   Offer 2-3 options with a recommendation.
-3. **Test first.** For every client call you support, write a test that
-   replays it before implementing.
-4. **Prove it with the real client.** The owner runs anything that needs their
-   machine (Docker, trusting certificates, installing tools) — tell them
-   exactly what to run and what output to paste back.
-5. **Stop at the done-criteria.** Do not start the next milestone.
-6. **Close out**: all checks green; add new protocol facts to `CLAUDE.md`;
-   update `docs/ROADMAP.md` and `docs/CHANGELOG.md`; commit.
-7. **Then read CI** (`gh run list`, `gh run view --log-failed`) and fix what is
-   red. Local green is not CI green. A job added in your own change has never
-   run before — check it specifically.
+Only a container app's console was ingested, so a query against the other
+sources came back empty — indistinguishable from "nothing has been logged
+yet". Three sources now fill one workspace, measured together on a live
+server: `ContainerLogV2` 5 rows (AKS add-on), `AzureActivity` 3
+(subscription-scope diagnostic setting), `CareLinkAudit_CL` 3 (Microsoft's
+own documented Data Collector sample).
 
-Build and test:
+- `internal/azure/loganalytics_ingest.go` — the HTTP Data Collector API.
+  Its signature signs the body's **length**, not its content, with the
+  base64-**decoded** key.
+- `internal/azure/diagnosticsettings.go` — was storable from the start and
+  routed nothing. A GET is deliberately not collected.
+- `internal/azure/aksmonitoring.go` + `k3s.Engine.PodLogs` — reads pod
+  output through the Kubernetes API. `enabled: false` **decides**.
+
+### A3 — Azure Functions: triggers that are not HTTP
+
+An HTTP trigger needs no storage; a timer or queue trigger is built on it.
+**Measured end to end through real azurerm**: the timer fires, the HTTP
+trigger still answers, the host reports **zero** unhealthy components
+where `AzureWebJobsStorage` was repeatedly unhealthy, the plan is clean,
+the destroy leaves no container and no image. CI asserts the timer fires
+(it fired after 1s on the Linux runner) and that no listener is retrying.
+
+- **Blob leases** (`internal/azure/storage/lease.go`). A timer trigger is
+  a distributed lock: the listener takes a lease on a blob under
+  `azure-webjobs-hosts/locks/` before it will start. The lease **decides**
+  — a second acquire is `LeaseAlreadyPresent`, a write without the id is
+  `LeaseIdMissing`.
+- **The connection string** (`internal/azure/functionapp.go`). azurerm
+  builds it from the metadata storage suffix, which carries our port, and
+  the .NET client validates that suffix as a DNS name and refuses the
+  colon. Nimbus rewrites the **addressing** only, for every app setting.
+- **A HEAD error must carry neither Content-Length nor Content-Type.**
+  Zeroing the length alone was not enough: the .NET parser branches on the
+  content type. Narrowly — only where the handler set no length itself,
+  because a successful blob HEAD is Get Blob Properties and reports the
+  **blob's** size there.
+
+### A3(b) — an expired documentation claim
+
+Azure Functions **run emulated on Apple Silicon now**. M21 measured the
+opposite soundly; the image has changed (`sha256:5ba1aed559fb` →
+`sha256:440baf2374e3`). Re-measured on macOS 27 / Docker Desktop 4.98.0:
+applies, answers, timer fires, clean plan, clean destroy. "An amd64 host
+is the requirement" had been copied into four places.
+
+### The mistake worth reading before you touch leases
+
+**The lease was first shipped NOT persisted, and that was wrong.** The
+reasoning — a lease describes a live holder, so after a restart nobody
+holds it — covered a restarted *host* and missed the case that happens:
+with `--persist` the **container** outlives the Nimbus process, so the
+holder is still running and renewing a lock the store forgot. Measured:
+the host's renew is refused and **the timer stops firing permanently**,
+while the apply reports success and the container sits plainly Up. The
+unit test written alongside asserted the wrong behaviour confidently, so
+it could only confirm the mistake — the bug needed a restart and a wait.
+
+Both obvious answers are wrong. Restored verbatim, an infinite lease could
+never be reclaimed if its holder died meanwhile. So a loaded lease is held
+**on probation**: term restarted at load, capped at `LeaseProbation` (60s).
+A live holder renews inside that; a dead one's lock frees itself. Proven
+live both ways: stopped at 5 before, 7→8 within five seconds after, zero
+renew refusals.
+
+### Docs-truth items closed
+
+- Two ROADMAP contradictions settled by measuring: `az bicep install` does
+  **not** need a shell without `REQUESTS_CA_BUNDLE` — it needs one without
+  a bundle trusting only the Nimbus CA, and `nimbus az register` writes a
+  combined one (measured both ways via `az bicep list-versions`, which
+  really leaves the machine). And an activity-feed sentence that collided
+  with two correct entries.
+- **0.28.0 is named Milestone 27.** It had shipped with no number, which is
+  what let ROADMAP and CHANGELOG disagree about whether M27 existed.
+  CLAUDE.md's "the minor version tracks the milestone number" is itself
+  corrected: true to 0.20.0, broken at 0.25.0 (a backlog release), +1
+  offset since. **Name the milestone in the changelog's prose.**
+- M27 gets **no prompt file**, deliberately: composing one now would invent
+  a document that never existed.
+- A **Phase 6** table (M21–M28) — the tables stopped at M20.
+- `Later` now has framing saying it holds three different kinds of thing.
+- Fixed an unrelated pre-existing flake: `TestAFreshWriteReportsReconciling`
+  raced its own provisioning goroutine and failed on the Windows runner.
+
+---
+
+## Where to pick up
+
+### 1. Finish the `Later` restructure (the only half-done item)
+
+62 entries, triaged per-entry in `docs/prompts/m28-triage-report.md`:
+**~31 D (shipped — strike), 18 C (documented limits — keep as a limits
+list, not a backlog), 12 B (intake)**.
+
+Framing has been added that tells a reader the section holds three kinds
+of thing. The **split itself was deliberately not applied**, because
+misfiling an entry would put shipped work under "not built" and make the
+docs worse. The triage's line numbers have **drifted** (this session
+edited the file), so match entries by their bold title text, not by line.
+
+Suggested end state: three labelled subsections; D entries' descriptive
+content and their B sub-gaps preserved rather than deleted. The B
+sub-gaps hidden inside D items are listed at the end of the triage report
+and **must not be lost when striking** — e.g. Cloud Run scale-to-zero,
+Pub/Sub ordering/DLQ/seek, GCS lifecycle expiry, OAuth scope enforcement,
+EKS authorization, Lambda async retry, CloudWatch JSON filter patterns.
+
+### 2. The B intake queue (12, build when a design needs one)
+
+Line numbers are from the triage report and have drifted; the titles are
+stable. `L415` container-app FQDN has one label so app names must be
+unique across environments; `L548` the `.*` over-grant audit covers only
+`setIamPolicy`; `L622` EKS/Lambda/k3s authorize the API call, not what is
+behind it (token webhook answers `system:masters`); `L642` no real sshd;
+`L663` AWS/Azure mint no instance credentials (GCP does, since M26);
+`L938` DynamoDB index projections — a `KEYS_ONLY` index returns the whole
+item; `L979` EKS Fargate / add-ons / access entries; `L1067` plan overlay
+cannot resolve references into a **module call** (root_module only);
+`L1078` a deployment waits for a nested deployment but not for every other
+async resource; `L1161` Key Vault import / rotation / HSM; `L1268` blob
+snapshots; `L1286` user-delegation SAS and stored access policies. Plus
+`L292` — no Key Vault SDK harness (`test/storage-sdk` covers blob, queue
+and table only).
+
+### 3. Remaining M27 close-out bookkeeping
+
+Items 1, 2, 3 and 6 of the triage's close-out list are done. What is left
+is item 4's consolidation work and item 5, which is §1 above.
+
+---
+
+## Not verified / known open
+
+- **The queue trigger is not in CI.** It was proven by hand (a signed Put
+  Message; the handler logged `NIMBUS-QUEUE-FIRED body=hello-from-nimbus`
+  and the host recorded `Executed 'Functions.queueproc' (Succeeded)`), and
+  that rig has been torn down. Only the **timer** is asserted in CI. Adding
+  a queue trigger to `examples/terraform/azure-functions` would close it —
+  and per this project's own rule, a claim with no test behind it will
+  drift.
+- **Container leases are not implemented.** `PUT /{c}?restype=container&comp=lease`
+  falls through to "Unsupported container operation". The Functions host
+  does not need it; a client that leases a container would fail.
+- **Lease probation across a restart is covered by a unit test and a live
+  measurement, not by CI.** The CI functions job restarts Nimbus but checks
+  only that the HTTP trigger answers afterwards; it does not check that the
+  **timer keeps firing**. That is the exact bug that got through, so it is
+  the most valuable CI assertion still missing. Add it.
+- A stray `fntrig` container / `fntrig:v1` image and a `b2mj32f4j`
+  background Nimbus may still be running on the machine; cleanup was
+  refused by the permission classifier, so remove them by hand.
+- CI: `566011f`..`cb9e590` are green except one `test (macos-latest)` job
+  that was **cancelled with `steps=0`** — the documented hosted-runner
+  queue timeout, not a defect; a rerun was requested. `70fa391` and
+  `110c4b3` were still queued at handoff, so **check them**.
+
+## How to run any of this
 
 ```bash
-gofmt -l . && go vet ./... && go test ./... && node --test 'test/ui/*.test.js'
-go build -o bin/nimbus ./cmd/nimbus
+gofmt -l . && go vet ./... && go test ./... && go test -race ./internal/...
 ```
 
-The visualizer's static files are embedded with `go:embed`, so **rebuild
-before checking a UI change in a browser.**
+```bash
+go build -o bin/nimbus ./cmd/nimbus && ./bin/nimbus start --clouds azure --persist
+```
 
-## 7. The two habits that matter most in this repo
+```bash
+cd examples/terraform/azure-functions && terraform apply -auto-approve
+```
 
-**A claim with no test behind it will drift.** This repository has produced
-the same defect over and over: a comment, a roadmap entry or a CLAUDE.md
-sentence that was accurate on the day it was written and false a milestone
-later, surviving because nothing read it. Several were found and fixed
-recently. So: **verify before you act on any statement in the docs, including
-the triage report and including this file.** A measurement with provenance
-("measured on macOS 27, 824 days passes") is a dated record and stays true —
-do not "correct" those.
-
-**A weak test drifts like no test, and looks safer doing it.** Before you
-believe a test you wrote, **inject the bug it exists to catch and watch it
-fail**. Several tests in this repo passed for reasons unrelated to their
-names. Note also: an injection that does not compile reports a clean pass on
-the previous binary, and a `-run` pattern that matches nothing reports a
-clean pass too. Make sure your injection actually selects and builds.
-
-## 8. Constraints you must not break
-
-- **Main module is stdlib-only.** No third-party Go dependencies in
-  `github.com/Asere231/nimbus`. Test harnesses needing SDKs live in their own
-  module under `test/`.
-- **No build step and no CDN** in the visualizer. Plain HTML/CSS/JS in
-  `internal/ui/static`. It must work offline.
-- **Never call real cloud endpoints.** DNS suffixes stay on
-  `*.nimbus.localhost`.
-- **Never commit secrets, credentials or `.env` files**, and never hardcode
-  an API key, token or password in a source file.
-- **Read a file before editing it.**
-- **Never save working files, notes or tests to the repository root.** Use
-  `/src`, `/tests`, `/docs`, `/config`, `/scripts`, `/examples`.
-- Keep files under about 500 lines.
-
-## 9. A known platform limit, so you do not chase it
-
-Azure Functions **does not work on Apple Silicon**. The only image Nimbus
-pulls with no arm64 build is
-`mcr.microsoft.com/azure-functions/python`; it pulls and builds under
-emulation and then the .NET script host faults and sits at 503 forever.
-**Rosetta does not fix it** — that was tried properly and the failure merely
-changed. An amd64 host is required, which is why CI exercises that example on
-`ubuntu-latest`. `docs/TROUBLESHOOTING.md` says so. If the brief asks you to
-fix it, the honest outcome may be to prove and document the limit rather than
-to work around it, and a shortcut that bypasses the real Functions host is
-specifically the wrong lesson to draw here — see the Milestone 20 notes in
-`CLAUDE.md`.
-
-## 10. Where to start
-
-1. Confirm the rerun of `test (macos-latest)` on `3856fd0` is green.
-2. Read `CLAUDE.md`, then `docs/ROADMAP.md`, then
-   `docs/prompts/m28-enterprise-offline-contract.md`.
-3. The cheapest high-value item in that brief is the **Milestone 27
-   close-out**, which is purely documentation and is genuinely outstanding:
-   `docs/ROADMAP.md`'s opening paragraph still says "0.27.0 is Milestone 26"
-   even though 0.28.0 has shipped, there is no `docs/prompts/m27-*.md`, the
-   Phase 6 tables do not cover M21-M27, and the `0.28.0` entry in
-   `docs/CHANGELOG.md` does not name its milestone.
-4. Then present a plan for the implementation items and wait for the owner.
-
-Good luck. Write down what you learn.
+The function app needs Docker and pulls
+`mcr.microsoft.com/azure-functions/python:4-python3.11` (amd64 only,
+emulated on Apple Silicon). `SSL_CERT_FILE=$HOME/.nimbus/certs/nimbus-ca.pem`
+is what makes Terraform trust Nimbus on macOS and Linux; on Windows the
+certificate store is the mechanism and `nimbus cert` prints the command.

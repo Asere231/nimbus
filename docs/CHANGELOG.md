@@ -90,8 +90,16 @@ An HTTP trigger needs no storage, which is why Milestone 20 could leave
   the id is `LeaseIdMissing`. A finite lease expires on the clock, or a
   crashed holder stops the schedule for good; a write by the HOLDER keeps
   the lease, or a holder releases its own lock by using it; and a lease is
-  NOT persisted, since it describes a live holder and an infinite one that
-  survived a restart would wedge the timer for ever.
+  persisted ON PROBATION. That last one was got wrong first and fixed by
+  restarting and watching: shipped NOT persisted, by analogy with a
+  Lambda's in-flight counter, which covered a restarted HOST and missed
+  the case that happens -- with `--persist` the CONTAINER outlives the
+  Nimbus process, so the holder is still running and renewing a lock the
+  store forgot. The timer then stopped firing PERMANENTLY while the apply
+  reported success. Restoring it verbatim is also wrong, since an infinite
+  lease could never be reclaimed if its holder died meanwhile, so a loaded
+  lease is held with its term restarted and capped at a minute: a live
+  holder renews inside that, a dead one's lock frees itself.
 - **A function app's connection string needed explicit endpoints.**
   azurerm composes it from the metadata document's storage suffix, which
   carries our port, giving `EndpointSuffix=storage.nimbus.localhost:4701`

@@ -103,6 +103,7 @@ type Server struct {
 	ops           *operations
 	deploymentOps *deploymentOperations
 	vaults        *deletedVaults
+	deletedAPIM   *deletedVaults // soft-deleted API Management services; same shape
 	docker        docker.Client
 	// k3s runs the AKS clusters. The engine is shared with AWS's EKS and
 	// knows nothing about either -- see internal/engines/k3s.
@@ -174,6 +175,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		ops:           newOperations(),
 		deploymentOps: newDeploymentOperations(),
 		vaults:        newDeletedVaults(),
+		deletedAPIM:   newDeletedVaults(),
 		docker:        docker.NewCLI(),
 		registries:    newRegistries(),
 		signingKey:    cfg.SigningKey,
@@ -258,6 +260,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerFunctionAppHooks(s)
 	registerPostgresHooks(s)
 	registerRedisHooks(s)
+	registerAPIMHooks(s)
 
 	// The default subscription exists from the start, rather than appearing
 	// the first time something asks for it. `az login` lists subscriptions

@@ -129,6 +129,11 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	if isKeyVaultSubscriptionPath(t) {
 		return s.handleKeyVaultSubscriptionPath(w, r, t)
 	}
+	// Soft-deleted API Management services, the same shape for the same
+	// reason: azurerm's destroy purges through them.
+	if isAPIMDeletedServicePath(t) {
+		return s.handleAPIMDeletedService(w, r, t)
+	}
 	// A deployment's operations list is a collection with no resources of its
 	// own: it is served from what the deployment recorded as it ran.
 	if isDeploymentOperationsPath(t) && r.Method == http.MethodGet {
@@ -627,6 +632,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		return ""
 	}
 	if out, ok := s.containerAppAction(t); ok {
+		writeJSON(w, 200, out)
+		return ""
+	}
+	if out, ok := s.apimAction(t); ok {
 		writeJSON(w, 200, out)
 		return ""
 	}

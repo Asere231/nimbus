@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Key Vault keys rotate.** A key's rotation policy is stored, persisted and
+returned exactly as written; `POST /keys/{name}/rotate` makes a new current
+version with the policy's expiry; and a sweep fires a `Rotate` action at
+its `timeAfterCreate` or `timeBeforeExpiry` trigger, once per version.
+`Notify` is stored and never fires. Proven with azurerm 4.81.0 (plan clean
+after apply, after a `--persist` restart and after removing the block),
+`az keyvault key rotation-policy` and `az keyvault key rotate`, and a new
+ROTATION check in the Key Vault SDK harness (`azure-keyvault-keys` 4.12.0).
+Rotate is its own data action now; it used to be authorized as a create.
+
 **A bank-shaped design applies whole.** NovaBank IaC v1 -- 40 resources
 across Postgres, Redis, API Management, Traffic Manager, Key Vault,
 storage queues, Event Grid, five web apps and a queue-triggered function

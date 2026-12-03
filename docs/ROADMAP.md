@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **38 entries under Shipped** (each saying what it
+three subsections: **39 entries under Shipped** (each saying what it
 leaves out), **20 Known limits** (deliberate, each with its reason) and
 **11 under Intake** -- eight bounded pieces of work, the Azure container
 lease, a Key Vault name that is not global, and one list of the residual gaps inside
@@ -1055,9 +1055,11 @@ this file is worth re-measuring before it is believed, including ours.
   symmetric; and a silent fallback would hand back a key that is not the
   one supplied), HSM key types (a key made in
   software must not claim an HSM holds its private half), the P-256K curve
-  (the standard library has no secp256k1), key rotation policies, key and
+  (the standard library has no secp256k1), key and
   secret BACKUP, `storage` and `rng`, and any certificate issuer other than
-  `Self` — DigiCert and GlobalSign need a network call.
+  `Self` — DigiCert and GlobalSign need a network call. (Key rotation
+  policies were on this list until 2026-12-03; see "Key Vault rotation
+  policies" below.)
 - **A certificate's SECRET is a real PKCS#12**, base64-encoded with an empty
   password, which is what `application/x-pkcs12` means and what azurerm's
   policy asks for. `internal/pkcs12` is the encoder, written from the
@@ -1196,8 +1198,30 @@ this file is worth re-measuring before it is believed, including ours.
   vault host, so an unmodified `SecretClient` could not use a Nimbus vault
   at all. Fixed in the same change (see CLAUDE.md). Leaves out: keys and
   certificates through `KeyClient`/`CertificateClient` (proven through
-  azurerm and `az` only), rotation policies, key import, and everything
-  else under the Key Vault entries here.
+  azurerm and `az` only) apart from key rotation, which it now covers; key
+  import, and everything else under the Key Vault entries here.
+
+- **Key Vault rotation policies (2026-12-03).** `PUT`/`GET
+  /keys/{name}/rotationpolicy` stores a policy and echoes it exactly:
+  `lifetimeActions` (each one trigger, `timeAfterCreate` or
+  `timeBeforeExpiry`, and an action, `Rotate` or `Notify`) and
+  `attributes.expiryTime`, all ISO 8601 durations, with `id` and
+  `created`/`updated` filled by the server. `POST /keys/{name}/rotate` makes
+  a new current version (same type, size, operations and tags; `exp` from
+  `expiryTime`) and keeps the old ones. A one-second sweep fires `Rotate`
+  once per version when its trigger is reached; `timeBeforeExpiry` is
+  measured from the current version's own `exp`, so a version without one
+  never fires. Persisted with `--persist`. Rotate and the policy have their
+  own data actions (`keys/rotate/action`, `keyrotationpolicies/read|write`).
+  Proven with azurerm 4.81.0 (apply, plan clean, `--persist` restart, plan
+  clean, block removed and plan clean, destroy), `az keyvault key
+  rotation-policy show/update` and `az keyvault key rotate`, and the SDK
+  harness's ROTATION check. Leaves out: **Notify** is stored and never
+  fires (no Event Grid delivery); **secrets and certificates** do not
+  rotate by policy, and rotating a certificate's key is refused; Azure's
+  numeric minimums (a 7-day floor, expiry at least 28 days) are not
+  enforced; a key with no policy answers 404 where real Azure may report
+  a default Notify policy -- not measured, and azurerm tolerates the 404.
 
 ### Known limits
 
@@ -1507,9 +1531,12 @@ this file is worth re-measuring before it is believed, including ours.
   here so striking an entry can never lose one.
   - **Plan overlay**: a reference into a MODULE CALL is not resolved --
     `root_module` only (Plan overlays reach the network view).
-  - **Key Vault**: key IMPORT, rotation policies, HSM key types, P-256K,
-    key and secret backup, `storage`/`rng`, and non-`Self` issuers (Key
-    Vault emulates secrets, keys and certificates).
+  - **Key Vault**: key IMPORT, HSM key types, P-256K, key and secret
+    backup, `storage`/`rng`, and non-`Self` issuers (Key Vault emulates
+    secrets, keys and certificates). These stay here: rotation policies
+    were built on 2026-12-03 and moved to Shipped, and none of these came
+    with them. Of rotation itself: Notify actions, rotation of secrets and
+    certificates, and Azure's numeric policy minimums.
   - **Blob storage**: snapshots (so a `prevsnapshot` page diff), page-blob
     tiers, and sequence-number conditions (All three blob types work).
   - **SAS**: user delegation SAS, stored access policies, `sr=d`, service

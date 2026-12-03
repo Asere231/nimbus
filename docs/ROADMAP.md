@@ -22,9 +22,12 @@ shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
-**Milestone 28 is in progress: the enterprise offline contract.** Three
-gaps where Nimbus accepted something and then quietly did nothing with
-it. A persisted store written before Milestone 18 could let a LEGACY
+**No milestone is current.** The next one starts from Intake, when a
+study design needs something there -- not before.
+
+**0.29.0 is Milestone 28: the enterprise offline contract, and it is
+done.** Four gaps where Nimbus accepted something and then quietly did
+nothing with it. A persisted store written before Milestone 18 could let a LEGACY
 filename outvote the encoded file that replaced it, because both decode
 to the same key and the winner was whichever the directory walk reached
 last -- measured as a write that was silently served back as its
@@ -34,8 +37,14 @@ monitoring add-on all recorded nothing and a query came back empty, which
 is indistinguishable from "nothing has been logged yet". And Azure
 Functions could not run a TIMER or QUEUE trigger: both are built on
 storage, and the listener takes a blob LEASE for its singleton lock,
-which Nimbus had no implementation of at all. All three fixed and
-measured against real clients; the timer fires in CI.
+which Nimbus had no implementation of at all. And the fourth, found while
+closing out: after a storage outage the Functions host shuts itself down
+and exits 0, expecting the platform to restart it, and Nimbus ran it with
+no restart policy -- so a function app could sit Exited while it read back
+clean. All four fixed and measured against real clients. CI asserts the
+timer and queue triggers fire, and that the timer KEEPS firing across a
+restart, which is the bug that got through once. "Later" was then sorted
+against the contract, as the head of this file describes.
 
 **0.28.0 is Milestone 27: registry credentials decide.** `docker login`
 succeeds with the right password and an anonymous pull is refused, with
@@ -345,7 +354,7 @@ place to look.
 | 25 | ~~**EKS OIDC and IRSA**~~ **done** | A pod holding only a service-account token calls AWS as its role, and is refused what the role may not do |
 | 26 | ~~**GCP speaks OAuth**~~ **done** | `gcloud` and Terraform authenticate with a Nimbus-issued service-account key, and a forged key is refused |
 | 27 | ~~**Registry credentials decide**~~ **done** | `docker login` succeeds with the right password and an anonymous pull is refused, with the EKS Pod Identity Webhook and a real PKCS#12 certificate secret alongside |
-| 28 | **The enterprise offline contract** — in progress | A stale persisted filename cannot outvote the file that replaced it; a Log Analytics workspace is filled by all three of its sources; and a timer-triggered function fires |
+| 28 | ~~**The enterprise offline contract**~~ **done** | A stale persisted filename cannot outvote the file that replaced it; a Log Analytics workspace is filled by all three of its sources; timer and queue triggers fire, and the timer keeps firing across a restart; and "Later" is sorted into Shipped, Known limits and Intake |
 
 Milestone 23 is the one worth reading the changelog entry for: three
 milestones shipped in one release (0.23.0), which is why 0.21.0 and

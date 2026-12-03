@@ -29,9 +29,17 @@ On **Windows** this is the likely cause even if you set `SSL_CERT_FILE`: Go's
 own HTTP client honours that variable, but the **Terraform azurerm provider
 does not**, so the certificate must be in the Windows store.
 
-On **Linux and macOS**, `SSL_CERT_FILE=~/.nimbus/certs/nimbus-ca.pem` works
-per-command. Note it *replaces* the system roots rather than adding to them,
-so keep it to the one shell.
+On **macOS** the keychain is the mechanism, and `SSL_CERT_FILE` does not
+rescue an untrusted CA either: Go there verifies through the system
+keychain. Measured in Milestone 28 with a fresh CA in a scratch `--home`
+and `SSL_CERT_FILE` pointing at it -- azurerm still failed `x509:
+certificate signed by unknown authority` reading the metadata document, and
+applied the moment the keychain-trusted CA was used instead. So trust it
+with `nimbus cert`, and reuse that CA rather than generating new ones.
+
+On **Linux**, `SSL_CERT_FILE=~/.nimbus/certs/nimbus-ca.pem` works
+per-command -- it is what CI's jobs use. Note it *replaces* the system roots
+rather than adding to them, so keep it to the one shell.
 
 ### `curl: (60) schannel: the revocation status is unknown`
 

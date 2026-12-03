@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 — 2026-12-02
 
-Milestone 28: the enterprise offline contract. Three gaps where Nimbus
+**Milestone 28: the enterprise offline contract.** Four gaps where Nimbus
 accepted something and then quietly did nothing with it, each found by a
-real client rather than by reading.
+real client rather than by reading -- the fourth while closing the
+milestone out -- and the roadmap's "Later" sorted against the contract
+the milestone is named for.
 
 ### A legacy filename could outvote the file that replaced it
 
@@ -124,6 +126,31 @@ answers, the host reports zero unhealthy components where
 destroy leaves no container and no image. The example carries a `ticker`
 function and CI asserts it fires and that no listener is retrying.
 
+- **A queue trigger, and CI holds the timer to account across a
+  restart.** The example gains `enqueue`, an HTTP function with a queue
+  OUTPUT binding, and `queueproc`, a queue trigger -- so the message is
+  written by the host's own SDK and read by a real listener, with no
+  signing code anywhere. CI asserts it fires before and after the restart,
+  and that after the restart the timer KEEPS firing with no refused renew:
+  the exact bug that got through. Teeth-checked live against a binary with
+  lease persistence removed -- the renew was refused
+  `LeaseNotPresentWithLeaseOperation` and the assertion failed on its LOG
+  half, because the timer still fired once more inside the window. A
+  check that only counted fires would have passed against the bug.
+- **A function app is restarted when its host exits.** Adding the queue
+  trigger found it: with Nimbus stopped for about thirty seconds, the
+  queue listener's storage calls failed six times and the host logged "An
+  unhandled exception has occurred. Host is shutting down." -- then exited
+  0, because App Service restarts the worker. Nimbus ran the container with
+  no restart policy, so the app stayed Exited while Terraform read it back
+  clean: the HTTP trigger stopped answering and the timer never fired
+  again. `docker.RunOptions.Restart` is opt-in, `run.Service.RestartOnExit`
+  puts `unless-stopped` on every replica, and only the function app asks.
+  Measured after: Docker restarted the host, and after Nimbus came back the
+  HTTP trigger answered in 7s, the queue fired in 3s and the timer was
+  still firing 69s in. Nimbus's own stop and remove still win -- the
+  destroy left no container and no image.
+
 ### Documentation that had stopped being true
 
 - **Azure Functions run EMULATED on Apple Silicon now.** Milestone 21
@@ -145,6 +172,28 @@ function and CI asserts it fires and that no listener is retrying.
 - An activity-feed entry ending "log EVENTS are not persisted" meant the
   journal, and collided with two correct entries, since "log events" has
   come to name CloudWatch's, which survive a restart.
+- **`SSL_CERT_FILE` does not make Terraform trust Nimbus on macOS**, and
+  `docs/TROUBLESHOOTING.md` said it did. Measured with a fresh CA: azurerm
+  refused it with the variable set, and applied once the keychain-trusted
+  CA was used. Linux, where CI relies on it, is unchanged.
+- **The README said 53 spec-modelled Azure types**; `docs/RESOURCES.md`,
+  which is pinned to the type tables, lists 56. The README number is now
+  tested against the reference.
+
+### "Later" sorted against the contract
+
+The roadmap's head now states the contract -- offline always; coverage
+follows the study designs; Terraform tells the truth across a restart; a
+bounded intake for a missing type; docs that match reality -- and "Later"
+is three subsections instead of one mixed list. All 64 entries the triage
+classified are filed: 37 under Shipped, 20 Known limits, 11 under Intake,
+one pair merged and nothing dropped. Every residual gap inside a shipped
+entry is listed under Intake so striking an entry cannot lose one, and
+Intake is built only when a study design needs it. The three counts are
+tested against the subsections. Three more stale claims went while filing:
+"no non-HTTP triggers" in the entry that says they work, "no lifecycle
+rule expires a noncurrent version" against an S3 sweep that does, and two
+Milestone 28 fixes dated to 0.28.0.
 
 ## 0.28.0 — 2026-12-02
 

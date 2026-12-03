@@ -282,6 +282,86 @@ def check_sas(account: str, key: str, port: int, ca: str) -> None:
     svc.delete_container(name)
 
 
+def check_snapshots(account: str, key: str, port: int, ca: str) -> None:
+    """Snapshots, and restoring one with Copy Blob.
+
+    The restore is the reason Copy Blob exists in Nimbus at all: before it,
+    start_copy_from_url answered 201 and left the destination EMPTY.
+    """
+    from azure.core.exceptions import HttpResponseError
+    from azure.storage.blob import BlobServiceClient
+
+    endpoint = f"https://{account}.blob.{SUFFIX}:{port}"
+    svc = BlobServiceClient(account_url=endpoint,
+                            credential={"account_name": account, "account_key": key},
+                            connection_verify=ca)
+    name = "snapcheck"
+    if name in [c.name for c in svc.list_containers()]:
+        svc.delete_container(name)  # takes any snapshots with it
+    container = svc.create_container(name)
+    blob = container.get_blob_client("doc.txt")
+    blob.upload_blob(b"good version", overwrite=True, metadata={"v": "1"})
+
+    step("create_snapshot returns a seven-digit UTC timestamp")
+    snap = blob.create_snapshot()
+    ts = snap["snapshot"]
+    assert len(ts) == 28 and ts.endswith("Z") and ts[19] == "." and len(ts.split(".")[1]) == 8, ts
+
+    step("overwrite the base; the snapshot keeps the old bytes and metadata")
+    blob.upload_blob(b"BROKEN", overwrite=True, metadata={"v": "2"})
+    snap_client = container.get_blob_client("doc.txt", snapshot=ts)
+    assert snap_client.download_blob().readall() == b"good version"
+    assert snap_client.get_blob_properties().metadata == {"v": "1"}
+
+    step("list_blobs(include=['snapshots']) lists the snapshot before the base")
+    listed = [(b.name, b.snapshot, b.size) for b in container.list_blobs(include=["snapshots"])]
+    assert listed == [("doc.txt", ts, 12), ("doc.txt", None, 6)], listed
+    assert [b.snapshot for b in container.list_blobs()] == [None]
+
+    step("a snapshot is read-only")
+    try:
+        snap_client.set_blob_metadata({"x": "y"})
+        raise AssertionError("a write to a snapshot was allowed")
+    except HttpResponseError as err:
+        assert err.status_code == 400, err.status_code
+
+    step("deleting a blob with snapshots needs delete_snapshots")
+    expect_refused(blob.delete_blob, "SnapshotsPresent", "delete with snapshots present")
+
+    step("restore: start_copy_from_url(snapshot url) brings the snapshot's bytes back")
+    copy = blob.start_copy_from_url(snap_client.url)
+    assert copy["copy_status"] == "success", copy
+    assert blob.download_blob().readall() == b"good version"
+    assert blob.get_blob_properties().metadata == {"v": "1"}
+    assert blob.get_blob_properties().copy.status == "success"
+    assert snap_client.download_blob().readall() == b"good version", "the snapshot did not survive"
+
+    step("a copy from a missing source is refused and touches nothing")
+    before = blob.get_blob_properties().etag
+    expect_refused(lambda: blob.start_copy_from_url(f"{endpoint}/{name}/missing.txt"),
+                   "CannotVerifyCopySource", "copy from a missing source")
+    assert blob.get_blob_properties().etag == before
+    assert blob.download_blob().readall() == b"good version"
+
+    step("delete one snapshot, then delete_snapshots='only' keeps the base")
+    second = blob.create_snapshot()["snapshot"]
+    snap_client.delete_blob()
+    assert [b.snapshot for b in container.list_blobs(include=["snapshots"])] == [second, None]
+    blob.delete_blob(delete_snapshots="only")
+    assert [b.snapshot for b in container.list_blobs(include=["snapshots"])] == [None]
+    assert blob.download_blob().readall() == b"good version"
+
+    step("an ordinary upload still stores its bytes")
+    plain = container.get_blob_client("plain.txt")
+    plain.upload_blob(b"plain bytes", overwrite=True)
+    assert plain.download_blob().readall() == b"plain bytes"
+
+    step("delete_snapshots='include' takes the blob and its snapshots")
+    blob.create_snapshot()
+    blob.delete_blob(delete_snapshots="include")
+    assert [b.name for b in container.list_blobs(include=["snapshots"])] == ["plain.txt"]
+
+
 def check_queue(account: str, key: str, port: int, ca: str) -> None:
     from azure.storage.queue import QueueServiceClient
 
@@ -372,6 +452,7 @@ def main() -> int:
         return 1
 
     for label, fn in (("BLOB", check_blob), ("SAS", check_sas),
+                      ("SNAPSHOTS", check_snapshots),
                       ("QUEUE", check_queue), ("TABLE", check_table)):
         print(f"{label}")
         try:

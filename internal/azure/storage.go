@@ -11,6 +11,7 @@ import (
 const (
 	typeStorageAccount   = "Microsoft.Storage/storageAccounts"
 	typeStorageContainer = "Microsoft.Storage/storageAccounts/blobServices/containers"
+	typeStorageQueue     = "Microsoft.Storage/storageAccounts/queueServices/queues"
 )
 
 // Storage accounts are the first resource Nimbus actually backs with something
@@ -116,6 +117,39 @@ func registerContainerHooks(s *Server) {
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil {
 				a.DeleteContainer(t.Name)
+			}
+		},
+	})
+}
+
+// Queues follow the same rule as containers, one direction: azurerm
+// creates azurerm_storage_queue through ARM when it is given
+// storage_account_id, and every consumer -- the Functions host's queue
+// trigger first -- reads it on the data plane. go-azure-sdk's
+// storagequeues client expects exactly 200 for the create and 204 for the
+// delete. A queue made on the data plane is NOT mirrored back into ARM:
+// nothing has needed it, and the Functions host creates its own poison
+// queues that way, which would otherwise appear as resources nobody
+// declared.
+func registerQueueHooks(s *Server) {
+	s.registerHook(typeStorageQueue, Hook{
+		Backing:      "real",
+		CreateStatus: 200,
+		DeleteStatus: 204,
+		AfterPut: func(s *Server, t target, body map[string]any) {
+			a := s.storage.Store().Account(accountFromContainerID(t.ID))
+			if a == nil {
+				return
+			}
+			if _, created := a.CreateQueue(t.Name, map[string]string{}); created {
+				s.storage.Store().Save(a)
+			}
+		},
+		AfterDelete: func(s *Server, t target, body map[string]any) {
+			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil {
+				if a.DeleteQueue(t.Name) {
+					s.storage.Store().Save(a)
+				}
 			}
 		},
 	})

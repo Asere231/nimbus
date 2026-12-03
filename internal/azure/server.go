@@ -244,6 +244,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
 	registerContainerHooks(s)
+	registerQueueHooks(s)
 	registerAKSHooks(s)
 	registerIdentityHooks(s)
 	registerAuthorizationHooks(s)

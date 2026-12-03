@@ -14,10 +14,10 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **37 entries under Shipped** (each saying what it
+three subsections: **38 entries under Shipped** (each saying what it
 leaves out), **20 Known limits** (deliberate, each with its reason) and
 **11 under Intake** -- eight bounded pieces of work, the Azure container
-lease, the Key Vault SDK harness, and one list of the residual gaps inside
+lease, a Key Vault name that is not global, and one list of the residual gaps inside
 shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -384,7 +384,7 @@ deleted, because the decisions themselves are worth knowing:
 ## Left to confirm
 
 Nothing. The two entries below were settled and are kept as the record of
-how; the Key Vault SDK harness moved to Intake and the two deliberate
+how; the Key Vault SDK harness moved to Intake (and was then built) and the two deliberate
 test-coverage exceptions (`examples/multicloud`, the Docker-stopped path)
 moved to Known limits in Milestone 28.
 
@@ -1182,6 +1182,23 @@ this file is worth re-measuring before it is believed, including ours.
   emptying the SVG, scheduling a render (nothing drew, one frame
   swallowed) and then firing `visibilitychange` (redrawn).
 
+- **A Key Vault SDK for Python harness: `test/keyvault-sdk`.** Drives the
+  data plane with `azure-keyvault-secrets` 4.12.0 and an `azure-identity`
+  1.27.1 `ClientSecretCredential`, unmodified, under `--enforce-iam`: the
+  challenge sequence read from Nimbus's own request log, set/get, versions,
+  list, per-version property updates, `404 SecretNotFound` as `az` reports
+  it, soft delete with recover and purge, a wrong client secret accepted
+  (as `az` accepts it -- Nimbus checks no secrets), and an unassigned
+  principal refused with `403 Forbidden`. In CI as `keyvault-sdk`, twice
+  per run (first green run: 47124799122). **The Intake entry it replaces said "runtime behaviour is not
+  in doubt", and that was wrong**: the first run found that the challenge
+  named `https://vault.azure.net`, which this SDK refuses for a Nimbus
+  vault host, so an unmodified `SecretClient` could not use a Nimbus vault
+  at all. Fixed in the same change (see CLAUDE.md). Leaves out: keys and
+  certificates through `KeyClient`/`CertificateClient` (proven through
+  azurerm and `az` only), rotation policies, key import, and everything
+  else under the Key Vault entries here.
+
 ### Known limits
 
 - **The macOS CI job is intermittently CANCELLED, and it is not a
@@ -1522,8 +1539,11 @@ this file is worth re-measuring before it is believed, including ours.
   /{container}?restype=container&comp=lease` falls through to
   "Unsupported container operation." No client measured here leases a
   container. Same shape as the blob lease when one does.
-- **No Key Vault SDK harness.** `test/storage-sdk` drives blobs, queues and
-  tables with Microsoft's Python SDKs; the vault has no equivalent, so the
-  challenge flow is proven against azurerm and the `az` CLI only. Runtime
-  behaviour is not in doubt; this is a test-coverage gap. (Moved here from
-  "Left to confirm" in Milestone 28.)
+- **A Key Vault name is not global.** Azure vault names are unique across
+  every subscription, because the name is the data-plane hostname; Nimbus
+  answered 201 to a second `kvsdkcheck` in a different resource group
+  (seen while building the Key Vault SDK harness, not fixed). The data
+  plane keys vaults by name, so the two ARM resources share one vault's
+  secrets. Real Azure refuses the second create. Bounded: a name check in
+  the vault hook, plus deciding what a soft-deleted name in another group
+  should answer.

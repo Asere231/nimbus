@@ -156,6 +156,15 @@ func authorizeSAS(r *http.Request, a *Account, svc Service) *accessRefusal {
 	if ref := tok.verifySignature(a, kind, svc, container, blob); ref != nil {
 		return ref
 	}
+	// A stored policy is resolved AFTER the signature, which covers the
+	// token's own fields including si, and BEFORE the window and the
+	// permission, which may come from the policy instead.
+	if tok.identifier != "" {
+		var ref *accessRefusal
+		if tok, ref = tok.withStoredPolicy(a, container); ref != nil {
+			return ref
+		}
+	}
 	if ref := tok.checkWindow(time.Now().UTC()); ref != nil {
 		return ref
 	}
@@ -337,8 +346,73 @@ func (t *sasToken) checkPermission(op sasOp) *accessRefusal {
 		}
 	}
 	return refuse("AuthorizationPermissionMismatch",
-		"This SAS grants sp="+strconv.Quote(t.perms)+" and "+op.name+
+		"This SAS grants sp="+strconv.Quote(t.perms)+t.permsFrom+" and "+op.name+
 			" needs "+sasPermsPhrase(op.perms)+".")
+}
+
+// withStoredPolicy returns a copy of the token with sp, st and se taken
+// from the stored access policy it names.
+//
+// Each field comes from the token OR the policy and never both: Microsoft
+// documents a field in both as 400 Bad Request, which is what stops a token
+// widening a policy that was narrowed to revoke it. The error CODE for that
+// is not documented and could not be measured offline, so
+// InvalidQueryParameterValue is Nimbus's choice, said here rather than
+// passed off as Azure's. The same is true of a policy that does not exist
+// (AuthenticationFailed here) -- Microsoft documents that deleting or
+// renaming the Id revokes every token naming it, not what the refusal says.
+//
+// The policy is read on EVERY request, so a change takes effect at once.
+// Azure documents that a change "might take up to 30 seconds"; being
+// prompt is the direction a client cannot be hurt by, and nothing correct
+// against a 30-second window is wrong against an immediate one.
+func (t *sasToken) withStoredPolicy(a *Account, container string) (*sasToken, *accessRefusal) {
+	missing := authFailed("This SAS names stored access policy si=" + strconv.Quote(t.identifier) +
+		", and container " + strconv.Quote(container) + " holds no policy with that Id. " +
+		"A deleted or renamed policy revokes every token that names it.")
+	c := a.Container(container)
+	if c == nil {
+		return nil, missing
+	}
+	p, ok := c.AccessPolicy(t.identifier)
+	if !ok {
+		return nil, missing
+	}
+
+	out := *t
+	from := " (from stored access policy " + strconv.Quote(p.ID) + ")"
+	for _, f := range []struct {
+		name, label   string
+		token, policy string
+		dst           *string
+	}{
+		{"sp", "permission", t.perms, p.Permission, &out.perms},
+		{"st", "start", t.start, p.Start, &out.start},
+		{"se", "expiry", t.expiry, p.Expiry, &out.expiry},
+	} {
+		if f.token != "" && f.policy != "" {
+			return nil, &accessRefusal{
+				Code: "InvalidQueryParameterValue", Status: http.StatusBadRequest,
+				Msg: "The " + f.label + " (" + f.name + ") is set both in this SAS and in stored access policy " +
+					strconv.Quote(p.ID) + ". It may come from one or the other, never both.",
+			}
+		}
+		if f.policy != "" {
+			*f.dst = f.policy
+		}
+	}
+	if p.Permission != "" {
+		out.permsFrom = from
+	}
+	if out.expiry == "" {
+		return nil, authFailed("Neither this SAS nor stored access policy " + strconv.Quote(p.ID) +
+			" sets an expiry (se), and one of them must.")
+	}
+	if out.perms == "" {
+		return nil, authFailed("Neither this SAS nor stored access policy " + strconv.Quote(p.ID) +
+			" sets a permission (sp), and one of them must.")
+	}
+	return &out, nil
 }
 
 func sasPermsPhrase(perms string) string {

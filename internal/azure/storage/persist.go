@@ -56,6 +56,10 @@ type persistedContainer struct {
 	Access   string            `json:"publicAccess,omitempty"`
 	ETag     string            `json:"etag"`
 	Modified time.Time         `json:"modified"`
+	// Policies are the container's stored access policies. Omitted when
+	// there are none, so a data directory written before they existed
+	// loads unchanged.
+	Policies []AccessPolicy `json:"signedIdentifiers,omitempty"`
 }
 
 type persistedBlob struct {
@@ -124,7 +128,7 @@ func (s *Store) save(a *Account) {
 	for _, c := range a.Containers() {
 		f.Contain = append(f.Contain, persistedContainer{
 			Name: c.Name, Metadata: c.Metadata, Access: c.PublicAccess,
-			ETag: c.ETag, Modified: c.Modified,
+			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
 		})
 		for _, b := range c.Blobs("") {
 			// Both names go through fsname.Encode, which is the identity
@@ -229,6 +233,7 @@ func (s *Store) load() error {
 			a.containers[strings.ToLower(pc.Name)] = &Container{
 				Name: pc.Name, Metadata: pc.Metadata, PublicAccess: pc.Access,
 				ETag: pc.ETag, Modified: pc.Modified, blobs: map[string]*Blob{},
+				policies: pc.Policies,
 			}
 		}
 		for _, pb := range f.Blobs {

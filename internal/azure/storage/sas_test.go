@@ -259,13 +259,16 @@ func TestAServiceSASDoesNotVerifyAgainstAnotherContainer(t *testing.T) {
 // shape Nimbus does not implement says so instead. The FilterExpression rule:
 // the refusal names the construct.
 func TestAnUnimplementedSASIsRefusedByName(t *testing.T) {
+	// A user delegation SAS (skoid/sktid) and a stored access policy (si)
+	// used to be in this list. Both are implemented now, so they MOVED to
+	// tests of what works -- delegation_test.go and policy_test.go -- rather
+	// than being deleted: a refusal list is the one kind of test that rots as
+	// the code improves.
 	cases := []struct {
 		name, query, wantNamed string
 	}{
-		{"user delegation", "sig=x&sv=2026-04-06&sp=r&se=Z&sr=b&skoid=abc&sktid=def", "skoid"},
 		{"too old a version", "sig=x&sv=2012-02-12&sp=r&se=Z&sr=b", "2012-02-12"},
 		{"no version", "sig=x&sp=r&se=Z&sr=b", "sv"},
-		{"stored access policy", "sig=x&sv=2026-04-06&sp=r&se=Z&sr=c&si=mypolicy", "mypolicy"},
 		{"directory scope", "sig=x&sv=2026-04-06&sp=r&se=Z&sr=d", "sr=\"d\""},
 		{"both schemes at once", "sig=x&sv=2026-04-06&sp=r&se=Z&sr=b&ss=b&srt=o", "both"},
 		{"neither scheme", "sig=x&sv=2026-04-06&sp=r&se=Z", "neither"},

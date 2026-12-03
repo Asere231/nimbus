@@ -31,10 +31,11 @@ func sasQuery(t *testing.T, a *Account, tok *sasToken, kind sasKind, container, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := url.Values{"sv": {tok.version}, "sp": {tok.perms}, "se": {tok.expiry}, "sig": {sig}}
+	q := url.Values{"sv": {tok.version}, "sig": {sig}}
 	for k, v := range map[string]string{
-		"st": tok.start, "sip": tok.ip, "spr": tok.protocol,
+		"sp": tok.perms, "se": tok.expiry, "st": tok.start, "sip": tok.ip, "spr": tok.protocol,
 		"sr": tok.resource, "ss": tok.services, "srt": tok.resTypes,
+		"si": tok.identifier,
 	} {
 		if v != "" {
 			q.Set(k, v)

@@ -83,6 +83,63 @@ type Container struct {
 
 	mu    sync.RWMutex
 	blobs map[string]*Blob
+	// policies are the container's stored access policies, in the order
+	// Set Container ACL wrote them. See AccessPolicy.
+	policies []AccessPolicy
+}
+
+// AccessPolicy is one stored access policy: a named set of SAS fields kept
+// on the CONTAINER rather than in a token, so it can be changed or revoked
+// after the token has been handed out. A token names it with si.
+//
+// Every field is kept as the text the client wrote, because Get Container
+// ACL must echo it back and clients compare -- the SDK writes seven
+// fractional digits ("2026-01-01T00:00:00.0000000Z") and az writes none.
+// Parsing happens when a token uses the policy, not when it is stored.
+type AccessPolicy struct {
+	ID         string `json:"id"`
+	Start      string `json:"start,omitempty"`
+	Expiry     string `json:"expiry,omitempty"`
+	Permission string `json:"permission,omitempty"`
+}
+
+// MaxAccessPolicies is Azure's documented limit per container, and
+// MaxAccessPolicyID the longest Id it accepts.
+const (
+	MaxAccessPolicies = 5
+	MaxAccessPolicyID = 64
+)
+
+// SetAccess replaces BOTH halves of a container's ACL at once, as Set
+// Container ACL does in Azure: the public access level and every stored
+// policy. Neither half is merged -- a call that omits the level makes the
+// container private, and one that omits a policy deletes it.
+func (c *Container) SetAccess(level string, pols []AccessPolicy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.PublicAccess = level
+	c.policies = append([]AccessPolicy(nil), pols...)
+}
+
+// AccessPolicies returns a copy of the stored policies, in order.
+func (c *Container) AccessPolicies() []AccessPolicy {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return append([]AccessPolicy(nil), c.policies...)
+}
+
+// AccessPolicy returns the policy with this Id. Ids are compared exactly:
+// a token's si is signed, so a case-folded match would honour a policy the
+// token does not name.
+func (c *Container) AccessPolicy(id string) (AccessPolicy, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, p := range c.policies {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return AccessPolicy{}, false
 }
 
 // ServiceProperties is the blob service's settings document. azurerm reads

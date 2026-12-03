@@ -66,7 +66,12 @@ type sasToken struct {
 	expiry     string // se
 	ip         string // sip
 	protocol   string // spr
-	identifier string // si: a stored access policy, not implemented
+	identifier string // si: a stored access policy on the container
+
+	// permsFrom says where perms came from when it was not the token, so a
+	// refusal names the stored policy rather than an sp the caller never
+	// wrote. Not a query parameter.
+	permsFrom string
 
 	// Service SAS only.
 	resource string // sr: "b" one blob, "c" one container
@@ -198,14 +203,6 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 			" is older than " + sasVerOldest + ", which Nimbus does not implement.")
 	}
 
-	// A stored access policy supplies the permissions and window server-side,
-	// so a token naming one signs different fields and cannot be checked
-	// against what is in the query string.
-	if t.identifier != "" {
-		return nil, 0, authFailed("This SAS names a stored access policy (si=" +
-			strconv.Quote(t.identifier) + "), which Nimbus does not implement.")
-	}
-
 	// sr marks a service SAS, ss/srt an account SAS. Neither or both is not a
 	// token any client produces.
 	hasAcct := t.services != "" || t.resTypes != ""
@@ -223,6 +220,13 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 	case hasAcct:
 		if t.services == "" || t.resTypes == "" {
 			return nil, 0, authFailed("An account SAS needs both signed services (ss) and resource types (srt).")
+		}
+		// A stored policy lives on a container, and an account SAS is not
+		// scoped to one. Azure does not support si here either.
+		if t.identifier != "" {
+			return nil, 0, authFailed("An account SAS cannot name a stored access policy (si=" +
+				strconv.Quote(t.identifier) + "); a stored policy belongs to a container, so only a " +
+				"service SAS (sr=c or sr=b) may use one.")
 		}
 		return t, sasAccount, nil
 	}

@@ -253,10 +253,7 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 		case "list":
 			return h.listBlobs(w, r, a, c)
 		case "acl":
-			writeXML(w, 200, struct {
-				XMLName xml.Name `xml:"SignedIdentifiers"`
-			}{})
-			return ""
+			return getContainerACL(w, c)
 		case "metadata", "":
 			setMetadata(w, c.Metadata)
 			if c.PublicAccess != "" {
@@ -273,7 +270,19 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 			return ""
 		}
 
-	case r.Method == http.MethodPut && (comp == "metadata" || comp == "acl"):
+	case r.Method == http.MethodPut && comp == "acl":
+		c := a.Container(name)
+		if c == nil {
+			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")
+			return ""
+		}
+		note := setContainerACL(w, r, c)
+		if note == "" {
+			h.persist(a)
+		}
+		return note
+
+	case r.Method == http.MethodPut && comp == "metadata":
 		c := a.Container(name)
 		if c == nil {
 			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")

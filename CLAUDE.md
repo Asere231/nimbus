@@ -884,7 +884,22 @@ bugs it turned up were none of them Windows-only.
   administrator, and an admin writing to `LocalMachine\Root` is taken as
   consent and completes silently, so that is what CI does. `nimbus cert`
   still names CurrentUser\Root, because a person CAN answer the dialog and
-  that store needs no elevation.
+  that store needs no elevation. From a NON-interactive shell (an agent's,
+  a scheduled task) the same command fails at once with `UI is not allowed
+  in this operation` rather than hanging -- run it in a visible window.
+- **Windows PowerShell 5.1 splits an unquoted `-name=value` argument at a
+  DOT.** `terraform plan -var-file=us-a.tfvars` reaches Terraform as two
+  arguments and fails with `Too many command line arguments` and `Failed to
+  read variables file`, naming neither the shell nor the dot; `-out=x.tfplan`
+  breaks the same way. Quote it: `"-var-file=us-a.tfvars"`. Measured with
+  Terraform 1.17.1 during the NovaBank Windows run, 2026-12-03. Bash, zsh and
+  `cmd` pass it whole, so every runbook written on a Mac carries this trap.
+- **`git config --global core.autocrlf` reading empty does NOT mean CRLF
+  conversion is off.** Git for Windows sets `core.autocrlf=true` in the
+  SYSTEM config (`C:\Program Files\Git\etc\gitconfig`), which `--global`
+  never shows; `git config --show-origin --get-all core.autocrlf` does. This
+  repo is safe because `.gitattributes` pins LF (gofmt -l reported 0 files on
+  that machine); a repo WITHOUT one, such as a copied IaC folder, is not.
 
 The three real bugs, none of them Windows-only:
 

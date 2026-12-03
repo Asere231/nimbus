@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -103,4 +104,32 @@ func contains(xs []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// The README's count of spec-modelled Azure types is the number of `spec`
+// rows in the reference above, not a number somebody typed once.
+//
+// It said 53 while docs/RESOURCES.md listed 56 -- found in Milestone 28 by
+// counting, not by anything failing. The reference is already pinned to
+// the type tables, so pinning the README to the reference closes the last
+// place the number lived in prose.
+func TestTheReadmeCountsTheSpecTypesTheReferenceLists(t *testing.T) {
+	root := repoRoot(t)
+	doc, err := os.ReadFile(filepath.Join(root, "docs", "RESOURCES.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := regexp.MustCompile("(?m)^\\| `microsoft\\.[^`]+` \\| spec \\|").FindAll(doc, -1)
+	m := regexp.MustCompile(`\| Modelled from the specs \| (\d+) more types`).FindSubmatch(readme)
+	if m == nil {
+		t.Fatal("README.md no longer states a spec-modelled type count where this test looks; " +
+			"update the test with it rather than deleting it")
+	}
+	if got, want := string(m[1]), strconv.Itoa(len(rows)); got != want {
+		t.Errorf("README.md says %s spec-modelled Azure types; docs/RESOURCES.md lists %s", got, want)
+	}
 }

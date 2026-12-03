@@ -1,5 +1,27 @@
 # Roadmap
 
+**What "finished" means: the enterprise offline contract.** Nimbus is a
+lab for running study designs' infrastructure-as-code locally, at work,
+with no network, and it is judged against five points. **Offline always**
+-- no code path reaches a real cloud or a network it does not control, and
+DNS suffixes stay on `*.nimbus.localhost`. **Coverage follows the study
+designs, not the service catalogue** -- a type is built because a design
+needs it, not because a cloud has it. **Terraform tells the truth across
+a restart** -- apply, restart Nimbus, and the resource still WORKS, with a
+clean `plan -detailed-exitcode` as the assertion. **A missing type gets a
+bounded intake**, not an open-ended backlog. **The documentation matches
+reality** -- a claim with no test behind it drifts, and an expired claim
+is a defect.
+
+"Later", at the end of this file, is sorted against that contract into
+three subsections: **37 entries under Shipped** (each saying what it
+leaves out), **20 Known limits** (deliberate, each with its reason) and
+**11 under Intake** -- eight bounded pieces of work, the Azure container
+lease, the Key Vault SDK harness, and one list of the residual gaps inside
+shipped entries. **Intake is built only when a study design needs one of
+them.** It is not a backlog to grind through, and an empty-looking
+milestone is not a reason to start on it.
+
 **Milestone 28 is in progress: the enterprise offline contract.** Three
 gaps where Nimbus accepted something and then quietly did nothing with
 it. A persisted store written before Milestone 18 could let a LEGACY
@@ -352,6 +374,11 @@ deleted, because the decisions themselves are worth knowing:
 
 ## Left to confirm
 
+Nothing. The two entries below were settled and are kept as the record of
+how; the Key Vault SDK harness moved to Intake and the two deliberate
+test-coverage exceptions (`examples/multicloud`, the Docker-stopped path)
+moved to Known limits in Milestone 28.
+
 - ~~**`az bicep install` needs a shell without `REQUESTS_CA_BUNDLE`** set~~ --
   **confirmed stale, and corrected.** It needs a shell without a bundle that
   trusts ONLY the Nimbus CA, which is a different claim: `nimbus az register`
@@ -360,25 +387,8 @@ deleted, because the decisions themselves are worth knowing:
   leaves the machine (`az bicep list-versions`, which reads aka.ms):
   the combined bundle lists the versions, and the Nimbus CA alone fails with
   `CERTIFICATE_VERIFY_FAILED ... self-signed certificate in certificate
-  chain`. The entry near the end of this file about the combined bundle is
-  the one that survives. `main.json` is the compiler's own output either way.
-- **No Key Vault SDK harness.** `test/storage-sdk` drives blobs, queues and
-  tables with Microsoft's Python SDKs; the vault has no equivalent, so the
-  challenge flow is only proven against azurerm and the az CLI.
-
-- **`examples/multicloud` is not in CI**, and was not before this
-  milestone either: it wants Docker for three k3s clusters at once, which
-  is a heavy new job to add in a close-out and exactly the kind nobody
-  then looks at. It is verified on the owner's machine instead — twelve
-  resources across three clouds in one process with `--enforce-iam` ON,
-  applying, planning clean, destroying and leaving no containers, which is
-  the strongest evidence that turning enforcement on costs nothing. The
-  flag-off path for four examples across the same three clouds IS in CI.
-
-- **The Docker-stopped path is only unit-tested.** Stopping Docker Desktop
-  mid-session would have disrupted the machine, so the ARM error and feed note
-  are covered by a test against the Fake rather than by pulling the plug.
-
+  chain`. The combined-bundle entry under Later, Shipped, is the one that
+  survives. `main.json` is the compiler's own output either way.
 - **Windows is no longer the gap to trust least** — Milestone 18 ran it. What
   was exercised there, on Windows 11 Home with Terraform 1.17.1, azurerm 4.x,
   aws 5.100.0, az 2.92.0, aws-cli **2**.40.0 and Docker Desktop 29.9.3:
@@ -433,56 +443,29 @@ deleted, because the decisions themselves are worth knowing:
 
 ## Later
 
-**Read this section as three different kinds of thing, because that is
-what it holds.** It was triaged entry by entry in Milestone 28 (the
-result is in `docs/prompts/m28-triage-report.md`, which is the
-authoritative per-entry classification), and of 62 entries:
+Everything not built into a milestone, in three subsections, because that
+is what this section holds -- and for a long time it held them mixed,
+under bold titles a reader took as "missing" when several begin "X
+works". It was triaged entry by entry in Milestone 28
+(`docs/prompts/m28-triage-report.md` is the per-entry classification and
+the record of the reasoning), and regrouped here the same milestone.
 
-- about half describe behaviour that **is shipped**, usually with the
-  measurement that proved it and the residual gap beside it. A bold title
-  here is **not** a statement that the feature is missing — several read
-  "X works" and say so in the first clause.
-- about eighteen are **documented known limits**: deliberate consequences
-  of running offline in containers, with the reasoning for each. They are
-  not a backlog and nothing is waiting on them.
-- about twelve are genuine **intake**: work that is not built, bounded,
-  and worth doing when something actually needs it.
-
-Splitting them into three labelled subsections is itself still to do —
-the triage names which entry is which, and the regrouping has not been
-applied, because misfiling an entry would put shipped work under "not
-built" and make this worse rather than better. Until then, read each
-entry's own first sentence: it says which of the three it is.
+- **Shipped, with what it leaves out** -- behaviour that exists, usually
+  with the measurement that proved it and the residual gap beside it.
+- **Known limits** -- deliberate consequences of running offline in
+  containers, each with its reason. Not a backlog: nothing waits on them.
+- **Intake** -- bounded work that is not built, plus a list of the
+  residual gaps inside shipped entries. **Built only when a study design
+  needs one**, by the contract at the top of this file; not a queue to
+  grind through.
 
 **Nothing here is a promise, and an entry can expire.** Two did in
-Milestone 28 alone — Azure Functions on Apple Silicon, and
-`az bicep install` needing a shell without `REQUESTS_CA_BUNDLE` — so a
-"cannot" in this file is worth re-measuring before it is believed,
-including ours. `docs/LIMITATIONS.md` makes the same point about itself.
+Milestone 28 alone -- Azure Functions on Apple Silicon, and `az bicep
+install` needing a shell without `REQUESTS_CA_BUNDLE` -- so a "cannot" in
+this file is worth re-measuring before it is believed, including ours.
+`docs/LIMITATIONS.md` makes the same point about itself.
 
-- **The macOS CI job is intermittently CANCELLED, and it is not a
-  failure.** Four runs in one day were marked `failure` overall with
-  `test (macos-latest)` cancelled and **zero test failures**, interleaved
-  with passes of the same job on neighbouring commits. The job has
-  `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
-  failing nor a configured timeout — it is the hosted macOS runner never
-  being allocated. `gh run rerun <id> --failed` has cleared it every time.
-
-  **The sharp diagnostic is the STEP COUNT, not the log.** On `8355c50`
-  the job reported `steps=0` and a duration of exactly 15m01s
-  (00:49:52→01:04:53) while all twenty-eight other jobs passed: not one
-  step ever ran, so nothing was checked out, built or tested, and there
-  is no log to read. That is a runner that was queued and never handed
-  over, and 15 minutes is the queue giving up. `gh api
-  repos/<owner>/<repo>/actions/runs/<id>/jobs` answers it in one call;
-  the `--log-failed` output is empty, which on its own looks like a
-  tooling problem rather than an answer.
-
-  Recorded because a red that means nothing teaches people to ignore
-  reds, which is the opposite of this repo's rule that a job nobody looks
-  at stays red. The first discriminator is still whether any job's log
-  contains a `FAIL:` line: `051a92f` was marked failure with macOS
-  PASSING, and that one was a genuine data race on the Linux `-race` leg.
+### Shipped, with what it leaves out
 
 - **A persisted store written before Milestone 18 may hold a stale file.**
   `fsname.Encode` is the identity for ordinary lowercase keys, so existing
@@ -490,7 +473,7 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   can leave one orphan file from the broken era. Startup SAYS how many such
   files it is ignoring, so the orphan no longer sits there unmentioned.
 
-  **Reconciled since 0.28.0.** It used to be left to walk order, which was
+  **Reconciled in Milestone 28.** It used to be left to walk order, which was
   silent data loss rather than untidiness: a legacy path and an encoded one
   decode to the same key, so both arrived as current versions and the lexical
   winner was the legacy one — a write after the upgrade went to the encoded
@@ -499,31 +482,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   encoded twin is stale and removed, one without a twin is renamed, and both
   are logged. Azure's blob store never had it, because it reads a blob's name
   from its manifest rather than from the path.
-- **A container app runs EVERY container in its template, and `minReplicas`
-  copies of the group.** They share one network namespace per replica, so a
-  sidecar reaches the main container on localhost exactly as it does in
-  Azure; only the first container's port is published and only it is
-  reached by the FQDN, which is also what Azure does. Requests are spread
-  across the replicas round robin.
-
-  `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
-  Both are honest rather than lazy: scaling OUT means reacting to load and
-  nothing in a local emulator measures load, and scale-to-zero needs a
-  request to wake a container up when the proxy needs something to forward
-  to. The count is capped at `run.MaxReplicas` (8) and a larger one is
-  REFUSED naming the cap, rather than silently clamped -- a configuration
-  asking for 50 and getting 8 is a divergence with nothing to read.
-
-  There are still no revisions: one app, one template,
-  `latestRevisionName` derived from the id and stable. Running every
-  revision at once is what traffic splitting would cost, and nothing a
-  local apply does needs it -- the same decision Cloud Run made here.
-- **An app's FQDN has one label, so app names must be unique across
-  environments.** Real Azure's is
-  `{app}.{envdomain}.{region}.azurecontainerapps.io`; a TLS wildcard
-  matches exactly one label, so the environment cannot be in the name
-  without a certificate per environment. Two environments holding apps of
-  the same name is legal in Azure and collides here.
 - **A workspace's logs are bounded** at 10,000 lines per workspace, and
   they DO survive a restart with `--persist` — see the entry below, which
   this one contradicted for several milestones by saying they were "NOT
@@ -533,7 +491,7 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   polls each running app's console every three seconds, so a line can be
   up to three seconds late.
 
-  **All four sources now reach a workspace** (0.28.0 onwards), where for
+  **All four sources now reach a workspace** (since Milestone 28), where for
   several milestones only a container app's output did:
 
   | source | table | mechanism |
@@ -599,10 +557,16 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   `docs/LIMITATIONS.md` and `docs/TROUBLESHOOTING.md` have the detail and
   both digests.
 
-  **Timer and queue triggers work too**, which needed blob leases: a timer
-  must fire once however many host instances are running, so its listener
-  takes a lease on a blob before it will start. The example carries a
-  `ticker` function and CI asserts it fires.
+  **Timer and queue triggers work too** (Milestone 28), which needed blob
+  leases: a timer must fire once however many host instances are running,
+  so its listener takes a lease on a blob before it will start. The
+  example carries a `ticker` timer and a `queueproc` queue trigger fed by
+  `enqueue`'s queue output binding, and CI asserts both fire -- and that
+  the timer keeps firing across a Nimbus restart, which is the bug that
+  got through once. The container runs with `--restart unless-stopped`,
+  because the host SHUTS ITSELF DOWN after a storage outage and expects
+  the platform to start it again; without that, a thirty-second outage
+  left a function app Exited while it read back clean.
 
   The host is Microsoft's own image, so the programming model is the real
   one -- both the classic `function.json` model and the v2 decorators were
@@ -626,105 +590,13 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   the console carries both the handler's own output and the host's
   `Executed 'Functions.hello' (Succeeded...)` record.
 
-  There are no slots, no durable functions and no non-HTTP triggers -- a
-  timer or a queue trigger needs the host's own scheduler and a working
-  `AzureWebJobsStorage`, which is the obvious next thing. The deployment
+  There are no slots and no durable functions, and only the timer, queue
+  and HTTP triggers have been measured -- a blob or Event Grid trigger may
+  well work on the same storage, and has not been tried. The deployment
   (Kudu) site implements the zip deploy and the deployment history and
   nothing else of its large surface.
 
   Written up with the measurements in `docs/prompts/m20-functions.md`.
-
-- **Resource policies ARE evaluated since Milestone 17**, on all three
-  clouds: an S3 bucket policy (with its `Principal` element, and
-  `Principal: "*"` making a bucket genuinely public to unsigned
-  requests), a Pub/Sub topic's and a Cloud Run service's own bindings, a
-  GCS bucket's — which reaches its objects. Azure `dataActions` are
-  enforced on Key Vault's data plane.
-
-  What is still NOT evaluated: permission boundaries, SCPs, session
-  policies, Azure deny assignments (Terraform cannot create one — only
-  Blueprints and managed applications can, so there is nothing to drive
-  them with), a role's trust policy when it is assumed, a Lambda's
-  resource policy (stored so `GetPolicy` can answer), S3 ACLs, and
-  cross-account combination — AWS requires BOTH sides to allow across
-  accounts, and Nimbus has one account, so an allow from either side is
-  enough here. An account-level `Principal` (`...:root`) refuses rather
-  than approximating that rule.
-
-  **Azure storage's RBAC `dataActions` cannot be enforced**, and the
-  reason is structural rather than unfinished: Shared Key carries no
-  principal at all, so there is nothing to evaluate a blob data action
-  against. Doing it would mean requiring OAuth on that data plane, which
-  would break `examples/terraform/azure-storage` and `test/storage-sdk`.
-  So a "Storage Blob Data Reader" assignment governs nothing, while a
-  "Key Vault Secrets User" one decides.
-
-  That is the NARROW claim, and this paragraph used to make the wide one
-  -- "Azure storage's data plane cannot be enforced" -- which Milestone 22
-  falsified and CLAUDE.md records as corrected. A SAS carries its own
-  authorization and is verified in full, and a container's `PublicAccess`
-  decides what an anonymous request may do, both unconditionally. Two
-  entries further down said so while this one still said the opposite.
-
-  Nothing authenticates either: the credential IS the claim of identity,
-  so enforcement answers "would these permissions work", never "is this
-  caller genuine".
-- **The role catalogues are curations and the basic roles are
-  approximations.** Azure's built-ins carry the real GUIDs but only the
-  actions an example needs are exact; GCP's `roles/viewer`, `editor` and
-  `owner` are expressed as the wildcard patterns they amount to, where the
-  real documents are enormous explicit lists. Any role not in a catalogue
-  REFUSES and names itself. They are transcriptions rather than fetched,
-  so they drift as the clouds revise a role, and nothing detects that.
-- **An approximation written with `.*` grants more than the real role**, and
-  for `setIamPolicy` that is now checked rather than noticed.
-  `TestNoBundledRoleGrantsIAMByAccident` declares, for every bundled role,
-  whether Google's published definition includes it — and a role with no
-  declaration FAILS, so one added later is covered before anyone thinks
-  about it. The test is two-sided: a role that grants IAM and should not is
-  an escalation, and one that should and does not cannot do its own job.
-  - It found `roles/cloudfunctions.developer` granting
-    `cloudfunctions.functions.setIamPolicy`, because it was written with the
-    same bare `cloudfunctions.*` as the admin role. Not reachable through a
-    request — Cloud Functions serves no IAM endpoint — but `nimbus can` and
-    `/api/authz` would have said a deployer may hand out access, and it
-    would have become live the moment such an endpoint existed.
-  - The audit covers **`setIamPolicy` only**, deliberately. It is the
-    permission that hands out every other permission, so an approximation
-    loose about it is a privilege escalation; a role granting one `get` too
-    many is a divergence nobody is hurt by. Other over-grants remain
-    possible and are not checked.
-- **Ten condition keys and twenty-six operators are supported**, and the
-  rule for what is in the list is "can the server answer it from the
-  request in front of it". So the caller's ARN, name, derived id, type and
-  account; the requested region; the source address; whether the transport
-  is encrypted; and the clock, in both spellings. The operators are the
-  String, Arn, Numeric and Date families, `IpAddress`/`NotIpAddress`,
-  `Bool` and `Null`, with the `IfExists` suffix on all of them but `Null`.
-
-  Everything else REFUSES by name rather than passing. The notable
-  exclusions are `aws:ResourceTag/*`, `aws:PrincipalOrgID`, `aws:TagKeys`
-  and `aws:MultiFactorAuthAge` — Nimbus has no tags in the authorization
-  path, no organisation and no MFA, and inventing an answer is how a policy
-  comes to look as though it protects something it does not — and the
-  `ForAllValues:`/`ForAnyValue:` prefixes, which quantify over a
-  multivalued key when every key here is a single string.
-
-  Worth knowing: `aws:SecureTransport` is answered truthfully, and because
-  AWS is served over plain HTTP the truth is **false**. The standard
-  hardening policy, a `Deny` on `aws:SecureTransport: false`, therefore
-  denies everything here. That is what the policy says, and it is pinned by
-  a test rather than smoothed over.
-- **Bundling more AWS managed policies is NOT a to-do.** Six are bundled, and
-  nothing in the examples attaches an unbundled one — so there is no demand,
-  and the alternative is transcribing documents that cannot be verified
-  against AWS, which is the drift this file warns about everywhere else. An
-  unknown ARN already refuses, names itself, lists what IS bundled, and is
-  pinned by a test. Add one when a real configuration needs it.
-- **Six AWS managed policies are bundled**, chosen because their real
-  documents are short enough to transcribe exactly. They are
-  transcriptions, not fetched, so they can drift as AWS revises a version,
-  and nothing detects that. Any other managed ARN refuses and names itself.
 - **EC2 actions that name an existing resource now authorize against its
   ARN**, so a narrow EC2 policy can be proven narrow. Instance lifecycle,
   VPC and subnet deletes and modifies, security-group rules, routing,
@@ -750,59 +622,12 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   Every Describe still authorizes against `"*"`, because AWS itself
   requires that for a filter-based query. IAM's resources were already
   named; what stays `"*"` there is what AWS requires too.
-- **EKS, Lambda and the k3s clusters authorize the API call, not what is
-  behind it.** `eks:DescribeCluster` can be refused; nothing inside the
-  cluster is affected, because the token webhook still answers
-  `system:masters` for everyone. A Lambda's execution role is recorded and
-  the handler's own calls arrive as root, since Nimbus mints no instance or
-  function credentials.
 - **All three clouds enforce**, since Milestones 14 and 17: AWS IAM, Azure
   RBAC and GCP IAM, plus resource policies and Azure `dataActions`. This
   entry used to say the opposite — that only AWS was enforced — and stayed
   wrong for four milestones after that stopped being true. It was caught by
   running the `--enforce-iam` examples rather than by reading, which is the
   same lesson the rest of Milestone 18 kept teaching.
-
-- **An instance is a container, with everything that implies.** No kernel of
-  its own, no block device, no systemd, no cloud-init and no guest agent, so
-  anything needing one does not work. Instance types are recorded and nothing
-  limits CPU or memory to match: a `t3.micro` has whatever the machine has.
-  There are no EBS volumes, managed disks or persistent disks — the root
-  filesystem is the container's and it survives a stop/start, which is as far
-  as it goes.
-- **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
-  `docker exec`. Key pairs round-trip and the public key is written to
-  `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`
-  does not work.
-
-  This used to say Nimbus "cannot implement an SSH server" because it is
-  stdlib-only, and that is **not true**: every primitive a server needs is
-  in the standard library -- `crypto/ecdh` does X25519 and P-256,
-  `crypto/ed25519` signs a host key, `crypto/aes` with `crypto/cipher`
-  gives AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` gives
-  the MAC. Checked against this machine's OpenSSH client: it offers
-  `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
-  `hmac-sha2-256` and `ssh-ed25519`, all of which that set covers.
-  ChaCha20-Poly1305 is the only common algorithm outside the stdlib and
-  is not required.
-
-  So it is WORK -- the SSH binary packet protocol, key exchange, user auth
-  and channels, which is a lot of it -- rather than a closed door. The
-  "no vendor-official base image ships one" half also stops mattering
-  under the design that avoids it: a server on the HOST side, proxying a
-  session into `docker exec`, needs nothing in the image at all.
-- **The metadata service is not at 169.254.169.254.** It is reachable through
-  `AWS_EC2_METADATA_SERVICE_ENDPOINT` and `GCE_METADATA_HOST`, which the SDKs
-  read, so an SDK inside an instance can find out which instance it is. Code
-  written against the literal address cannot. Azure has no such override at
-  all, so a VM there gets `NIMBUS_VM_*` environment variables instead.
-
-  **GCP mints instance credentials since Milestone 26**: its metadata
-  server answers `.../service-accounts/default/token` with a real access
-  token for the instance's own service account, and `identity` with a
-  signed ID token. AWS and Azure still mint none, so EC2's
-  `iam/security-credentials/` path and Azure's IMDS token path answer
-  nothing -- this entry said "no cloud" until the GCP half shipped.
 - **Cloud Functions Gen 2 runs** since Milestone 24, built from source on
   the `run` engine, so all three clouds run code. `python310` through
   `python313`; a runtime Nimbus has not been measured against is refused
@@ -825,23 +650,12 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
     pre-flight is refused by name.
   - **Cloud Build is not emulated at all.** Images are built with the
     local Docker daemon, so there is no build to submit or poll.
-- **Cloud Routers and their NAT configuration round-trip as state and
-  nothing routes.** The same is true of every other GCP networking object
-  that implies traffic handling.
 - **GCP IAM is enforced**, behind `--enforce-iam`: the project policy since
   Milestone 14 and a resource's own bindings — a bucket's, a topic's, a
   Cloud Run service's — since Milestone 17. This entry used to end by
   saying resource-level policies were "recorded and not evaluated", which
   had been false for two milestones, while the AWS entry fifty lines above
   said the opposite.
-- **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
-  workload identity, no private clusters, no release channels, no
-  autoscaling: those fields round-trip and nothing acts on them. Every
-  request to the cluster is `system:masters`, because the token webhook
-  says yes to everything — the same limitation EKS has. A node pool's
-  nodes are agent containers, not VM instances, so nothing answers
-  `instances.list`; the instance group manager behind a pool is derived
-  on demand purely so the provider can compute a node count.
 - **Cloud Run SPLITS TRAFFIC across revisions.** `traffic` is honoured:
   one container per serving revision, and the proxy picks a revision per
   request by weight -- random, as real Cloud Run's is, so 90/10 is a 10%
@@ -972,11 +786,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   had missed. It checks three things, each teeth-checked: a lock file
   exists, it carries four platforms per provider, and no `.gitignore`
   between the repository root and the module swallows it.
-- **EKS node groups are still k3s agent containers, not instances.** They do
-  not appear in `DescribeInstances`, so a cluster's nodes and an account's
-  instances are two separate worlds. NAT gateways are recorded but nothing
-  routes. IAM itself IS enforced now, behind `--enforce-iam`; what is not is
-  any of EKS's own authorization — see the entry below.
 - **Lambda publishes versions, has aliases and has LAYERS.** `publish = true` snapshots the configuration AND the code, an
   alias is a stable name with a qualified ARN of its own, and invoking a
   pinned version really runs that version's handler — proved by changing
@@ -1065,25 +874,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   the useful direction for an emulator and cannot hide a bug. An attribute
   that is not a readable unix time leaves the item alone, as real DynamoDB
   does — deleting too much is the one mistake here that cannot be undone.
-- **DynamoDB has no index projections.** A
-  secondary index works because its keys are ordinary attributes of the same
-  items, so a query on it needs no separate storage — but a `KEYS_ONLY`
-  index returns the whole item, which is too much rather than too little.
-
-  **Condition expressions have real precedence, parentheses, `NOT`,
-  `size()` and nested attribute paths.** The old parser held a FLAT list
-  of terms and evaluated them left to right, which is not DynamoDB's
-  grouping -- measured against an item where a=1, b=9, c=9,
-  `a = 1 OR b = 2 AND c = 3` returned FALSE where DynamoDB returns true,
-  because it computed `(a OR b) AND c`. Silently wrong items, which is
-  worse than the parenthesis refusal beside it, because it looked like it
-  worked. Now `OR` < `AND` < `NOT` as in DynamoDB, brackets group,
-  `profile.address.city` and `tags[1]` resolve (through maps and lists,
-  with every `#name` component substituted), and `size()` is an operand
-  defined on the types real DynamoDB defines it on -- a binary's size is
-  its DECODED byte count, and a type it is not defined on reports absent
-  rather than zero. Proven with the real CLI. An expression that does not
-  parse as a WHOLE is still refused rather than partly applied.
 - **CloudWatch Logs keeps 10,000 events per stream, and they SURVIVE a
   restart with `--persist`.** They used not to, defended in the code as
   deliberate: "logs are the one thing nobody expects to survive a restart
@@ -1105,22 +895,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   sweeper, though CloudWatch's smallest retention is a DAY, so nothing
   expires in a session you are watching; the sweep takes a time, so a test
   pins the behaviour rather than leaving it hypothetical.
-- **EKS has no Fargate, no add-ons and no access entries.** Every request
-  to the cluster is authenticated as `system:masters`, because the token
-  webhook says yes to everything; the aws-auth ConfigMap and IAM role
-  mapping are not modelled.
-
-  It DOES have an OIDC provider, since Milestone 25 — this entry said
-  otherwise, and the rest of it was that milestone's planning note, still
-  describing its blocking measurement as work ahead and claiming
-  `Federated` principals "are refused by name today". Both were false the
-  moment M25 landed, and M25's own close-out did not catch it. The
-  measurements are kept in CLAUDE.md and in
-  `docs/prompts/m25-eks-irsa.md`, where they are dated records rather
-  than present-tense claims. **A stale claim is the same bug as a stale
-  test**, and the way this file keeps producing them is by describing
-  planned work in the present tense and then shipping it.
-
 - **S3 lifecycle rules are stored, served and applied; what nothing does is
   fire one in a session you are watching.** S3's own minimum is a DAY —
   `Days` and `NoncurrentDays` are whole days and the API refuses 0 — so no
@@ -1135,13 +909,14 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   versioned object means laying a delete marker, which is a different
   operation and is not approximated. Cloud Storage's rules round-trip on the
   bucket document and nothing expires there either.
-- **S3 object versioning is a real history now.** An overwrite against an Enabled bucket keeps what it
+- **S3 object versioning is a real history now.** A lifecycle rule's
+  `NoncurrentVersionExpiration` does expire old versions (see the
+  lifecycle entry; this one used to say nothing ever did). An overwrite against an Enabled bucket keeps what it
   replaced, a delete lays a delete MARKER whose removal undeletes, `Suspended`
   keeps the history and stops adding to it, and `?versions` reports every
   version and marker newest-first with `IsLatest`. A bucket that has never
   had versioning is unchanged, down to the absent `x-amz-version-id`. What
-  is NOT modelled: no lifecycle rule ever expires a noncurrent version, so
-  a history only shrinks when something deletes a version by id; MFA delete
+  is NOT modelled: MFA delete
   is not implemented; and a batch delete whose body names version ids is
   authorized as `s3:DeleteObject` alone, because S3's bodies are
   deliberately not buffered for the permission check. An upload in flight is
@@ -1154,26 +929,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   support a resume nothing performs. A ranged GET honours one range; a
   multi-range request is answered with the whole object rather than a
   `multipart/byteranges` body, because no client Nimbus serves sends one.
-- **A presigned URL's signature is not verified, though its expiry and its
-  identity now are.** An expired URL is refused with S3's own `AccessDenied`
-  / "Request has expired", in both the SigV2 form `aws s3 presign` emits by
-  default and the SigV4 form, and the key in the URL names the principal
-  whose permissions are checked. The signature itself cannot be recomputed:
-  base credentials here have no secret at all. A key minted by
-  `sts:AssumeRole` does have a derived one, so those alone could be
-  verified, and deliberately are not — verifying one form and not the other
-  would make a failure mean two different things.
-- **Runs are inferred from gaps, not announced.** `core.RunGap` is 30 s,
-  measured against azurerm's silent ~20 s resource-group wait. Two things
-  done within half a minute of each other merge into one run, and a pause
-  longer than 30 s inside one apply would split it. A `nimbus run --
-  terraform apply` wrapper that marked the boundaries explicitly would remove
-  the guess; the heuristic needs no new CLI surface, so it went first.
-- **A run from before this was built replays without its baseline.** The
-  journal is told what already exists only from the first restart that
-  writes a snapshot, so runs recorded before that one still begin from an
-  empty world and end with fewer resources than are live. Nothing can
-  recover what was never recorded; new runs are complete.
 - **The activity feed is seeded from the JOURNAL when there is one**, so it
   no longer starts empty after a restart. This entry used to say the opposite
   and to propose the fix as "a small change if it ever grates" -- the change
@@ -1209,18 +964,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   per-provider field names, so it needs no table to keep up to date. Only
   `root_module`: a reference into a module call is a different shape, and a
   wrong parent is worse than none.
-- **A deployment waits for a NESTED deployment but not for every other
-  asynchronous resource.** ARM waits for each; Nimbus creates in dependency
-  order and moves on, so `reference()` on a resource whose `Hook.Provision`
-  is still running reads a body that has not been filled yet. Nested
-  deployments are awaited because their outputs are most of the reason to
-  nest one. Waiting for everything would be closer to ARM and is a bigger
-  change: a template with a VM would then take as long as the VM, which is
-  correct and worth measuring before it is assumed.
-- **The Kubernetes view has been checked against the fixture and a real
-  cluster on each of the three clouds**, including a workload in a namespace
-  of its own. What it has not been checked against is a big cluster: the
-  layout is untested beyond a handful of objects, and nothing paginates.
 - **`REQUESTS_CA_BUNDLE` replaces the trust store rather than adding to it,
   and `nimbus az register` now writes a COMBINED bundle** — the CAs `az`
   already trusted plus ours, at `~/.nimbus/certs/nimbus-ca-bundle.pem` — so
@@ -1291,7 +1034,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
 - **Two spec types have nothing to fill**: `Microsoft.Compute/sshPublicKeys`
   and `Microsoft.Sql/servers/firewallRules` genuinely declare no read-only
   field and no default, so the table skips them.
-
 - **Key Vault emulates secrets, keys and certificates** since Milestone 23,
   including the cryptographic operations: sign, verify, encrypt, decrypt,
   wrapKey and unwrapKey for RSA, and sign/verify for EC, which cannot encrypt.
@@ -1354,21 +1096,14 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   resource group — and since Milestone 17 that includes `dataActions` on
   **Key Vault's data plane**, so a "Key Vault Secrets User" assignment
   decides and a Contributor can delete a vault without reading a secret
-  out of it. Storage's data plane is the exception for RBAC: Shared Key
-  carries no principal, so a "Storage Blob Data Reader" assignment still
-  governs nothing there. **It is not open, though** — since Milestone 22 a
+  out of it. Storage's data plane is the exception for RBAC (see Azure
+  Storage RBAC under Known limits). **It is not open, though** — since Milestone 22 a
   SAS is verified (signature, expiry, `sp`, `sr`, `sip`, `spr`) and a
   container's `PublicAccess` decides what an anonymous request may do, both
   unconditionally rather than behind the flag, because neither needs a
   principal. Saying only the RBAC half is what made this read as "storage's
   data plane cannot be enforced", which is the over-generalisation
   Milestone 22 corrected in CLAUDE.md.
-
-- **A mid-apply restart fails the apply.** Terraform polls while the port is
-  closed and azurerm reports `unimplemented polling status "Unknown"`. Nothing
-  Nimbus returns can change that — the request never arrives. Surviving it
-  would mean holding the listener open across a restart, which is a much
-  bigger change than it is worth today.
 - **Cluster contents come from the Kubernetes WATCH API**, not from
   polling, and the reason was measured rather than reasoned. Against k3s
   v1.34.12, creating one deployment: the watch reported four events
@@ -1387,14 +1122,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   thing that can notice a deletion missed while nothing was listening.
   Only the SET of clusters is still scanned on a timer, never their
   contents.
-- **The SYSTEM namespaces are hidden** from the graph — `kube-system`,
-  `kube-public` and `kube-node-lease` — and every other namespace is
-  mirrored. That is deliberate: k3s runs about ten pods of its own, and
-  drawing them would bury the one deployment somebody made. (This entry used
-  to say only `default` was mirrored, which was never true; Milestone 12
-  proved a custom namespace appears on all three clouds and added the tests
-  that were missing.)
-
 - **Certificates expire yearly now** (397 days, forced by Apple's limit).
   `EnsureCerts` reissues the leaf automatically within 30 days of expiry and
   keeps the trusted CA, so no re-trust is needed — but this has only been
@@ -1427,12 +1154,6 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   queue, table or file — whose layouts are documented and which no client here
   has been measured against. An **account** SAS covers every service, its
   layout being service-independent.
-- **Azure Storage RBAC `dataActions` are still unevaluated**, and the reason is
-  Shared Key carrying no principal — enforcing them would mean requiring OAuth
-  on the storage data plane and breaking every storage example. That is a
-  narrower claim than the one this list used to make.
-- Table `$filter` supports `eq` joined by `and`. Anything else matches
-  everything rather than excluding on a guess.
 - The **visualizer re-renders on `requestAnimationFrame`**, which browsers
   pause in a hidden tab — and coming forward with a render outstanding now
   draws immediately, through a `visibilitychange` listener. Browsers do
@@ -1451,3 +1172,349 @@ including ours. `docs/LIMITATIONS.md` makes the same point about itself.
   Measured by stubbing `requestAnimationFrame` to swallow callbacks,
   emptying the SVG, scheduling a render (nothing drew, one frame
   swallowed) and then firing `visibilitychange` (redrawn).
+
+### Known limits
+
+- **The macOS CI job is intermittently CANCELLED, and it is not a
+  failure.** Four runs in one day were marked `failure` overall with
+  `test (macos-latest)` cancelled and **zero test failures**, interleaved
+  with passes of the same job on neighbouring commits. The job has
+  `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
+  failing nor a configured timeout — it is the hosted macOS runner never
+  being allocated. `gh run rerun <id> --failed` has cleared it every time.
+
+  **The sharp diagnostic is the STEP COUNT, not the log.** On `8355c50`
+  the job reported `steps=0` and a duration of exactly 15m01s
+  (00:49:52→01:04:53) while all twenty-eight other jobs passed: not one
+  step ever ran, so nothing was checked out, built or tested, and there
+  is no log to read. That is a runner that was queued and never handed
+  over, and 15 minutes is the queue giving up. `gh api
+  repos/<owner>/<repo>/actions/runs/<id>/jobs` answers it in one call;
+  the `--log-failed` output is empty, which on its own looks like a
+  tooling problem rather than an answer.
+
+  Recorded because a red that means nothing teaches people to ignore
+  reds, which is the opposite of this repo's rule that a job nobody looks
+  at stays red. The first discriminator is still whether any job's log
+  contains a `FAIL:` line: `051a92f` was marked failure with macOS
+  PASSING, and that one was a genuine data race on the Linux `-race` leg.
+- **A container app runs EVERY container in its template, and `minReplicas`
+  copies of the group.** They share one network namespace per replica, so a
+  sidecar reaches the main container on localhost exactly as it does in
+  Azure; only the first container's port is published and only it is
+  reached by the FQDN, which is also what Azure does. Requests are spread
+  across the replicas round robin.
+
+  `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
+  Both are honest rather than lazy: scaling OUT means reacting to load and
+  nothing in a local emulator measures load, and scale-to-zero needs a
+  request to wake a container up when the proxy needs something to forward
+  to. The count is capped at `run.MaxReplicas` (8) and a larger one is
+  REFUSED naming the cap, rather than silently clamped -- a configuration
+  asking for 50 and getting 8 is a divergence with nothing to read.
+
+  There are still no revisions: one app, one template,
+  `latestRevisionName` derived from the id and stable. Running every
+  revision at once is what traffic splitting would cost, and nothing a
+  local apply does needs it -- the same decision Cloud Run made here.
+- **Resource policies ARE evaluated since Milestone 17**, on all three
+  clouds: an S3 bucket policy (with its `Principal` element, and
+  `Principal: "*"` making a bucket genuinely public to unsigned
+  requests), a Pub/Sub topic's and a Cloud Run service's own bindings, a
+  GCS bucket's — which reaches its objects. Azure `dataActions` are
+  enforced on Key Vault's data plane.
+
+  What is still NOT evaluated: permission boundaries, SCPs, session
+  policies, Azure deny assignments (Terraform cannot create one — only
+  Blueprints and managed applications can, so there is nothing to drive
+  them with), a role's trust policy when it is assumed, a Lambda's
+  resource policy (stored so `GetPolicy` can answer), S3 ACLs, and
+  cross-account combination — AWS requires BOTH sides to allow across
+  accounts, and Nimbus has one account, so an allow from either side is
+  enough here. An account-level `Principal` (`...:root`) refuses rather
+  than approximating that rule.
+
+  Azure Storage's RBAC `dataActions` are the one structural exception,
+  and they have a single entry of their own under Known limits -- this
+  paragraph, Azure role assignments' and that one used to say the same
+  thing three times, which is how one of them came to say it wrongly.
+
+  Nothing authenticates either: the credential IS the claim of identity,
+  so enforcement answers "would these permissions work", never "is this
+  caller genuine".
+- **The role catalogues are curations and the basic roles are
+  approximations.** Azure's built-ins carry the real GUIDs but only the
+  actions an example needs are exact; GCP's `roles/viewer`, `editor` and
+  `owner` are expressed as the wildcard patterns they amount to, where the
+  real documents are enormous explicit lists. Any role not in a catalogue
+  REFUSES and names itself. They are transcriptions rather than fetched,
+  so they drift as the clouds revise a role, and nothing detects that.
+- **Ten condition keys and twenty-six operators are supported**, and the
+  rule for what is in the list is "can the server answer it from the
+  request in front of it". So the caller's ARN, name, derived id, type and
+  account; the requested region; the source address; whether the transport
+  is encrypted; and the clock, in both spellings. The operators are the
+  String, Arn, Numeric and Date families, `IpAddress`/`NotIpAddress`,
+  `Bool` and `Null`, with the `IfExists` suffix on all of them but `Null`.
+
+  Everything else REFUSES by name rather than passing. The notable
+  exclusions are `aws:ResourceTag/*`, `aws:PrincipalOrgID`, `aws:TagKeys`
+  and `aws:MultiFactorAuthAge` — Nimbus has no tags in the authorization
+  path, no organisation and no MFA, and inventing an answer is how a policy
+  comes to look as though it protects something it does not — and the
+  `ForAllValues:`/`ForAnyValue:` prefixes, which quantify over a
+  multivalued key when every key here is a single string.
+
+  Worth knowing: `aws:SecureTransport` is answered truthfully, and because
+  AWS is served over plain HTTP the truth is **false**. The standard
+  hardening policy, a `Deny` on `aws:SecureTransport: false`, therefore
+  denies everything here. That is what the policy says, and it is pinned by
+  a test rather than smoothed over.
+- **Bundling more AWS managed policies is NOT a to-do.** Six are bundled,
+  chosen because their real documents are short enough to transcribe
+  exactly -- transcriptions, not fetched, so they can drift as AWS revises
+  a version, and nothing detects that. And
+  nothing in the examples attaches an unbundled one — so there is no demand,
+  and the alternative is transcribing documents that cannot be verified
+  against AWS, which is the drift this file warns about everywhere else. An
+  unknown ARN already refuses, names itself, lists what IS bundled, and is
+  pinned by a test. Add one when a real configuration needs it.
+- **An instance is a container, with everything that implies.** No kernel of
+  its own, no block device, no systemd, no cloud-init and no guest agent, so
+  anything needing one does not work. Instance types are recorded and nothing
+  limits CPU or memory to match: a `t3.micro` has whatever the machine has.
+  There are no EBS volumes, managed disks or persistent disks — the root
+  filesystem is the container's and it survives a stop/start, which is as far
+  as it goes.
+- **Cloud Routers and their NAT configuration round-trip as state and
+  nothing routes.** The same is true of every other GCP networking object
+  that implies traffic handling.
+- **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
+  workload identity, no private clusters, no release channels, no
+  autoscaling: those fields round-trip and nothing acts on them. Every
+  request to the cluster is `system:masters`, because the token webhook
+  says yes to everything — the same limitation EKS has. A node pool's
+  nodes are agent containers, not VM instances, so nothing answers
+  `instances.list`; the instance group manager behind a pool is derived
+  on demand purely so the provider can compute a node count.
+- **EKS node groups are still k3s agent containers, not instances.** They do
+  not appear in `DescribeInstances`, so a cluster's nodes and an account's
+  instances are two separate worlds. NAT gateways are recorded but nothing
+  routes. IAM itself IS enforced now, behind `--enforce-iam`; what is not is
+  any of EKS's own authorization — see "EKS has no Fargate" under Intake.
+- **A presigned URL's signature is not verified, though its expiry and its
+  identity now are.** An expired URL is refused with S3's own `AccessDenied`
+  / "Request has expired", in both the SigV2 form `aws s3 presign` emits by
+  default and the SigV4 form, and the key in the URL names the principal
+  whose permissions are checked. The signature itself cannot be recomputed:
+  base credentials here have no secret at all. A key minted by
+  `sts:AssumeRole` does have a derived one, so those alone could be
+  verified, and deliberately are not — verifying one form and not the other
+  would make a failure mean two different things.
+- **Runs are inferred from gaps, not announced.** `core.RunGap` is 30 s,
+  measured against azurerm's silent ~20 s resource-group wait. Two things
+  done within half a minute of each other merge into one run, and a pause
+  longer than 30 s inside one apply would split it. A `nimbus run --
+  terraform apply` wrapper that marked the boundaries explicitly would remove
+  the guess; the heuristic needs no new CLI surface, so it went first.
+- **A run from before this was built replays without its baseline.** The
+  journal is told what already exists only from the first restart that
+  writes a snapshot, so runs recorded before that one still begin from an
+  empty world and end with fewer resources than are live. Nothing can
+  recover what was never recorded; new runs are complete.
+- **The Kubernetes view has been checked against the fixture and a real
+  cluster on each of the three clouds**, including a workload in a namespace
+  of its own. What it has not been checked against is a big cluster: the
+  layout is untested beyond a handful of objects, and nothing paginates.
+- **A mid-apply restart fails the apply.** Terraform polls while the port is
+  closed and azurerm reports `unimplemented polling status "Unknown"`. Nothing
+  Nimbus returns can change that — the request never arrives. Surviving it
+  would mean holding the listener open across a restart, which is a much
+  bigger change than it is worth today.
+- **The SYSTEM namespaces are hidden** from the graph — `kube-system`,
+  `kube-public` and `kube-node-lease` — and every other namespace is
+  mirrored. That is deliberate: k3s runs about ten pods of its own, and
+  drawing them would bury the one deployment somebody made. (This entry used
+  to say only `default` was mirrored, which was never true; Milestone 12
+  proved a custom namespace appears on all three clouds and added the tests
+  that were missing.)
+- **Azure Storage RBAC `dataActions` are unevaluated**, and the reason is
+  structural rather than unfinished: Shared Key carries no principal at
+  all, so there is nothing to evaluate a blob data action against. Doing
+  it would mean requiring OAuth on that data plane, which would break
+  `examples/terraform/azure-storage` and `test/storage-sdk`. So a "Storage
+  Blob Data Reader" assignment governs nothing, while a "Key Vault Secrets
+  User" one decides.
+
+  That is the NARROW claim, and this file used to make the wide one --
+  "Azure storage's data plane cannot be enforced" -- which Milestone 22
+  falsified and CLAUDE.md records as corrected. A SAS carries its own
+  authorization and is verified in full, and a container's `PublicAccess`
+  decides what an anonymous request may do, both unconditionally. The
+  claim was stated in three entries until Milestone 28 consolidated it
+  here.
+- Table `$filter` supports `eq` joined by `and`. Anything else matches
+  everything rather than excluding on a guess.
+- **`examples/multicloud` is not in CI** -- deliberately: it wants Docker
+  for three k3s clusters at once, a heavy job of exactly the kind nobody
+  then looks at. It is verified on the owner's machine instead -- twelve
+  resources across three clouds in one process with `--enforce-iam` ON,
+  applying, planning clean, destroying and leaving no containers, which is
+  the strongest evidence that turning enforcement on costs nothing. The
+  flag-off path for four examples across the same three clouds IS in CI.
+  (Moved here from "Left to confirm" in Milestone 28; it was never in
+  doubt, only unfiled.)
+- **The Docker-stopped path is only unit-tested** -- deliberately:
+  stopping Docker Desktop mid-session would disrupt the machine, so the ARM
+  error and feed note are covered by a test against the Fake rather than by
+  pulling the plug. (Moved here from "Left to confirm" in Milestone 28.)
+
+### Intake
+
+- **An app's FQDN has one label, so app names must be unique across
+  environments.** Real Azure's is
+  `{app}.{envdomain}.{region}.azurecontainerapps.io`; a TLS wildcard
+  matches exactly one label, so the environment cannot be in the name
+  without a certificate per environment. Two environments holding apps of
+  the same name is legal in Azure and collides here.
+- **An approximation written with `.*` grants more than the real role**, and
+  for `setIamPolicy` that is now checked rather than noticed.
+  `TestNoBundledRoleGrantsIAMByAccident` declares, for every bundled role,
+  whether Google's published definition includes it — and a role with no
+  declaration FAILS, so one added later is covered before anyone thinks
+  about it. The test is two-sided: a role that grants IAM and should not is
+  an escalation, and one that should and does not cannot do its own job.
+  - It found `roles/cloudfunctions.developer` granting
+    `cloudfunctions.functions.setIamPolicy`, because it was written with the
+    same bare `cloudfunctions.*` as the admin role. Not reachable through a
+    request — Cloud Functions serves no IAM endpoint — but `nimbus can` and
+    `/api/authz` would have said a deployer may hand out access, and it
+    would have become live the moment such an endpoint existed.
+  - The audit covers **`setIamPolicy` only**, deliberately. It is the
+    permission that hands out every other permission, so an approximation
+    loose about it is a privilege escalation; a role granting one `get` too
+    many is a divergence nobody is hurt by. Other over-grants remain
+    possible and are not checked.
+- **EKS, Lambda and the k3s clusters authorize the API call, not what is
+  behind it.** `eks:DescribeCluster` can be refused; nothing inside the
+  cluster is affected, because the token webhook still answers
+  `system:masters` for everyone. A Lambda's execution role is recorded and
+  the handler's own calls arrive as root, since Nimbus mints no instance or
+  function credentials.
+- **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
+  `docker exec`. Key pairs round-trip and the public key is written to
+  `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`
+  does not work.
+
+  This used to say Nimbus "cannot implement an SSH server" because it is
+  stdlib-only, and that is **not true**: every primitive a server needs is
+  in the standard library -- `crypto/ecdh` does X25519 and P-256,
+  `crypto/ed25519` signs a host key, `crypto/aes` with `crypto/cipher`
+  gives AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` gives
+  the MAC. Checked against this machine's OpenSSH client: it offers
+  `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
+  `hmac-sha2-256` and `ssh-ed25519`, all of which that set covers.
+  ChaCha20-Poly1305 is the only common algorithm outside the stdlib and
+  is not required.
+
+  So it is WORK -- the SSH binary packet protocol, key exchange, user auth
+  and channels, which is a lot of it -- rather than a closed door. The
+  "no vendor-official base image ships one" half also stops mattering
+  under the design that avoids it: a server on the HOST side, proxying a
+  session into `docker exec`, needs nothing in the image at all.
+- **The metadata service is not at 169.254.169.254.** It is reachable through
+  `AWS_EC2_METADATA_SERVICE_ENDPOINT` and `GCE_METADATA_HOST`, which the SDKs
+  read, so an SDK inside an instance can find out which instance it is. Code
+  written against the literal address cannot. Azure has no such override at
+  all, so a VM there gets `NIMBUS_VM_*` environment variables instead.
+
+  **GCP mints instance credentials since Milestone 26**: its metadata
+  server answers `.../service-accounts/default/token` with a real access
+  token for the instance's own service account, and `identity` with a
+  signed ID token. AWS and Azure still mint none, so EC2's
+  `iam/security-credentials/` path and Azure's IMDS token path answer
+  nothing -- this entry said "no cloud" until the GCP half shipped.
+- **DynamoDB has no index projections.** A
+  secondary index works because its keys are ordinary attributes of the same
+  items, so a query on it needs no separate storage — but a `KEYS_ONLY`
+  index returns the whole item, which is too much rather than too little.
+
+  **Condition expressions have real precedence, parentheses, `NOT`,
+  `size()` and nested attribute paths.** The old parser held a FLAT list
+  of terms and evaluated them left to right, which is not DynamoDB's
+  grouping -- measured against an item where a=1, b=9, c=9,
+  `a = 1 OR b = 2 AND c = 3` returned FALSE where DynamoDB returns true,
+  because it computed `(a OR b) AND c`. Silently wrong items, which is
+  worse than the parenthesis refusal beside it, because it looked like it
+  worked. Now `OR` < `AND` < `NOT` as in DynamoDB, brackets group,
+  `profile.address.city` and `tags[1]` resolve (through maps and lists,
+  with every `#name` component substituted), and `size()` is an operand
+  defined on the types real DynamoDB defines it on -- a binary's size is
+  its DECODED byte count, and a type it is not defined on reports absent
+  rather than zero. Proven with the real CLI. An expression that does not
+  parse as a WHOLE is still refused rather than partly applied.
+- **EKS has no Fargate, no add-ons and no access entries.** Every request
+  to the cluster is authenticated as `system:masters`, because the token
+  webhook says yes to everything; the aws-auth ConfigMap and IAM role
+  mapping are not modelled.
+
+  It DOES have an OIDC provider, since Milestone 25 — this entry said
+  otherwise, and the rest of it was that milestone's planning note, still
+  describing its blocking measurement as work ahead and claiming
+  `Federated` principals "are refused by name today". Both were false the
+  moment M25 landed, and M25's own close-out did not catch it. The
+  measurements are kept in CLAUDE.md and in
+  `docs/prompts/m25-eks-irsa.md`, where they are dated records rather
+  than present-tense claims. **A stale claim is the same bug as a stale
+  test**, and the way this file keeps producing them is by describing
+  planned work in the present tense and then shipping it.
+- **A deployment waits for a NESTED deployment but not for every other
+  asynchronous resource.** ARM waits for each; Nimbus creates in dependency
+  order and moves on, so `reference()` on a resource whose `Hook.Provision`
+  is still running reads a body that has not been filled yet. Nested
+  deployments are awaited because their outputs are most of the reason to
+  nest one. Waiting for everything would be closer to ARM and is a bigger
+  change: a template with a VM would then take as long as the VM, which is
+  correct and worth measuring before it is assumed.
+- **Residual gaps of shipped entries.** Each of these sits inside an
+  entry under Shipped, which says what works around it; they are listed
+  here so striking an entry can never lose one.
+  - **Plan overlay**: a reference into a MODULE CALL is not resolved --
+    `root_module` only (Plan overlays reach the network view).
+  - **Key Vault**: key IMPORT, rotation policies, HSM key types, P-256K,
+    key and secret backup, `storage`/`rng`, and non-`Self` issuers (Key
+    Vault emulates secrets, keys and certificates).
+  - **Blob storage**: snapshots (so a `prevsnapshot` page diff), page-blob
+    tiers, and sequence-number conditions (All three blob types work).
+  - **SAS**: user delegation SAS, stored access policies, `sr=d`, service
+    versions before 2015-04-05, and service SAS for queue, table or file
+    (A SAS is enforced in full).
+  - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
+    `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
+  - **Pub/Sub**: ordering, dead-letter topics, `seek`, snapshots, and
+    minting the push `oidcToken` (Pub/Sub messages SURVIVE a restart).
+  - **Cloud Storage**: lifecycle rules round-trip and expire nothing,
+    customer-managed keys, signed URLs for PUT/DELETE/resumable uploads,
+    `x-goog-signedheaders` beyond `host`, and V2 signing (GCS object
+    versioning; S3 lifecycle).
+  - **GCP OAuth**: scope enforcement, `generateAccessToken`
+    impersonation, workload identity federation (OAuth works).
+  - **Lambda**: `Event` invocations run immediately with no retry or
+    DLQ; an event source mapping has no filter criteria, no on-failure
+    destination, no bisect-on-error and no parallelisation factor (Lambda;
+    DynamoDB streams).
+  - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
+    by name today (CloudWatch Logs keeps 10,000 events).
+  - **Policy evaluation**: a role's trust policy when it is assumed, and a
+    Lambda's own resource policy -- both stored, neither evaluated
+    (Resource policies ARE evaluated, under Known limits).
+- **Azure container leases are not implemented.** Blob leases are, since
+  Milestone 28, because the Functions host's timer needs one; `PUT
+  /{container}?restype=container&comp=lease` falls through to
+  "Unsupported container operation." No client measured here leases a
+  container. Same shape as the blob lease when one does.
+- **No Key Vault SDK harness.** `test/storage-sdk` drives blobs, queues and
+  tables with Microsoft's Python SDKs; the vault has no equivalent, so the
+  challenge flow is proven against azurerm and the `az` CLI only. Runtime
+  behaviour is not in doubt; this is a test-coverage gap. (Moved here from
+  "Left to confirm" in Milestone 28.)

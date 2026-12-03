@@ -94,8 +94,8 @@ eval "$(./bin/nimbus env azure)"          # PowerShell: ./bin/nimbus.exe env azu
 | Tier | Resource types | Behaviour |
 |---|---|---|
 | Real | Storage accounts and containers, AKS clusters and node pools, Key Vaults, container registries, Linux virtual machines, **Container Apps**, **Function Apps** | Something actually runs: bytes on disk, k3s in Docker, a `registry:2` container, a container serving on its own FQDN, a Python function executing in Microsoft's own Functions host, secrets you can read back with a client |
-| Modelled by hand | Resource groups, virtual networks, subnets, managed identities, role assignments and definitions, Log Analytics workspaces | Validation, server-generated fields, parent/child sync, cascade delete. A workspace **holds logs**: a container app's console lands in it and `az monitor log-analytics query` returns the rows |
-| Modelled from the specs | 53 more types across networking, compute, web, data and integration | Read-only fields and defaults taken from Microsoft's own OpenAPI specs, applied generically — no hook per type |
+| Modelled by hand | Resource groups, virtual networks, subnets, managed identities, role assignments and definitions, Log Analytics workspaces | Validation, server-generated fields, parent/child sync, cascade delete. A workspace **holds logs** from four sources -- a container app's console, the AKS monitoring add-on, diagnostic settings and the Data Collector API -- and `az monitor log-analytics query` returns the rows |
+| Modelled from the specs | 56 more types across networking, compute, web, data and integration | Read-only fields and defaults taken from Microsoft's own OpenAPI specs, applied generically — no hook per type |
 | Accepted | Any other ARM type | Stored and returned with `provisioningState: Succeeded`; nothing runs behind it |
 | Actions | `listKeys`, `listClusterUserCredential`, `listCredentials`, `sharedKeys`, … | Answered for the types above; anything else returns `{}` and shows as "unimplemented" in the activity feed |
 

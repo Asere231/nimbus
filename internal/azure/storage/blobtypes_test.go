@@ -273,22 +273,23 @@ func TestGetPageRangesReportsWhatWasWritten(t *testing.T) {
 	}
 }
 
-// A `prevsnapshot` diff needs snapshots, which Nimbus does not keep.
-// Refused by name rather than answered with the full list, which would
-// tell a backup tool that every page had changed since a snapshot it
-// cannot see.
-func TestAPrevsnapshotDiffIsRefused(t *testing.T) {
+// A `prevsnapshot` diff is ANSWERED now that snapshots exist (see
+// snapshot_test.go), so this test used to assert a refusal of a working
+// feature -- the rot a refusal list suffers as the code improves. What stays
+// refused is a value that is not a timestamp at all, which is malformed for
+// ever.
+func TestAnUnreadablePrevsnapshotIsRefused(t *testing.T) {
 	h, a := blobTestHandler(t)
 	blobCall(t, h, a, http.MethodPut, "/disks/vhd", "", map[string]string{
 		"x-ms-blob-type": "PageBlob", "x-ms-blob-content-length": "512",
 	})
 	rec := blobCall(t, h, a, http.MethodGet,
-		"/disks/vhd?comp=pagelist&prevsnapshot=2026-01-01T00:00:00Z", "", nil)
+		"/disks/vhd?comp=pagelist&prevsnapshot=yesterday", "", nil)
 	if rec.Code != 400 {
-		t.Errorf("a prevsnapshot diff gave %d, want 400: %s", rec.Code, rec.Body)
+		t.Errorf("prevsnapshot=yesterday gave %d, want 400: %s", rec.Code, rec.Body)
 	}
-	if !strings.Contains(rec.Body.String(), "snapshot") {
-		t.Errorf("the refusal does not say why:\n%s", rec.Body)
+	if !strings.Contains(rec.Body.String(), "prevsnapshot") {
+		t.Errorf("the refusal does not say which parameter:\n%s", rec.Body)
 	}
 }
 

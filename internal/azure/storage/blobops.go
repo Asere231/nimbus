@@ -17,6 +17,12 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return ""
 	}
 
+	// `?snapshot=` changes what the request is ABOUT, so it is decided
+	// before anything else: without this, the base answered instead.
+	if q := r.URL.Query(); q.Has("snapshot") {
+		return h.snapshotOp(w, r, a, c, blobName, comp, q.Get("snapshot"))
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		// A lease is only a lock if a write without it is refused, so the
@@ -27,12 +33,23 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		// rather than a precondition failure, and a break needs no id at
 		// all. An absent blob falls through to each comp's own 404, which
 		// is a better answer than one about a lease.
-		if comp != "lease" {
+		// `comp=snapshot` is exempt too: a snapshot does not modify the
+		// blob, and Azure ignores the lease unless an id is sent (see
+		// snapshotBlob).
+		if comp != "lease" && comp != "snapshot" {
 			if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, b) {
 				return "blob: write without the lease"
 			}
 		}
+		// Every request carrying x-ms-copy-source that is not Copy Blob
+		// is refused by name: before copy.go, each of them truncated or
+		// staged nothing while answering success.
+		if refuseCopyCousin(w, r, comp) {
+			return "blob: unimplemented copy-from-URL"
+		}
 		switch comp {
+		case "snapshot":
+			return h.snapshotBlob(w, r, a, c, blobName)
 		case "block":
 			return h.putBlock(w, r, c, blobName)
 		case "page":
@@ -78,6 +95,9 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			}
 			return h.leaseOp(w, r, a, c, b)
 		case "":
+			if r.Header.Get(copySourceHeader) != "" {
+				return h.copyBlob(w, r, a, c, blobName)
+			}
 			return h.putBlob(w, r, a, c, blobName)
 		}
 
@@ -88,37 +108,29 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			return ""
 		}
 		if comp == "pagelist" {
-			return h.getPageRanges(w, r, b)
+			return h.getPageRanges(w, r, c, b)
 		}
 		if comp == "blocklist" {
-			writeXML(w, 200, struct {
-				XMLName   xml.Name `xml:"BlockList"`
-				Committed struct{} `xml:"CommittedBlocks"`
-			}{})
-			return ""
+			return h.blockList(w)
 		}
 		return h.getBlob(w, r, b)
 
 	case http.MethodDelete:
-		// A leased blob cannot be deleted without its lease id either.
-		// Checked before the delete rather than after, or the refusal
-		// would arrive with the blob already gone.
-		if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, b) {
-			return "blob: delete without the lease"
-		}
-		if !c.DeleteBlob(blobName) {
-			notFoundBlob(w)
-			return ""
-		}
-		h.changed(a.Name, containerName, "update")
-		h.persist(a)
-		setCommonHeaders(w)
-		w.WriteHeader(202)
-		return ""
+		return h.deleteBaseBlob(w, r, a, c, blobName)
 	}
 
 	WriteError(w, 400, "InvalidUri", "Unsupported blob operation.")
 	return "blob: unsupported blob op " + r.Method + " comp=" + comp
+}
+
+// blockList answers Get Block List. Nimbus does not track committed block
+// ids after a commit, so the list is empty, as it always was.
+func (h *Handler) blockList(w http.ResponseWriter) string {
+	writeXML(w, 200, struct {
+		XMLName   xml.Name `xml:"BlockList"`
+		Committed struct{} `xml:"CommittedBlocks"`
+	}{})
+	return ""
 }
 
 func notFoundBlob(w http.ResponseWriter) {
@@ -234,6 +246,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 		w.Header().Set("Content-Disposition", b.Disposition)
 	}
 	setMetadata(w, b.Metadata)
+	setCopyHeaders(w, b)
 	setCommonHeaders(w)
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {

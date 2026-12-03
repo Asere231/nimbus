@@ -37,7 +37,7 @@ import (
 //
 // # What is NOT modelled
 //
-// No snapshots or incremental copy, so there is no `prevsnapshot` diff;
+// No incremental copy (snapshots, and the prevsnapshot diff, are in snapshot.go);
 // no page-blob tiers; and the sequence number is reported and never
 // used in a condition, because `x-ms-if-sequence-number-*` is a lease-
 // adjacent mechanism nothing here exercises. Each is refused or reported
@@ -260,43 +260,52 @@ func pageRangeOf(w http.ResponseWriter, r *http.Request, size int64) (int64, int
 
 // --- reading the page list ----------------------------------------------
 
-// getPageRanges answers `GET ...?comp=pagelist`.
-func (h *Handler) getPageRanges(w http.ResponseWriter, r *http.Request, b *Blob) string {
+// getPageRanges answers `GET ...?comp=pagelist`. b may be a snapshot, in
+// which case the list is the one it had when it was taken.
+//
+// With `prevsnapshot`, it answers the DIFF a backup tool asks for instead:
+// the pages changed since that snapshot, and the pages cleared since, as
+// <PageRange> and <ClearRange>. This was refused by name until snapshots
+// existed, because the alternative -- the full list -- would have told a
+// backup that every page had changed.
+func (h *Handler) getPageRanges(w http.ResponseWriter, r *http.Request, c *Container, b *Blob) string {
 	if b.BlobType != "PageBlob" {
 		WriteError(w, 409, "InvalidBlobType",
 			"Get Page Ranges is for page blobs; "+b.Name+" is a "+b.BlobType+".")
 		return "page list: wrong blob type"
 	}
-	// A `prevsnapshot` diff needs snapshots, which Nimbus does not keep.
-	// Refused by name rather than answered with the full list, which
-	// would tell a backup tool that every page had changed since a
-	// snapshot it cannot see -- too much work rather than too little,
-	// but still a wrong answer about what changed.
-	if r.URL.Query().Get("prevsnapshot") != "" {
-		WriteError(w, 400, "InvalidQueryParameterValue",
-			"Nimbus keeps no snapshots, so a prevsnapshot page diff cannot be answered.")
-		return "page list: prevsnapshot"
+
+	ranges, cleared := b.PageRanges(), []pageRange(nil)
+	if raw := r.URL.Query().Get("prevsnapshot"); raw != "" {
+		at, ok := parseSnapshotTime(raw)
+		if !ok {
+			WriteError(w, 400, "InvalidQueryParameterValue",
+				"prevsnapshot must be a snapshot timestamp; got "+raw+".")
+			return "page list: unreadable prevsnapshot"
+		}
+		prev := c.SnapshotOf(b.Name, at)
+		if prev == nil {
+			// Both the code and the status are Nimbus's choice: the code
+			// is the SDK's StorageErrorCode for it; the 409 is not
+			// documented by Microsoft.
+			WriteError(w, http.StatusConflict, "PreviousSnapshotNotFound",
+				"The prevsnapshot "+raw+" is not a snapshot of "+b.Name+".")
+			return "page list: prevsnapshot not found"
+		}
+		if b.Snapshot != "" && prev.snapAt.After(b.snapAt) {
+			WriteError(w, 400, "PreviousSnapshotCannotBeNewer",
+				"prevsnapshot must be older than the snapshot being compared.")
+			return "page list: prevsnapshot newer"
+		}
+		ranges, cleared = pageDiff(prev, b)
 	}
 
-	ranges := b.PageRanges()
 	// A range filter narrows the answer, which a client paging a large
 	// disk relies on.
 	if raw := r.Header.Get("x-ms-range"); raw != "" {
 		if start, end, ok := readRangeBounds(raw, int64(len(b.Content))); ok {
-			var kept []pageRange
-			for _, pr := range ranges {
-				if pr.End < start || pr.Start > end {
-					continue
-				}
-				if pr.Start < start {
-					pr.Start = start
-				}
-				if pr.End > end {
-					pr.End = end
-				}
-				kept = append(kept, pr)
-			}
-			ranges = kept
+			ranges = clipRanges(ranges, start, end)
+			cleared = clipRanges(cleared, start, end)
 		}
 	}
 
@@ -307,8 +316,27 @@ func (h *Handler) getPageRanges(w http.ResponseWriter, r *http.Request, b *Blob)
 	writeXML(w, 200, struct {
 		XMLName xml.Name    `xml:"PageList"`
 		Ranges  []pageRange `xml:"PageRange"`
-	}{Ranges: ranges})
+		Clear   []pageRange `xml:"ClearRange"`
+	}{Ranges: ranges, Clear: cleared})
 	return ""
+}
+
+// clipRanges keeps the parts of spans inside [start, end].
+func clipRanges(spans []pageRange, start, end int64) []pageRange {
+	var kept []pageRange
+	for _, pr := range spans {
+		if pr.End < start || pr.Start > end {
+			continue
+		}
+		if pr.Start < start {
+			pr.Start = start
+		}
+		if pr.End > end {
+			pr.End = end
+		}
+		kept = append(kept, pr)
+	}
+	return kept
 }
 
 // readRangeBounds parses a read-style range, where an open end means

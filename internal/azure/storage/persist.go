@@ -77,6 +77,16 @@ type persistedBlob struct {
 	ETag        string            `json:"etag"`
 	Modified    time.Time         `json:"modified"`
 	File        string            `json:"file"` // path relative to the account dir
+	// Snapshot is set on a SNAPSHOT's entry, to its x-ms-snapshot time.
+	// Omitted for a base blob, so a manifest written before snapshots
+	// existed loads unchanged.
+	Snapshot string `json:"snapshot,omitempty"`
+	// Copy* are the outcome of the Copy Blob that wrote the blob, omitted
+	// for a blob no copy wrote.
+	CopyID        string     `json:"copyId,omitempty"`
+	CopySource    string     `json:"copySource,omitempty"`
+	CopyProgress  string     `json:"copyProgress,omitempty"`
+	CopyCompleted *time.Time `json:"copyCompleted,omitempty"`
 	// BlobType, and the two types' own state. OMITTED for a block blob,
 	// so a data directory written before page and append blobs existed
 	// loads unchanged -- an absent type reads as BlockBlob, which is
@@ -136,7 +146,12 @@ func (s *Store) save(a *Account) {
 			Name: c.Name, Metadata: c.Metadata, Access: c.PublicAccess,
 			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
 		})
+		entries := []*Blob{}
 		for _, b := range c.Blobs("") {
+			entries = append(entries, c.Snapshots(b.Name)...)
+			entries = append(entries, b)
+		}
+		for _, b := range entries {
 			// Both names go through fsname.Encode, which is the identity
 			// for an ordinary lowercase name and escapes what a filesystem
 			// cannot hold. The manifest keeps the REAL name beside this
@@ -150,6 +165,13 @@ func (s *Store) save(a *Account) {
 			// perfectly from memory and was gone after a restart with nothing
 			// saying why. With fsname.Encode in front, a failure here means
 			// something real rather than an awkward name.
+			if b.Snapshot != "" {
+				// A snapshot's file sits beside its base's. The suffix ends
+				// in '%', which fsname.Encode can never produce, so no
+				// blob's own name can collide with it -- the rule the S3
+				// store's `.meta%` sidecar already relies on.
+				rel += ".snap" + snapshotFileStamp(b.snapAt) + "%"
+			}
 			full := filepath.Join(acctDir, rel)
 			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 				log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
@@ -164,7 +186,12 @@ func (s *Store) save(a *Account) {
 				ContentMD5: b.ContentMD5, Cache: b.CacheControl, Metadata: b.Metadata,
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
-				Lease: b.Lease,
+				Lease: b.Lease, Snapshot: b.Snapshot,
+			}
+			if b.CopyID != "" {
+				done := b.CopyCompleted
+				pb.CopyID, pb.CopySource, pb.CopyProgress, pb.CopyCompleted =
+					b.CopyID, b.CopySource, b.CopyProgress, &done
 			}
 			if b.BlobType != "" && b.BlobType != "BlockBlob" {
 				// Written only for the types that need it, so the file a
@@ -270,13 +297,33 @@ func (s *Store) load() error {
 			if blobType == "" {
 				blobType = "BlockBlob"
 			}
-			c.blobs[pb.Name] = &Blob{
+			b := &Blob{
 				Name: pb.Name, Content: content, ContentType: pb.ContentType,
 				ContentMD5: pb.ContentMD5, CacheControl: pb.Cache, Metadata: pb.Metadata,
 				BlobType: blobType, ETag: pb.ETag, Modified: pb.Modified,
 				Written: pb.Written, SequenceNumber: pb.Sequence,
 				CommittedBlocks: pb.Blocks, Lease: loadedLease(pb.Lease),
 			}
+			if pb.CopyID != "" {
+				// Every copy here finishes at once, so a recorded one
+				// succeeded.
+				b.CopyID, b.CopyStatus, b.CopySource, b.CopyProgress =
+					pb.CopyID, "success", pb.CopySource, pb.CopyProgress
+				if pb.CopyCompleted != nil {
+					b.CopyCompleted = *pb.CopyCompleted
+				}
+			}
+			if pb.Snapshot != "" {
+				at, ok := parseSnapshotTime(pb.Snapshot)
+				if !ok {
+					ignored++
+					continue
+				}
+				b.Snapshot, b.snapAt, b.Lease = pb.Snapshot, at, nil
+				c.addSnapshot(b)
+				continue
+			}
+			c.blobs[pb.Name] = b
 		}
 		for _, pq := range f.Queues {
 			a.queues[strings.ToLower(pq.Name)] = &Queue{
@@ -313,3 +360,9 @@ func (s *Store) removeAccountDir(name string) {
 // Save persists one account, if persistence is on. Handlers call this after a
 // mutation.
 func (s *Store) Save(a *Account) { s.save(a) }
+
+// snapshotFileStamp renders a snapshot time with digits only, so the file
+// name holds no colon (which NTFS refuses) and sorts in time order.
+func snapshotFileStamp(t time.Time) string {
+	return t.UTC().Format("20060102T150405.0000000")
+}

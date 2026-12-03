@@ -327,7 +327,10 @@ type prefixItem struct {
 }
 
 type blobItem struct {
-	Name       string    `xml:"Name"`
+	Name string `xml:"Name"`
+	// Snapshot is set only on a SNAPSHOT entry, which include=snapshots
+	// adds; a base blob has none.
+	Snapshot   string    `xml:"Snapshot,omitempty"`
 	Properties blobProps `xml:"Properties"`
 }
 
@@ -351,6 +354,7 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 	q := r.URL.Query()
 	prefix, delim := q.Get("prefix"), q.Get("delimiter")
 	max, _ := strconv.Atoi(q.Get("maxresults"))
+	withSnaps := includesSnapshots(q["include"])
 
 	out := blobList{
 		Endpoint:  "https://" + a.Name + ".blob/",
@@ -369,17 +373,31 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 				continue
 			}
 		}
-		out.Blobs.Blob = append(out.Blobs.Blob, blobItem{
-			Name: b.Name,
-			Properties: blobProps{
-				LastModified: httpTime(b.Modified), ETag: b.ETag,
-				Length: len(b.Content), ContentType: contentTypeOf(b),
-				ContentMD5: b.MD5(), BlobType: b.BlobType,
-				LeaseStatus: "unlocked", LeaseState: "available",
-				AccessTier: "Hot", ServerEncr: true,
-			},
-		})
-		if max > 0 && len(out.Blobs.Blob) >= max {
+		// A blob's snapshots come before it, oldest to newest -- Microsoft:
+		// "Snapshots are listed from oldest to newest". Where they sit
+		// relative to the base is not stated; before it is Nimbus's choice.
+		entries := []*Blob{b}
+		if withSnaps {
+			entries = append(c.Snapshots(b.Name), b)
+		}
+		full := false
+		for _, e := range entries {
+			out.Blobs.Blob = append(out.Blobs.Blob, blobItem{
+				Name: e.Name, Snapshot: e.Snapshot,
+				Properties: blobProps{
+					LastModified: httpTime(e.Modified), ETag: e.ETag,
+					Length: len(e.Content), ContentType: contentTypeOf(e),
+					ContentMD5: e.MD5(), BlobType: e.BlobType,
+					LeaseStatus: "unlocked", LeaseState: "available",
+					AccessTier: "Hot", ServerEncr: true,
+				},
+			})
+			if max > 0 && len(out.Blobs.Blob) >= max {
+				full = true
+				break
+			}
+		}
+		if full {
 			break
 		}
 	}

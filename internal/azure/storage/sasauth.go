@@ -99,6 +99,15 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 			// Named rather than left to the generic read, so a refusal
 			// says which operation was refused.
 			return sasOp{"get page ranges", "r", 'o'}, true
+		case r.Method == http.MethodPut && comp == "" && r.Header.Get(copySourceHeader) != "":
+			// Copy Blob writes the destination, new or existing. Reading
+			// the SOURCE is decided separately, against the source URL
+			// (copySourceAuthorized), not by this token.
+			return sasOp{"copy blob", "wc", 'o'}, true
+		case r.Method == http.MethodPut && comp == "snapshot":
+			// Microsoft's SAS permission table lists "snapshot a blob" under
+			// both Create and Write.
+			return sasOp{"snapshot blob", "wc", 'o'}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "properties"):
 			return sasOp{"set blob " + comp, "w", 'o'}, true
 		case r.Method == http.MethodPut && comp == "":

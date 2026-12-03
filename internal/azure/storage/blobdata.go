@@ -49,6 +49,18 @@ type Blob struct {
 	// feature here whose purpose is to be CONTENDED, and it decides --
 	// a write without the lease id is refused.
 	Lease *Lease
+	// Snapshot is the x-ms-snapshot time of a SNAPSHOT, as sent on the
+	// wire; empty for a base blob. snapAt is the same instant, parsed, which
+	// is what lookups compare. See snapshot.go.
+	Snapshot string
+	snapAt   time.Time
+	// The outcome of the Copy Blob that wrote this blob, if one did --
+	// reported on Get Blob, where a client looks for it. See copy.go.
+	CopyID        string
+	CopyStatus    string
+	CopySource    string
+	CopyProgress  string
+	CopyCompleted time.Time
 
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.
@@ -83,6 +95,11 @@ type Container struct {
 
 	mu    sync.RWMutex
 	blobs map[string]*Blob
+	// snaps holds each blob's snapshots, oldest first, keyed by the base
+	// blob's name. Kept APART from blobs so that every existing walk over a
+	// container's blobs -- listing, counting, persisting, the ARM mirror --
+	// sees exactly what it saw before snapshots existed.
+	snaps map[string][]*Blob
 	// policies are the container's stored access policies, in the order
 	// Set Container ACL wrote them. See AccessPolicy.
 	policies []AccessPolicy

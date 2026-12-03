@@ -1,0 +1,392 @@
+package storage
+
+import (
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Blob snapshots.
+//
+// A snapshot is a READ-ONLY copy of a blob at an instant, addressed by the
+// base blob's own URL plus `?snapshot=<timestamp>`. Measured against az
+// 2.90.0 and azure-storage-blob 12.31.1, these are the calls that use them:
+//
+//	PUT    /c/b?comp=snapshot                  Snapshot Blob -> 201 + x-ms-snapshot
+//	GET    /c/b?snapshot=T                     read the snapshot
+//	GET    /c?restype=container&comp=list&include=snapshots
+//	DELETE /c/b?snapshot=T                     delete ONE snapshot
+//	DELETE /c/b + x-ms-delete-snapshots: include|only
+//	PUT    /c/b + x-ms-copy-source: .../c/b?snapshot=T   restore (copy.go)
+//
+// Before this existed, three of those were SILENTLY WRONG rather than
+// refused: a snapshot read returned the base's current bytes, a snapshot
+// delete deleted the base, and `x-ms-delete-snapshots: only` deleted the
+// base too. That is the shape that makes an unimplemented feature dangerous
+// -- an ignored query parameter is not a refusal.
+//
+// A snapshot here is a FULL COPY of the bytes and properties, not a
+// reference to the base's. Real Azure stores only the differing pages, which
+// is a billing detail no client can observe; what a client CAN observe is
+// that the snapshot never changes, and a page write copies into the blob's
+// slice in place, so a shared slice would carry later writes into the
+// snapshot. The cost is the bytes twice, in memory and on disk.
+
+// snapshotLayout is the wire form of x-ms-snapshot: UTC, SEVEN fractional
+// digits (100 ns), as Microsoft's own example shows
+// (`2011-03-09T01:42:34.9360000Z`). Clients treat it as opaque and send it
+// back verbatim, so the shape is the contract.
+const snapshotLayout = "2006-01-02T15:04:05.0000000Z"
+
+// snapshotTick is the resolution of a snapshot time. Two snapshots of one
+// blob in the same tick would share an address, so the second is moved one
+// tick later.
+const snapshotTick = 100 * time.Nanosecond
+
+// parseSnapshotTime reads a `snapshot` query value. It is compared by
+// INSTANT rather than as text, so `...00.0000000Z` and `...00Z` name the
+// same snapshot -- az accepts a timestamp a person typed.
+func parseSnapshotTime(v string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t.UTC(), true
+}
+
+// cloneBlob copies a blob deeply enough that writing to either afterwards
+// cannot reach the other. The lease and the uncommitted blocks are NOT
+// carried: a snapshot cannot be leased, and staged blocks are part of an
+// upload in progress rather than of the blob.
+func cloneBlob(b *Blob) *Blob {
+	c := *b
+	c.Content = append([]byte(nil), b.Content...)
+	c.Metadata = make(map[string]string, len(b.Metadata))
+	for k, v := range b.Metadata {
+		c.Metadata[k] = v
+	}
+	c.Written = append([]pageRange(nil), b.Written...)
+	c.Lease = nil
+	c.blocks = nil
+	return &c
+}
+
+// TakeSnapshot snapshots a blob. meta, when non-nil, REPLACES the base's
+// metadata on the snapshot (Microsoft: "the snapshot is created with the
+// specified metadata, and metadata isn't copied from the base blob"), and
+// gives the snapshot its own ETag; without it the snapshot carries the
+// base's ETag and Last-Modified, as Azure reports them.
+func (c *Container) TakeSnapshot(name string, meta map[string]string) (*Blob, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	base := c.blobs[name]
+	if base == nil {
+		return nil, false
+	}
+	at := time.Now().UTC().Truncate(snapshotTick)
+	existing := c.snaps[name]
+	if n := len(existing); n > 0 && !at.After(existing[n-1].snapAt) {
+		at = existing[n-1].snapAt.Add(snapshotTick)
+	}
+	s := cloneBlob(base)
+	s.snapAt = at
+	s.Snapshot = at.Format(snapshotLayout)
+	if meta != nil {
+		s.Metadata = meta
+		s.ETag = newETag()
+		s.Modified = time.Now().UTC()
+	}
+	if c.snaps == nil {
+		c.snaps = map[string][]*Blob{}
+	}
+	c.snaps[name] = append(existing, s)
+	return s, true
+}
+
+// addSnapshot puts a loaded snapshot back in time order.
+func (c *Container) addSnapshot(s *Blob) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.snaps == nil {
+		c.snaps = map[string][]*Blob{}
+	}
+	list := append(c.snaps[s.Name], s)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].snapAt.Before(list[j].snapAt) })
+	c.snaps[s.Name] = list
+}
+
+// SnapshotOf returns one snapshot of a blob, or nil.
+func (c *Container) SnapshotOf(name string, at time.Time) *Blob {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, s := range c.snaps[name] {
+		if s.snapAt.Equal(at) {
+			return s
+		}
+	}
+	return nil
+}
+
+// Snapshots returns a blob's snapshots, oldest first -- the order List Blobs
+// reports them in ("Snapshots are listed from oldest to newest").
+func (c *Container) Snapshots(name string) []*Blob {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return append([]*Blob(nil), c.snaps[name]...)
+}
+
+// DeleteSnapshot removes one snapshot.
+func (c *Container) DeleteSnapshot(name string, at time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list := c.snaps[name]
+	for i, s := range list {
+		if s.snapAt.Equal(at) {
+			list = append(list[:i:i], list[i+1:]...)
+			if len(list) == 0 {
+				delete(c.snaps, name)
+			} else {
+				c.snaps[name] = list
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// deleteSnapshotsOf removes every snapshot of a blob.
+func (c *Container) deleteSnapshotsOf(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.snaps, name)
+}
+
+// --- handlers --------------------------------------------------------------
+
+// snapshotBlob answers `PUT ?comp=snapshot`.
+//
+// A lease on the base does NOT block it: Microsoft says that without an
+// x-ms-lease-id "the exclusive-write lease is ignored", because a snapshot
+// does not modify the blob. A lease id that IS sent must be the active one,
+// or the request fails 412 -- the id is a precondition, not a requirement.
+// That is why Snapshot Blob is exempt from the generic write check in
+// blobOp.
+func (h *Handler) snapshotBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
+	base := c.Blob(name)
+	if base == nil {
+		notFoundBlob(w)
+		return ""
+	}
+	if id := r.Header.Get("x-ms-lease-id"); id != "" {
+		now := time.Now().UTC()
+		if !base.Lease.held(now) {
+			WriteError(w, http.StatusPreconditionFailed, "LeaseNotPresentWithBlobOperation",
+				"There is currently no lease on the blob.")
+			return "snapshot: lease id but no lease"
+		}
+		if id != base.Lease.ID {
+			WriteError(w, http.StatusPreconditionFailed, "LeaseIdMismatchWithBlobOperation",
+				"The lease ID specified did not match the lease ID for the blob.")
+			return "snapshot: wrong lease id"
+		}
+	}
+	var meta map[string]string
+	if m := metadataFrom(r.Header); len(m) > 0 {
+		meta = m
+	}
+	s, ok := c.TakeSnapshot(name, meta)
+	if !ok {
+		notFoundBlob(w)
+		return ""
+	}
+	h.changed(a.Name, c.Name, "update")
+	h.persist(a)
+	w.Header().Set("x-ms-snapshot", s.Snapshot)
+	writeBlobWriteResponse(w, s, 201)
+	return ""
+}
+
+// snapshotOp handles every request that carries `?snapshot=`. It is decided
+// BEFORE anything else in blobOp, because the parameter changes what the
+// request is about: without this, the base blob answered instead.
+func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name, comp, raw string) string {
+	at, ok := parseSnapshotTime(raw)
+	if !ok {
+		// Code chosen by Nimbus: Microsoft documents no error for an
+		// unreadable snapshot value. It is in the SDK's StorageErrorCode list.
+		WriteError(w, 400, "InvalidQueryParameterValue",
+			"The snapshot query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
+		return "snapshot: unreadable time"
+	}
+	switch r.Method {
+	case http.MethodPut:
+		// "After you create a snapshot, you can read, copy, or delete it,
+		// but you can't modify it." Microsoft documents no error code for
+		// this, and the SDK's StorageErrorCode list (azure-storage-blob
+		// 12.31.1) has none specific to it -- so the CODE is Nimbus's
+		// choice; the refusal is not.
+		WriteError(w, 400, "InvalidQueryParameterValue",
+			"A snapshot is read-only: it can be read, copied or deleted, but not written to. "+
+				"Address the base blob without ?snapshot= to change it.")
+		return "snapshot: write refused (comp=" + comp + ")"
+
+	case http.MethodGet, http.MethodHead:
+		s := c.SnapshotOf(name, at)
+		if s == nil {
+			notFoundBlob(w)
+			return ""
+		}
+		switch comp {
+		case "pagelist":
+			return h.getPageRanges(w, r, c, s)
+		case "blocklist":
+			return h.blockList(w)
+		}
+		return h.getBlob(w, r, s)
+
+	case http.MethodDelete:
+		// Microsoft: "Specify this header only for a request against the
+		// base blob resource", and 400 otherwise. The CODE is Nimbus's
+		// choice, from the SDK's StorageErrorCode list.
+		if r.Header.Get("x-ms-delete-snapshots") != "" {
+			WriteError(w, 400, "InvalidHeaderValue",
+				"x-ms-delete-snapshots applies to the base blob, not to one of its snapshots.")
+			return "snapshot: delete-snapshots on a snapshot"
+		}
+		// No lease check: a snapshot cannot be leased, so the base's lease
+		// does not guard it.
+		if !c.DeleteSnapshot(name, at) {
+			notFoundBlob(w)
+			return ""
+		}
+		h.changed(a.Name, c.Name, "update")
+		h.persist(a)
+		setCommonHeaders(w)
+		w.WriteHeader(202)
+		return ""
+	}
+	WriteError(w, 400, "InvalidUri", "Unsupported blob operation.")
+	return "blob: unsupported snapshot op " + r.Method
+}
+
+// deleteBaseBlob deletes a base blob, honouring x-ms-delete-snapshots.
+//
+// Without the header, a blob that has snapshots is a 409 -- Microsoft
+// documents the status; the code `SnapshotsPresent` is the one the SDK's
+// StorageErrorCode list carries for it. `include` takes the blob and its
+// snapshots, `only` takes the snapshots and KEEPS the blob.
+func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
+	mode := r.Header.Get("x-ms-delete-snapshots")
+	if mode != "" && mode != "include" && mode != "only" {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-delete-snapshots must be include or only; got "+mode+".")
+		return "blob: bad delete-snapshots"
+	}
+	b := c.Blob(name)
+	if b == nil {
+		notFoundBlob(w)
+		return ""
+	}
+	// A leased blob cannot be deleted without its lease id either. Checked
+	// before the delete rather than after, or the refusal would arrive with
+	// the blob already gone.
+	if !checkLeaseForWrite(w, r, b) {
+		return "blob: delete without the lease"
+	}
+	switch mode {
+	case "":
+		if len(c.Snapshots(name)) > 0 {
+			WriteError(w, http.StatusConflict, "SnapshotsPresent",
+				"This operation is not permitted because the blob has snapshots. "+
+					"Send x-ms-delete-snapshots: include to delete them with it, or only to delete just them.")
+			return "blob: delete with snapshots present"
+		}
+		c.DeleteBlob(name)
+	case "include":
+		c.DeleteBlob(name)
+		c.deleteSnapshotsOf(name)
+	case "only":
+		c.deleteSnapshotsOf(name)
+	}
+	h.changed(a.Name, c.Name, "update")
+	h.persist(a)
+	setCommonHeaders(w)
+	w.WriteHeader(202)
+	return ""
+}
+
+// includesSnapshots reports whether a List Blobs `include` asks for them.
+// It is a comma list (`metadata,snapshots`), and may repeat.
+func includesSnapshots(vals []string) bool {
+	for _, v := range vals {
+		for _, part := range strings.Split(v, ",") {
+			if strings.TrimSpace(part) == "snapshots" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// --- prevsnapshot page diff --------------------------------------------------
+
+// pageDiff compares a page blob with an earlier snapshot of it, page by
+// page, and reports what a backup tool needs to copy: a page written now
+// whose bytes differ from the snapshot's (or that was not written then) is
+// CHANGED, and a page written then and not now has been CLEARED. A page
+// rewritten with identical bytes is not a change -- the bytes are compared,
+// not only the written-ness, because the snapshot is a full copy and can be.
+func pageDiff(prev, cur *Blob) (changed, cleared []pageRange) {
+	size := len(cur.Content)
+	if len(prev.Content) > size {
+		size = len(prev.Content)
+	}
+	for off := 0; off < size; off += pageSize {
+		pw, cw := spanCovers(prev.Written, off), spanCovers(cur.Written, off)
+		switch {
+		case cw && (!pw || !samePage(prev.Content, cur.Content, off)):
+			changed = appendPage(changed, off)
+		case pw && !cw:
+			cleared = appendPage(cleared, off)
+		}
+	}
+	return changed, cleared
+}
+
+func spanCovers(spans []pageRange, off int) bool {
+	for _, s := range spans {
+		if int64(off) >= s.Start && int64(off) <= s.End {
+			return true
+		}
+	}
+	return false
+}
+
+func samePage(a, b []byte, off int) bool {
+	for i := off; i < off+pageSize; i++ {
+		var x, y byte
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
+}
+
+// appendPage adds one page, merging it into the previous span when they
+// touch -- the same merge the written spans themselves use, or a long run of
+// changed pages would come back as one entry per page.
+func appendPage(spans []pageRange, off int) []pageRange {
+	start, end := int64(off), int64(off+pageSize-1)
+	if n := len(spans); n > 0 && spans[n-1].End+1 == start {
+		spans[n-1].End = end
+		return spans
+	}
+	return append(spans, pageRange{Start: start, End: end})
+}

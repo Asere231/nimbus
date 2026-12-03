@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**Storage: user delegation SAS and stored access policies.** Set Container
+ACL used to answer 200 and keep nothing; it now stores up to five stored
+access policies and the public access level, as Azure replaces both, so
+azurerm's public-access change and the SDK's `set_container_access_policy`
+work. A SAS naming `si` takes its permission and window from the policy,
+and changing the policy revokes tokens already issued. Get User Delegation
+Key issues a key to the bearer token's principal; a user delegation SAS is
+verified against it and, under `--enforce-iam`, against that principal's
+RBAC. Keys survive a `--persist` restart and an account-key regeneration.
+The Storage Blob roles match their published definitions, and Storage Blob
+Delegator is added. Proven with the Python SDK harness (new SAS check), `az
+storage container policy` and azurerm. `az storage blob generate-sas
+--as-user` mints the key and then fails client-side against Nimbus's
+hostname; see the roadmap.
+
 **Key Vault keys rotate.** A key's rotation policy is stored, persisted and
 returned exactly as written; `POST /keys/{name}/rotate` makes a new current
 version with the policy's expiry; and a sweep fires a `Rotate` action at

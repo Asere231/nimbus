@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **39 entries under Shipped** (each saying what it
+three subsections: **40 entries under Shipped** (each saying what it
 leaves out), **20 Known limits** (deliberate, each with its reason) and
 **11 under Intake** -- eight bounded pieces of work, the Azure container
 lease, a Key Vault name that is not global, and one list of the residual gaps inside
@@ -1158,10 +1158,8 @@ this file is worth re-measuring before it is believed, including ours.
 - **A SAS is enforced in full** since Milestone 22 — signature, window,
   permissions, scope, `sip` and `spr` — and unconditionally, not behind
   `--enforce-iam`. What is *not* implemented is refused by name rather than
-  waved through: a **user delegation SAS** (`skoid`/`sktid`, signed with an
-  OAuth-issued key), a **stored access policy** (`si`, which supplies the
-  permissions server-side so the query string cannot be checked against them),
-  `sr=d`, a service version older than `2015-04-05`, and a **service** SAS for
+  waved through: `sr=d`, a service version older than `2015-04-05`, and a
+  **service** SAS for
   queue, table or file — whose layouts are documented and which no client here
   has been measured against. An **account** SAS covers every service, its
   layout being service-independent.
@@ -1222,6 +1220,36 @@ this file is worth re-measuring before it is believed, including ours.
   numeric minimums (a 7-day floor, expiry at least 28 days) are not
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
+
+- **User delegation SAS and stored access policies (2026-12-03).** Set
+  Container ACL now stores both halves it carries, as Azure replaces them:
+  up to five stored access policies and the `x-ms-blob-public-access` level,
+  absent meaning private (it used to answer 200 and keep neither, so
+  azurerm's data-plane public-access change did nothing). Both persist. A
+  service SAS naming `si` takes `sp`, `st` and `se` from the policy, read on
+  every request, so expiring, narrowing or deleting it revokes tokens
+  already issued. `POST ?restype=service&comp=userdelegationkey` issues a
+  key to the bearer token's `oid`/`tid` within the documented seven-day
+  window; its value is DERIVED from the key fields and a per-account secret
+  that persists and is separate from the account keys, so a token claiming
+  another principal or a longer window cannot verify. A user delegation SAS
+  is checked in the 28-field layout of sv 2026-04-06+, against the key's
+  window and its own, and under `--enforce-iam` against the `skoid`
+  principal's RBAC (mint needs `generateUserDelegationKey/action`; use needs
+  the blob DataAction at the container). The Storage Blob roles are the
+  published definitions, and Storage Blob Delegator is added. Proven with
+  four real-client tokens per form as fixtures, the storage SDK harness's
+  SAS check (clean, and after a `--persist` restart with tokens minted
+  before it), `az storage container policy create/list` plus
+  `generate-sas --policy-name`, and an azurerm container whose
+  `container_access_type` changes. Leaves out: the error CODES for a field
+  in both SAS and policy, a missing policy and a refused mint are not
+  documented, so they are Nimbus's choices; a policy change applies at once
+  where Azure allows up to 30 s; **`az storage blob generate-sas --as-user`
+  mints the key (200) and then fails inside az** -- the storage SDK reads
+  the account name from the host only when it contains `.blob.core.`, which
+  Nimbus's suffix does not, so with a login credential it is None. The same
+  flow through az's own library, naming the account, works.
 
 ### Known limits
 
@@ -1539,9 +1567,12 @@ this file is worth re-measuring before it is believed, including ours.
     certificates, and Azure's numeric policy minimums.
   - **Blob storage**: snapshots (so a `prevsnapshot` page diff), page-blob
     tiers, and sequence-number conditions (All three blob types work).
-  - **SAS**: user delegation SAS, stored access policies, `sr=d`, service
-    versions before 2015-04-05, and service SAS for queue, table or file
-    (A SAS is enforced in full).
+  - **SAS**: `sr=d`, service versions before 2015-04-05, and service SAS
+    for queue, table or file (A SAS is enforced in full). User delegation
+    SAS and stored access policies were built on 2026-12-03 and moved to
+    Shipped; of them, user delegation versions before 2026-04-06 and the
+    `saoid`/`suoid`/`skdutid`/`sduoid`/`srh`/`srq` fields are refused by
+    name.
   - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
     `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
   - **Pub/Sub**: ordering, dead-letter topics, `seek`, snapshots, and

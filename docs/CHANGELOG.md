@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**Storage: blob snapshots, and a narrow Copy Blob.** Snapshot Blob, reading
+and deleting a snapshot, `include=snapshots` listings, the
+`x-ms-delete-snapshots` rules (409 `SnapshotsPresent` without it) and a
+`prevsnapshot` page diff all work, and survive a `--persist` restart. Copy
+Blob copies a blob or snapshot within one account and finishes at once,
+which is how a snapshot is restored. It also fixes a data-loss bug: any PUT
+carrying `x-ms-copy-source` used to replace its destination with zero bytes
+and answer 201; a missing source is now 404 `CannotVerifyCopySource` and
+touches nothing. Before this, a snapshot read, a snapshot delete and
+`--delete-snapshots only` all silently acted on the base blob. Proven with
+az 2.90.0 and a new SNAPSHOTS check in the storage SDK harness.
+
 **Storage: user delegation SAS and stored access policies.** Set Container
 ACL used to answer 200 and keep nothing; it now stores up to five stored
 access policies and the public access level, as Azure replaces both, so

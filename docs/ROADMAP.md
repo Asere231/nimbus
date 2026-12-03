@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **40 entries under Shipped** (each saying what it
-leaves out), **20 Known limits** (deliberate, each with its reason) and
+three subsections: **41 entries under Shipped** (each saying what it
+leaves out), **21 Known limits** (deliberate, each with its reason) and
 **11 under Intake** -- eight bounded pieces of work, the Azure container
 lease, a Key Vault name that is not global, and one list of the residual gaps inside
 shipped entries. **Intake is built only when a study design needs one of
@@ -1150,8 +1150,8 @@ this file is worth re-measuring before it is believed, including ours.
   `a` means "may extend, may not overwrite" rather than a weaker `w`.
   The written ranges are TRACKED rather than derived from the bytes: a
   page of real zeros is written and a sparse page is not, and the two are
-  byte-identical. Not modelled: snapshots, so a `prevsnapshot` page diff
-  is refused by name rather than answered with the whole list; page-blob
+  byte-identical. Snapshots, and with them the `prevsnapshot` page diff,
+  were built on 2026-12-03 (see the entry below). Not modelled: page-blob
   tiers; and the sequence number is reported but never used in a
   condition, since `x-ms-if-sequence-number-*` is lease-adjacent and
   nothing here exercises it.
@@ -1251,8 +1251,61 @@ this file is worth re-measuring before it is believed, including ours.
   Nimbus's suffix does not, so with a login credential it is None. The same
   flow through az's own library, naming the account, works.
 
+- **Blob snapshots, and a narrow Copy Blob to restore them (2026-12-03).**
+  `PUT ?comp=snapshot` answers 201 with `x-ms-snapshot` in UTC with seven
+  fractional digits; the snapshot is a FULL, read-only copy of the bytes,
+  properties and metadata (request metadata REPLACES the base's), unique
+  per blob, and carries no lease. `?snapshot=` reads it (Get Blob, HEAD,
+  page and block lists) and deletes it; every write to one is 400.
+  `include=snapshots` lists them oldest to newest, before their base.
+  Deleting a blob that has snapshots is 409 `SnapshotsPresent` unless
+  `x-ms-delete-snapshots` says `include` (both) or `only` (the snapshots,
+  keeping the base); the header on a snapshot delete is 400. A
+  `prevsnapshot` page list answers `<PageRange>` for pages changed since
+  and `<ClearRange>` for pages cleared since, comparing bytes. Snapshots
+  persist with `--persist`. **Copy Blob** (a PUT with `x-ms-copy-source`)
+  copies a blob or snapshot from the SAME account and finishes at once: 202,
+  `x-ms-copy-status: success`, `x-ms-copy-id`, the copy properties on Get
+  Blob, persisted. Restoring a snapshot is a copy from its URL over the base.
+  A missing source is 404 `CannotVerifyCopySource` and leaves the
+  destination untouched; another account is 400
+  `CopyAcrossAccountsNotSupported`; a SAS caller must be able to read the
+  source by its own URL (a source SAS or a public container), or 403
+  `CannotVerifyCopySource`. Before this, three snapshot calls were silently
+  wrong (a snapshot read and a snapshot delete hit the BASE, and
+  `--delete-snapshots only` deleted the base), and any PUT with
+  `x-ms-copy-source` replaced its destination with ZERO bytes and answered
+  201. Proven with az 2.90.0 (core, no extension) and a new SNAPSHOTS check
+  in the storage SDK harness, clean and after a `--persist` restart; the
+  harness fails at its first snapshot step on the previous binary. Leaves
+  out: asynchronous and cross-account copy, Copy Blob From URL, Put Blob /
+  Put Block / Put Page / Append Block From URL (each refused by name), Abort
+  Copy, `sr=bs` SAS (refused by name, as before), soft delete, versioning,
+  tags, tiers, premium snapshot limits, and conditional (`If-*`) headers on
+  Snapshot Blob, which no blob operation here honours yet. Error codes that
+  are Nimbus's choices, checked against the `StorageErrorCode` list in
+  azure-storage-blob 12.31.1 (`azure/storage/blob/_shared/models.py`): a
+  write to a snapshot (`InvalidQueryParameterValue`, status 400 documented),
+  `x-ms-delete-snapshots` on a snapshot delete (`InvalidHeaderValue`, 400
+  documented), an unreadable snapshot time (`InvalidQueryParameterValue`),
+  `PreviousSnapshotNotFound` with status 409, and `UnsupportedHeader` for
+  the From-URL operations. `SnapshotsPresent`, `CannotVerifyCopySource` and
+  `CopyAcrossAccountsNotSupported` are codes from that list whose use here
+  is not documented by Microsoft for these exact cases either.
+  The `storage-blob-preview` az extension cannot drive Nimbus (see Known
+  limits).
+
 ### Known limits
 
+- **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
+  plane, and the fault is the extension.** Measured with 1.0.0b3 on az
+  2.90.0 (2026-12-03): without a key it fails to fetch one ("'method' object
+  is not subscriptable") and sends the request with NO credentials, which
+  Nimbus correctly refuses (403, anonymous delete); with `--account-key` it
+  fails before sending ("Unable to determine account name for shared key
+  credential") -- the same `.blob.core.` host parsing that breaks
+  `generate-sas --as-user`. Core az without the extension works for every
+  blob command used here. `az extension remove -n storage-blob-preview`.
 - **The macOS CI job is intermittently CANCELLED, and it is not a
   failure.** Four runs in one day were marked `failure` overall with
   `test (macos-latest)` cancelled and **zero test failures**, interleaved
@@ -1565,8 +1618,11 @@ this file is worth re-measuring before it is believed, including ours.
     were built on 2026-12-03 and moved to Shipped, and none of these came
     with them. Of rotation itself: Notify actions, rotation of secrets and
     certificates, and Azure's numeric policy minimums.
-  - **Blob storage**: snapshots (so a `prevsnapshot` page diff), page-blob
-    tiers, and sequence-number conditions (All three blob types work).
+  - **Blob storage**: page-blob tiers and sequence-number conditions (All
+    three blob types work). Snapshots were built on 2026-12-03 and moved to
+    Shipped; of them, soft delete, versioning, tags, tiers, premium limits
+    and `If-*` conditions stay here, and of Copy Blob, asynchronous and
+    cross-account copy and every From-URL operation.
   - **SAS**: `sr=d`, service versions before 2015-04-05, and service SAS
     for queue, table or file (A SAS is enforced in full). User delegation
     SAS and stored access policies were built on 2026-12-03 and moved to

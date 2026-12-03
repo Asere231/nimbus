@@ -463,3 +463,36 @@ func TestANamedNetworkStillGetsTheHostMapping(t *testing.T) {
 		t.Errorf("a named network lost the host mapping: %v", args)
 	}
 }
+
+// A restart policy is passed only when a caller asks for one.
+//
+// The Azure Functions host SHUTS ITSELF DOWN after a storage outage --
+// "An unhandled exception has occurred. Host is shutting down." -- and
+// exits 0, because App Service restarts it. A container with no policy
+// stays Exited for ever while the resource reads back clean, so the
+// function app needs one. Every other container must be unchanged: a
+// policy on a k3s node or a Lambda would bring back things Nimbus meant to
+// stop, so it is opt-in rather than a default.
+func TestARestartPolicyIsPassedOnlyWhenAsked(t *testing.T) {
+	plain := runArgs(RunOptions{Name: "nimbus-test-1", Image: "alpine"})
+	for _, a := range plain {
+		if a == "--restart" {
+			t.Fatalf("a container that asked for no restart policy got one: %v", plain)
+		}
+	}
+
+	args := runArgs(RunOptions{Name: "nimbus-test-1", Image: "alpine", Restart: "unless-stopped"})
+	found := false
+	for i, a := range args {
+		if a == "--restart" && i+1 < len(args) && args[i+1] == "unless-stopped" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no --restart unless-stopped in %v", args)
+	}
+	// And before the image, or it becomes an argument to the entrypoint.
+	if args[len(args)-1] != "alpine" {
+		t.Errorf("the image is no longer last: %v", args)
+	}
+}

@@ -499,7 +499,15 @@ func provisionFunctionApp(s *Server, t target, body map[string]any) error {
 		// Apple Silicon, where the host faults under emulation and
 		// stays at 503 indefinitely.
 		NotReadyStatus: http.StatusServiceUnavailable,
-		Env:            functionAppEnv(body),
+		// The host SHUTS ITSELF DOWN after a storage outage ("An
+		// unhandled exception has occurred. Host is shutting down.") and
+		// exits 0, because App Service restarts the worker. Measured with
+		// a queue trigger and Nimbus stopped for thirty seconds: with no
+		// restart policy the container stayed Exited, the HTTP trigger
+		// stopped answering and the timer never fired again, while the
+		// site read back clean.
+		RestartOnExit: true,
+		Env:           functionAppEnv(body),
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)

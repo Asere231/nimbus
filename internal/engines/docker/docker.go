@@ -87,6 +87,15 @@ type RunOptions struct {
 	VolumesRO map[string]string
 	TmpFS     []string
 
+	// Restart is a docker restart policy ("unless-stopped"), or empty for
+	// none. Opt-in, because a policy on a k3s node or a Lambda container
+	// would bring back something Nimbus meant to stop. unless-stopped
+	// rather than on-failure, because the case that needs it -- the Azure
+	// Functions host shutting itself down after a storage outage --
+	// exits 0. Nimbus's own stop and remove still win: an explicitly
+	// stopped container is not restarted.
+	Restart string
+
 	// HostAliases and CAFile are filled by CLI.Run from the process-wide
 	// provider (SetHostExtras); a caller does not set them. They are
 	// fields rather than a call inside runArgs so that runArgs stays a
@@ -383,6 +392,9 @@ func runArgs(opts RunOptions) []string {
 
 	if opts.Privileged {
 		args = append(args, "--privileged")
+	}
+	if opts.Restart != "" {
+		args = append(args, "--restart", opts.Restart)
 	}
 	if opts.Network != "" {
 		args = append(args, "--network", opts.Network)

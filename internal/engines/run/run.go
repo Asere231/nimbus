@@ -141,6 +141,15 @@ type Service struct {
 	// that is how an emulated function app on Apple Silicon reported a
 	// SUCCESSFUL apply while never serving a request.
 	NotReadyStatus int
+	// RestartOnExit asks Docker to start the container again when its
+	// process exits, on every replica. The Azure Functions host needs it:
+	// after a storage outage it logs "Host is shutting down" and exits 0,
+	// because App Service restarts it -- and without a policy the app sat
+	// Exited while Terraform read it back clean. Sidecars are NOT given a
+	// policy: they share the main container's network namespace, what a
+	// restart of the main container does to that has not been measured,
+	// and the one caller that asks for this has no sidecars.
+	RestartOnExit bool
 	// Replicas is how many copies of the whole group to run. 0 and 1 both
 	// mean one, so a caller that does not know about replicas is
 	// unchanged.
@@ -323,7 +332,8 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 		Ports: map[string]string{
 			fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 		},
-		Env: env,
+		Env:     env,
+		Restart: restartPolicy(svc),
 		Labels: map[string]string{
 			docker.LabelService:  svc.Name,
 			docker.LabelResource: svc.ResourceID,
@@ -369,6 +379,14 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 	delete(e.proxy, svc.ResourceID) // the port changed, so the proxy must be rebuilt
 	e.mu.Unlock()
 	return nil
+}
+
+// restartPolicy is the docker policy a service's containers run with.
+func restartPolicy(svc *Service) string {
+	if svc.RestartOnExit {
+		return "unless-stopped"
+	}
+	return ""
 }
 
 // waitReady blocks until the container answers on its port.
@@ -708,7 +726,8 @@ func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
 		Ports: map[string]string{
 			fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 		},
-		Env: env,
+		Env:     env,
+		Restart: restartPolicy(svc),
 		Labels: map[string]string{
 			docker.LabelService:  svc.Name,
 			docker.LabelResource: svc.ResourceID,

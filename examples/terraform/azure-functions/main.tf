@@ -44,8 +44,12 @@
 #        -> hello nimbus from azure functions
 #   6. docker logs $(docker ps -qf label=nimbus.role=functionapp)
 #        -> the handler's own print, beside the host's
-#           "Executed 'Functions.hello' (Succeeded, ...)"
-#   7. terraform destroy
+#           "Executed 'Functions.hello' (Succeeded, ...)", and a
+#           NIMBUS-TIMER-FIRED line every ten seconds from `ticker`
+#   7. curl -k -X POST -d hi "https://$(terraform output -raw hostname)/api/enqueue"
+#        -> queued hi, and within a few seconds `queueproc` logs
+#           NIMBUS-QUEUE-FIRED body=hi
+#   8. terraform destroy
 #
 # Docker must be running: a function app is a container here, built from
 # an image of its own.
@@ -89,12 +93,14 @@ resource "azurerm_resource_group" "rg" {
 # A function app REQUIRES a storage account -- azurerm will not create one
 # without it, and it builds AzureWebJobsStorage from it automatically.
 #
-# Worth noticing in the applied state: the connection string it writes
-# carries `EndpointSuffix=storage.nimbus.localhost:4701`, which is
-# Nimbus's own storage data plane. The host reports that one component
-# unhealthy ("Unable to create client for AzureWebJobsStorage") and serves
-# HTTP triggers perfectly without it, so nothing here depends on it -- but
-# the wiring is genuinely pointed at Nimbus rather than at Azure.
+# The timer and queue triggers in handler/ are built on it: the timer
+# takes a blob LEASE as its singleton lock, and the queue trigger reads
+# `nimbus-jobs`, which `enqueue` writes through a queue output binding.
+# The connection string azurerm composes carries
+# `EndpointSuffix=storage.nimbus.localhost:4701` -- our port, which the
+# .NET client refuses as a DNS name -- so Nimbus rewrites it into explicit
+# Blob/Queue/Table endpoints on Nimbus's own storage data plane. Only an
+# HTTP trigger would work without any of this.
 resource "azurerm_storage_account" "fn" {
   name                     = "stnimbusfunctions"
   resource_group_name      = azurerm_resource_group.rg.name

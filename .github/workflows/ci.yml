@@ -3534,6 +3534,33 @@ jobs:
             exit 1
           fi
 
+          # The QUEUE trigger: the shape of every study design's batch
+          # (Queue -> Function -> Blob). `enqueue` is an HTTP function with a
+          # queue OUTPUT binding, so the message is written by the host's own
+          # Azure SDK through AzureWebJobsStorage and read back by a real
+          # queue listener -- Get Messages, Delete Message and the base64
+          # encoding the host defaults to, none of which the timer or the
+          # HTTP trigger touches. host.json caps the listener's polling
+          # interval at 2s; without it an idle queue backs off towards a
+          # minute and this would be measuring the backoff.
+          out=$(curl -s --fail --max-time 60 -X POST -d 'hello-from-ci' "https://$HOST/api/enqueue")
+          echo "enqueue -> $out"
+          [ "$out" = "queued hello-from-ci" ] || {
+            echo "::error::the enqueue function did not accept the message"; exit 1; }
+          fired=""
+          for i in $(seq 1 60); do
+            if docker logs "$C" 2>&1 | grep -q 'NIMBUS-QUEUE-FIRED body=hello-from-ci'; then
+              fired=yes; echo "the queue trigger fired after ${i}s"; break
+            fi
+            sleep 1
+          done
+          [ -n "$fired" ] || {
+            echo "::error::the queue trigger never consumed the message"
+            docker logs "$C" 2>&1 | tail -60; exit 1; }
+          docker logs "$C" 2>&1 | grep -q "Executed 'Functions.queueproc' (Succeeded" || {
+            echo "::error::the host did not record the queue invocation"
+            docker logs "$C" 2>&1 | tail -60; exit 1; }
+
           # Does a CONTAINER actually reach Azure's data plane?
           #
           # The unit tests prove Nimbus puts the right --add-host flags and
@@ -3611,6 +3638,9 @@ jobs:
             curl -sf http://localhost:4700/api/info >/dev/null || break
             sleep 1
           done
+          # Docker's own clock, for `docker logs --since` below: only what
+          # the host says AFTER the restart is evidence about it.
+          RESTARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           cd "$GITHUB_WORKSPACE"
           ./bin/nimbus start --clouds azure --persist &
           echo $! > /tmp/nimbus.pid
@@ -3635,6 +3665,51 @@ jobs:
             *"hello after"*) ;;
             *) echo "::error::the function did not answer after the restart: $after"; exit 1 ;;
           esac
+
+          # The TIMER must keep firing after the restart, and this is the
+          # assertion for the bug that got through in Milestone 28. The
+          # lease was first shipped NOT persisted; with --persist the
+          # container outlives Nimbus, so the host is still alive and
+          # RENEWING a lock the restarted store had forgotten. Its renew
+          # was refused LeaseNotPresentWithLeaseOperation and the timer
+          # stopped for good -- while the HTTP trigger above still answered
+          # and the plan below was clean, which is all this job checked.
+          #
+          # Waits past the host's first renew (about every 25s of a 60s
+          # lease) before looking, or a refused renew has not happened yet.
+          # Both halves are needed, and the LOG half is the one with teeth:
+          # measured with lease persistence removed, the timer still fired
+          # once more inside this window while every renew was refused, so
+          # "the count went up" alone passed against the bug.
+          sleep 40
+          A=$(docker logs "$C" 2>&1 | grep -c NIMBUS-TIMER-FIRED || true)
+          fired=""
+          for i in $(seq 1 30); do
+            n=$(docker logs "$C" 2>&1 | grep -c NIMBUS-TIMER-FIRED || true)
+            if [ "$n" -gt "$A" ]; then fired=yes; echo "the timer still fires after the restart ($A -> $n)"; break; fi
+            sleep 1
+          done
+          refused=$(docker logs --since "$RESTARTED_AT" "$C" 2>&1 \
+            | grep -E 'LeaseNotPresent|LeaseIdMismatch|was unable to start|Singleton lock renewal failed' | head -5 || true)
+          [ -n "$fired" ] || {
+            echo "::error::the timer stopped firing after the restart"
+            echo "$refused"; exit 1; }
+          [ -z "$refused" ] || {
+            echo "::error::the host's singleton lock was refused after the restart; a lease the store forgot"
+            echo "$refused"; exit 1; }
+
+          # And the queue still drains after it.
+          curl -s --fail --max-time 60 -X POST -d 'after-restart' "https://$HOST/api/enqueue" >/dev/null
+          fired=""
+          for i in $(seq 1 60); do
+            if docker logs "$C" 2>&1 | grep -q 'NIMBUS-QUEUE-FIRED body=after-restart'; then
+              fired=yes; echo "the queue trigger fired after the restart in ${i}s"; break
+            fi
+            sleep 1
+          done
+          [ -n "$fired" ] || {
+            echo "::error::the queue trigger did not fire after the restart"
+            docker logs "$C" 2>&1 | tail -60; exit 1; }
 
           set +e; terraform plan -detailed-exitcode -input=false; code=$?; set -e
           if [ "$code" -ne 0 ]; then

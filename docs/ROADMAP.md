@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **41 entries under Shipped** (each saying what it
+three subsections: **42 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**11 under Intake** -- eight bounded pieces of work, the Azure container
+**10 under Intake** -- seven bounded pieces of work, the Azure container
 lease, a Key Vault name that is not global, and one list of the residual gaps inside
 shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1294,6 +1294,43 @@ this file is worth re-measuring before it is believed, including ours.
   is not documented by Microsoft for these exact cases either.
   The `storage-blob-preview` az extension cannot drive Nimbus (see Known
   limits).
+- **EKS access entries decide who reaches a cluster and what they may do
+  there (2026-12-03).** The token webhook used to answer `system:masters`
+  for every token, so in-cluster authorization did not exist. Now each
+  cluster calls ITS OWN pair of webhooks, `/_nimbus/eks/{cluster}/token-review`
+  and `/_nimbus/eks/{cluster}/authorize`, because nothing in a `get-token`
+  token or a SubjectAccessReview says which cluster is asking.
+  - **Who:** the token's access key is mapped to an IAM principal by the
+    resolver every AWS call uses, and the principal needs an access entry,
+    which gives it the entry's username (default
+    `arn:aws:sts::{acct}:assumed-role/{role}/{{SessionName}}`, with
+    `{{SessionName}}` filled by the access key, since Nimbus keeps no session
+    name) and its `kubernetesGroups`. No entry means `Unauthorized`.
+  - **What:** k3s runs `Node,RBAC,Webhook`, and the webhook grants what the
+    entry's associated access policies allow, transcribed row for row from
+    AWS's published tables for AmazonEKSClusterAdminPolicy, AdminPolicy,
+    EditPolicy and ViewPolicy, at `cluster` or `namespace` scope (with `*`
+    in namespace names). It never answers an explicit deny, so RBAC bound to
+    an entry's groups still adds to it, as AWS documents.
+  - **Modes:** a cluster with no `accessConfig` is `CONFIG_MAP`, the EKS API
+    default and what the aws provider 5.100.0 sends when the block is left
+    out (measured); there the creator is `system:masters` and nobody else
+    gets in, and the access-entry API refuses with `InvalidRequestException`.
+    In `API`/`API_AND_CONFIG_MAP` the creator gets a visible ClusterAdmin
+    entry when `bootstrapClusterCreatorAdminPermissions` is on; the provider
+    sends `false` whenever `access_config` is present without it.
+  - **IAM:** all nine access-entry calls are classified for `--enforce-iam`.
+    An entry grants only in-cluster rights; kubectl needs no IAM permission,
+    as on real EKS.
+  - Webhook caches are one second, so deleting an entry revokes it at once.
+    Entries persist with `--persist` and go with their cluster.
+  - Proven with aws-cli 1.40.33, kubectl and Terraform (`aws_eks_access_entry`,
+    `aws_eks_access_policy_association`, clean plan before and after a
+    restart). Leaves out: aws-auth (on a CONFIG_MAP cluster only the creator
+    gets in, which refuses more than real EKS), Fargate, add-ons, mode
+    changes, non-STANDARD entries and every other access policy, all refused
+    or absent by name. A cluster started before this change still calls the
+    old shared webhook, which refuses with a reason to recreate it.
 
 ### Known limits
 
@@ -1424,15 +1461,16 @@ this file is worth re-measuring before it is believed, including ours.
   workload identity, no private clusters, no release channels, no
   autoscaling: those fields round-trip and nothing acts on them. Every
   request to the cluster is `system:masters`, because the token webhook
-  says yes to everything — the same limitation EKS has. A node pool's
+  says yes to everything. EKS no longer has this limitation (access
+  entries, 2026-12-03); GKE still does, and nothing was built for it. A node pool's
   nodes are agent containers, not VM instances, so nothing answers
   `instances.list`; the instance group manager behind a pool is derived
   on demand purely so the provider can compute a node count.
 - **EKS node groups are still k3s agent containers, not instances.** They do
   not appear in `DescribeInstances`, so a cluster's nodes and an account's
   instances are two separate worlds. NAT gateways are recorded but nothing
-  routes. IAM itself IS enforced now, behind `--enforce-iam`; what is not is
-  any of EKS's own authorization — see "EKS has no Fargate" under Intake.
+  routes. IAM itself IS enforced now, behind `--enforce-iam`, and so is EKS's
+  own in-cluster authorization since access entries (Shipped, 2026-12-03).
 - **A presigned URL's signature is not verified, though its expiry and its
   identity now are.** An expired URL is refused with S3's own `AccessDenied`
   / "Request has expired", in both the SigV2 form `aws s3 presign` emits by
@@ -1526,12 +1564,13 @@ this file is worth re-measuring before it is believed, including ours.
     loose about it is a privilege escalation; a role granting one `get` too
     many is a divergence nobody is hurt by. Other over-grants remain
     possible and are not checked.
-- **EKS, Lambda and the k3s clusters authorize the API call, not what is
-  behind it.** `eks:DescribeCluster` can be refused; nothing inside the
-  cluster is affected, because the token webhook still answers
-  `system:masters` for everyone. A Lambda's execution role is recorded and
-  the handler's own calls arrive as root, since Nimbus mints no instance or
-  function credentials.
+- **Lambda and the AKS and GKE clusters authorize the API call, not what is
+  behind it.** A Lambda's execution role is recorded and the handler's own
+  calls arrive as root, since Nimbus mints no instance or function
+  credentials. GKE's token webhook still answers `system:masters` for
+  everyone, and AKS hands out k3s's own admin kubeconfig. EKS was the third
+  case here and is not any more: access entries decide who reaches an EKS
+  cluster and what they may do there (Shipped, 2026-12-03).
 - **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
   `docker exec`. Key pairs round-trip and the public key is written to
   `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`
@@ -1584,21 +1623,6 @@ this file is worth re-measuring before it is believed, including ours.
   its DECODED byte count, and a type it is not defined on reports absent
   rather than zero. Proven with the real CLI. An expression that does not
   parse as a WHOLE is still refused rather than partly applied.
-- **EKS has no Fargate, no add-ons and no access entries.** Every request
-  to the cluster is authenticated as `system:masters`, because the token
-  webhook says yes to everything; the aws-auth ConfigMap and IAM role
-  mapping are not modelled.
-
-  It DOES have an OIDC provider, since Milestone 25 — this entry said
-  otherwise, and the rest of it was that milestone's planning note, still
-  describing its blocking measurement as work ahead and claiming
-  `Federated` principals "are refused by name today". Both were false the
-  moment M25 landed, and M25's own close-out did not catch it. The
-  measurements are kept in CLAUDE.md and in
-  `docs/prompts/m25-eks-irsa.md`, where they are dated records rather
-  than present-tense claims. **A stale claim is the same bug as a stale
-  test**, and the way this file keeps producing them is by describing
-  planned work in the present tense and then shipping it.
 - **A deployment waits for a NESTED deployment but not for every other
   asynchronous resource.** ARM waits for each; Nimbus creates in dependency
   order and moves on, so `reference()` on a resource whose `Hook.Provision`
@@ -1645,6 +1669,10 @@ this file is worth re-measuring before it is believed, including ours.
     DynamoDB streams).
   - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
     by name today (CloudWatch Logs keeps 10,000 events).
+  - **EKS**: Fargate profiles, add-ons, reading the aws-auth ConfigMap,
+    changing a running cluster's authentication mode (`UpdateClusterConfig`),
+    access entry types other than STANDARD, and the access policies other
+    than ClusterAdmin, Admin, Edit and View (EKS access entries).
   - **Policy evaluation**: a role's trust policy when it is assumed, and a
     Lambda's own resource policy -- both stored, neither evaluated
     (Resource policies ARE evaluated, under Known limits).

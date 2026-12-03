@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**EKS access entries decide who reaches a cluster and what they may do.**
+The token webhook used to answer `system:masters` for every token. Now each
+cluster has its own token-review and authorize webhooks: a `get-token`
+token is mapped to its IAM principal, which needs an access entry (or, on
+a CONFIG_MAP cluster, to be its creator), and the entry's associated
+policies (ClusterAdmin, Admin, Edit, View, from AWS's published tables, at
+cluster or namespace scope) decide what it may do, alongside any RBAC bound
+to its groups. The full access-entry API, `accessConfig` on CreateCluster,
+the creator bootstrap, `--enforce-iam` classification and `--persist`.
+aws-auth, Fargate, add-ons and mode changes are not built. A cluster
+started before this change is refused with a reason to recreate it.
+Proven with aws-cli 1.40.33, kubectl (a View role reads and is `Forbidden`
+to write; a role with no entry is `Unauthorized`; a deleted entry is
+revoked in two seconds) and Terraform's `aws_eks_access_entry` and
+`aws_eks_access_policy_association`, with a clean plan before and after a
+restart.
+
 **Storage: blob snapshots, and a narrow Copy Blob.** Snapshot Blob, reading
 and deleting a snapshot, `include=snapshots` listings, the
 `x-ms-delete-snapshots` rules (409 `SnapshotsPresent` without it) and a

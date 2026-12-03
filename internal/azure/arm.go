@@ -41,6 +41,13 @@ type Hook struct {
 	//
 	// Zero means 202.
 	DeleteStatus int
+	// UpdateStatus overrides the status of a successful write that did
+	// NOT create: a PUT on something that exists, or a PATCH. Zero means
+	// 200. The same generated-client rule as CreateStatus, on the other
+	// half of a write: Postgres flexible servers declare 202 as the ONLY
+	// acceptable answer to both CreateOrUpdate and Update, so an apply
+	// that changes one fails on the generic 200 however right the body.
+	UpdateStatus int
 	// DeleteReturnsBody makes a successful delete answer with the resource
 	// that was removed, which is what ARM does for a few types -- role
 	// assignments among them. Most types answer an empty body, so this is
@@ -396,6 +403,8 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		if h.CreateStatus != 0 {
 			status = h.CreateStatus
 		}
+	} else if h.UpdateStatus != 0 {
+		status = h.UpdateStatus
 	}
 
 	// A type that provisions something real answers now and finishes later.

@@ -260,6 +260,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerFunctionAppHooks(s)
 	registerPostgresHooks(s)
 	registerRedisHooks(s)
+	registerEventGridHooks(s)
 	registerAPIMHooks(s)
 	registerTrafficManagerHooks(s)
 

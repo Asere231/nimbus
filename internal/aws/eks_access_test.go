@@ -696,6 +696,12 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	makeAccessCluster(t, s, "nimbus", "c1", `{"authenticationMode":"API","bootstrapClusterCreatorAdminPermissions":false}`)
 	makeEntry(t, s, "c1", roleARN("viewer"), "")
 	associate(t, s, "c1", roleARN("viewer"), policyView, `{"type":"cluster"}`)
+	// With Docker unavailable the background start fails the cluster and
+	// SAVES that into the data directory. Wait for it, or the save lands
+	// after the test has returned and t.TempDir's cleanup reports
+	// "directory not empty" -- measured on CI's Linux leg. Put the system
+	// in the state; do not race the goroutine that changes it.
+	waitForEKSStatus(t, s, "c1", "FAILED")
 	s.Shutdown(context.Background())
 
 	s = open()
@@ -705,6 +711,25 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	}
 	if ok, _ := authorizeAs(t, s, "c1", user, access{verb: "delete", resource: "pods", namespace: "default"}); ok {
 		t.Error("after a restart View may delete")
+	}
+}
+
+// waitForEKSStatus waits until the background start has settled a cluster.
+func waitForEKSStatus(t *testing.T, s *Server, name, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		c, aerr := s.loadEKSCluster(name)
+		if aerr == nil && c.Status == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			got := "<missing>"
+			if aerr == nil {
+				got = c.Status
+			}
+			t.Fatalf("cluster %s never reached %s (it is %s)", name, want, got)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

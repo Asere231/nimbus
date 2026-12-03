@@ -256,6 +256,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerVMHooks(s)
 	registerFunctionAppHooks(s)
 	registerPostgresHooks(s)
+	registerRedisHooks(s)
 
 	// The default subscription exists from the start, rather than appearing
 	// the first time something asks for it. `az login` lists subscriptions

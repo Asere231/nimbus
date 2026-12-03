@@ -367,21 +367,32 @@ func TestAWriteByTheHolderKeepsTheLease(t *testing.T) {
 	}
 }
 
-// A lease does NOT survive a restart, and that is deliberate.
+// A lease SURVIVES a restart, on probation -- and the first version of
+// this test asserted the opposite, which is the interesting part.
 //
-// It describes a LIVE holder, so after a restart genuinely nobody holds it
-// -- the same argument that keeps a Lambda's in-flight concurrency counter
-// out of the data directory, where the rule is "an index over PERSISTED
-// state needs reattaching" and this is not one. Persisting an INFINITE
-// lease would be the worst case: a restarted Functions host would ask for
-// its own lock back, be told LeaseAlreadyPresent by a holder that no longer
-// exists, and never start its timer again, with nothing but a manual break
-// to clear it.
+// It said a lease must not be persisted, by analogy with a Lambda's
+// in-flight concurrency counter: a lease describes a LIVE holder, and
+// after a restart nobody holds it. That covered a restarted HOST asking
+// for its own lock back and missed the case that actually happens. With
+// `--persist` the CONTAINER outlives the Nimbus process, so the holder is
+// still running and still renewing a lock the store has forgotten.
 //
-// It is true by construction -- persistedBlob is a separate struct and has
-// no lease field -- so this test exists to make it a decision somebody has
-// to undo on purpose rather than an omission.
-func TestALeaseDoesNotSurviveARestart(t *testing.T) {
+// Measured against the real Functions host: the renew is refused
+// `LeaseNotPresentWithLeaseOperation` and the timer stops firing
+// PERMANENTLY, while the apply reports success, the resource reads back
+// clean and the container sits plainly Up. The fire count went 5, 5, 5
+// across two minutes of a ten-second schedule -- the "Terraform tells the
+// truth across a restart" property broken by a decision taken for a
+// good-sounding reason, and found only by restarting and watching.
+//
+// It does not come back verbatim, because an INFINITE lease never expires
+// and nothing can verify its holder across a process boundary: restored
+// as it was, a lock whose holder died while Nimbus was down could never be
+// reclaimed. That hazard was real and the conclusion drawn from it was
+// wrong. A loaded lease is held with its term restarted and capped at
+// LeaseProbation, so a live holder renews inside the minute and keeps it
+// while a dead one loses it.
+func TestALeaseSurvivesARestartOnProbation(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore()
 	if err := store.Persist(dir); err != nil {
@@ -396,10 +407,14 @@ func TestALeaseDoesNotSurviveARestart(t *testing.T) {
 		map[string]string{"x-ms-blob-type": "BlockBlob"}); rec.Code != 201 {
 		t.Fatalf("create: %d", rec.Code)
 	}
-	if rec := blobCall(t, h, a, http.MethodPut, "/locks/timer?comp=lease", "",
-		map[string]string{"x-ms-lease-action": "acquire", "x-ms-lease-duration": "-1"}); rec.Code != 201 {
-		t.Fatalf("acquire: %d", rec.Code)
+	// INFINITE, which is the hard case and the one a singleton lock asks
+	// for: it is what cannot be restored verbatim.
+	acq := blobCall(t, h, a, http.MethodPut, "/locks/timer?comp=lease", "",
+		map[string]string{"x-ms-lease-action": "acquire", "x-ms-lease-duration": "-1"})
+	if acq.Code != 201 {
+		t.Fatalf("acquire: %d", acq.Code)
 	}
+	id := acq.Header().Get("x-ms-lease-id")
 
 	reloaded := NewStore()
 	if err := reloaded.Persist(dir); err != nil {
@@ -409,17 +424,47 @@ func TestALeaseDoesNotSurviveARestart(t *testing.T) {
 	if ra == nil {
 		t.Fatal("the account did not survive the restart")
 	}
-	rc := ra.Container("locks")
-	if rc == nil {
-		t.Fatal("the container did not survive the restart")
+	rh := NewHandler(reloaded)
+
+	// The surviving holder's RENEW works, which is the whole point: a
+	// Functions host that is still running must keep its lock.
+	rec := blobCall(t, rh, ra, http.MethodPut, "/locks/timer?comp=lease", "",
+		map[string]string{"x-ms-lease-action": "renew", "x-ms-lease-id": id})
+	if rec.Code != 200 {
+		t.Fatalf("renewing after a restart = %d %s, want 200: a surviving holder "+
+			"whose renew is refused stops firing its timer for ever, while the "+
+			"apply still reports success", rec.Code, rec.Body)
 	}
-	rb := rc.Blob("timer")
-	if rb == nil {
-		t.Fatal("the blob did not survive the restart; only the LEASE should go")
+
+	// And somebody else still cannot take it.
+	rec = blobCall(t, rh, ra, http.MethodPut, "/locks/timer?comp=lease", "",
+		map[string]string{"x-ms-lease-action": "acquire", "x-ms-lease-duration": "-1"})
+	if rec.Code != http.StatusConflict {
+		t.Errorf("acquiring after a restart = %d, want 409: the lock is still held", rec.Code)
 	}
-	if rb.Lease != nil {
-		t.Error("the lease survived a restart: a host asking for its own lock " +
-			"back would be refused by a holder that no longer exists, and an " +
-			"infinite lease would wedge the timer for ever")
+
+	// The PROBATION: the restored lease is finite even though an
+	// infinite one was taken, so a holder that did NOT survive loses the
+	// lock within the minute instead of holding it for ever.
+	rb := ra.Container("locks").Blob("timer")
+	if rb == nil || rb.Lease == nil {
+		t.Fatal("the lease did not survive at all")
+	}
+	if rb.Lease.Duration < 0 {
+		t.Error("an infinite lease came back infinite; a lock whose holder died " +
+			"while Nimbus was down could then never be reclaimed")
+	}
+	if rb.Lease.Duration != int(LeaseProbation/time.Second) {
+		t.Errorf("probationary duration = %ds, want %ds",
+			rb.Lease.Duration, int(LeaseProbation/time.Second))
+	}
+	if rb.Lease.held(time.Now().UTC().Add(LeaseProbation + time.Second)) {
+		t.Error("the restored lease outlives its probation; it has to expire so a " +
+			"dead holder's lock frees itself")
+	}
+	// A renew by the live holder restores what it asked for, so a
+	// singleton that renews does not end up on probation for ever.
+	if rb.Lease.ID != id {
+		t.Errorf("the lease id changed across the restart: %q want %q", rb.Lease.ID, id)
 	}
 }

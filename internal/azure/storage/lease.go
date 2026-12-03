@@ -314,3 +314,66 @@ func writeLeaseResponse(w http.ResponseWriter, b *Blob, now time.Time, status in
 // newLeaseID is a lease id Azure's clients will accept: they require a GUID,
 // and one of them validates the shape before sending it back.
 func newLeaseID() string { return newRequestID() }
+
+// LeaseProbation is how long a lease loaded from disk is held for.
+//
+// See loadedLease. It is long enough that any client renewing on a sane
+// schedule keeps its lock -- the Azure Functions host renews a 60-second
+// lease about every 25 -- and short enough that a lock whose holder is
+// gone frees itself while somebody is still watching.
+const LeaseProbation = 60 * time.Second
+
+// loadedLease gives a lease read from the data directory a bounded term.
+//
+// # Why a lease is persisted at all
+//
+// The first version of this feature deliberately did NOT persist one, by
+// analogy with a Lambda's in-flight concurrency counter: a lease describes
+// a LIVE holder, and after a restart nobody holds it. That reasoning
+// covered a restarted HOST asking for its own lock back and missed the
+// case that actually happens, which is the opposite one -- with
+// `--persist` the CONTAINER outlives the Nimbus process, so the holder is
+// still running and still renewing a lock the store has forgotten.
+//
+// Measured, and it is the worst kind of failure: a Functions host whose
+// renew is refused `LeaseNotPresentWithLeaseOperation` stops firing its
+// timer PERMANENTLY, while the apply reports success, the resource reads
+// back clean and the container sits plainly Up. The timer count went 5, 5,
+// 5 across two minutes of a ten-second schedule. That is precisely the
+// "Terraform tells the truth across a restart" property this project
+// claims, broken by a decision made for a good-sounding reason.
+//
+// # Why it does not simply come back as it was
+//
+// Because an INFINITE lease never expires, and nothing can verify its
+// holder across a process boundary. Restored verbatim, a lock whose holder
+// died while Nimbus was down could never be reclaimed by anything -- the
+// wedge the original decision was trying to avoid, which was a real
+// hazard and the wrong conclusion.
+//
+// So a loaded lease is held, and on probation: its term restarts at load
+// and is capped at LeaseProbation. A live holder renews inside that and
+// the renew restores the lease to whatever it asked for, infinite
+// included. A dead holder's lock frees itself within the minute. Both
+// directions work, which neither "drop it" nor "restore it verbatim"
+// manages.
+//
+// A finite lease keeps its own duration when it is shorter, because
+// lengthening somebody's lock is not this function's business.
+func loadedLease(l *Lease) *Lease {
+	if l == nil {
+		return nil
+	}
+	out := *l
+	out.Acquired = time.Now().UTC()
+	// A break in progress is not carried over: the break period was
+	// measured against a clock this process does not share, and a
+	// half-broken lease nobody can finish breaking is worse than one
+	// that simply expires.
+	out.BreakAt = time.Time{}
+	probation := int(LeaseProbation / time.Second)
+	if out.Duration < 0 || out.Duration > probation {
+		out.Duration = probation
+	}
+	return &out
+}

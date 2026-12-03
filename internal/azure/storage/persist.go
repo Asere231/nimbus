@@ -81,6 +81,11 @@ type persistedBlob struct {
 	Written  []pageRange `json:"written,omitempty"`
 	Sequence int64       `json:"sequenceNumber,omitempty"`
 	Blocks   int         `json:"committedBlocks,omitempty"`
+	// Lease is the blob's lease, and it IS persisted -- see
+	// loadedLease for why, and for the probationary term one gets on
+	// the way back in. Omitted when there is none, so a data directory
+	// written before leases existed loads unchanged.
+	Lease *Lease `json:"lease,omitempty"`
 }
 
 type persistedQueue struct {
@@ -149,6 +154,7 @@ func (s *Store) save(a *Account) {
 				ContentMD5: b.ContentMD5, Cache: b.CacheControl, Metadata: b.Metadata,
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
+				Lease: b.Lease,
 			}
 			if b.BlobType != "" && b.BlobType != "BlockBlob" {
 				// Written only for the types that need it, so the file a
@@ -249,7 +255,7 @@ func (s *Store) load() error {
 				ContentMD5: pb.ContentMD5, CacheControl: pb.Cache, Metadata: pb.Metadata,
 				BlobType: blobType, ETag: pb.ETag, Modified: pb.Modified,
 				Written: pb.Written, SequenceNumber: pb.Sequence,
-				CommittedBlocks: pb.Blocks,
+				CommittedBlocks: pb.Blocks, Lease: loadedLease(pb.Lease),
 			}
 		}
 		for _, pq := range f.Queues {

@@ -611,6 +611,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		writeJSON(w, 200, out)
 		return ""
 	}
+	if out, ok := s.webNameAction(t, body); ok {
+		writeJSON(w, 200, out)
+		return ""
+	}
 	if t.ID != "" && !s.store.Exists(t.ID) {
 		writeError(w, 404, "ResourceNotFound", "The Resource '%s' was not found.", t.ID)
 		return ""

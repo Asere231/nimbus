@@ -288,6 +288,67 @@ def check_credentials(port: int, vault_uri: str, ca: str) -> None:
     c.close()
 
 
+def check_rotation(port: int, vault_uri: str, ca: str) -> None:
+    """A key rotation policy, through `azure-keyvault-keys`' KeyClient.
+
+    The same three calls an application or a platform team scripts: set a
+    policy, read it back, rotate on demand. The automatic, trigger-driven
+    rotation is the server's sweep and is pinned by Go tests that move the
+    clock (internal/azure/keyvault/rotation_test.go) -- a harness cannot wait
+    thirty days, and a policy with a one-second trigger is not one Azure
+    would accept, so it is not faked here.
+    """
+    from azure.keyvault.keys import (
+        KeyClient,
+        KeyRotationLifetimeAction,
+        KeyRotationPolicy,
+        KeyRotationPolicyAction,
+    )
+
+    client = KeyClient(vault_url=vault_uri, credential=credential(port, LAB_CLIENT, LAB_SECRET),
+                       connection_verify=ca)
+    name = "rot-probe"
+    first = client.create_ec_key(name, curve="P-256")
+
+    step("set a rotation policy and read it back exactly")
+    client.update_key_rotation_policy(
+        name,
+        KeyRotationPolicy(),
+        lifetime_actions=[
+            KeyRotationLifetimeAction(KeyRotationPolicyAction.rotate, time_after_create="P30D"),
+            KeyRotationLifetimeAction(KeyRotationPolicyAction.notify, time_before_expiry="P5D"),
+        ],
+        expires_in="P60D",
+    )
+    got = client.get_key_rotation_policy(name)
+    assert got.expires_in == "P60D", got.expires_in
+    acts = sorted((str(a.action).lower(), a.time_after_create, a.time_before_expiry)
+                  for a in got.lifetime_actions)
+    assert acts == [("keyrotationpolicyaction.notify", None, "P5D"),
+                    ("keyrotationpolicyaction.rotate", "P30D", None)] or \
+        acts == [("notify", None, "P5D"), ("rotate", "P30D", None)], acts
+    assert got.id and got.id.endswith(f"/keys/{name}/rotationpolicy"), got.id
+
+    step("rotate: a new version becomes current, the policy's expiry applies")
+    # Counted relative to now: a run that failed half way leaves rot-probe
+    # behind, and creating it again is a new version, not a fresh key.
+    before = len(list(client.list_properties_of_key_versions(name)))
+    rotated = client.rotate_key(name)
+    assert rotated.properties.version != first.properties.version, "rotate kept the old version"
+    assert client.get_key(name).properties.version == rotated.properties.version, \
+        "a read after rotate does not return the new version"
+    exp, created = rotated.properties.expires_on, rotated.properties.created_on
+    assert exp is not None and abs((exp - created).days - 60) <= 1, (created, exp)
+    versions = list(client.list_properties_of_key_versions(name))
+    assert len(versions) == before + 1, (before, len(versions))
+    # The old version is still there and still usable by id.
+    assert client.get_key(name, first.properties.version).key.kid == first.key.kid
+
+    client.begin_delete_key(name).result()
+    client.purge_deleted_key(name)
+    client.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vault", default="kvsdkcheck", help="vault name to create and use")
@@ -319,6 +380,7 @@ def main() -> int:
         ("CHALLENGE", lambda: check_challenge(args.port, args.ui_port, vault_uri, ca)),
         ("SECRETS", lambda: check_secrets(args.port, vault_uri, ca)),
         ("CREDENTIALS", lambda: check_credentials(args.port, vault_uri, ca)),
+        ("ROTATION", lambda: check_rotation(args.port, vault_uri, ca)),
     )
     for label, fn in checks:
         print(label)
@@ -331,7 +393,7 @@ def main() -> int:
             print(f"FAIL ({label}): {type(err).__name__}: {err}", file=sys.stderr)
             return 1
 
-    print("\nPASS: azure-keyvault-secrets works against Nimbus")
+    print("\nPASS: azure-keyvault-secrets and -keys work against Nimbus")
     return 0
 
 

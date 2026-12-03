@@ -259,6 +259,12 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		return ""
 	}
 
+	// A vault's accessPolicies/{add,replace,remove} is an operation on the
+	// vault, not a resource of its own; see keyvault_accesspolicy.go.
+	if t.Kind == "resource" && eq(t.Type, typeVaultAccessPolicies) && !patch {
+		return s.putAccessPolicies(w, t, body)
+	}
+
 	// The parent must exist (a VNet needs its resource group, a subnet its VNet).
 	if t.Kind == "resource" && t.ParentID != "" && !s.store.Exists(t.ParentID) {
 		if t.ResourceGroup != "" && !s.store.Exists("/subscriptions/"+t.Subscription+"/resourceGroups/"+t.ResourceGroup) {

@@ -119,9 +119,9 @@ export ARM_RESOURCE_PROVIDER_REGISTRATIONS=none
 
 ## What remains
 
-1. **Read CI** on the pushed commits (`gh run list`, `gh run view
-   --log-failed`) and fix anything red. If this file was handed over
-   before that was done, start there.
+1. CI is GREEN on `09469cd` (run 47037540258, every job). After any
+   new push, read CI again (`gh run list`, `gh run view --log-failed`)
+   and fix anything red.
 2. Known gap, recorded and deliberately NOT built (owner's decision): no
    Postgres engine, so no Ledger DB query or connection. Building one is
    an engine-sized job and needs its own milestone prompt.

@@ -71,6 +71,19 @@ func DataActionFor(r *http.Request, path string) string {
 		// listing keys with no entry of its own -- unlike secrets, where
 		// the split exists precisely because a secret's VALUE is
 		// readable.
+		// The rotation policy and the rotate verb have actions of their
+		// own. Without these, rotate fell through to keys/create and a
+		// policy write to keys/update/action -- so a role that could create
+		// keys could rotate them, which Azure separates.
+		if named && strings.EqualFold(seg[len(seg)-1], "rotationpolicy") {
+			if r.Method == http.MethodGet {
+				return prefix + "keyrotationpolicies/read"
+			}
+			return prefix + "keyrotationpolicies/write"
+		}
+		if named && r.Method == http.MethodPost && strings.EqualFold(seg[len(seg)-1], "rotate") {
+			return prefix + "keys/rotate/action"
+		}
 		switch r.Method {
 		case http.MethodGet:
 			return prefix + "keys/read"

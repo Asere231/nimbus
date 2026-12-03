@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -373,4 +374,27 @@ func deletedVaultJSON(subscription string, dv *deletedVault) map[string]any {
 func mustJSON(v any) json.RawMessage {
 	raw, _ := json.Marshal(v)
 	return raw
+}
+
+// keyRotationInterval is how often key rotation policies are checked.
+// Azure promises nothing tighter than "around" the trigger; a second is
+// prompt, costs nothing when no key has a policy, and is what lets a
+// policy that is due be seen to fire while somebody is watching.
+const keyRotationInterval = time.Second
+
+// rotateKeys runs the rotation sweep on a ticker. The decision of what is
+// due lives in keyvault.Store.SweepRotation, which takes the instant as an
+// argument so a test can ask about day 30 without waiting thirty days --
+// the same shape as the DynamoDB TTL and S3 lifecycle sweeps.
+func (s *Server) rotateKeys(ctx context.Context) {
+	ticker := time.NewTicker(keyRotationInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			s.keyvault.Store().SweepRotation(now)
+		}
+	}
 }

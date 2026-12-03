@@ -57,6 +57,10 @@ type persistedKey struct {
 	Deleted      time.Time             `json:"deleted,omitempty"`
 	RecoveryID   string                `json:"recoveryId,omitempty"`
 	ScheduledFor time.Time             `json:"scheduledPurge,omitempty"`
+	// Policy is the rotation policy, persisted so that `--persist` keeps
+	// it: a restart that dropped it would leave azurerm planning to put it
+	// back on every run, and the key would silently stop rotating.
+	Policy *RotationPolicy `json:"rotationPolicy,omitempty"`
 }
 
 type persistedKeyVersion struct {

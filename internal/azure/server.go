@@ -335,6 +335,7 @@ func (s *Server) Start() func() {
 	// the life of the process.
 	go s.tailContainerApps(ctx)
 	go s.tailAKSPods(ctx)
+	go s.rotateKeys(ctx)
 	return cancel
 }
 

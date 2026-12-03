@@ -29,6 +29,10 @@ type Key struct {
 	Deleted      time.Time
 	RecoveryID   string
 	ScheduledFor time.Time
+	// Policy is the key's rotation policy, or nil when none was ever set
+	// (rotation.go). It belongs to the KEY, not a version, so it moves to
+	// the recycle bin and back with the key.
+	Policy *RotationPolicy
 }
 
 // KeyVersion is one version of a key.
@@ -106,23 +110,8 @@ func (v *Vault) CreateKey(name, kty, curve string, size int, ops []string, tags 
 		Created: time.Now().UTC(),
 		Updated: time.Now().UTC(),
 	}
-	switch kty {
-	case "RSA":
-		k, err := rsa.GenerateKey(rand.Reader, size)
-		if err != nil {
-			return nil, err
-		}
-		ver.RSA = k
-	case "EC":
-		c, err := curveFor(curve)
-		if err != nil {
-			return nil, err
-		}
-		k, err := ecdsa.GenerateKey(c, rand.Reader)
-		if err != nil {
-			return nil, err
-		}
-		ver.EC = k
+	if err := generateMaterial(ver, size); err != nil {
+		return nil, err
 	}
 	applyAttrs(ver, attrs)
 
@@ -135,6 +124,31 @@ func (v *Vault) CreateKey(name, kty, curve string, size int, ops []string, tags 
 	}
 	k.Versions = append(k.Versions, ver)
 	return ver, nil
+}
+
+// generateMaterial makes a version's private key from its Kty and Curve.
+// Shared by create and rotate, so a rotated version is made exactly the way
+// the first one was.
+func generateMaterial(ver *KeyVersion, size int) error {
+	switch ver.Kty {
+	case "RSA":
+		k, err := rsa.GenerateKey(rand.Reader, size)
+		if err != nil {
+			return err
+		}
+		ver.RSA = k
+	case "EC":
+		c, err := curveFor(ver.Curve)
+		if err != nil {
+			return err
+		}
+		k, err := ecdsa.GenerateKey(c, rand.Reader)
+		if err != nil {
+			return err
+		}
+		ver.EC = k
+	}
+	return nil
 }
 
 // AddKeyVersion stores a version whose material was made elsewhere -- the
@@ -296,6 +310,7 @@ func persistKey(k *Key) persistedKey {
 	out := persistedKey{
 		Name: k.Name, Deleted: k.Deleted,
 		RecoveryID: k.RecoveryID, ScheduledFor: k.ScheduledFor,
+		Policy: k.Policy,
 	}
 	for _, ver := range k.Versions {
 		var priv any
@@ -325,6 +340,7 @@ func restoreKey(p persistedKey) *Key {
 	k := &Key{
 		Name: p.Name, Deleted: p.Deleted,
 		RecoveryID: p.RecoveryID, ScheduledFor: p.ScheduledFor,
+		Policy: p.Policy,
 	}
 	for _, pv := range p.Versions {
 		priv, err := x509.ParsePKCS8PrivateKey(pv.PKCS8)

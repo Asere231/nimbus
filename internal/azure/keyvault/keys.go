@@ -63,26 +63,13 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, v *Vault, se
 		return "unimplemented Key Vault operation: key backup"
 
 	case len(seg) == 2 && strings.EqualFold(seg[1], "rotationpolicy"):
-		// azurerm reads this straight after creating a key, and TOLERATES a
-		// 404 -- measured: the apply completed and the plan came back clean.
-		// It is handled explicitly all the same, because falling through to
-		// the version lookup below answered "a key with (name/id)
-		// measured-key/rotationpolicy was not found", which blames a version
-		// nobody asked for and explains nothing. The same argument as Key
-		// Vault's certificate contacts and S3's dozen bucket sub-resources:
-		// a client reading a sub-resource deserves an answer about THAT
-		// sub-resource.
-		if v.Key(seg[0]) == nil {
-			return h.keyNotFound(w, v, seg[0])
-		}
-		if r.Method != http.MethodGet {
-			WriteError(w, 501, "NotSupported",
-				"Nimbus does not implement key rotation policies; a key is never rotated automatically here.")
-			return "unimplemented Key Vault operation: set rotation policy"
-		}
-		WriteError(w, 404, "RotationPolicyNotFound",
-			"Key %s has no rotation policy. Nimbus does not implement automatic rotation.", seg[0])
-		return ""
+		// Answered about the POLICY, never as a version lookup: falling
+		// through answered "a key with (name/id) k/rotationpolicy was not
+		// found", blaming a version nobody asked for. See rotation.go.
+		return h.serveRotationPolicy(w, r, v, seg[0])
+
+	case len(seg) == 2 && strings.EqualFold(seg[1], "rotate"): // /keys/{name}/rotate
+		return h.rotateKey(w, r, v, seg[0])
 	}
 
 	name := seg[0]

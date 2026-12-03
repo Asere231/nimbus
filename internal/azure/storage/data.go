@@ -28,6 +28,10 @@ type Account struct {
 	// ServiceProps is the blob service settings document, kept as the exact
 	// XML last written so it round-trips byte for byte.
 	ServiceProps map[Service][]byte
+	// delegationSecret derives user delegation keys. Separate from Keys on
+	// purpose: regenerating an account key must not invalidate delegation
+	// keys already issued. See delegation.go.
+	delegationSecret []byte
 }
 
 // Store holds every emulated storage account. It is the data-plane counterpart
@@ -58,10 +62,11 @@ func (s *Store) CreateAccount(name string) *Account {
 	}
 	a := &Account{
 		Name: name, Keys: [2]string{newKey(), newKey()}, Created: time.Now().UTC(),
-		containers:   map[string]*Container{},
-		queues:       map[string]*Queue{},
-		tables:       map[string]*Table{},
-		ServiceProps: map[Service][]byte{},
+		containers:       map[string]*Container{},
+		queues:           map[string]*Queue{},
+		tables:           map[string]*Table{},
+		ServiceProps:     map[Service][]byte{},
+		delegationSecret: newDelegationSecret(),
 	}
 	s.accounts[key(name)] = a
 	s.mu.Unlock()

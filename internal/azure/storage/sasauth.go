@@ -123,7 +123,11 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 // window, then the request-bound conditions, then the permission itself --
 // which is last because it is the only one whose message is about what the
 // caller asked for rather than about the token.
-func authorizeSAS(r *http.Request, a *Account, svc Service) *accessRefusal {
+//
+// authorize is the Azure server's RBAC evaluator, consulted only for a user
+// delegation SAS, whose authority is its principal's as well as its sp. Nil
+// means nothing is refused on that axis.
+func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACRequest) (bool, string)) *accessRefusal {
 	tok, kind, ref := parseSAS(r.URL.Query())
 	if ref != nil {
 		return ref
@@ -153,7 +157,12 @@ func authorizeSAS(r *http.Request, a *Account, svc Service) *accessRefusal {
 	if ref := tok.checkScope(kind, svc, op); ref != nil {
 		return ref
 	}
-	if ref := tok.verifySignature(a, kind, svc, container, blob); ref != nil {
+	now := time.Now().UTC()
+	if kind == sasUserDelegation {
+		if ref := tok.verifyDelegated(a, container, blob, now); ref != nil {
+			return ref
+		}
+	} else if ref := tok.verifySignature(a, kind, svc, container, blob); ref != nil {
 		return ref
 	}
 	// A stored policy is resolved AFTER the signature, which covers the
@@ -165,13 +174,31 @@ func authorizeSAS(r *http.Request, a *Account, svc Service) *accessRefusal {
 			return ref
 		}
 	}
-	if ref := tok.checkWindow(time.Now().UTC()); ref != nil {
+	if ref := tok.checkWindow(now); ref != nil {
 		return ref
 	}
 	if ref := tok.checkRequestBound(r); ref != nil {
 		return ref
 	}
-	return tok.checkPermission(op)
+	if ref := tok.checkPermission(op); ref != nil {
+		return ref
+	}
+	// Last, because it is about the principal rather than the token: a user
+	// delegation SAS may do only what BOTH its sp and its principal's role
+	// assignments allow.
+	if kind == sasUserDelegation && authorize != nil {
+		action, data := delegatedAction(op)
+		if ok, why := authorize(RBACRequest{
+			ObjectID: tok.keyObjectID, Account: a.Name, Container: container, Action: action, Data: data,
+		}); !ok {
+			return refuse("AuthorizationPermissionMismatch",
+				"This user delegation SAS was issued to principal "+tok.keyObjectID+
+					", whose role assignments do not grant "+action+" on container "+
+					strconv.Quote(container)+": "+why+
+					". A user delegation SAS can do only what both its sp and its principal may.")
+		}
+	}
+	return nil
 }
 
 // checkScope is what the token is scoped TO, against what the request touches.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
 )
 
@@ -89,4 +90,48 @@ func (s *Server) vaultScope(vault string) string {
 		return res.ID
 	}
 	return "/vaults/" + strings.ToLower(vault)
+}
+
+// authorizeStorage is the hook the storage data plane calls for the one
+// storage credential that names a principal: a user delegation key, and the
+// SAS signed with one. Minting a key is the control-plane Action
+// generateUserDelegationKey at the account; what a user delegation SAS may
+// then do is its principal's DataActions at the container, intersected (by
+// the storage package) with the token's own sp.
+//
+// Off without --enforce-iam, as every other identity check is.
+func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
+	if !s.cfg.EnforceIAM {
+		return true, ""
+	}
+	p := s.principalFor(req.ObjectID)
+	if p.Unrestricted {
+		return true, ""
+	}
+	scope := s.storageScope(req.Account, req.Container)
+	ar := authz.Request{Principal: p, Action: req.Action, Resource: scope}
+	if req.Data {
+		ar.Context = map[string]string{PlaneKey: DataPlane}
+	}
+	d := authz.Evaluate(ar, s.rulesFor(p.ID))
+	if d.Allowed {
+		return true, ""
+	}
+	return false, d.Reason
+}
+
+// storageScope is the ARM id an account's (or a container's) actions are
+// evaluated at, found by account NAME because that is all the data plane
+// has -- the same reason vaultScope exists. An account ARM does not know
+// gets a scope that matches nothing, which refuses.
+func (s *Server) storageScope(account, container string) string {
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeStorageAccount) && eq(r.Name, account)
+	}) {
+		if container == "" {
+			return res.ID
+		}
+		return res.ID + "/blobServices/default/containers/" + container
+	}
+	return "/nimbus/unknown-storage-account/" + account
 }

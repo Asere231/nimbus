@@ -48,6 +48,11 @@ type accountFile struct {
 	Tables  []persistedTable     `json:"tables,omitempty"`
 	Blobs   []persistedBlob      `json:"blobs,omitempty"`
 	Contain []persistedContainer `json:"containers,omitempty"`
+	// DelegationSecret is what user delegation keys are derived from (see
+	// delegation.go). Persisted so a key handed out before a restart still
+	// verifies after it. Absent in a directory written before it existed;
+	// load gives such an account one and saves it at once.
+	DelegationSecret []byte `json:"delegationSecret,omitempty"`
 }
 
 type persistedContainer struct {
@@ -120,7 +125,8 @@ func (s *Store) save(a *Account) {
 		return
 	}
 
-	f := accountFile{Name: a.Name, Keys: a.Keys, Created: a.Created, Props: map[string][]byte{}}
+	f := accountFile{Name: a.Name, Keys: a.Keys, Created: a.Created, Props: map[string][]byte{},
+		DelegationSecret: a.secret()}
 	for svc, raw := range a.ServiceProps {
 		f.Props[string(svc)] = raw
 	}
@@ -205,6 +211,7 @@ func (s *Store) load() error {
 		return err
 	}
 	ignored := 0
+	var upgraded []*Account
 	for _, e := range entries {
 		if !e.IsDir() {
 			ignored++
@@ -225,6 +232,14 @@ func (s *Store) load() error {
 			Name: f.Name, Keys: f.Keys, Created: f.Created,
 			containers: map[string]*Container{}, queues: map[string]*Queue{},
 			tables: map[string]*Table{}, ServiceProps: map[Service][]byte{},
+			delegationSecret: f.DelegationSecret,
+		}
+		if len(a.delegationSecret) == 0 {
+			// Written before delegation keys existed. Give it a secret and
+			// SAVE it below, or every restart would mint a new one and every
+			// key issued since the last would stop verifying.
+			a.delegationSecret = newDelegationSecret()
+			upgraded = append(upgraded, a)
 		}
 		for svc, raw := range f.Props {
 			a.ServiceProps[Service(svc)] = raw
@@ -276,6 +291,9 @@ func (s *Store) load() error {
 			a.tables[strings.ToLower(pt.Name)] = tbl
 		}
 		s.accounts[key(a.Name)] = a
+	}
+	for _, a := range upgraded {
+		s.save(a)
 	}
 	datadir.ReportIgnored("azure storage", s.dir, ignored)
 	return nil

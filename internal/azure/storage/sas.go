@@ -85,8 +85,18 @@ type sasToken struct {
 	// Response-header overrides: signed, not acted on.
 	rscc, rscd, rsce, rscl, rsct string
 
-	// User delegation SAS, which is a different mechanism.
+	// User delegation SAS only: the key's own fields, copied into the token
+	// by the client, and the fields Nimbus signs but refuses by name.
 	keyObjectID, keyTenantID string // skoid, sktid
+	keyStart, keyExpiry      string // skt, ske
+	keyService, keyVersion   string // sks, skv
+	authorizedOID            string // saoid
+	unauthorizedOID          string // suoid
+	correlationID            string // scid: signed, carries no authority
+	delegatedTenant          string // skdutid
+	delegatedOID             string // sduoid
+	requestHeaders           string // srh
+	requestQuery             string // srq
 }
 
 // sasKind says which of the two schemes a token is. They sign different
@@ -97,7 +107,15 @@ type sasKind int
 const (
 	sasService sasKind = iota
 	sasAccount
+	sasUserDelegation
 )
+
+// sasVerUserDelegation is the oldest service version whose user delegation
+// layout is implemented. It is the one az 2.90.0 sends, and 2026-10-06 (the
+// Python SDK's) signs the identical 28 fields -- both measured against real
+// tokens. Older versions sign fewer fields; no client here produces one, so
+// there is nothing to check a guess against, and they are refused by name.
+const sasVerUserDelegation = "2026-04-06"
 
 // accessRefusal is a refusal carrying the Azure error code for it.
 //
@@ -178,14 +196,11 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 		rscc: q.Get("rscc"), rscd: q.Get("rscd"), rsce: q.Get("rsce"),
 		rscl: q.Get("rscl"), rsct: q.Get("rsct"),
 		keyObjectID: q.Get("skoid"), keyTenantID: q.Get("sktid"),
-	}
-
-	// A user delegation SAS is signed with a key obtained from OAuth, not with
-	// the account key, so there is nothing here to verify it against. Said
-	// plainly rather than reported as a bad signature.
-	if t.keyObjectID != "" || t.keyTenantID != "" {
-		return nil, 0, authFailed("This is a user delegation SAS (skoid/sktid), which Nimbus does not implement. " +
-			"Use a service or account SAS signed with an account key.")
+		keyStart: q.Get("skt"), keyExpiry: q.Get("ske"),
+		keyService: q.Get("sks"), keyVersion: q.Get("skv"),
+		authorizedOID: q.Get("saoid"), unauthorizedOID: q.Get("suoid"), correlationID: q.Get("scid"),
+		delegatedTenant: q.Get("skdutid"), delegatedOID: q.Get("sduoid"),
+		requestHeaders: q.Get("srh"), requestQuery: q.Get("srq"),
 	}
 	// An empty sig here means the parameter was PRESENT -- hasSAS said so from
 	// the raw query -- and could not be decoded. Almost always a mangled
@@ -201,6 +216,15 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 	if t.version < sasVerOldest {
 		return nil, 0, authFailed("SAS service version " + strconv.Quote(t.version) +
 			" is older than " + sasVerOldest + ", which Nimbus does not implement.")
+	}
+
+	// skoid/sktid mark a user delegation SAS, signed with a key rather than
+	// the account key. See delegation.go.
+	if t.keyObjectID != "" || t.keyTenantID != "" {
+		if ref := t.checkUserDelegationShape(); ref != nil {
+			return nil, 0, ref
+		}
+		return t, sasUserDelegation, nil
 	}
 
 	// sr marks a service SAS, ss/srt an account SAS. Neither or both is not a
@@ -244,6 +268,9 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 // one it chose -- with three layouts in play, "the signature did not match" is
 // only half an answer.
 func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, container, blob string) (sts, layout string) {
+	if kind == sasUserDelegation {
+		return t.userDelegationStringToSign(account, container, blob), "user-delegation/" + sasVerUserDelegation
+	}
 	if kind == sasAccount {
 		// account, sp, ss, srt, st, se, sip, spr, sv [, ses] and then a
 		// TRAILING newline -- measured, and load-bearing.

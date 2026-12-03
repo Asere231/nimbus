@@ -227,6 +227,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.keyvault.Audience = s.keyVaultAudience()
 	s.keyvault.BaseURI = s.vaultURI
 	s.keyvault.Authorize = s.authorizeDataAction
+	s.storage.Authorize = s.authorizeStorage
 	if cfg.DataDir != "" {
 		if err := s.storage.Store().Persist(filepath.Join(cfg.DataDir, "storage")); err != nil {
 			log.Printf("nimbus: storage persistence disabled: %v", err)

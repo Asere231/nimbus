@@ -32,10 +32,11 @@ const (
 // rest are a documented curation: a role not in this table refuses and
 // names itself rather than silently granting too much or too little.
 //
-// DataActions are recorded and NOT enforced. Azure storage's Shared Key
-// carries no principal at all, so there is nothing to evaluate a data
-// action against -- which means a "Key Vault Secrets User" assignment
-// still governs nothing. docs/ROADMAP.md says so under "Later".
+// DataActions decide wherever a request carries a PRINCIPAL to evaluate
+// them against: the Key Vault data plane (bearer token) and a storage user
+// delegation SAS (the key's skoid). Storage's Shared Key and service and
+// account SAS carry none, so on those paths a "Storage Blob Data Reader"
+// assignment governs nothing -- the token or the key decides alone.
 type builtInRole struct {
 	GUID        string
 	Name        string
@@ -132,18 +133,43 @@ var builtInRoles = []builtInRole{
 	{"8311e382-0749-4cb8-b61a-304f252e45ec", "AcrPush", "acr push",
 		[]string{"Microsoft.ContainerRegistry/registries/pull/read", "Microsoft.ContainerRegistry/registries/push/write"}, nil},
 
+	// The four Storage Blob roles are Microsoft's published definitions,
+	// transcribed from the built-in roles reference rather than recalled.
+	// Every one carries generateUserDelegationKey/action, which is what
+	// lets its holder mint a user delegation key; Storage Blob Delegator
+	// carries nothing else, so it can mint a key and read no blob.
 	{"ba92f5b4-2d11-453d-a403-e96b0029c9fe", "Storage Blob Data Contributor",
 		"Read, write, and delete Azure Storage containers and blobs.",
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/*"},
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"}},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/delete",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/read",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/write",
+			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
+		},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action",
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+		}},
 	{"2a2b9908-6ea1-4ae2-8e65-a410df84e7d1", "Storage Blob Data Reader",
 		"Read and list Azure Storage containers and blobs.",
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/read"},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/read",
+			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
+		},
 		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"}},
 	{"b7e6dc6d-f1e8-4753-8033-0f276bb0955b", "Storage Blob Data Owner",
 		"Provides full access to Azure Storage blob containers and data, including assigning POSIX access control.",
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/*"},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/*",
+			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
+		},
 		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"}},
+	{"db58b8e5-c6ad-4a2a-8342-4190687cbf4a", "Storage Blob Delegator",
+		"Get a user delegation key, which can then be used to create a shared access signature for a container or blob that is signed with Azure AD credentials.",
+		[]string{"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"}, nil},
 	{"974c5e8b-45b9-4653-ba55-5f855dd0fb88", "Storage Queue Data Contributor",
 		"Read, write, and delete Azure Storage queues and queue messages.",
 		[]string{"Microsoft.Storage/storageAccounts/queueServices/queues/*"},

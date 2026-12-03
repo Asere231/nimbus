@@ -71,6 +71,11 @@ type Handler struct {
 	// its contents change, so the visualizer can mirror containers as
 	// resources without this package knowing anything about core.Store.
 	OnChange func(account, container, action string)
+	// Authorize, if set, is the Azure server's RBAC evaluator: it decides
+	// who may mint a user delegation key and what a user delegation SAS's
+	// principal may do. The server sets it to allow everything unless
+	// --enforce-iam is on. Nil allows everything.
+	Authorize func(RBACRequest) (bool, string)
 }
 
 // NewHandler creates the data-plane handler over the given store.
@@ -127,7 +132,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// authorization, so it decides here -- unconditionally, not behind
 		// --enforce-iam, because it needs no principal and real Azure has no
 		// mode in which it does not decide.
-		if ref := authorizeSAS(r, a, t.Service); ref != nil {
+		if ref := authorizeSAS(r, a, t.Service, h.Authorize); ref != nil {
 			WriteError(w, ref.status(), ref.Code, ref.Msg)
 			return "storage SAS refused (" + ref.Code + "): " + t.Account
 		}

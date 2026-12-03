@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+**A bank-shaped design applies whole.** NovaBank IaC v1 -- 40 resources
+across Postgres, Redis, API Management, Traffic Manager, Key Vault,
+storage queues, Event Grid, five web apps and a queue-triggered function
+app -- failed its first apply on eight Nimbus gaps. With them fixed it
+applies, re-plans clean, survives a restart (plan still clean, a Key Vault
+secret reads back, a queued message runs the function) and destroys to
+nothing, in both us-a and eu-a.
+
+- A Postgres flexible server answers 202 on create and update, never
+  returns its password, and has a derived `fullyQualifiedDomainName`. No
+  database runs: a query against it is a known gap.
+- A Redis cache carries `hostName`, ports and `listKeys`; their absence
+  panicked the provider.
+- A Key Vault access-policy operation (`accessPolicies/add|replace|remove`)
+  changes the vault it names, atomically.
+- An ARM storage queue answers 200 and exists on the data plane.
+- API Management answers its portal settings, `listSecrets`, URLs, and the
+  soft-delete purge and restore.
+- A Traffic Manager profile and its endpoints delete with 200, and the
+  profile has a derived `fqdn`.
+- A web site name-availability check answers; its absence panicked the
+  provider on every web app create.
+- An Event Grid topic carries its endpoint and access keys.
+
 ## 0.29.0 — 2026-12-02
 
 **Milestone 28: the enterprise offline contract.** Four gaps where Nimbus

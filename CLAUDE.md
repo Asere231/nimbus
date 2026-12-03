@@ -482,6 +482,25 @@ Kept because the conclusion contradicted what this repo believed for
 several milestones, and because two of the three findings cost an
 afternoon each to reach.
 
+## A bank-shaped design, applied whole (NovaBank IaC v1)
+
+A 40-resource Terraform design (Postgres, Redis, API Management, Traffic
+Manager, Key Vault, storage queues, Event Grid, five web apps and a
+queue-triggered function app) applied, re-planned clean, survived a
+restart, ran a message through its function and destroyed to nothing, in
+two regions. Each fact below was a failed apply first; azurerm 4.81.0.
+
+- **A nil the provider dereferences is not a diff, it is a PANIC, and a panic takes every create in flight with it.** Redis (`hostName`, `sslPort`, `listKeys`) and a web app's `checknameavailability` (`nameAvailable`, `message`) were both read with no nil check, so the generic empty answer crashed the shared plugin and the apply reported "Plugin did not respond" for whatever happened to be running beside it -- naming resources that were fine. The resources that were mid-create are then ORPHANS in Nimbus with nothing in state: wipe the data directory and the tfstate together after one. When an apply fails with "Plugin did not respond", look for `panic:` in the output, not at the resources it names.
+- **Five more types join the "only one status is accepted" list**: a Postgres flexible server answers **202 on create AND update** (its generated client declares only 202), an ARM storage queue **200** on create, API Management's `portalsettings` **200**, a Traffic Manager profile and its endpoints **200 on delete**. Same confusion as storage accounts and `Microsoft.Web`: the error quotes a correct body.
+- **`administratorLoginPassword` is write-only**: real Azure never returns it, and echoing it put a lab credential in every response, the activity feed and `state.json`.
+- **A Key Vault access policy is not a resource, it is an OPERATION on the vault.** `PUT {vault}/accessPolicies/{add|replace|remove}` must change the vault's `properties.accessPolicies`, which azurerm then polls until the entry appears (or disappears). Stored as a child, the vault never changed and the create waited out its 30-minute timeout. Two policies on one vault apply concurrently, so the merge goes through `core.Store.Update`; an entry is matched on objectId plus applicationId, `add` unions permissions and `remove` subtracts them.
+- **An ARM-created storage queue must exist on the DATA PLANE**, or a queue trigger listening to a queue Terraform made never sees a message -- the container mirror again, for queues.
+- **API Management's create reads things it never wrote**: `portalsettings/signup` and `/delegation`, `listSecrets` on delegation and on `tenant/access`. A 404 on any of them fails the refresh. Its delete is a SOFT delete that azurerm then purges through `locations/{loc}/deletedservices/{name}` -- the Key Vault shape -- and its create restores a soft-deleted service of the same name with `properties.restore = true`, which is an instruction and must not be stored.
+- **A web app's site name is GLOBAL**: `checknameavailability` answers taken for a site of that name in any resource group, without regard to case, because the name becomes a hostname.
+- **An Event Grid topic's `endpoint` is read into configuration**, so spec-only it applied cleanly and handed an empty string to whatever consumed it -- the "accepted and inert" bug, in an output. It and `listKeys` are derived from the topic.
+- **`AzureWebJobsStorage` in a function app's `app_settings` is a permanent diff on REAL Azure too**: azurerm moves it out of `app_settings` on every read and into `storage_account_name`/`access_key`. The fix is in the configuration, not the emulator.
+- **No Postgres server runs.** `fullyQualifiedDomainName` is derived and nothing listens on it, so a design's "Ledger DB query" cannot be exercised; that is an engine, not a hook, and is recorded rather than faked.
+
 ## The engines
 
 Anything that really runs lives in `internal/engines`, shared by every cloud and knowing about none of them:

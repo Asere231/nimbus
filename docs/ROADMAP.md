@@ -1355,7 +1355,7 @@ this file is worth re-measuring before it is believed, including ours.
     startup logs one warning per duplicated name, naming every vault id.
   - Proven with az 2.90.0 (the second create exits 1 with
     `VaultAlreadyExists`, also after a restart) and Terraform with azurerm
-    4.x (the apply exits 1 on the second vault with `unexpected status 409
+    4.81.0 (the apply exits 1 on the second vault with `unexpected status 409
     (409 Conflict) with error: VaultAlreadyExists`; the first plans clean
     after a restart and destroys). Leaves out: sovereign clouds, where the
     same name is legal on another suffix, and any other name validation.

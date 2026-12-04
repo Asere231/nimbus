@@ -16,7 +16,7 @@ is a defect.
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **43 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**10 under Intake** -- eight bounded pieces of work, the Azure container
+**12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1425,6 +1425,19 @@ this file is worth re-measuring before it is believed, including ours.
   reached by the FQDN, which is also what Azure does. Requests are spread
   across the replicas round robin.
 
+  **The FQDN carries the environment** (since 2026-12-04):
+  `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}`, the
+  environment's `defaultDomain` being everything after the app, so two
+  environments can each hold an app of one name -- as in real Azure, where
+  it collided here before. Requests route by the app's stored fqdn, and
+  the server mints `*.{envlabel}.{region}...` from its own CA at handshake
+  time, only for a live environment's domain, so TLS verifies with no
+  extra trust. Proven with `az resource create`/`show` + curl and with
+  azurerm 4.81.0 (two environments, app `web` in each, clean plan before
+  and after a `--persist` restart). What it leaves out: an app written
+  before keeps its one-label fqdn until it is rewritten, and two such apps
+  that already collided still collide.
+
   `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
   Both are honest rather than lazy: scaling OUT means reacting to load and
   nothing in a local emulator measures load, and scale-to-zero needs a
@@ -1592,12 +1605,24 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **An app's FQDN has one label, so app names must be unique across
-  environments.** Real Azure's is
-  `{app}.{envdomain}.{region}.azurecontainerapps.io`; a TLS wildcard
-  matches exactly one label, so the environment cannot be in the name
-  without a certificate per environment. Two environments holding apps of
-  the same name is legal in Azure and collides here.
+- **Two container apps created at the same time can be given the same
+  host port.** Measured 2026-12-04 with azurerm 4.81.0 creating two apps
+  in one apply: both `docker run`s asked for `-p 127.0.0.1:9500:80` and
+  the second failed (`Bind for 127.0.0.1:9500 failed: port is already
+  allocated`, or `listen tcp4 127.0.0.1:9500: bind: address already in
+  use`). Reproduced on `f6cf5b1`, before the FQDN change, in 2 of 3
+  applies, so it is not that change. `FreePort` asks the OS whether a port
+  is free, and two starts in flight both hear yes -- the shape the replica
+  code already guards against within one app. `-parallelism=1` avoids it.
+- **A container app's `eventStreamEndpoint` is keyed by app NAME**
+  (`/_nimbus/containerapps/{name}/eventstream`), so two environments'
+  apps of one name share it, as their FQDNs did until 2026-12-04. Not
+  measured.
+- **`az resource show --id .../containerApps/web` without `--api-version`
+  fails** with `Resource type containerApps not found`: az resolves the
+  api-version from the provider's registered resource types first.
+  Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
+  investigated further.
 - **An approximation written with `.*` grants more than the real role**, and
   for `setIamPolicy` that is now checked rather than noticed.
   `TestNoBundledRoleGrantsIAMByAccident` declares, for every bundled role,

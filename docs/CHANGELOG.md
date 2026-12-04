@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**A container app's FQDN carries its environment.** It is
+`{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}` now, as
+real Azure's is `{app}.{envlabel}.{region}.azurecontainerapps.io`, so two
+environments can each hold an app of the same name; before, both got
+`{app}.containerapps.nimbus.localhost` and every request reached one of
+them. Requests are routed by the app's stored FQDN, and Nimbus mints a TLS
+certificate for each live environment's domain from its own CA at
+handshake time, so nothing new has to be trusted. An app created before
+keeps its one-label FQDN until it is rewritten. Proven with az and curl
+and with azurerm 4.81.0, before and after a `--persist` restart.
+
 **An ARM deployment waits for every long-running resource it creates.** It
 used to wait only for nested deployments, so a template with a VM reported
 Succeeded while the VM was still Creating, and `reference()` on the VM read

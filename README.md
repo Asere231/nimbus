@@ -156,11 +156,11 @@ FQDN in the output is Nimbus, which proxies through — so the request shows
 up in the activity feed, where a request straight to a container port
 would be invisible.
 
-It has **one label** of app name before a shared suffix, where real Azure
-also puts the environment and the region in: a TLS wildcard matches
-exactly one label, so an `{app}.{env}.` name would need a certificate per
-environment. Two environments therefore cannot hold apps of the same name
-here, which real Azure allows.
+Its FQDN is `{app}.{envlabel}.{region}.containerapps.nimbus.localhost`,
+the shape real Azure uses, so two environments can each hold an app of the
+same name. A TLS wildcard covers one label, so Nimbus mints a certificate
+for each environment's domain from its own CA as the app is first reached;
+nothing new has to be trusted.
 
 Whatever the container prints lands in the Log Analytics workspace its
 environment names, and can be read back:

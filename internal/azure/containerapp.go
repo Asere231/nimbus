@@ -29,14 +29,14 @@ import (
 //
 // Three decisions worth more than the code:
 //
-//   - **The FQDN has ONE label for the app.** Real Azure is
-//     `{app}.{envdomain}.{region}.azurecontainerapps.io`, but a TLS
-//     wildcard matches exactly one label (Milestone 2 learned that the
-//     hard way), so an `{app}.{env}.` shape would need a certificate per
-//     environment and could not be issued ahead of time. The environment's
-//     `defaultDomain` is therefore the shared suffix, and app names have
-//     to be unique across environments -- which real Azure does not
-//     require. docs/ROADMAP.md says so.
+//   - **The FQDN carries the environment**, as real Azure's
+//     `{app}.{envlabel}.{region}.azurecontainerapps.io` does:
+//     `{app}.{envlabel}.{region}.containerapps.nimbus.localhost`. Until
+//     2026-12-04 it had ONE label, because a TLS wildcard matches exactly
+//     one label and an environment is created while Nimbus runs, so app
+//     names had to be unique across environments. The server now mints a
+//     wildcard per environment at handshake time (GetCertificate), from
+//     the CA it already holds.
 //   - **The suffix carries our port**, as `storage` and `keyVaultDns`
 //     already do, because 443 needs root to bind.
 //   - **Requests are PROXIED rather than sent to the container's port.**

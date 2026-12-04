@@ -20,12 +20,11 @@
 #        -> two app containers and two caches
 #   5. terraform destroy
 #
-# The FQDN has ONE label for the app and then a shared suffix, where real
-# Azure puts the environment and the region in as well. A TLS wildcard
-# matches exactly one label, so an {app}.{env}. name would need a
-# certificate per environment and could not be issued ahead of time. The
-# practical consequence: two environments cannot hold apps of the same
-# name here, which real Azure allows.
+# The FQDN is {app}.{envlabel}.{region}.containerapps.nimbus.localhost, as
+# real Azure's is {app}.{envlabel}.{region}.azurecontainerapps.io, so two
+# environments can each hold an app of the same name. Nimbus mints a TLS
+# certificate for each environment's domain from its own CA, so nothing
+# extra has to be trusted.
 #
 # The suffix also carries Nimbus's port, as the storage and Key Vault ones
 # do, because binding 443 needs root.

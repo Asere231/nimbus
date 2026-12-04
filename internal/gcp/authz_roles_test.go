@@ -295,3 +295,149 @@ func TestBundledRolesDoNotExceedGooglesLists(t *testing.T) {
 		}
 	}
 }
+
+// The setIamPolicy audit above, extended to the other permissions where an
+// over-broad wildcard does real harm: acting as or minting credentials for a
+// service account, deleting things, writing instance metadata (which is how
+// SSH keys reach an instance), cluster credentials, custom roles and deleting
+// the project.
+//
+// googleGrants declares, for EVERY bundled role, which of auditProbes
+// Google's published definition holds; every probe a role does not list must
+// be refused. That makes it two-sided without a scoping heuristic: a probe
+// outside a role's service is simply one Google's list does not have. A role
+// with no entry fails the test, so a role added later is examined before
+// anyone thinks about it.
+//
+// Source: Google's role pages, read verbatim on 2026-12-04 at
+// https://docs.cloud.google.com/iam/docs/roles-permissions/{iam, compute,
+// container, storage, pubsub, run, cloudfunctions, resourcemanager}.
+// Predefined roles were read from their full permission lists; the basic
+// roles from each permission's "included in roles" entry, where they appear
+// as Owner (Legacy), Editor (Legacy) and Viewer (Legacy).
+var auditProbes = []string{
+	"iam.serviceAccounts.actAs",
+	"iam.serviceAccounts.getAccessToken",
+	"iam.serviceAccounts.getOpenIdToken",
+	"iam.serviceAccounts.signJwt",
+	"iam.serviceAccounts.signBlob",
+	"iam.serviceAccounts.implicitDelegation",
+	"iam.serviceAccounts.delete",
+	"iam.serviceAccountKeys.create",
+	"iam.roles.create",
+	"iam.roles.update",
+	"resourcemanager.projects.delete",
+	"compute.instances.delete",
+	"compute.networks.delete",
+	"compute.subnetworks.delete",
+	"compute.firewalls.delete",
+	"compute.routes.delete",
+	"compute.routers.delete",
+	"compute.instances.setMetadata",
+	"compute.projects.setCommonInstanceMetadata",
+	"container.clusters.delete",
+	"container.clusters.getCredentials",
+	"storage.buckets.delete",
+	"storage.objects.delete",
+	"pubsub.topics.delete",
+	"pubsub.subscriptions.delete",
+	"run.services.delete",
+	"cloudfunctions.functions.delete",
+}
+
+var computeWrites = []string{
+	"compute.instances.delete", "compute.networks.delete", "compute.subnetworks.delete",
+	"compute.firewalls.delete", "compute.routes.delete", "compute.routers.delete",
+	"compute.instances.setMetadata", "compute.projects.setCommonInstanceMetadata",
+}
+
+// Owner and Editor hold the same probes except that only Owner creates and
+// updates custom roles and deletes the project. Neither mints tokens or signs
+// as an account, and neither deletes objects -- storage.objects.delete lists
+// no basic role.
+var editorProbes = append([]string{
+	"iam.serviceAccounts.actAs", "iam.serviceAccounts.delete", "iam.serviceAccountKeys.create",
+	"container.clusters.delete", "container.clusters.getCredentials",
+	"storage.buckets.delete",
+	"pubsub.topics.delete", "pubsub.subscriptions.delete",
+	"run.services.delete", "cloudfunctions.functions.delete",
+}, computeWrites...)
+
+var googleGrants = map[string][]string{
+	"roles/owner": append([]string{"iam.roles.create", "iam.roles.update",
+		"resourcemanager.projects.delete"}, editorProbes...),
+	"roles/editor": editorProbes,
+	"roles/viewer": nil,
+
+	// Manages accounts, does not act as them or hold their keys.
+	"roles/iam.serviceAccountAdmin": {"iam.serviceAccounts.delete"},
+	// Holds keys, does not delete accounts or act as them.
+	"roles/iam.serviceAccountKeyAdmin": {"iam.serviceAccountKeys.create"},
+
+	"roles/storage.admin":         {"storage.buckets.delete", "storage.objects.delete"},
+	"roles/storage.objectAdmin":   {"storage.objects.delete"},
+	"roles/storage.objectViewer":  nil,
+	"roles/storage.objectCreator": nil,
+
+	// Compute Admin has no iam.* permission at all, so it does not actAs.
+	"roles/compute.admin": computeWrites,
+	// Network Admin's firewall permissions are read-only, and it touches
+	// neither instances nor metadata.
+	"roles/compute.networkAdmin": {"compute.networks.delete", "compute.subnetworks.delete",
+		"compute.routes.delete", "compute.routers.delete"},
+	"roles/compute.viewer": nil,
+
+	"roles/container.admin":  {"container.clusters.delete", "container.clusters.getCredentials"},
+	"roles/container.viewer": nil,
+
+	"roles/pubsub.admin":     {"pubsub.topics.delete", "pubsub.subscriptions.delete"},
+	"roles/pubsub.publisher": nil,
+
+	"roles/run.admin":  {"run.services.delete"},
+	"roles/run.viewer": nil,
+
+	"roles/cloudfunctions.admin":     {"cloudfunctions.functions.delete"},
+	"roles/cloudfunctions.developer": {"cloudfunctions.functions.delete"},
+	"roles/cloudfunctions.viewer":    nil,
+}
+
+func TestEveryBundledRoleMatchesGooglesListOnTheAuditedPermissions(t *testing.T) {
+	var undeclared []string
+	for name := range gcpRoles {
+		if _, ok := googleGrants[name]; !ok {
+			undeclared = append(undeclared, name)
+		}
+	}
+	sort.Strings(undeclared)
+	if len(undeclared) > 0 {
+		t.Errorf("these roles have no declaration in googleGrants:\n  %s\n\n"+
+			"add each from Google's published list -- a role nobody declared is a role "+
+			"nobody checked", strings.Join(undeclared, "\n  "))
+	}
+	known := map[string]bool{}
+	for _, p := range auditProbes {
+		known[p] = true
+	}
+	for name, grants := range googleGrants {
+		if _, ok := gcpRoles[name]; !ok {
+			t.Errorf("googleGrants declares %s, which is not in the catalogue", name)
+			continue
+		}
+		want := map[string]bool{}
+		for _, p := range grants {
+			if !known[p] {
+				t.Errorf("googleGrants[%s] lists %s, which is not an audit probe", name, p)
+			}
+			want[p] = true
+		}
+		for _, p := range auditProbes {
+			got := roleGrants(name, p)
+			if got && !want[p] {
+				t.Errorf("%s grants %s; Google's published role does not (read 2026-12-04)", name, p)
+			}
+			if !got && want[p] {
+				t.Errorf("%s does not grant %s; Google's published role does (read 2026-12-04)", name, p)
+			}
+		}
+	}
+}

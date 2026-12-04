@@ -396,9 +396,11 @@ not work. Two limits are worth naming outright:
   link-local and a container cannot reach it without a route only root can
   add. Each instance gets its own metadata endpoint instead, and is told
   where it is through `AWS_EC2_METADATA_SERVICE_ENDPOINT` or
-  `GCE_METADATA_HOST`, which the SDKs read. Code written against the literal
-  address still fails, and Azure has no such override at all — a VM there is
-  given its details as environment variables.
+  `GCE_METADATA_HOST`, which the SDKs read, or on Azure
+  `AZURE_POD_IDENTITY_AUTHORITY_HOST`, which msal and azure-identity read.
+  Code written against the literal address still fails. An instance with an
+  IAM role, a service account or a managed identity gets credentials for it
+  from that endpoint, so code inside authenticates as itself with no key.
 
 ## The visualizer
 

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**An EC2 instance or an Azure VM with an identity gets credentials for it.**
+Code inside an instance can now authenticate as the instance, with no key
+on disk, on all three clouds (GCP has since Milestone 26). An EC2 instance
+launched with an instance profile reads its role's credentials from its
+metadata endpoint, as botocore expects; calls made with them are the role's,
+so with `--enforce-iam` the role's policies decide. A role that does not
+trust `ec2.amazonaws.com` yields no credentials. `DescribeInstances` now
+reports the profile, so a Terraform plan after applying `iam_instance_profile`
+is clean. An Azure VM gets a metadata endpoint named in
+`AZURE_POD_IDENTITY_AUTHORITY_HOST`, which msal and azure-identity read, and
+its managed identity's token carries the identity's principal, so ARM RBAC
+decides by the identity's assignments. Proven from inside the instances with
+the AWS CLI, boto3 and azure-identity. Not enforced: credential expiry.
+
 **The GCP role catalogue no longer grants more than Google's roles on the
 permissions that matter most.** Each bundled role is now checked against
 Google's published role lists, read on 2026-12-04, on 27 permissions:

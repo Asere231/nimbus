@@ -20,7 +20,9 @@
 # What is real: the machine is a container that boots, runs its custom
 # data, keeps its filesystem, and is waited for by Terraform the way a real
 # VM is. What is not: there is no kernel of its own, no managed disk, no
-# waagent, no VM extensions, no IMDS at 169.254.169.254 and **no sshd** --
+# waagent, no VM extensions, no IMDS at 169.254.169.254 (a managed
+# identity's token is served on the VM's own metadata port, which
+# AZURE_POD_IDENTITY_AUTHORITY_HOST names) and **no sshd** --
 # Nimbus is stdlib-only, so it cannot run an SSH server. `nimbus ssh` is
 # `docker exec`. The key below is a real throwaway public key, because
 # azurerm decodes it client-side and refuses an invalid one; it is written

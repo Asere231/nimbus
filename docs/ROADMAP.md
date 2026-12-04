@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **45 entries under Shipped** (each saying what it
+three subsections: **46 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**10 under Intake** -- eight bounded pieces of work, the Azure container
+**9 under Intake** -- seven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1473,6 +1473,67 @@ this file is worth re-measuring before it is believed, including ours.
     which nothing detects -- the date beside each declaration is the only
     record of when it was true.
 
+- **An instance with an identity gets credentials for it from its own
+  metadata endpoint, on all three clouds** (AWS and Azure since
+  2026-12-04; GCP since Milestone 26). The metadata service is not at
+  169.254.169.254 -- a container cannot reach that address without root --
+  so each instance's is served on its own port and named in the variable
+  its SDKs read: `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `GCE_METADATA_HOST`,
+  or on Azure `AZURE_POD_IDENTITY_AUTHORITY_HOST`, which msal (1.39.0, and
+  the 1.36.0 inside az 2.90.0) and azure-identity (1.27.1) read in place of
+  the address. This entry used to say Azure had no such override at all;
+  it does, and reading the SDK source settled it. Code written against the
+  literal address still cannot work.
+  - **AWS.** `RunInstances` records `IamInstanceProfile` (Name or Arn; an
+    unknown one is refused with `InvalidParameterValue`, Nimbus's
+    wording) and `DescribeInstances` echoes it -- measured before, with
+    the aws provider 5.x, a plan after a clean apply wanted
+    `+ iam_instance_profile` for ever. IMDS answers `iam/info`,
+    `iam/security-credentials/` (the role name) and
+    `iam/security-credentials/{role}` with the document AWS documents and
+    botocore requires (`AccessKeyId`, `SecretAccessKey`, `Token`,
+    `Expiration`, plus `Code`, `LastUpdated`, `Type`). The role is read
+    through the profile on each request, so one added or removed later is
+    seen at the next read. The key is the one `sts:AssumeRole` derives for
+    the role, so `principal.go` maps calls made with it back to the role
+    and `--enforce-iam` evaluates its own policies, in full, as on EC2. A
+    role whose trust policy does not let `ec2.amazonaws.com` assume it
+    answers 200 with a `Code` and a `Message`, which botocore reads as "no
+    credentials" (the Code string is Nimbus's wording). An instance with
+    no profile, or a profile with no role, answers 404 there: Nimbus's
+    choice, since the page that would say otherwise did not load.
+  - **Azure.** Every VM gets a metadata listener, so a VM with no identity
+    is refused the way Azure refuses it rather than finding nothing.
+    `GET /metadata/identity/oauth2/token` with `Metadata: true` answers
+    Microsoft's documented fields (string-typed numbers included) with the
+    identity's `principalId` as `oid` and its `clientId` as `appid`,
+    through the same claims the token endpoint issues, so ARM RBAC decides
+    by the identity's own assignments. `client_id`, `object_id` or
+    `msi_res_id` picks among identities; none or no match is 401
+    `unauthorized_client`, no header 400 `bad_request_102`, no `resource`
+    400 `invalid_request` (Nimbus's wording). A system identity's client id
+    is derived, because ARM never returns one. Only the token path is
+    served; a VM's other details stay `NIMBUS_VM_*` environment variables.
+  - **Proven with real clients inside the instances.** On an EC2 instance
+    (python:3.12-slim, aws-cli 1.46.3, boto3): the CLI's credential source
+    is `iam-role`, `aws sts get-caller-identity` returns the role, `aws s3
+    ls` is allowed and a write is refused naming `s3:PutObject`; an
+    instance whose role trusts only Lambda gets "Unable to locate
+    credentials". On an Azure VM (ubuntu:24.04, azure-identity 1.27.1,
+    msal 1.39.0): `ManagedIdentityCredential` returns a token whose `oid`
+    is the VM's principal, an ARM read under Reader is 200, and a write is
+    403 `AuthorizationFailed` naming that object id. Terraform with
+    `iam_instance_profile` plans clean after the apply.
+  - **What it leaves out.** Expiry is not enforced -- Nimbus verifies no
+    signature, so a credential past its `Expiration` still works, as
+    `AssumeRole`'s do; a Nimbus-Azure principal with NO assignments is
+    unrestricted, as every Azure principal here is; no
+    `AssociateIamInstanceProfile`; IMDSv2's token is not enforced; Azure's
+    non-identity IMDS paths and the App Service identity endpoint are not
+    served; and after a `--persist` restart an instance's metadata
+    listener is not restored until it next starts (`reattach.go`), so
+    neither is its credential path.
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1731,8 +1792,8 @@ this file is worth re-measuring before it is believed, including ours.
   investigated further.
 - **Lambda and the AKS and GKE clusters authorize the API call, not what is
   behind it.** A Lambda's execution role is recorded and the handler's own
-  calls arrive as root, since Nimbus mints no instance or function
-  credentials. GKE's token webhook still answers `system:masters` for
+  calls arrive as root, since Nimbus mints no FUNCTION credentials
+  (instance credentials ship on all three clouds since 2026-12-04). GKE's token webhook still answers `system:masters` for
   everyone, and AKS hands out k3s's own admin kubeconfig. EKS was the third
   case here and is not any more: access entries decide who reaches an EKS
   cluster and what they may do there (Shipped, 2026-12-03).
@@ -1757,18 +1818,6 @@ this file is worth re-measuring before it is believed, including ours.
   "no vendor-official base image ships one" half also stops mattering
   under the design that avoids it: a server on the HOST side, proxying a
   session into `docker exec`, needs nothing in the image at all.
-- **The metadata service is not at 169.254.169.254.** It is reachable through
-  `AWS_EC2_METADATA_SERVICE_ENDPOINT` and `GCE_METADATA_HOST`, which the SDKs
-  read, so an SDK inside an instance can find out which instance it is. Code
-  written against the literal address cannot. Azure has no such override at
-  all, so a VM there gets `NIMBUS_VM_*` environment variables instead.
-
-  **GCP mints instance credentials since Milestone 26**: its metadata
-  server answers `.../service-accounts/default/token` with a real access
-  token for the instance's own service account, and `identity` with a
-  signed ID token. AWS and Azure still mint none, so EC2's
-  `iam/security-credentials/` path and Azure's IMDS token path answer
-  nothing -- this entry said "no cloud" until the GCP half shipped.
 - **A running deployment reports `provisioningState: "Creating"`**, which
   is not one of ARM's deployment states (Accepted, Running, Succeeded,
   Failed, Canceled). It comes from the generic `Hook.Provision` path, which

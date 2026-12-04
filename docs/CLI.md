@@ -207,7 +207,11 @@ nimbus ssh web -- sh -c 'wget -qO- "$AWS_EC2_METADATA_SERVICE_ENDPOINT/latest/me
 ```
 
 GCE's variable is `GCE_METADATA_HOST` and carries no scheme; the plugin
-decides, because the two clouds disagree about both. Reaching for the
+decides, because the two clouds disagree about both. An Azure VM gets
+`AZURE_POD_IDENTITY_AUTHORITY_HOST`, which msal and azure-identity read, and
+only the managed-identity token path is served there. On all three clouds
+an instance with an identity (an instance profile's role, a service
+account, a managed identity) reads credentials for it from that endpoint. Reaching for the
 real IMDS address by hand gets `connection refused`, which looks like a
 broken metadata service and is not one.
 

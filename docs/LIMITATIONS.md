@@ -182,9 +182,11 @@ There is no hypervisor here to do it.
 Nimbus serves each instance's metadata on its own ordinary port instead
 and tells the container where through `AWS_EC2_METADATA_SERVICE_ENDPOINT`
 (a full URL) and `GCE_METADATA_HOST` (host:port, no scheme), which the
-SDKs read. **Code written against the literal address cannot work.**
-Azure has no such override at all, so a VM there gets `NIMBUS_VM_*`
-environment variables.
+SDKs read, and on Azure through `AZURE_POD_IDENTITY_AUTHORITY_HOST`,
+which msal and azure-identity read in place of the address (only Azure's
+identity token path is served there; the rest of a VM's details are
+`NIMBUS_VM_*` environment variables). **Code written against the literal
+address cannot work.**
 
 ### Azure storage's RBAC `dataActions` cannot be enforced
 

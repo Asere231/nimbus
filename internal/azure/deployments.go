@@ -215,18 +215,25 @@ func (s *Server) runDeployment(t target, body map[string]any) error {
 		if status >= 400 {
 			return fmt.Errorf("%s %s: %s", r.Type, r.Name, armMessage(raw))
 		}
-		// A NESTED deployment is awaited, as ARM awaits one. Its PUT
-		// answers while it is still provisioning -- that is what makes a
-		// deployment long-running -- so without this the outer template
-		// evaluates `reference('inner').outputs` against a deployment
-		// that has not written its outputs yet, and fails on a property
-		// that is about to exist.
+		// A LONG-RUNNING resource is awaited before the next one starts,
+		// as ARM awaits each resource of a deployment. Any type with a
+		// Provision hook answers its PUT with "Creating" and finishes in
+		// the background -- a VM pulling an image, an AKS cluster
+		// starting k3s, a nested deployment creating its own resources.
+		// Moving on at once had two consequences, both measured with az
+		// 2.90.0: the deployment reported Succeeded while its VM was
+		// still Creating (0.07 s against 0.24 s), and reference() on that
+		// VM -- in a later resource or in the outputs -- read a body that
+		// had not been filled yet, so the template's own output said
+		// "Creating" under a deployment that said done.
 		//
-		// Only deployments. Waiting for every asynchronous resource
-		// would be closer to ARM still, and is a bigger change than this
-		// one: see docs/ROADMAP.md.
-		if eq(r.Type, typeDeployment) {
-			if err := s.awaitDeployment(r.ID); err != nil {
+		// One at a time, because Nimbus creates in dependency order one
+		// after another; ARM would run independent resources in
+		// parallel, so a template with several VMs takes their sum here.
+		// A type without Provision is synchronous and already terminal,
+		// so there is nothing to wait for and no list of type names.
+		if s.hookFor(r.Type).Provision != nil {
+			if err := s.awaitProvisioned(r.ID); err != nil {
 				return fmt.Errorf("%s %s: %w", r.Type, r.Name, err)
 			}
 		}
@@ -584,20 +591,41 @@ func (s *Server) handleDeploymentOperations(w http.ResponseWriter, t target) str
 	return ""
 }
 
-// nestedDeploymentTimeout bounds the wait for a nested deployment. Long
-// enough for anything a template here creates, short enough that a nested
-// deployment wedged for some other reason fails with a reason rather than
-// hanging the outer one for ever.
-const nestedDeploymentTimeout = 10 * time.Minute
+// provisionWaitFloor is the least a deployment waits for one resource.
+//
+// It is a safety bound, not the thing that ends a wait: every Provision
+// already reaches Succeeded or Failed on its own, through its own timeout
+// (vmStartTimeout, the cluster timeout, a registry's five minutes) or the
+// panic recovery in provision. The bound only stops a resource that is
+// stuck for some other reason from hanging the deployment for ever, so it
+// is deliberately longer than any of those -- including a nested
+// deployment, which may itself be waiting on one of them.
+const provisionWaitFloor = 30 * time.Minute
 
-// awaitDeployment blocks until a nested deployment reaches a terminal
-// provisioning state.
-func (s *Server) awaitDeployment(id string) error {
-	deadline := time.Now().Add(nestedDeploymentTimeout)
+// provisionWaitTimeout is provisionWaitFloor, or longer when the configured
+// cluster timeout would otherwise come close to it.
+func (s *Server) provisionWaitTimeout() time.Duration {
+	if d := s.cfg.ClusterTimeout + 5*time.Minute; d > provisionWaitFloor {
+		return d
+	}
+	return provisionWaitFloor
+}
+
+// awaitProvisioned blocks until a long-running resource the deployment just
+// created reaches a terminal provisioning state: Succeeded returns nil,
+// Failed or Canceled returns the resource's own reason.
+//
+// It reads the state handleARM wrote: every PUT of a type with Provision
+// sets "Creating" before it is answered, so there is no empty state to
+// handle. A guard treating an empty state as finished was written first
+// and deleted, because removing it broke no test -- it could not be
+// reached.
+func (s *Server) awaitProvisioned(id string) error {
+	deadline := time.Now().Add(s.provisionWaitTimeout())
 	for {
 		res, err := s.store.Get(id)
 		if err != nil {
-			return fmt.Errorf("the nested deployment disappeared while it was running")
+			return fmt.Errorf("the resource disappeared while it was being created")
 		}
 		var body map[string]any
 		if json.Unmarshal(res.Body, &body) == nil {
@@ -609,11 +637,11 @@ func (s *Server) awaitDeployment(id string) error {
 				if e, ok := props["error"].(map[string]any); ok {
 					return fmt.Errorf("%s", str(e["message"]))
 				}
-				return fmt.Errorf("the nested deployment failed")
+				return fmt.Errorf("provisioning ended %s", str(props["provisioningState"]))
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the nested deployment did not finish within %s", nestedDeploymentTimeout)
+			return fmt.Errorf("did not finish provisioning within %s", s.provisionWaitTimeout())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

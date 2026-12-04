@@ -47,6 +47,12 @@ type Fake struct {
 	// Read outside the lock on purpose: holding it while waiting would
 	// deadlock anything else the test does with this Fake.
 	BlockRun chan struct{}
+	// FailRunNext makes the next Runs fail, one error per call, in order,
+	// and then Run behaves normally again. It is how a test puts the
+	// daemon in the state where a port Nimbus judged free was taken
+	// before `docker run` reached it -- a window too narrow to hit on
+	// purpose any other way.
+	FailRunNext []error
 	// ExecOutput maps a command (joined by spaces) to its stdout, so a test
 	// can stand in for reading certificates out of a container.
 	ExecOutput map[string][]byte
@@ -125,6 +131,11 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	}
 	if f.FailRun != nil {
 		return "", f.FailRun
+	}
+	if len(f.FailRunNext) > 0 {
+		err := f.FailRunNext[0]
+		f.FailRunNext = f.FailRunNext[1:]
+		return "", err
 	}
 	if _, exists := f.containers[opts.Name]; exists {
 		return "", fmt.Errorf("docker: container %s already exists", opts.Name)

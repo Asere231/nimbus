@@ -416,6 +416,20 @@ func start(args []string) {
 			return docker.HostExtras{Aliases: azSrv.DataPlaneHosts(), CAFile: caFile}
 		})
 	}
+	// A Container Apps environment's apps live under
+	// {app}.{envlabel}.{region}.containerapps..., which no wildcard in the
+	// server certificate can cover -- a wildcard matches one label, and an
+	// environment is created while Nimbus runs. So the Azure server mints
+	// one per live environment at handshake time, signed by the same CA,
+	// and answers nil for every other name so the server certificate is
+	// used as before.
+	if azSrv != nil {
+		minter, err := core.NewMinter(certs)
+		if err != nil {
+			log.Fatalf("loading the CA to mint certificates: %v", err)
+		}
+		tlsCfg.GetCertificate = azSrv.GetCertificate(minter)
+	}
 	for _, c := range servers {
 		if c.tls {
 			c.srv.TLSConfig = tlsCfg

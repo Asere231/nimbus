@@ -191,7 +191,7 @@ func TestAContainerAppsFQDNContributesItsHostWithoutThePort(t *testing.T) {
 	if strings.Contains(found, ":") {
 		t.Errorf("%q carries a port; docker refuses it as an invalid IP address", found)
 	}
-	if !strings.HasPrefix(found, "app1."+ContainerAppsSuffix) {
+	if !strings.HasPrefix(found, "app1.") || !strings.HasSuffix(found, "."+ContainerAppsSuffix) {
 		t.Errorf("fqdn host = %q, want it under %q", found, ContainerAppsSuffix)
 	}
 }

@@ -425,10 +425,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	if name, ok := keyvault.ParseHost(r.Host, s.keyVaultSuffix()); ok {
 		return s.keyvault.Serve(w, r, name)
 	}
-	// And for a container app: {app}.containerapps.nimbus.localhost. One
-	// label, because that is all a wildcard certificate covers.
-	if name, ok := parseAppHost(r.Host, s.containerAppsSuffix()); ok {
-		return s.serveContainerApp(w, r, name)
+	// And for a container app: {app}.{envlabel}.{region}.containerapps...,
+	// or the one-label {app}.containerapps... an older app was given.
+	// Matched on the app's stored fqdn, never on its name alone.
+	if s.isContainerAppsHost(r.Host) {
+		return s.serveContainerApp(w, r, r.Host)
 	}
 	// And a function app: {app}.azurewebsites.nimbus.localhost. Same one
 	// label, same reason.

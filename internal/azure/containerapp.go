@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -70,10 +71,14 @@ func registerContainerAppHooks(s *Server) {
 	s.registerHook(typeManagedEnvironment, Hook{
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
 			props := body["properties"].(map[string]any)
-			// The shared domain every app in this environment answers
-			// under. Reported because azurerm reads it, and constant
-			// because a certificate has to cover it.
-			props["defaultDomain"] = s.containerAppsSuffix()
+			// The domain every app in this environment answers under:
+			// {envlabel}.{region}.{suffix}, as real Azure's is
+			// {envlabel}.{region}.azurecontainerapps.io. Derived from the
+			// id and the location, never generated, because azurerm reads
+			// it back and compares -- and a location cannot change, so it
+			// cannot move. The certificate for it is minted at handshake
+			// time (GetCertificate), because a wildcard covers one label.
+			props["defaultDomain"] = withPort(envDomain(t.ID, t.Name, str(body["location"])), s.cfg.PublicURL)
 			// A static IP is read back and must not move. Derived from
 			// the id, like every other value a client compares.
 			props["staticIp"] = "127.0.0.1"
@@ -125,9 +130,10 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	// TestSpecDefaultsDoNotInventNestedObjects exists to catch -- it
 	// caught exactly this -- and a client would then see configuration it
 	// never wrote and plan it away.
+	domain := s.appDomain(props)
 	if cfg, ok := props["configuration"].(map[string]any); ok {
 		if ingress, ok := cfg["ingress"].(map[string]any); ok {
-			ingress["fqdn"] = t.Name + "." + s.containerAppsSuffix()
+			ingress["fqdn"] = t.Name + "." + domain
 		}
 	}
 
@@ -138,7 +144,7 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	revision := t.Name + "--" + k3s.StableHex(strings.ToLower(t.ID)+"/revision", 4)
 	props["latestRevisionName"] = revision
 	props["latestReadyRevisionName"] = revision
-	props["latestRevisionFqdn"] = revision + "." + s.containerAppsSuffix()
+	props["latestRevisionFqdn"] = revision + "." + domain
 	props["runningStatus"] = "Running"
 	props["eventStreamEndpoint"] = s.cfg.PublicURL + "/_nimbus/containerapps/" +
 		strings.ToLower(t.Name) + "/eventstream"
@@ -258,14 +264,16 @@ func parseAppHost(host, suffix string) (name string, ok bool) {
 }
 
 // serveContainerApp proxies a request through to the app's container.
-func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, name string) string {
-	svc := s.appByName(name)
+func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, host string) string {
+	name := strings.ToLower(stripHostPort(host))
+	svc := s.appForHost(host)
 	if svc == nil {
-		// The two cases are different and the difference is the whole
-		// answer: an app nobody created, or one whose container is not
-		// running. Both are 404 to a browser; the note says which.
+		// Two cases, both 404 to a browser: no app has this fqdn, or its
+		// container is not running. The message names the host, because
+		// with environments in the name a typo in the middle of it is
+		// the likelier mistake.
 		writeError(w, 404, "ContainerAppNotFound",
-			"No container app named %q is running. Create one, or check `docker ps` "+
+			"No running container app answers on %q. Check the app's ingress fqdn, or `docker ps` "+
 				"if it was expected to be up.", name)
 		return "container app " + name + ": not running"
 	}
@@ -273,17 +281,6 @@ func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, name 
 		return "container app " + name + ": " + err.Error()
 	}
 	return ""
-}
-
-// appByName finds a running app by its short name, which is what a
-// hostname carries.
-func (s *Server) appByName(name string) *run.Service {
-	for _, svc := range s.apps.All() {
-		if eq(svc.Name, name) {
-			return svc
-		}
-	}
-	return nil
 }
 
 // stripHostPort drops a ":port" from a host, leaving the name.
@@ -427,15 +424,124 @@ func containerAppReplicas(props map[string]any) int {
 	return 1
 }
 
-// appForHost finds the app whose stored fqdn is host. Not implemented yet.
-func (s *Server) appForHost(host string) *run.Service { return nil }
+// --- the environment's domain ------------------------------------------------
+
+// envDomain is an environment's default domain without our port:
+// {envlabel}.{region}.containerapps.nimbus.localhost.
+//
+// The label is the environment's name, lower-cased and cut to what a
+// hostname allows, then eight hex characters derived from its resource
+// id. Real Azure's is a generated word pair and a hash
+// (`happyhill-70162bb9`); the name is used instead so a person can tell
+// which environment a hostname belongs to, and the hash is what keeps two
+// environments of one name in different groups apart.
+func envDomain(id, name, location string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '-' || r == '_' || r == '.' || r == ' ':
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+				b.WriteByte('-')
+			}
+		}
+	}
+	label := strings.Trim(b.String(), "-")
+	// A DNS label is at most 63 characters, and the hash takes nine.
+	if len(label) > 54 {
+		label = strings.TrimRight(label[:54], "-")
+	}
+	hash := k3s.StableHex(strings.ToLower(id)+"/defaultdomain", 4)
+	if label == "" {
+		label = hash
+	} else {
+		label += "-" + hash
+	}
+	region := strings.ToLower(strings.ReplaceAll(location, " ", ""))
+	if region == "" {
+		region = "local"
+	}
+	return label + "." + region + "." + ContainerAppsSuffix
+}
+
+// appDomain is the domain an app's fqdn is built under: its environment's
+// STORED defaultDomain, so the two always agree. An environment written
+// before environments had a domain of their own reports the shared suffix
+// and its apps keep the one-label shape until it is rewritten; an app
+// whose environment cannot be found gets the shared suffix too, rather
+// than a domain no environment owns.
+func (s *Server) appDomain(props map[string]any) string {
+	envID := str(props["managedEnvironmentId"])
+	if envID == "" {
+		envID = str(props["environmentId"])
+	}
+	if envID != "" {
+		if res, err := s.store.Get(envID); err == nil {
+			var env map[string]any
+			if json.Unmarshal(res.Body, &env) == nil {
+				ep, _ := env["properties"].(map[string]any)
+				if d := str(ep["defaultDomain"]); d != "" {
+					return d
+				}
+			}
+		}
+	}
+	return s.containerAppsSuffix()
+}
 
 // isContainerAppsHost reports whether host is under the container apps
-// suffix. Not implemented yet.
-func (s *Server) isContainerAppsHost(host string) bool { return false }
+// suffix at all -- which decides that a request is for an app rather than
+// for ARM, before anything asks WHICH app.
+func (s *Server) isContainerAppsHost(host string) bool {
+	return strings.HasSuffix(strings.ToLower(stripHostPort(host)), "."+ContainerAppsSuffix)
+}
 
-// GetCertificate mints a certificate for an environment's apps. Not
-// implemented yet.
+// appForHost finds the running app whose STORED fqdn is host, ignoring case
+// and port.
+//
+// Never by name: two environments may each hold an app called web, and a
+// name match answers whichever comes first -- measured, every request
+// reached the same one. Matching the stored fqdn is also what keeps an app
+// written before environments had domains reachable at the one-label name
+// it was given, with no migration.
+func (s *Server) appForHost(host string) *run.Service {
+	want := strings.ToLower(stripHostPort(host))
+	for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeContainerApp) }) {
+		if strings.ToLower(hostOnly(containerAppFQDN(res.Body))) == want {
+			return s.apps.Get(res.ID)
+		}
+	}
+	return nil
+}
+
+// GetCertificate is a tls.Config.GetCertificate callback that mints a
+// certificate for a live environment's apps:
+// `*.{envlabel}.{region}.containerapps.nimbus.localhost`.
+//
+// Only for a server name exactly ONE label under a domain some
+// environment in the store reports, so a client cannot obtain a
+// certificate for a name it chose. Anything else answers nil, which makes
+// the TLS stack use the server's own certificate -- the ARM host, the data
+// planes, and the shared one-label suffix that older environments still
+// report are all covered by that one.
 func (s *Server) GetCertificate(m *core.Minter) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, nil }
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		name := strings.ToLower(hello.ServerName)
+		_, parent, ok := strings.Cut(name, ".")
+		if !ok || !strings.HasSuffix(parent, "."+ContainerAppsSuffix) {
+			return nil, nil
+		}
+		for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeManagedEnvironment) }) {
+			var env map[string]any
+			if json.Unmarshal(res.Body, &env) != nil {
+				continue
+			}
+			ep, _ := env["properties"].(map[string]any)
+			if strings.ToLower(hostOnly(str(ep["defaultDomain"]))) == parent {
+				return m.Mint("*." + parent)
+			}
+		}
+		return nil, nil
+	}
 }

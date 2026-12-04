@@ -15,13 +15,13 @@ import (
 	"github.com/Asere231/nimbus/internal/sshd/sshdtest"
 )
 
-func sshGCPServer(t *testing.T, store *core.Store, bus *core.Bus, f *docker.Fake) *Server {
+func sshGCPServer(t *testing.T, store *core.Store, bus *core.Bus, f *docker.Fake, keep bool) *Server {
 	t.Helper()
 	_, host, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{PublicURL: base, SSHHostKey: host, KeepClusters: true}, store, bus)
+	s := New(Config{PublicURL: base, SSHHostKey: host, KeepClusters: keep}, store, bus)
 	s.UseDocker(f)
 	t.Cleanup(func() { s.vms.Shutdown(context.Background()) })
 	return s
@@ -63,7 +63,7 @@ func sshPortOf(got map[string]any) int {
 func TestAGCEKeyLogsInAsItsOwnUserOnly(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
-	s := sshGCPServer(t, store, bus, sshGCPFake())
+	s := sshGCPServer(t, store, bus, sshGCPFake(), true)
 	aliceKey, alicePub := sshdtest.Keygen(t)
 	bobKey, bobPub := sshdtest.Keygen(t, "-t", "rsa", "-b", "3072")
 	got := runInstanceWithKeys(t, s, "alice:"+alicePub+"\nbob:"+bobPub+"\n")
@@ -91,12 +91,12 @@ func TestARestartedGCPServesInstanceSSHOnTheRecordedPort(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
 	f := sshGCPFake()
-	s := sshGCPServer(t, store, bus, f)
+	s := sshGCPServer(t, store, bus, f, true)
 	key, pub := sshdtest.Keygen(t)
 	port := sshPortOf(runInstanceWithKeys(t, s, "alice:"+pub))
 	s.vms.Shutdown(context.Background())
 
-	fresh := sshGCPServer(t, store, bus, f)
+	fresh := sshGCPServer(t, store, bus, f, true)
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "alice", "", "true"); r.Code != 7 {
 		t.Errorf("after a restart, on %d: %d %q", port, r.Code, r.Stderr)

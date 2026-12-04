@@ -22,13 +22,13 @@ import (
 
 // sshServer is an AWS server that serves SSH for its instances, over the
 // Docker Fake, whose containers echo what a session ran in them.
-func sshServer(t *testing.T, store *core.Store, bus *core.Bus) (*Server, *docker.Fake) {
+func sshServer(t *testing.T, store *core.Store, bus *core.Bus, keep bool) (*Server, *docker.Fake) {
 	t.Helper()
 	_, host, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{PublicURL: "http://localhost:4702", SSHHostKey: host, KeepClusters: true}, store, bus)
+	s := New(Config{PublicURL: "http://localhost:4702", SSHHostKey: host, KeepClusters: keep}, store, bus)
 	f := docker.NewFake()
 	f.Images[DefaultInstanceImage] = true
 	f.Images["debian:12"] = true
@@ -48,7 +48,7 @@ func newSSHServer(t *testing.T) (*Server, *docker.Fake) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sshServer(t, store, bus)
+	return sshServer(t, store, bus, true)
 }
 
 // sshFields is what an instance's stored body says about SSH.
@@ -170,7 +170,7 @@ func TestARestartServesSSHAgainOnTheRecordedPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, f := sshServer(t, store, bus)
+	s, f := sshServer(t, store, bus, true)
 	key, pub := sshdtest.Keygen(t)
 	id := runWithKey(t, s, "laptop", pub)
 	port := instanceSSH(t, s, id).Port
@@ -181,7 +181,7 @@ func TestARestartServesSSHAgainOnTheRecordedPort(t *testing.T) {
 		t.Fatal("the old process is still listening")
 	}
 
-	fresh, _ := sshServer(t, store, bus)
+	fresh, _ := sshServer(t, store, bus, true)
 	fresh.UseDocker(f)
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "ec2-user", "", "true"); r.Code != 7 {

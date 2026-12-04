@@ -19,7 +19,7 @@ import (
 
 // sshVMServer is an Azure server serving SSH for its VMs over a Fake whose
 // containers echo what a session ran in them.
-func sshVMServer(t *testing.T, store *core.Store, bus *core.Bus, f *docker.Fake) (*httptest.Server, *Server) {
+func sshVMServer(t *testing.T, store *core.Store, bus *core.Bus, f *docker.Fake, keep bool) (*httptest.Server, *Server) {
 	t.Helper()
 	_, host, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -27,7 +27,7 @@ func sshVMServer(t *testing.T, store *core.Store, bus *core.Bus, f *docker.Fake)
 	}
 	var az *Server
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { az.ServeHTTP(w, r) }))
-	az = New(Config{PublicURL: srv.URL, SSHHostKey: host, KeepClusters: true}, store, bus)
+	az = New(Config{PublicURL: srv.URL, SSHHostKey: host, KeepClusters: keep}, store, bus)
 	az.useDocker(f)
 	testServers[srv] = az
 	t.Cleanup(func() {
@@ -76,7 +76,7 @@ func putVMWithKey(t *testing.T, srv *httptest.Server, pub string) (string, int, 
 func TestAnAzureVMAnswersSSHAsItsAdminUser(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
-	srv, az := sshVMServer(t, store, bus, sshFake())
+	srv, az := sshVMServer(t, store, bus, sshFake(), true)
 	key, pub := sshdtest.Keygen(t, "-t", "ecdsa", "-b", "256")
 	id, port, user := putVMWithKey(t, srv, pub)
 	if port == 0 || user != "nimbus" {
@@ -103,7 +103,7 @@ func TestAnAzureVMAnswersSSHAsItsAdminUser(t *testing.T) {
 func TestReplacingAVMsKeyTakesEffectAtTheNextLogin(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
-	srv, _ := sshVMServer(t, store, bus, sshFake())
+	srv, _ := sshVMServer(t, store, bus, sshFake(), true)
 	oldKey, oldPub := sshdtest.Keygen(t)
 	newKey, newPub := sshdtest.Keygen(t)
 	_, port, _ := putVMWithKey(t, srv, oldPub)
@@ -126,12 +126,12 @@ func TestARestartedAzureServesVMSSHOnTheRecordedPort(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
 	f := sshFake()
-	srv, az := sshVMServer(t, store, bus, f)
+	srv, az := sshVMServer(t, store, bus, f, true)
 	key, pub := sshdtest.Keygen(t)
 	_, port, _ := putVMWithKey(t, srv, pub)
 	az.vms.Shutdown(context.Background())
 
-	_, fresh := sshVMServer(t, store, bus, f)
+	_, fresh := sshVMServer(t, store, bus, f, true)
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "nimbus", "", "true"); r.Code != 7 {
 		t.Errorf("after a restart, on %d: %d %q", port, r.Code, r.Stderr)

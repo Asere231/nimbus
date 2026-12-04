@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/sshd"
@@ -251,4 +253,8 @@ func TestRebootingTheSameResourceKeepsItsSSHPort(t *testing.T) {
 	if r := sshdtest.Run(t, second.SSHPort, x.key, "ec2-user", "", "true"); r.Code != 3 {
 		t.Errorf("after the re-boot: %d %q", r.Code, r.Stderr)
 	}
+}
+
+func dialLocal(port int) (net.Conn, error) {
+	return net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
 }

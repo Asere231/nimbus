@@ -16,7 +16,7 @@ is a defect.
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **43 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**9 under Intake** -- seven bounded pieces of work, the Azure container
+**10 under Intake** -- eight bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1023,6 +1023,20 @@ this file is worth re-measuring before it is believed, including ours.
   what did not was reading its OUTPUTS — `reference('inner').outputs.x.value`
   needed a bare NAME to resolve within the template, and the outer deployment
   to wait for the inner one.
+  **A deployment waits for every long-running resource it creates** (since
+  2026-12-04), not just for nested deployments: any type with a
+  `Hook.Provision` (VMs, AKS clusters and agent pools, container
+  registries, container apps, function apps, nested deployments) is
+  awaited until it is Succeeded, Failed or Canceled before the next
+  resource starts. Measured before, with az 2.90.0: a VM template's
+  deployment was Succeeded at 0.07 s while the VM was Creating until
+  0.24 s, and the template's own `reference()` output read "Creating".
+  A failure fails the deployment with the resource's own reason; what
+  was created before stays, the failed resource stays Failed, and what
+  comes after is never attempted. What it leaves out: resources are
+  awaited ONE AT A TIME, where ARM runs independent ones in parallel, so a
+  template with several VMs takes their sum. `--no-wait` is client-side
+  and needs nothing here.
 - **A resource group's location is immutable now, as it is in real ARM.**
   A write that changes it is refused 409 naming both locations; a write
   that omits it carries the existing one forward, because an immutable
@@ -1661,14 +1675,16 @@ this file is worth re-measuring before it is believed, including ours.
   its DECODED byte count, and a type it is not defined on reports absent
   rather than zero. Proven with the real CLI. An expression that does not
   parse as a WHOLE is still refused rather than partly applied.
-- **A deployment waits for a NESTED deployment but not for every other
-  asynchronous resource.** ARM waits for each; Nimbus creates in dependency
-  order and moves on, so `reference()` on a resource whose `Hook.Provision`
-  is still running reads a body that has not been filled yet. Nested
-  deployments are awaited because their outputs are most of the reason to
-  nest one. Waiting for everything would be closer to ARM and is a bigger
-  change: a template with a VM would then take as long as the VM, which is
-  correct and worth measuring before it is assumed.
+- **A running deployment reports `provisioningState: "Creating"`**, which
+  is not one of ARM's deployment states (Accepted, Running, Succeeded,
+  Failed, Canceled). It comes from the generic `Hook.Provision` path, which
+  every long-running type shares. Found while measuring the deployment
+  wait (2026-12-04); not fixed there, because it is a different change.
+- **A deployment caught mid-run by a `--persist` restart stays `Creating`
+  for ever.** The run is a goroutine and nothing resumes it after a
+  restart. Pre-existing; waiting for long-running resources makes the
+  window longer, since a deployment holding a VM now runs as long as the
+  VM takes to start.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**An ARM deployment waits for every long-running resource it creates.** It
+used to wait only for nested deployments, so a template with a VM reported
+Succeeded while the VM was still Creating, and `reference()` on the VM read
+a body that had not been filled yet. Any type that provisions in the
+background (VMs, AKS clusters and node pools, container registries,
+container apps, function apps, nested deployments) is now awaited before
+the next resource starts, and its failure fails the deployment with its own
+reason. Proven with `az deployment group create`: the template's output
+reads the VM as Succeeded, and no poll saw the deployment done before the
+VM, before and after a `--persist` restart.
+
 **The plan overlay relates pending resources inside module calls.** It used
 to read only the root module's references, so a pending resource declared
 in a `module` block carried none and the network view put it on the orphan

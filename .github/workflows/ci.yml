@@ -71,6 +71,30 @@ jobs:
       - name: go test
         run: go test ./...
 
+      # The SSH tests drive the REAL OpenSSH client and skip themselves
+      # where `ssh` is missing -- and a skipped test passes, silently. So on
+      # the two legs that have OpenSSH they are asked for BY NAME. Not
+      # Windows: its ssh.exe is a different port of OpenSSH, and the
+      # by-name check would be a claim about it nobody has measured.
+      - name: SSH tests ran against the real client
+        if: matrix.os != 'windows-latest'
+        run: |
+          set -euo pipefail
+          ssh -V
+          LOG=$(mktemp)
+          go test -count=1 -v -run 'SSH|Shell|Refused|Key|Cipher|Session|Kex|Strict|Exchange|Close|Reboot|AdminUser|OwnUser|ARealClient|PTY|Subsystem|Authorized' \
+            ./internal/sshd/... ./internal/engines/vm/ ./internal/aws/ ./internal/azure/ ./internal/gcp/ > "$LOG" 2>&1 || { tail -100 "$LOG"; exit 1; }
+          SSH_TESTS='TestARealClientRunsACommandAndGetsItsOutputAndExitCode TestTheWrongKeyIsRefused TestTheWrongUserIsRefused TestAKeyForAnotherInstanceIsRefused TestPasswordLoginIsRefused TestALineModeShellWorks TestAShellAtATerminalCarriesOnWithoutAPTY TestEveryClientKeyTypeIsAccepted TestStrictKeyExchangeIsNegotiated TestEveryCipherWorksAndALongTransferRekeys TestSubsystemsAndForwardingAreRefused TestSeveralSessionsShareOneConnection TestStartingAnInstanceServesSSHIntoItsOwnContainer TestAShellSessionRunsShInTheContainer TestEachInstanceIsAuthorizedOnItsOwn TestStopRefusesSSHAndResumeServesItOnTheSamePort TestDeleteClosesTheSSHListener TestReattachServesSSHAgainOnTheRecordedPort TestRebootingTheSameResourceKeepsItsSSHPort TestAnEC2InstanceAnswersSSHWithItsKeyPair TestDeletingTheKeyPairDoesNotLockTheInstanceOut TestAnInstanceWithoutAKeyPairRefusesEveryKey TestARestartServesSSHAgainOnTheRecordedPort TestAnAzureVMAnswersSSHAsItsAdminUser TestReplacingAVMsKeyTakesEffectAtTheNextLogin TestARestartedAzureServesVMSSHOnTheRecordedPort TestAGCEKeyLogsInAsItsOwnUserOnly TestARestartedGCPServesInstanceSSHOnTheRecordedPort'
+          for t in $SSH_TESTS; do
+            line=$(grep -- "--- PASS: $t " "$LOG" || true)
+            if [ -z "$line" ]; then
+              echo "::error::$t did not PASS -- skipped, or it never ran"
+              grep -- "$t" "$LOG" || echo '(the name appears nowhere)'
+              exit 1
+            fi
+            echo "$line"
+          done
+
       # The race detector, on Linux only: it roughly doubles the run time,
       # and one platform is enough to catch a shared-memory bug.
       #
@@ -909,7 +933,7 @@ jobs:
           # not evidence either way. Asking for them by name is.
           LOG=/tmp/engines.log
           NIMBUS_DOCKER_TESTS=1 go test ./internal/engines/... -count=1 -v > "$LOG" 2>&1 || { tail -100 "$LOG"; exit 1; }
-          REAL='TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestRedeployingAFunctionThatHasRunSucceeds'
+          REAL='TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds'
           echo 'the real-daemon tests ran:'
           for t in $REAL; do
             # Printed from the SAME grep that verifies it, so the console

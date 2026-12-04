@@ -2,12 +2,16 @@ package vm
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/sshd"
+	"github.com/Asere231/nimbus/internal/sshd/sshdtest"
 )
 
 // The bootstrap against a REAL stock image.
@@ -114,5 +118,64 @@ func TestARealInstanceBootsRunsUserDataAndStaysUp(t *testing.T) {
 		t.Errorf("after a stop and start: %v", err)
 	} else if strings.TrimSpace(string(out)) != "kept" {
 		t.Errorf("the root disk did not survive a stop/start: %q", out)
+	}
+}
+
+// SSH into a REAL container with the REAL client: a command's output, stdin
+// and exit status go through `docker exec -i`, and a shell is a real sh
+// reading the session's input. The Fake cannot say that docker passes the
+// exit status through, or that a shell with no TTY reads commands from
+// stdin -- this can.
+func TestARealInstanceAnswersSSH(t *testing.T) {
+	if os.Getenv("NIMBUS_DOCKER_TESTS") != "1" {
+		t.Skip("set NIMBUS_DOCKER_TESTS=1 to run tests that need a real Docker daemon")
+	}
+	sshdtest.Require(t)
+	ctx := context.Background()
+	d := docker.NewCLI()
+	if err := d.Available(ctx); err != nil {
+		t.Skipf("docker not available: %v", err)
+	}
+	const image = "alpine:3.20"
+	if present, err := d.ImagePresent(ctx, image); err != nil {
+		t.Fatal(err)
+	} else if !present {
+		if err := d.Pull(ctx, image); err != nil {
+			t.Skipf("cannot pull %s (offline?): %v", image, err)
+		}
+	}
+
+	key, line := sshdtest.Keygen(t)
+	pub, err := sshd.ParseAuthorizedKey(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, host, _ := ed25519.GenerateKey(rand.Reader)
+	e := New(Config{NamePrefix: "nimbus-vmtest", SSH: &SSHConfig{
+		HostKey: host,
+		Authorize: func(_, user string, k sshd.PublicKey) bool {
+			return user == "root" && k.Equal(pub)
+		},
+	}}, d)
+	i := &Instance{ResourceID: "i-real-ssh-test", Name: "ssh", Image: image}
+	t.Cleanup(func() { _ = e.Delete(context.Background(), i) })
+	if err := e.Start(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+
+	r := sshdtest.Run(t, i.SSHPort, key, "root", "piped in\n", "cat; echo out-$(id -un); echo err >&2; exit 3")
+	if r.Code != 3 {
+		t.Errorf("exit = %d, want 3; stderr %q", r.Code, r.Stderr)
+	}
+	if r.Stdout != "piped in\nout-root\n" {
+		t.Errorf("stdout = %q", r.Stdout)
+	}
+	if !strings.Contains(r.Stderr, "err") {
+		t.Errorf("stderr = %q", r.Stderr)
+	}
+
+	r = sshdtest.Run(t, i.SSHPort, key, "root", "cd /etc\npwd\nexit 5\n")
+	if r.Code != 5 || r.Stdout != "/etc\n" {
+		t.Errorf("a line-mode shell = %d %q %q", r.Code, r.Stdout, r.Stderr)
 	}
 }

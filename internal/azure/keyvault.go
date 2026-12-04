@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -146,6 +148,24 @@ func registerKeyVaultHooks(s *Server) {
 			}
 			props := body["properties"].(map[string]any)
 
+			// A vault name is GLOBAL: it is the data-plane hostname, so a
+			// live vault anywhere -- any resource group, any subscription --
+			// holds it, compared without regard to case. Only a create is
+			// checked: an update reaches the same resource (ARM resolves ids
+			// case-insensitively), and a store persisted before this check
+			// may legitimately hold duplicates, which keep working.
+			if existing == nil {
+				if taken := s.liveVaultsNamed(t.Name); len(taken) > 0 {
+					// The CODE is Microsoft's (Key Vault "common error
+					// codes" page) and so is the message (the documented
+					// answer for a taken name). The STATUS is our choice:
+					// no Microsoft page states it, so 409 Conflict is not
+					// a measured value -- it matches the soft-deleted
+					// conflict below and what a name collision is.
+					return &armError{409, "VaultAlreadyExists", vaultNameTakenMessage(t.Name)}
+				}
+			}
+
 			// A name that is soft-deleted is still taken. createMode
 			// "recover" is how a client claims it back; without it Azure
 			// refuses, and so do we, because silently creating a fresh vault
@@ -200,6 +220,53 @@ func registerKeyVaultHooks(s *Server) {
 	})
 }
 
+// vaultNameTakenMessage is Microsoft's own wording for a vault name that is
+// already in use, as Test-AzKeyVaultNameAvailability documents it.
+func vaultNameTakenMessage(name string) string {
+	return "The vault name '" + name + "' is already in use. " +
+		"Vault names are globally unique so it is possible that the name is already taken."
+}
+
+// liveVaultsNamed returns every live vault resource with this name, in any
+// resource group or subscription, compared without regard to case: a vault's
+// name is its hostname, which has no case and no resource group.
+func (s *Server) liveVaultsNamed(name string) []*core.Resource {
+	return s.store.List(func(r *core.Resource) bool {
+		return r.Cloud == "azure" && eq(r.Type, typeKeyVault) && strings.EqualFold(r.Name, name)
+	})
+}
+
+// warnDuplicateVaults says, once per name, that a store loaded from disk
+// holds two vaults sharing one name -- which Nimbus accepted before vault
+// names were checked. They are loaded unchanged and keep working, sharing one
+// data-plane vault as they always did; refusing to load would break an
+// existing lab, and silently loading would hide that the two ARM resources
+// read and write the same secrets.
+func (s *Server) warnDuplicateVaults() {
+	byName := map[string][]string{}
+	var names []string
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return r.Cloud == "azure" && eq(r.Type, typeKeyVault)
+	}) {
+		k := strings.ToLower(r.Name)
+		if byName[k] == nil {
+			names = append(names, k)
+		}
+		byName[k] = append(byName[k], r.ID)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		ids := byName[k]
+		if len(ids) < 2 {
+			continue
+		}
+		sort.Strings(ids)
+		log.Printf("nimbus: warning: %d Key Vaults share the name '%s', which Azure forbids "+
+			"(vault names are global); they are loaded unchanged and share one vault's data: %s",
+			len(ids), k, strings.Join(ids, ", "))
+	}
+}
+
 // validVaultName applies Azure's rule, which exists because the name becomes a
 // DNS label: 3-24 characters, letters, digits and hyphens, starting with a
 // letter and not ending with a hyphen.
@@ -252,6 +319,13 @@ func (s *Server) handleKeyVaultSubscriptionPath(w http.ResponseWriter, r *http.R
 				"message": "The vault name '" + name + "' is already in use by a soft-deleted vault.",
 			})
 			return "name taken by a soft-deleted vault: " + name
+		}
+		if len(s.liveVaultsNamed(name)) > 0 {
+			writeJSON(w, 200, map[string]any{
+				"nameAvailable": false, "reason": "AlreadyExists",
+				"message": vaultNameTakenMessage(name),
+			})
+			return "name taken by a live vault: " + name
 		}
 		if !validVaultName(name) {
 			writeJSON(w, 200, map[string]any{

@@ -254,6 +254,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerLogAnalyticsHooks(s)
 	registerContainerAppHooks(s)
 	registerKeyVaultHooks(s)
+	s.warnDuplicateVaults()
 	registerManagementGroupHooks(s)
 	registerDeploymentHooks(s)
 	registerACRHooks(s)

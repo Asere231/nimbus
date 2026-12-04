@@ -84,6 +84,11 @@ type instanceState struct {
 	Name string `xml:"name" json:"name"`
 }
 
+type instanceProfileRef struct {
+	Arn string `xml:"arn" json:"arn"`
+	ID  string `xml:"id" json:"id"`
+}
+
 type groupRef struct {
 	GroupID   string `xml:"groupId" json:"groupId"`
 	GroupName string `xml:"groupName,omitempty" json:"groupName,omitempty"`
@@ -124,6 +129,14 @@ type instance struct {
 	SourceDestCheck    bool   `xml:"sourceDestCheck" json:"sourceDestCheck"`
 	ClientToken        string `xml:"clientToken,omitempty" json:"clientToken,omitempty"`
 	TagSet             []tag  `xml:"tagSet>item" json:"tagSet"`
+
+	// IamInstanceProfile is the profile RunInstances named, as EC2 reports
+	// it: the ARN and the AIPA id, nothing about the role. The role is
+	// looked up through the profile when IMDS is asked, so one added to or
+	// removed from the profile later is seen at the next read, as in AWS.
+	// A pointer so an instance with none omits the element entirely --
+	// the aws provider reads iam_instance_profile back from it.
+	IamInstanceProfile *instanceProfileRef `xml:"iamInstanceProfile,omitempty" json:"iamInstanceProfile,omitempty"`
 
 	// ReservationID groups instances a single RunInstances created, which
 	// is the level DescribeInstances answers at.
@@ -228,6 +241,11 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 		userData = string(decoded)
 	}
 
+	profile, aerr := s.instanceProfileFor(p)
+	if aerr != nil {
+		return aerr
+	}
+
 	keyName := p.str("KeyName")
 	var keys []string
 	if k := keyPairByName(s, keyName); k != nil && k.PublicKey != "" {
@@ -255,6 +273,8 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 			TagSet:        tags,
 			ReservationID: reservation,
 			UserData:      userData,
+
+			IamInstanceProfile: profile,
 
 			// Fixed shapes a client reads but nothing here varies.
 			Architecture:       "x86_64",
@@ -288,6 +308,31 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 		Groups: groups, Instances: out,
 	})
 	return nil
+}
+
+// instanceProfileFor resolves the profile RunInstances names, by
+// IamInstanceProfile.Name or IamInstanceProfile.Arn -- aws-cli and the aws
+// provider send the first. A profile that does not exist is refused rather
+// than recorded: an instance that silently ran with no identity would only
+// show it when its code found it had no credentials. The message is
+// Nimbus's own; real EC2's wording was not checked.
+func (s *Server) instanceProfileFor(p params) (*instanceProfileRef, *apiError) {
+	name, arn := p.str("IamInstanceProfile.Name"), p.str("IamInstanceProfile.Arn")
+	if name == "" && arn == "" {
+		return nil, nil
+	}
+	param, value := "iamInstanceProfile.name", name
+	if name == "" {
+		param, value = "iamInstanceProfile.arn", arn
+		name = arn[strings.LastIndex(arn, "/")+1:]
+	}
+	var prof iamInstanceProfile
+	if s.loadIAM("instance-profile", name, &prof) != nil || (arn != "" && prof.Arn != arn) {
+		return nil, errorf(400, "InvalidParameterValue",
+			"Value (%s) for parameter %s is invalid: there is no IAM instance profile of that "+
+				"name (Nimbus's wording)", value, param)
+	}
+	return &instanceProfileRef{Arn: prof.Arn, ID: prof.InstanceProfileID}, nil
 }
 
 // bootInstance starts the container and moves the instance from pending to

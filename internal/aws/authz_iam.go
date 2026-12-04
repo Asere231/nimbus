@@ -146,6 +146,11 @@ type rawPrincipal struct {
 	// user -- which is why it is a third field rather than folded into
 	// `ids`.
 	federated []string
+	// services are AWS service principals ("ec2.amazonaws.com"). Like
+	// federated ones they are a definite NO against an IAM caller, and the
+	// one question that can match them is a service's own: whether EC2
+	// may assume a role an instance profile hands it.
+	services []string
 }
 
 func (p *rawPrincipal) UnmarshalJSON(data []byte) error {
@@ -169,6 +174,9 @@ func (p *rawPrincipal) UnmarshalJSON(data []byte) error {
 		if strings.EqualFold(kind, "Federated") {
 			p.federated = append(p.federated, values...)
 			continue
+		}
+		if strings.EqualFold(kind, "Service") {
+			p.services = append(p.services, values...)
 		}
 		if !strings.EqualFold(kind, "AWS") {
 			p.other = true
@@ -221,6 +229,19 @@ func (p *rawPrincipal) matches(id string) bool {
 func (p *rawPrincipal) matchesFederated(providerARN string) bool {
 	for _, want := range p.federated {
 		if want == providerARN {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesService reports whether this element names an AWS service.
+func (p *rawPrincipal) matchesService(service string) bool {
+	if p.any {
+		return true
+	}
+	for _, want := range p.services {
+		if want == service {
 			return true
 		}
 	}
@@ -347,6 +368,9 @@ func (st *iamStatement) matchesPrincipal(p authz.Principal) bool {
 	match := func(raw *rawPrincipal) bool {
 		if p.Kind == webIdentityKind {
 			return raw.matchesFederated(p.ID)
+		}
+		if p.Kind == serviceKind {
+			return raw.matchesService(p.ID)
 		}
 		return raw.matches(p.ID)
 	}

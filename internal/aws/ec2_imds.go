@@ -18,9 +18,10 @@ import (
 // What that buys: a program inside an instance can ask which instance it
 // is, and `aws ec2 describe-instances` from inside works through the
 // endpoint it was given. What it does NOT: code written against the
-// literal 169.254.169.254 still fails, and so does anything reading
-// credentials from the IAM role path, because Nimbus mints none. Both are
-// stated rather than half-emulated.
+// literal 169.254.169.254 still fails, which is stated rather than
+// half-emulated. Credentials from the IAM role path ARE served, since
+// 2026-12-04, for an instance launched with a profile: see
+// ec2_imds_creds.go.
 //
 // The identity problem is solved by the PORT, not by the request. One
 // listener per instance means there is nothing to identify: whoever
@@ -55,6 +56,11 @@ func (s *Server) instanceMetadata(instanceID string) http.Handler {
 		i, err := load(s, instanceID, &instance{})
 		if err != nil || i.InstanceID == "" {
 			http.NotFound(w, r)
+			return
+		}
+		// Credentials are minted, so they are answered before the flat
+		// document and are never part of a listing built from it.
+		if s.serveInstanceIAM(w, r, i, path) {
 			return
 		}
 		value, ok := s.metadataValue(i, path)

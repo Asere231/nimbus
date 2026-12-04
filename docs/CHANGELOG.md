@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Two container apps created at the same time get two host ports.** The
+`run` engine (behind Container Apps, Cloud Run and function apps) used to
+ask the OS for a free port and nothing else, so two starts in flight both
+chose 9500 and the second container failed with `port is already
+allocated` -- 2 of 5 Terraform applies at default parallelism. It now
+reserves each port it hands out until the start finishes, skips the ports
+of services it already runs, and retries a start once on the next port if
+Docker still reports a clash. Proven with azurerm 4.81.0 at default
+parallelism: 6 of 6 fresh applies of two apps succeeded, on 9500 and 9501,
+both reachable, clean plans before and after a `--persist` restart.
+
 **A container app's FQDN carries its environment.** It is
 `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}` now, as
 real Azure's is `{app}.{envlabel}.{region}.azurecontainerapps.io`, so two

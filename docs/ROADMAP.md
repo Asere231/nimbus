@@ -1438,6 +1438,23 @@ this file is worth re-measuring before it is believed, including ours.
   before keeps its one-label fqdn until it is rewritten, and two such apps
   that already collided still collide.
 
+  **Two apps created at once get two host ports** (since 2026-12-04). The
+  `run` engine reserves each port it hands out (`allocPort`, under its
+  lock), skipping ports reserved by a start still in flight, ports of
+  registered services and every replica, and anything the OS refuses; a
+  start releases its reservations when it returns. If Docker still
+  reports the port taken -- something outside Nimbus won the race -- the
+  start is retried once on the next free port. Before, two containers
+  both asked for `127.0.0.1:9500` and the second failed to bind (2 of 5
+  azurerm applies at default parallelism). Proven with azurerm 4.81.0,
+  two environments with an app `web` in each at default parallelism: 6
+  fresh applies of 6 exited 0, the apps got 9500 and 9501 (which one got
+  9500 varied between runs, so the starts really raced), curl reached
+  both, and the plan was clean before and after a `--persist` restart; the
+  destroys left no container. What it leaves out: reservations are memory only (after a
+  restart Reattach registers what is running, which covers it), and
+  Functions, k3s and ACR still use the bare `FreePort` (Intake).
+
   `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
   Both are honest rather than lazy: scaling OUT means reacting to load and
   nothing in a local emulator measures load, and scale-to-zero needs a
@@ -1605,16 +1622,13 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **Two container apps created at the same time can be given the same
-  host port.** Measured 2026-12-04 with azurerm 4.81.0 creating two apps
-  in one apply: both `docker run`s asked for `-p 127.0.0.1:9500:80` and
-  the second failed (`Bind for 127.0.0.1:9500 failed: port is already
-  allocated`, or `listen tcp4 127.0.0.1:9500: bind: address already in
-  use`). Reproduced on `f6cf5b1`, before the FQDN change: 2 of 3
-  applies exited 1 and the first one's log shows the clash, so it is not
-  that change. `FreePort` asks the OS whether a port
-  is free, and two starts in flight both hear yes -- the shape the replica
-  code already guards against within one app. `-parallelism=1` avoids it.
+- **Functions, k3s clusters and container registries still pick a host
+  port with a bare `docker.FreePort`**, the flaw the `run` engine had
+  until 2026-12-04: it asks the OS, and two starts in flight both hear
+  that a port no container has bound yet is free. Found by reading
+  (`internal/engines/funcs/funcs.go`, `internal/engines/k3s/engine.go`,
+  `internal/azure/acr.go`), not measured; the `run` engine's
+  `allocPort` + `runPublished` is the shape a fix would copy.
 - **A container app's `eventStreamEndpoint` is keyed by app NAME**
   (`/_nimbus/containerapps/{name}/eventstream`), so two environments'
   apps of one name share it, as their FQDNs did until 2026-12-04. Not

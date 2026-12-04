@@ -33,6 +33,7 @@ package gcp
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -112,6 +113,9 @@ type Config struct {
 	// hard way on the AWS side: a key supplied after New() would arrive
 	// after everything that reads it has already been built.
 	SigningKey *core.SigningKey
+	// SSHHostKey, when set, makes every instance answer SSH on a port of
+	// its own (instance_ssh.go). Nil serves none.
+	SSHHostKey ed25519.PrivateKey
 }
 
 // Port bases, each above the cloud before it.
@@ -234,6 +238,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-gce",
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
+		SSH:          s.sshConfig(cfg.SSHHostKey),
 	}, docker.NewCLI())
 
 	s.objects.load()

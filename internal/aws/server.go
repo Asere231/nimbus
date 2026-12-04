@@ -16,6 +16,7 @@ package aws
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -70,6 +71,9 @@ type Config struct {
 	// key and verify against nothing, with no error anywhere. It was a
 	// setter first, and that is exactly what happened.
 	SigningKey *core.SigningKey
+	// SSHHostKey, when set, makes every instance answer SSH on a port of
+	// its own (ec2_ssh.go). Nil serves none.
+	SSHHostKey ed25519.PrivateKey
 	// AccountID and Region default to the constants above.
 	AccountID string
 	Region    string
@@ -205,6 +209,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-ec2",
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
+		SSH:          s.sshConfig(cfg.SSHHostKey),
 	}, docker.NewCLI())
 	s.signing = cfg.SigningKey
 	k3sCfg := k3s.Config{

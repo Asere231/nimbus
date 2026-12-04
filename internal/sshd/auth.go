@@ -220,3 +220,15 @@ func (c *conn) userAuth(p []byte) (string, error) {
 }
 
 var errTooManyAuth = errors.New("ssh: too many authentication failures")
+
+// AuthorizedBy reports whether key is one of the authorized_keys lines.
+// A line that does not parse authorizes nothing, rather than failing the
+// others: one malformed key in a configuration must not lock out the rest.
+func AuthorizedBy(lines []string, key PublicKey) bool {
+	for _, line := range lines {
+		if k, err := ParseAuthorizedKey(line); err == nil && k.Equal(key) {
+			return true
+		}
+	}
+	return false
+}

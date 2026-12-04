@@ -156,6 +156,13 @@ type instance struct {
 	// call it, so the CLI needs no per-cloud table when GCP and Azure
 	// record theirs the same way.
 	Container string `xml:"-" json:"nimbusContainer,omitempty"`
+	// PublicKeys are the key pair's public keys as they were at launch,
+	// which is what SSH authorizes (ec2_ssh.go). JSON only.
+	PublicKeys []string `xml:"-" json:"nimbusPublicKeys,omitempty"`
+	// SSHPort and SSHUser are where this instance answers SSH, written by
+	// the engine once it listens; see ec2_ssh.go. JSON only.
+	SSHPort int    `xml:"-" json:"nimbusSSHPort,omitempty"`
+	SSHUser string `xml:"-" json:"nimbusSSHUser,omitempty"`
 }
 
 func (i *instance) id() string      { return i.InstanceID }
@@ -273,6 +280,7 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 			TagSet:        tags,
 			ReservationID: reservation,
 			UserData:      userData,
+			PublicKeys:    keys,
 
 			IamInstanceProfile: profile,
 

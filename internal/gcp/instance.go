@@ -336,11 +336,10 @@ func (s *Server) bootInstance(link, opLink string, body map[string]any) {
 
 	var keys []string
 	// GCE's ssh-keys metadata is "user:key" per line, because one instance
-	// can have keys for several users. Only the key itself is useful here.
-	for _, line := range strings.Split(metadataValue(body, "ssh-keys"), "\n") {
-		if _, key, ok := strings.Cut(strings.TrimSpace(line), ":"); ok && key != "" {
-			keys = append(keys, key)
-		}
+	// can have keys for several users. Only the key goes in the file; SSH
+	// itself uses the user too (instance_ssh.go).
+	for _, k := range gceSSHKeys(body) {
+		keys = append(keys, k.key)
 	}
 
 	m := &vm.Instance{

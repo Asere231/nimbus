@@ -14,11 +14,11 @@ import (
 
 // `nimbus ssh` -- a shell on an instance.
 //
-// It is not SSH. Nimbus is stdlib-only, so it cannot implement an SSH
-// server, and no vendor-official base image ships sshd; an instance is a
-// container, and a shell on a container is `docker exec`. The command is
-// called `ssh` because that is the thing a reader is looking for, and the
-// help text says plainly what it does instead.
+// It is not SSH: it is `docker exec`, and needs no key. Real SSH exists
+// too -- every instance answers `ssh -i key user@127.0.0.1 -p PORT`,
+// served from the host (internal/engines/vm/ssh.go) -- and `--print` prints
+// that command for an instance rather than running anything. The command
+// is called `ssh` because that is the thing a reader is looking for.
 //
 // It is also cloud-neutral, and stays that way without a per-cloud table:
 // it asks the running Nimbus for every resource and picks the ones whose
@@ -31,6 +31,7 @@ func sshCLI(args []string) {
 	uiPort := fs.Int("ui-port", 4700, "the port Nimbus serves the visualizer on")
 	host := fs.String("host", "localhost", "hostname Nimbus is reachable on")
 	shell := fs.String("shell", "", "shell to run (default: sh, or bash if the image has it)")
+	printOnly := fs.Bool("print", false, "print the real ssh command for the instance instead of running a shell")
 
 	// The instance name comes before the flags, because Go's flag package
 	// stops at the first non-flag argument: `ssh web --shell bash` would
@@ -51,17 +52,29 @@ func sshCLI(args []string) {
 	_ = fs.Parse(rest)
 	if name == "" {
 		fmt.Fprintln(os.Stderr, "usage: nimbus ssh INSTANCE [--shell sh] [-- command...]")
-		fmt.Fprintln(os.Stderr, "\nGives you a shell on an instance. This is `docker exec`, not SSH:")
-		fmt.Fprintln(os.Stderr, "Nimbus cannot run an SSH server, so there is no sshd to connect to.")
+		fmt.Fprintln(os.Stderr, "       nimbus ssh INSTANCE --print")
+		fmt.Fprintln(os.Stderr, "\nGives you a shell on an instance. This is `docker exec`, and needs no key.")
+		fmt.Fprintln(os.Stderr, "Every instance also answers real SSH on a port of its own; --print shows the command.")
 		os.Exit(2)
 	}
 
 	base := fmt.Sprintf("http://%s:%d", *host, *uiPort)
-	container, err := findInstanceContainer(base, name)
+	inst, err := findInstance(base, name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "nimbus: %v\n", err)
 		os.Exit(1)
 	}
+	if *printOnly {
+		line, err := sshCommandFor(inst)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "nimbus: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(line)
+		fmt.Fprintln(os.Stderr, "KEY is the private half of the instance's key pair.")
+		return
+	}
+	container := inst.Container
 
 	// A command gets no TTY; an interactive shell does.
 	//
@@ -105,17 +118,39 @@ func sshCLI(args []string) {
 	}
 }
 
-// findInstanceContainer asks the running Nimbus which container backs an
-// instance, by name or by id.
-func findInstanceContainer(base, want string) (string, error) {
+// instanceInfo is what an instance records for the CLI: the container
+// behind it, and where it answers SSH.
+type instanceInfo struct {
+	Name      string
+	Container string
+	SSHPort   int
+	SSHUser   string
+}
+
+// sshCommandFor is the plain ssh command for an instance. KEY stays a
+// placeholder: Nimbus keeps only the public half of a key pair.
+func sshCommandFor(i instanceInfo) (string, error) {
+	if i.SSHPort == 0 {
+		return "", fmt.Errorf("instance %s does not answer SSH: it was started before Nimbus served SSH, "+
+			"or Nimbus has no SSH host key. Recreate it, or use `nimbus ssh %s`", i.Name, i.Name)
+	}
+	user := i.SSHUser
+	if user == "" {
+		user = "root"
+	}
+	return fmt.Sprintf("ssh -i KEY -p %d %s@127.0.0.1", i.SSHPort, user), nil
+}
+
+// findInstance asks the running Nimbus about an instance, by name or by id.
+func findInstance(base, want string) (instanceInfo, error) {
 	resp, err := http.Get(base + "/api/resources")
 	if err != nil {
-		return "", fmt.Errorf("asking Nimbus for its resources: %w\n\n"+
+		return instanceInfo{}, fmt.Errorf("asking Nimbus for its resources: %w\n\n"+
 			"Is it running? Start it with: nimbus start", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Nimbus answered %s for /api/resources", resp.Status)
+		return instanceInfo{}, fmt.Errorf("Nimbus answered %s for /api/resources", resp.Status)
 	}
 
 	var resources []struct {
@@ -124,10 +159,12 @@ func findInstanceContainer(base, want string) (string, error) {
 		Type string `json:"type"`
 		Body struct {
 			Container string `json:"nimbusContainer"`
+			SSHPort   int    `json:"nimbusSSHPort"`
+			SSHUser   string `json:"nimbusSSHUser"`
 		} `json:"body"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&resources); err != nil {
-		return "", fmt.Errorf("reading Nimbus's resources: %w", err)
+		return instanceInfo{}, fmt.Errorf("reading Nimbus's resources: %w", err)
 	}
 
 	var names []string
@@ -137,13 +174,14 @@ func findInstanceContainer(base, want string) (string, error) {
 		}
 		names = append(names, r.Name)
 		if strings.EqualFold(r.Name, want) || strings.EqualFold(r.ID, want) {
-			return r.Body.Container, nil
+			return instanceInfo{Name: r.Name, Container: r.Body.Container,
+				SSHPort: r.Body.SSHPort, SSHUser: r.Body.SSHUser}, nil
 		}
 	}
 
 	if len(names) == 0 {
-		return "", fmt.Errorf("no instance %q: nothing running has a shell", want)
+		return instanceInfo{}, fmt.Errorf("no instance %q: nothing running has a shell", want)
 	}
 	sort.Strings(names)
-	return "", fmt.Errorf("no instance %q. Running: %s", want, strings.Join(names, ", "))
+	return instanceInfo{}, fmt.Errorf("no instance %q. Running: %s", want, strings.Join(names, ", "))
 }

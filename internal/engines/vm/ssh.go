@@ -46,15 +46,19 @@ func (e *Engine) serveSSH(i *Instance) error {
 	if c == nil || i.ssh != nil {
 		return nil
 	}
-	var ln net.Listener
-	var err error
+	// The port a person was told about: the recorded one, else the one
+	// this instance last had. Taken by something else in the meantime, a
+	// new one is better than no SSH at all, and Record says where it went.
+	want := i.SSHPort
 	if c.Port != nil {
 		if p := c.Port(i.ResourceID); p > 0 {
-			// The port a person was told about. Taken by something else in
-			// the meantime, a new one is better than no SSH at all, and
-			// Record says where it moved to.
-			ln, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+			want = p
 		}
+	}
+	var ln net.Listener
+	var err error
+	if want > 0 {
+		ln, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(want))
 	}
 	if ln == nil {
 		ln, err = net.Listen("tcp", "127.0.0.1:0")
@@ -72,7 +76,7 @@ func (e *Engine) serveSSH(i *Instance) error {
 			return e.runSession(ctx, id, r)
 		},
 	})
-	i.ssh = srv
+	i.ssh, i.sshLn = srv, ln
 	i.SSHPort = ln.Addr().(*net.TCPAddr).Port
 	go func() { _ = srv.Serve(ln) }()
 	if c.Record != nil {
@@ -109,6 +113,11 @@ func (e *Engine) closeSSH(i *Instance) {
 	if i.ssh == nil {
 		return
 	}
+	// The listener is closed HERE, synchronously, as well as by the
+	// server: Serve runs on its own goroutine and may not have registered
+	// it yet, and a re-boot listening on the same port straight after
+	// would find it still bound.
+	_ = i.sshLn.Close()
 	_ = i.ssh.Close()
-	i.ssh = nil
+	i.ssh, i.sshLn = nil, nil
 }

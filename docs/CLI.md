@@ -180,17 +180,43 @@ A shell on a compute instance, by name or id, on any cloud.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--shell NAME` | `sh` | shell to run |
+| `--print` | off | print the real `ssh` command for the instance instead of running anything |
 | `--host NAME` | `localhost` | where Nimbus is |
 | `--ui-port N` | `4700` | the visualizer port it asks for resources |
 
 ```bash
 nimbus ssh web                                  # interactive shell
 nimbus ssh web -- cat /var/log/nimbus-boot.log  # run one command
+nimbus ssh web --print                          # ssh -i KEY -p 52011 ec2-user@127.0.0.1
 ```
 
-**It is not SSH.** Nimbus is stdlib-only and cannot run an SSH server, and no
-vendor base image ships `sshd`. An instance is a container, so this is
-`docker exec`. The name is `ssh` because that is what you would look for.
+**This command is not SSH.** An instance is a container, so it is
+`docker exec`, and needs no key. The name is `ssh` because that is what you
+would look for.
+
+**Real SSH works too.** Every instance answers `ssh -i key.pem
+user@127.0.0.1 -p PORT` with the real OpenSSH client, on a port of its own
+on loopback; `--print` prints the command, and the port and user are in the
+instance's body as `nimbusSSHPort` and `nimbusSSHUser`. The server runs on
+the host and each session is `docker exec -i` into the instance, so nothing
+is installed in the image. Who may log in is the cloud's own rule:
+
+| Cloud | Key | User |
+|---|---|---|
+| AWS | the instance's key pair, as it was at launch | `ec2-user`, `root`, `ubuntu` or `admin` (an AMI is opaque here, so every name AWS's images use) |
+| Azure | `linuxConfiguration.ssh.publicKeys`, read at each login | `osProfile.adminUsername` |
+| GCP | each line of the `ssh-keys` metadata, read at each login | the user named on that key's line, and no other |
+
+Publickey only, and sessions run as the image's own user. **There is no
+PTY**: a command runs as it would anywhere, and a plain `ssh` at a terminal
+gives a line-mode shell (OpenSSH says "PTY allocation request failed" and
+carries on) -- so no prompt, no line editing, no `vim`. `ssh -t` is refused
+outright, because OpenSSH treats a refused PTY it insisted on as fatal. SFTP,
+`scp`, port, agent and X11 forwarding are refused by name. The port is kept
+across stop/start and restarts; the host key lives in
+`certs/ssh-host-ed25519-key.pem`, so `known_hosts` stays quiet. OpenSSH 10
+warns that the connection "is not using a post-quantum key exchange
+algorithm": true, and harmless for a loopback lab.
 
 A command gets no TTY; an interactive shell does. The boot script's output
 is at `/var/log/nimbus-boot.log` on every cloud — EC2 calls it user data,

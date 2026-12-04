@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -74,6 +75,9 @@ type Config struct {
 	// container at all -- every registry would run open, with nothing
 	// erroring.
 	SigningKey *core.SigningKey
+	// SSHHostKey, when set, makes every VM answer SSH on a port of its own
+	// (vm_ssh.go). Nil serves none.
+	SSHHostKey ed25519.PrivateKey
 	// RegistryTokenURL is the PLAIN HTTP base a registry tells its clients
 	// to fetch tokens from. Empty switches registry authentication off,
 	// which is what a Nimbus with no signing key falls back to.
@@ -203,6 +207,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-vm",
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
+		SSH:          s.sshConfig(cfg.SSHHostKey),
 	}, s.docker)
 	// Container Apps, on the engine Cloud Run uses. Its port base sits
 	// above GCP's so two clouds' service containers never race for one.

@@ -113,6 +113,7 @@ type Instance struct {
 	metadata *http.Server
 	listener net.Listener
 	ssh      *sshd.Server
+	sshLn    net.Listener
 }
 
 // Engine starts, stops and adopts instances for one cloud.
@@ -173,6 +174,17 @@ func (e *Engine) Start(ctx context.Context, i *Instance) error {
 		if err := e.docker.Pull(ctx, i.Image); err != nil {
 			return fmt.Errorf("pulling %s: %w\n\nPre-pull it while online: docker pull %s",
 				i.Image, err, i.Image)
+		}
+	}
+
+	// Booting a machine the engine already knows -- an update that
+	// re-boots it -- replaces the old Instance: its listeners close here,
+	// or they would leak, and its SSH port carries over.
+	if prev := e.Get(i.ResourceID); prev != nil && prev != i {
+		e.closeMetadata(prev)
+		e.closeSSH(prev)
+		if i.SSHPort == 0 {
+			i.SSHPort = prev.SSHPort
 		}
 	}
 

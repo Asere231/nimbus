@@ -226,6 +226,14 @@ func start(args []string) {
 			signingErr)
 	}
 
+	// ONE SSH host key for every instance on every cloud, kept in the home
+	// so known_hosts stays quiet across restarts. Without it instances
+	// still run; they just do not answer SSH, and `nimbus ssh` still works.
+	sshHostKey, sshErr := core.EnsureSSHHostKey(filepath.Join(*home, "certs"))
+	if sshErr != nil {
+		fmt.Fprintf(os.Stderr, "nimbus: no SSH host key, so instances do not answer ssh: %v\n", sshErr)
+	}
+
 	// Held outside the block so the docker host-extras provider can be
 	// wired to it once the certificate paths are known, below.
 	var azSrv *azure.Server
@@ -254,7 +262,8 @@ func start(args []string) {
 			// Signs the registry's bearer tokens. With no key the
 			// registry runs open, as it did before Milestone 27, rather
 			// than verifying tokens nobody can issue.
-			SigningKey: signingKey, RegistryTokenURL: azTokenURL}
+			SigningKey: signingKey, RegistryTokenURL: azTokenURL,
+			SSHHostKey: sshHostKey}
 		if signingKey == nil {
 			azCfg.RegistryTokenURL = ""
 		}
@@ -299,7 +308,7 @@ func start(args []string) {
 		// nothing trusted on the machine.
 		awsURL := fmt.Sprintf("http://%s:%d", *host, *awsPort)
 		awsCfg := aws.Config{PublicURL: awsURL, KeepClusters: *persist,
-			EnforceIAM: *enforceIAM, Principal: *principal}
+			EnforceIAM: *enforceIAM, Principal: *principal, SSHHostKey: sshHostKey}
 		if dataDir != "" {
 			awsCfg.DataDir = dataDir
 		}
@@ -367,7 +376,7 @@ func start(args []string) {
 			// Signs the ID tokens the OAuth endpoint issues, and its
 			// public half is the JWKS. A nil one makes a target_audience
 			// request refuse by name rather than answer unsigned.
-			SigningKey: signingKey}
+			SigningKey: signingKey, SSHHostKey: sshHostKey}
 		if dataDir != "" {
 			gcpCfg.DataDir = dataDir
 		}

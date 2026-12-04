@@ -73,22 +73,20 @@ type tfPlan struct {
 	FormatVersion    string `json:"format_version"`
 	TerraformVersion string `json:"terraform_version"`
 	// Configuration is where a reference between two PENDING resources
-	// survives. Only root_module: a reference into a module call is a
-	// different shape, and reporting a wrong parent is worse than
-	// reporting none.
+	// survives, for the root module and, through module_calls, for every
+	// module it calls.
 	Configuration struct {
-		RootModule struct {
-			Resources []struct {
-				Address     string                     `json:"address"`
-				Expressions map[string]json.RawMessage `json:"expressions"`
-			} `json:"resources"`
-		} `json:"root_module"`
+		RootModule tfModule `json:"root_module"`
 	} `json:"configuration"`
 	ResourceChanges []struct {
 		Address string `json:"address"`
-		Type    string `json:"type"`
-		Name    string `json:"name"`
-		Change  struct {
+		// ModuleAddress is the module INSTANCE a change belongs to, with
+		// its keys (`module.app["a"]`, `module.net.module.sub`). Absent at
+		// the root.
+		ModuleAddress string `json:"module_address"`
+		Type          string `json:"type"`
+		Name          string `json:"name"`
+		Change        struct {
 			Actions      []string       `json:"actions"`
 			Before       map[string]any `json:"before"`
 			After        map[string]any `json:"after"`
@@ -150,51 +148,19 @@ func ReadPlan(r io.Reader) (Overlay, error) {
 	for _, c := range out.Changes {
 		pending[c.Address] = true
 	}
-	refs := referencesByAddress(plan, pending)
+	instanceOf := map[string]string{}
+	for _, rc := range plan.ResourceChanges {
+		instanceOf[rc.Address] = rc.ModuleAddress
+	}
+	modules := map[string]*tfModule{}
+	indexModules(&plan.Configuration.RootModule, "", modules)
 	for i := range out.Changes {
-		out.Changes[i].References = refs[out.Changes[i].Address]
+		c := &out.Changes[i]
+		c.References = referencesOf(c.Address, instanceOf[c.Address], modules, pending)
 	}
 
 	sort.SliceStable(out.Changes, func(i, j int) bool { return out.Changes[i].Address < out.Changes[j].Address })
 	return out, nil
-}
-
-// referencesByAddress reads the configuration section for what each
-// resource points at.
-//
-// Terraform lists both `aws_vpc.main.id` and `aws_vpc.main` for one
-// reference, so an address is taken by matching against the changes that
-// exist rather than by parsing: trimming ".id" would be a guess about
-// attribute names, and a resource called `aws_vpc.id` would break it.
-func referencesByAddress(plan tfPlan, pending map[string]bool) map[string][]string {
-	out := map[string][]string{}
-	for _, res := range plan.Configuration.RootModule.Resources {
-		seen := map[string]bool{}
-		var list []string
-		for _, raw := range res.Expressions {
-			var expr struct {
-				References []string `json:"references"`
-			}
-			// An expression may be a nested block (an array or an object
-			// of further expressions) rather than one with references;
-			// those simply do not decode, which is not an error.
-			if json.Unmarshal(raw, &expr) != nil {
-				continue
-			}
-			for _, ref := range expr.References {
-				if !pending[ref] || seen[ref] || ref == res.Address {
-					continue
-				}
-				seen[ref] = true
-				list = append(list, ref)
-			}
-		}
-		if len(list) > 0 {
-			sort.Strings(list)
-			out[res.Address] = list
-		}
-	}
-	return out
 }
 
 // Summary is the one line `nimbus plan-view` prints.

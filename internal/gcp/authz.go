@@ -148,7 +148,21 @@ var gcpRoles = map[string]gcpRole{
 	"roles/container.admin":  {Permissions: []string{"container.*"}},
 	"roles/container.viewer": {Permissions: []string{"container.*.get", "container.*.list"}},
 
-	"roles/iam.serviceAccountAdmin": {Permissions: []string{"iam.serviceAccounts.*"}},
+	// serviceAccountAdmin MANAGES accounts and does not ACT as them.
+	// Google's published list (docs.cloud.google.com/iam/docs/
+	// roles-permissions/iam, read 2026-12-04) has 20 entries and none of
+	// the six excluded here, which are what impersonation is made of.
+	// The bare wildcard granted them
+	// all, so a role that may create an account could also become any
+	// account; caught by a test against the published list.
+	"roles/iam.serviceAccountAdmin": {
+		Permissions: []string{"iam.serviceAccounts.*"},
+		Excluded: []string{
+			"iam.serviceAccounts.actAs", "iam.serviceAccounts.getAccessToken",
+			"iam.serviceAccounts.getOpenIdToken", "iam.serviceAccounts.signJwt",
+			"iam.serviceAccounts.signBlob", "iam.serviceAccounts.implicitDelegation",
+		},
+	},
 	// KEYS are a separate permission family from the accounts that hold
 	// them -- `iam.serviceAccountKeys.*`, not `iam.serviceAccounts.*` --
 	// so serviceAccountAdmin above grants no key operation, which is what

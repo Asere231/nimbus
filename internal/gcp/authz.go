@@ -106,14 +106,27 @@ type gcpRole struct {
 // docs/ROADMAP.md: real `roles/viewer` is an enormous explicit list, and
 // `*.get` plus `*.list` is what it comes to in practice.
 var gcpRoles = map[string]gcpRole{
-	"roles/owner": {Permissions: []string{"*"}},
+	// Owner is everything EXCEPT what Google's published lists give to no
+	// basic role, each read on 2026-12-04 from the per-permission entries
+	// at docs.cloud.google.com/iam/docs/roles-permissions/{iam,storage}:
+	// minting tokens for, or signing as, a service account (only Token
+	// Creator, Workload Identity User and service agents hold those), and
+	// deleting objects (Owner (Legacy) is not listed for it). Owner KEEPS
+	// actAs, which it does have.
+	"roles/owner": {
+		Permissions: []string{"*"},
+		Excluded:    basicRoleExclusions,
+	},
 
 	// Editor is everything except handing out access, which is the one
 	// role here that cannot be a plain allow-list -- the same shape as
-	// Azure's Contributor.
+	// Azure's Contributor. It also lacks what Owner lacks, and deleting the
+	// project, which is Owner's alone (docs.cloud.google.com/iam/docs/
+	// roles-permissions/resourcemanager, read 2026-12-04).
 	"roles/editor": {
 		Permissions: []string{"*"},
-		Excluded:    []string{"*.setIamPolicy"},
+		Excluded: append([]string{"*.setIamPolicy", "resourcemanager.projects.delete"},
+			basicRoleExclusions...),
 	},
 
 	"roles/viewer": {
@@ -138,7 +151,12 @@ var gcpRoles = map[string]gcpRole{
 			"compute.networks.*", "compute.subnetworks.*", "compute.firewalls.*",
 			"compute.routes.*", "compute.routers.*",
 		},
-		Excluded: []string{"*.setIamPolicy"},
+		// Google gives it READ-ONLY firewall permissions (get, list,
+		// listEffectiveTags, listTagBindings; docs.cloud.google.com/iam/
+		// docs/roles-permissions/compute, read 2026-12-04), which the
+		// compute.firewalls.* above overstates.
+		Excluded: []string{"*.setIamPolicy",
+			"compute.firewalls.create", "compute.firewalls.update", "compute.firewalls.delete"},
 	},
 	"roles/compute.viewer": {Permissions: []string{"compute.*.get", "compute.*.list"}},
 
@@ -205,6 +223,15 @@ var gcpRoles = map[string]gcpRole{
 		"cloudfunctions.locations.list",
 		"cloudfunctions.operations.get", "cloudfunctions.operations.list",
 	}},
+}
+
+// basicRoleExclusions are the permissions the "*" of Owner and Editor would
+// grant and Google's published lists give to neither (read 2026-12-04).
+var basicRoleExclusions = []string{
+	"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken",
+	"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",
+	"iam.serviceAccounts.implicitDelegation",
+	"storage.objects.delete",
 }
 
 // --- compiling a principal's bindings -------------------------------------

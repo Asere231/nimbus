@@ -6,9 +6,9 @@
 // a shell on, with your own script having really run in it.
 //
 // What it is NOT is a virtual machine. There is no kernel of its own, no
-// block device, no BIOS and no SSH daemon -- Nimbus is stdlib-only, so it
-// cannot speak SSH, and no vendor-official base image ships sshd. A shell
-// comes from `nimbus ssh`, which is `docker exec` underneath. Anything that
+// block device, no BIOS and no SSH daemon inside -- no vendor-official base
+// image ships sshd. SSH is served from the host instead (ssh.go), and
+// `nimbus ssh` is `docker exec` underneath. Anything that
 // depends on a real kernel (modules, mounts, systemd) will not work, and
 // saying so is better than half-emulating it.
 //
@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/sshd"
 )
 
 const (
@@ -56,6 +57,8 @@ type Config struct {
 	StartTimeout time.Duration
 	// KeepRunning leaves containers up when Nimbus stops.
 	KeepRunning bool
+	// SSH, when set, serves SSH for every instance; see ssh.go.
+	SSH *SSHConfig
 }
 
 func (c Config) withDefaults() Config {
@@ -78,10 +81,10 @@ type Instance struct {
 	// UserData is the script to run at boot, verbatim as the client sent
 	// it. It is never parsed here.
 	UserData string
-	// PublicKeys are written to /root/.ssh/authorized_keys. Nothing reads
-	// them, because there is no sshd; they are there so an instance looks
-	// the way its configuration says it does, and so a later milestone
-	// that does run sshd needs no change here.
+	// PublicKeys are written to /root/.ssh/authorized_keys, so an
+	// instance looks the way its configuration says it does. SSH does not
+	// read that file: the server is on the host (ssh.go) and asks the
+	// cloud, which knows the keys and which user each belongs to.
 	PublicKeys []string
 	// Env is extra environment for the container.
 	Env map[string]string
@@ -101,11 +104,15 @@ type Instance struct {
 	Container string
 	// MetadataPort is the host port this instance's metadata is served on.
 	MetadataPort int
-	Started      time.Time
+	// SSHPort is the host port this instance answers SSH on, on
+	// 127.0.0.1; 0 when the engine serves no SSH.
+	SSHPort int
+	Started time.Time
 
 	// metadata is the listener's server, kept so Delete can close it.
 	metadata *http.Server
 	listener net.Listener
+	ssh      *sshd.Server
 }
 
 // Engine starts, stops and adopts instances for one cloud.
@@ -222,6 +229,9 @@ func (e *Engine) Start(ctx context.Context, i *Instance) error {
 
 	i.Started = time.Now()
 	e.Put(i)
+	if err := e.serveSSH(i); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -230,6 +240,8 @@ func (e *Engine) Stop(ctx context.Context, i *Instance) error {
 	if i.Container == "" {
 		return nil
 	}
+	// A stopped machine refuses connections; Resume opens the same port.
+	e.closeSSH(i)
 	return e.docker.Stop(ctx, i.Container)
 }
 
@@ -242,7 +254,10 @@ func (e *Engine) Resume(ctx context.Context, i *Instance) error {
 	if err := e.serveMetadata(i); err != nil {
 		return err
 	}
-	return e.docker.Start(ctx, i.Container)
+	if err := e.docker.Start(ctx, i.Container); err != nil {
+		return err
+	}
+	return e.serveSSH(i)
 }
 
 // Restart is a stop and a start, which is what a reboot is.
@@ -256,6 +271,7 @@ func (e *Engine) Restart(ctx context.Context, i *Instance) error {
 // Delete removes the container and forgets the instance.
 func (e *Engine) Delete(ctx context.Context, i *Instance) error {
 	e.closeMetadata(i)
+	e.closeSSH(i)
 	e.mu.Lock()
 	delete(e.inst, i.ResourceID)
 	e.mu.Unlock()
@@ -298,6 +314,7 @@ func (e *Engine) Running(ctx context.Context, i *Instance) bool {
 func (e *Engine) Shutdown(ctx context.Context) {
 	for _, i := range e.All() {
 		e.closeMetadata(i)
+		e.closeSSH(i)
 		if e.cfg.KeepRunning {
 			continue
 		}

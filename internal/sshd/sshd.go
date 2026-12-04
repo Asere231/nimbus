@@ -88,8 +88,15 @@ func NewServer(cfg Config) *Server {
 }
 
 // Serve accepts connections until the listener is closed.
+//
+// A caller usually runs Serve on a goroutine of its own, so Close can come
+// first; the listener is then closed here rather than served for ever.
 func (s *Server) Serve(ln net.Listener) error {
 	s.mu.Lock()
+	if s.ctx.Err() != nil {
+		s.mu.Unlock()
+		return ln.Close()
+	}
 	s.listeners = append(s.listeners, ln)
 	s.mu.Unlock()
 	for {

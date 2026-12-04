@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +19,10 @@ import (
 // gated on NIMBUS_DOCKER_TESTS=1 is what exercises real k3s.
 type Fake struct {
 	mu sync.Mutex
+
+	// ExecStreamFunc stands in for a command run with its streams
+	// connected (an SSH session). Nil makes ExecStream an error.
+	ExecStreamFunc func(name string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) int
 
 	// ExecAny makes Exec succeed with empty output for commands that have no
 	// canned entry. Callers that WRITE inside a container (the registry
@@ -215,6 +220,26 @@ func (f *Fake) Exec(ctx context.Context, name string, cmd ...string) ([]byte, er
 		return nil, nil
 	}
 	return nil, fmt.Errorf("fake docker: no canned output for %q in %s", joined, name)
+}
+
+// ExecStream runs ExecStreamFunc against a container that exists.
+func (f *Fake) ExecStream(ctx context.Context, name string, stdin io.Reader, stdout, stderr io.Writer, cmd ...string) (int, error) {
+	f.mu.Lock()
+	f.record("exec-stream %s %s", name, strings.Join(cmd, " "))
+	err := f.check()
+	_, exists := f.containers[name]
+	fn := f.ExecStreamFunc
+	f.mu.Unlock()
+	if err != nil {
+		return -1, err
+	}
+	if !exists {
+		return -1, &NotFoundError{Name: name}
+	}
+	if fn == nil {
+		return -1, fmt.Errorf("fake docker: no ExecStreamFunc for %s", name)
+	}
+	return fn(name, cmd, stdin, stdout, stderr), nil
 }
 
 // Logs returns canned output for a container, which is how a test stands in

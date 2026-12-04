@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"time"
@@ -48,6 +49,11 @@ type Client interface {
 	Remove(ctx context.Context, name string) error
 	// Exec runs a command inside a container and returns its stdout.
 	Exec(ctx context.Context, name string, cmd ...string) ([]byte, error)
+	// ExecStream runs a command inside a container with its standard
+	// streams connected, and returns its exit status. It is what an SSH
+	// session runs on: `docker exec -i`, never -t, because a TTY needs a
+	// terminal on this side and an SSH session has none to give it.
+	ExecStream(ctx context.Context, name string, stdin io.Reader, stdout, stderr io.Writer, cmd ...string) (int, error)
 	// Logs returns a container's output since a moment, stdout and stderr
 	// together. Anything a Lambda handler prints goes to stdout inside its
 	// container, which is where CloudWatch Logs gets its lines from.
@@ -455,6 +461,43 @@ func (c *CLI) Remove(ctx context.Context, name string) error {
 // Exec runs a command inside a container.
 func (c *CLI) Exec(ctx context.Context, name string, cmd ...string) ([]byte, error) {
 	return c.run(ctx, append([]string{"exec", name}, cmd...)...)
+}
+
+// ExecStream runs a command with its streams connected.
+//
+// stdin goes through StdinPipe and a goroutine of our own, NOT cmd.Stdin:
+// with a non-file Stdin, Wait waits for the copying goroutine, which blocks
+// in Read for as long as the SSH client keeps its stdin open -- so a
+// command that had finished would never be reported finished. Wait closes
+// the pipe once the process exits, which ends our copy.
+//
+// No timeout: a session lasts as long as its user wants it to. ctx ends it.
+func (c *CLI) ExecStream(ctx context.Context, name string, stdin io.Reader, stdout, stderr io.Writer, cmd ...string) (int, error) {
+	x := exec.CommandContext(ctx, c.binary(), append([]string{"exec", "-i", name}, cmd...)...)
+	x.Stdout, x.Stderr = stdout, stderr
+	in, err := x.StdinPipe()
+	if err != nil {
+		return -1, err
+	}
+	if err := x.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return -1, fmt.Errorf("%w: the docker command was not found on PATH", ErrUnavailable)
+		}
+		return -1, err
+	}
+	go func() {
+		_, _ = io.Copy(in, stdin)
+		_ = in.Close()
+	}()
+	err = x.Wait()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	return 0, nil
 }
 
 // Logs returns a container's combined output.

@@ -60,6 +60,12 @@ func (e *Engine) Reattach(ctx context.Context, keep func(resourceID string) bool
 			Container:  c.Name,
 		}
 		e.Put(i)
+		if c.Running {
+			// SSH is the host's own listener, so unlike metadata nothing
+			// inside the container has to agree with its port: serving
+			// it again on the recorded one is all a client needs.
+			_ = e.serveSSH(i)
+		}
 		found = append(found, Found{
 			ResourceID: id, Name: i.Name, Container: c.Name, Running: c.Running,
 		})

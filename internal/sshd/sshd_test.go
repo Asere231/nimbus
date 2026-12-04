@@ -346,6 +346,16 @@ func TestStrictKeyExchangeIsNegotiated(t *testing.T) {
 			t.Errorf("stderr has no %q", want)
 		}
 	}
+
+	// Strict mode restarts the sequence numbers at NEWKEYS. Under GCM --
+	// the default -- nothing on the wire carries them, so a server that
+	// forgot the reset passes the run above. A MAC covers seq || packet,
+	// so under CTR+HMAC a wrong number is a MAC failure at once: only this
+	// half can tell.
+	r = runSSH(t, port, key, "root", "", []string{"-c", "aes128-ctr", "-m", "hmac-sha2-256"}, "x")
+	if r.code != 3 {
+		t.Errorf("strict KEX under CTR+HMAC: exit %d, stderr:\n%s", r.code, r.stderr)
+	}
 }
 
 // Every cipher and MAC the server offers works, including rekeying in the

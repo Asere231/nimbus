@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"regexp"
 	"testing"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -76,16 +76,13 @@ func TestAContainerAppGetsAStableFQDN(t *testing.T) {
 	}
 	fqdn := ingressFQDN(t, first)
 
-	// One label for the app, then the shared suffix. Real Azure puts the
-	// environment and the region in there too, but a TLS wildcard matches
-	// exactly ONE label, so an <app>.<env>. shape would need a
-	// certificate per environment. The suffix carries our port, as the
-	// storage and Key Vault ones already do.
-	if !strings.HasPrefix(fqdn, "web.") {
-		t.Errorf("fqdn %q does not start with the app name", fqdn)
-	}
-	if !strings.Contains(fqdn, ContainerAppsSuffix) {
-		t.Errorf("fqdn %q is not under %s", fqdn, ContainerAppsSuffix)
+	// The app's name, then its ENVIRONMENT's domain, as in real Azure
+	// (`{app}.{envlabel}.{region}.azurecontainerapps.io`). The suffix
+	// carries our port, as the storage and Key Vault ones already do.
+	_, env := do(t, srv, http.MethodGet, envPath, nil)
+	domain := str(env["properties"].(map[string]any)["defaultDomain"])
+	if fqdn != "web."+domain {
+		t.Errorf("fqdn %q is not web.{defaultDomain} (%q)", fqdn, domain)
 	}
 
 	// The thing that makes this worth a test: a second read must agree.
@@ -140,40 +137,40 @@ func TestAnEnvironmentReportsItsDefaultDomain(t *testing.T) {
 		t.Fatalf("creating the environment: %d %v", code, body)
 	}
 	props, _ := body["properties"].(map[string]any)
-	// With OUR PORT on it. Real Azure's default domain never carries one,
-	// but 443 needs root to bind, so every Azure data-plane suffix here
-	// does -- storage and keyVaultDns already, and this makes three.
-	want := serverOf(t, srv).containerAppsSuffix()
-	if got := str(props["defaultDomain"]); got != want {
-		t.Errorf("defaultDomain = %q, want %q", got, want)
+	// {envlabel}.{region}.{suffix}, with OUR PORT on it. Real Azure's
+	// default domain never carries one, but 443 needs root to bind, so
+	// every Azure data-plane suffix here does. The label is the
+	// environment's name plus eight hex characters derived from its id.
+	want := regexp.MustCompile(`^env-[0-9a-f]{8}\.eastus\.` +
+		regexp.QuoteMeta(serverOf(t, srv).containerAppsSuffix()) + `$`)
+	if got := str(props["defaultDomain"]); !want.MatchString(got) {
+		t.Errorf("defaultDomain = %q, want {envlabel}.eastus.%s", got, serverOf(t, srv).containerAppsSuffix())
+	}
+	_, again := do(t, srv, http.MethodGet, envPath, nil)
+	if a, b := str(props["defaultDomain"]), str(again["properties"].(map[string]any)["defaultDomain"]); a != b {
+		t.Errorf("defaultDomain changed between reads: %q then %q", a, b)
 	}
 	if str(props["staticIp"]) == "" {
 		t.Error("staticIp is empty")
 	}
 }
 
-// A request to an app's hostname reaches the app, not ARM. Host-based
-// routing is the pattern storage and Key Vault already use, and it has to
-// be matched before anything looks at an ARM path.
+// A request to an app's hostname reaches the app, not ARM -- and the plain
+// ARM host is never taken for an app, or every ARM call would be shadowed.
+// Host-based routing is the pattern storage and Key Vault already use.
 func TestAnAppsHostnameRoutesToTheApp(t *testing.T) {
 	srv, _ := newAppServer(t)
 	s := serverOf(t, srv)
 	mustPut(t, srv, rgPath("rg"), map[string]any{"location": "eastus"})
 	mustPut(t, srv, envPath, map[string]any{"location": "eastus"})
-	do(t, srv, http.MethodPut, appPath("web"), containerAppBody("nginx:alpine"))
+	_, app := do(t, srv, http.MethodPut, appPath("web"), containerAppBody("nginx:alpine"))
+	fqdn := ingressFQDN(t, app)
 
-	// The app's own hostname is an app request...
-	if _, ok := parseAppHost("web."+s.containerAppsSuffix(), s.containerAppsSuffix()); !ok {
-		t.Error("an app hostname was not recognised")
+	if s.appForHost(fqdn) == nil && !s.isContainerAppsHost(fqdn) {
+		t.Errorf("the app's own hostname %q is not an app request", fqdn)
 	}
-	// ...and the plain host is not, or every ARM call would be shadowed.
-	if _, ok := parseAppHost("localhost:4701", s.containerAppsSuffix()); ok {
+	if s.isContainerAppsHost("localhost:4701") {
 		t.Error("the ARM host was taken for an app hostname")
-	}
-	// Two labels before the suffix is not an app either: one label is the
-	// whole point, since the certificate can only cover one.
-	if _, ok := parseAppHost("web.env."+s.containerAppsSuffix(), s.containerAppsSuffix()); ok {
-		t.Error("a two-label name was taken for an app hostname")
 	}
 }
 

@@ -2,10 +2,12 @@ package azure
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
 	"github.com/Asere231/nimbus/internal/engines/run"
 )
@@ -423,4 +425,17 @@ func containerAppReplicas(props map[string]any) int {
 	// request to wake a container up, because the proxy needs something to
 	// forward to. One running copy is the nearest honest answer.
 	return 1
+}
+
+// appForHost finds the app whose stored fqdn is host. Not implemented yet.
+func (s *Server) appForHost(host string) *run.Service { return nil }
+
+// isContainerAppsHost reports whether host is under the container apps
+// suffix. Not implemented yet.
+func (s *Server) isContainerAppsHost(host string) bool { return false }
+
+// GetCertificate mints a certificate for an environment's apps. Not
+// implemented yet.
+func (s *Server) GetCertificate(m *core.Minter) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, nil }
 }

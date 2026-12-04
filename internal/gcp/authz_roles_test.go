@@ -198,3 +198,87 @@ func TestServiceAccountAdminDoesNotActAsAnAccount(t *testing.T) {
 		}
 	}
 }
+
+// Four more over-grants of the catalogue's approximations, each measured
+// against Google's published lists on 2026-12-04 (read verbatim at
+// docs.cloud.google.com/iam/docs/roles-permissions/{compute, iam,
+// resourcemanager, storage}). Each case names the role, a permission the
+// catalogue granted and Google's role does not, and the page it was read on.
+// The keeps are the role's own job, so an exclusion that grows too wide
+// fails here too.
+func TestBundledRolesDoNotExceedGooglesLists(t *testing.T) {
+	for _, tc := range []struct {
+		role, source string
+		denied, kept []string
+	}{
+		{
+			// Google gives Compute Network Admin read-only firewall
+			// permissions (get, list, listEffectiveTags, listTagBindings).
+			role:   "roles/compute.networkAdmin",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/compute",
+			denied: []string{"compute.firewalls.create", "compute.firewalls.update", "compute.firewalls.delete"},
+			kept: []string{"compute.firewalls.get", "compute.firewalls.list",
+				"compute.networks.delete", "compute.subnetworks.create", "compute.routes.delete"},
+		},
+		{
+			// Neither basic role mints tokens for, or signs as, a service
+			// account; Owner (Legacy) and Editor (Legacy) are not listed
+			// for any of the five. Owner keeps actAs, which it does have.
+			role:   "roles/owner",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/iam",
+			denied: []string{"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken",
+				"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",
+				"iam.serviceAccounts.implicitDelegation"},
+			kept: []string{"iam.serviceAccounts.actAs", "iam.serviceAccounts.delete",
+				"iam.serviceAccountKeys.create", "storage.buckets.setIamPolicy"},
+		},
+		{
+			role:   "roles/editor",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/iam",
+			denied: []string{"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken",
+				"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",
+				"iam.serviceAccounts.implicitDelegation"},
+			kept: []string{"iam.serviceAccounts.actAs", "iam.serviceAccounts.delete",
+				"iam.serviceAccountKeys.create"},
+		},
+		{
+			// Deleting a project is Owner's alone.
+			role:   "roles/editor",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/resourcemanager",
+			denied: []string{"resourcemanager.projects.delete"},
+			kept:   []string{"resourcemanager.projects.get"},
+		},
+		{
+			role:   "roles/owner",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/resourcemanager",
+			kept:   []string{"resourcemanager.projects.delete"},
+		},
+		{
+			// The published entry for storage.objects.delete lists no
+			// basic role; bucket deletion stays with both.
+			role:   "roles/owner",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/storage",
+			denied: []string{"storage.objects.delete"},
+			kept:   []string{"storage.buckets.delete"},
+		},
+		{
+			role:   "roles/editor",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/storage",
+			denied: []string{"storage.objects.delete"},
+			kept:   []string{"storage.buckets.delete"},
+		},
+	} {
+		for _, p := range tc.denied {
+			if roleGrants(tc.role, p) {
+				t.Errorf("%s grants %s; Google's published role does not (%s, read 2026-12-04)",
+					tc.role, p, tc.source)
+			}
+		}
+		for _, p := range tc.kept {
+			if !roleGrants(tc.role, p) {
+				t.Errorf("%s does not grant %s; Google's published role does (%s, read 2026-12-04)",
+					tc.role, p, tc.source)
+			}
+		}
+	}
+}

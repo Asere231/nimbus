@@ -452,3 +452,27 @@ func TestParseAuthorizedKeyReadsALineWithACommentAndRefusesJunk(t *testing.T) {
 		t.Error("a mislabelled key was accepted")
 	}
 }
+
+// Serve usually runs on its own goroutine, so Close can come before it has
+// registered the listener. Closing must still stop it: measured, a stopped
+// instance otherwise went on answering SSH.
+func TestCloseBeforeServeStillClosesTheListener(t *testing.T) {
+	_, host, _ := ed25519.GenerateKey(rand.Reader)
+	srv := NewServer(Config{HostKey: host, Authorize: func(string, PublicKey) bool { return false }, Run: fakeRun})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = srv.Close()
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve after Close is still serving")
+	}
+	if c, err := net.Dial("tcp", ln.Addr().String()); err == nil {
+		c.Close()
+		t.Error("the listener still accepts after Close")
+	}
+}

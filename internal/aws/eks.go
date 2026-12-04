@@ -270,6 +270,10 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 	return nil
 }
 
+// waitForEKSStarts waits for every cluster's background start to finish.
+// Not yet implemented: it returns at once.
+func (s *Server) waitForEKSStarts() {}
+
 // provisionEKSCluster starts the k3s container and moves the cluster to
 // ACTIVE, or to FAILED with the reason attached.
 func (s *Server) provisionEKSCluster(name string) {

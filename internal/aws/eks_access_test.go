@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -702,6 +703,14 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	// "directory not empty" -- measured on CI's Linux leg. Put the system
 	// in the state; do not race the goroutine that changes it.
 	waitForEKSStatus(t, s, "c1", "FAILED")
+	// FAILED in memory is not the end of the background start: Store.Put
+	// makes a change visible BEFORE it writes state.json, and that write
+	// queues behind the entry and association handlers' own saves. So
+	// the start could still rewrite state.json after the test returned,
+	// and t.TempDir's cleanup then reported "directory not empty" --
+	// measured at 79 of 800 runs under eight concurrent copies, and seen
+	// on CI's Windows and oldest-Go legs. Wait for the goroutine itself.
+	s.waitForEKSStarts()
 	s.Shutdown(context.Background())
 
 	s = open()
@@ -711,6 +720,46 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	}
 	if ok, _ := authorizeAs(t, s, "c1", user, access{verb: "delete", resource: "pods", namespace: "default"}); ok {
 		t.Error("after a restart View may delete")
+	}
+}
+
+// waitForEKSStarts must not return while a cluster's background start is
+// still running: it is what makes "the start has settled" exact for a test,
+// where polling a status cannot see the save that follows it. The start is
+// held inside its container run, so the cluster is provably still CREATING
+// when the wait is asked; a wait that does not cover the start returns at
+// once and fails here.
+func TestWaitingForEKSStartsWaitsForTheBackgroundStart(t *testing.T) {
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
+	f := docker.NewFake()
+	f.BlockRun = make(chan struct{})
+	// Once released, the run fails at once, so the start ends in FAILED
+	// rather than waiting on a readiness probe the Fake can never satisfy.
+	f.FailRun = errors.New("the held start was released")
+	s.UseDocker(f)
+	makeAccessCluster(t, s, "nimbus", "held", `{"authenticationMode":"API"}`)
+
+	done := make(chan struct{})
+	go func() { s.waitForEKSStarts(); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("waitForEKSStarts returned while the cluster's background start was still running")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if c, aerr := s.loadEKSCluster("held"); aerr != nil || c.Status != "CREATING" {
+		t.Fatalf("the start was meant to be held in flight, but the cluster is %v (%v)", c, aerr)
+	}
+
+	close(f.BlockRun)
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("waitForEKSStarts never returned after the background start was released")
 	}
 }
 

@@ -122,10 +122,14 @@ var gcpRoles = map[string]gcpRole{
 	// role here that cannot be a plain allow-list -- the same shape as
 	// Azure's Contributor. It also lacks what Owner lacks, and deleting the
 	// project, which is Owner's alone (docs.cloud.google.com/iam/docs/
-	// roles-permissions/resourcemanager, read 2026-12-04).
+	// roles-permissions/resourcemanager, read 2026-12-04), and creating or
+	// updating custom roles, which Google lists for Owner (Legacy) and not
+	// Editor (Legacy) (docs.cloud.google.com/iam/docs/roles-permissions/iam,
+	// read 2026-12-04).
 	"roles/editor": {
 		Permissions: []string{"*"},
-		Excluded: append([]string{"*.setIamPolicy", "resourcemanager.projects.delete"},
+		Excluded: append([]string{"*.setIamPolicy", "resourcemanager.projects.delete",
+			"iam.roles.create", "iam.roles.update"},
 			basicRoleExclusions...),
 	},
 

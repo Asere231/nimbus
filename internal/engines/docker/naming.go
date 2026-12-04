@@ -65,14 +65,24 @@ func SanitiseName(n string) string {
 // would not notice something else on the machine already using one.
 func FreePort(base int) (int, error) {
 	for port := base; port < base+500; port++ {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			continue
+		if PortFree(port) {
+			return port, nil
 		}
-		_ = ln.Close()
-		return port, nil
 	}
 	return 0, fmt.Errorf("no free port found between %d and %d", base, base+500)
+}
+
+// PortFree reports whether the OS will let something bind one loopback
+// port right now. It says nothing about a port promised to a container
+// that has not bound it yet -- an engine that hands out several ports at
+// once has to remember those itself.
+func PortFree(port int) bool {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
 }
 
 // HostPort is the host port a container publishes its containerPort on, or

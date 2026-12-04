@@ -215,12 +215,15 @@ type Engine struct {
 	// built maps a resource id to the image tag Nimbus built for it, so a
 	// delete removes that image and never a pulled one.
 	built map[string]string
+	// reserved holds the host ports promised to a Start still in flight;
+	// see allocPort.
+	reserved map[int]bool
 }
 
 func New(cfg Config, d docker.Client) *Engine {
 	return &Engine{cfg: cfg.withDefaults(), docker: d,
 		svcs: map[string]*Service{}, proxy: map[string]*httputil.ReverseProxy{},
-		built: map[string]string{}}
+		built: map[string]string{}, reserved: map[int]bool{}}
 }
 
 // SetDocker swaps the Docker client, which tests use to supply the Fake.
@@ -303,12 +306,13 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 			svc.Name, svc.Replicas, MaxReplicas, MaxReplicas)
 	}
 
-	port, err := docker.FreePort(e.cfg.PortBase)
-	if err != nil {
-		return err
-	}
-	svc.Port = port
 	svc.Container = replicaName(e.cfg.NamePrefix, svc, 0)
+
+	// Every port this start is promised stays reserved until it returns:
+	// on success the registered service's own ports take over, and on
+	// failure nothing should keep them.
+	var held []int
+	defer func() { e.releasePorts(held) }()
 
 	// A container left from a previous deployment is removed rather than
 	// reused: a new revision means a new image or a new environment, and
@@ -325,23 +329,27 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 	// than being assumed to have guessed the same number.
 	env["PORT"] = fmt.Sprintf("%d", svc.ContainerPort)
 
-	if _, err := e.docker.Run(ctx, docker.RunOptions{
-		Name:  svc.Container,
-		Image: svc.Image,
-		Args:  append(append([]string{}, svc.Command...), svc.Args...),
-		Ports: map[string]string{
-			fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
-		},
-		Env:     env,
-		Restart: restartPolicy(svc),
-		Labels: map[string]string{
-			docker.LabelService:  svc.Name,
-			docker.LabelResource: svc.ResourceID,
-			docker.LabelRole:     e.cfg.Role,
-		},
-	}); err != nil {
+	port, err := e.runPublished(ctx, e.cfg.PortBase, &held, func(port int) docker.RunOptions {
+		return docker.RunOptions{
+			Name:  svc.Container,
+			Image: svc.Image,
+			Args:  append(append([]string{}, svc.Command...), svc.Args...),
+			Ports: map[string]string{
+				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
+			},
+			Env:     env,
+			Restart: restartPolicy(svc),
+			Labels: map[string]string{
+				docker.LabelService:  svc.Name,
+				docker.LabelResource: svc.ResourceID,
+				docker.LabelRole:     e.cfg.Role,
+			},
+		}
+	})
+	if err != nil {
 		return fmt.Errorf("starting the service container: %w", err)
 	}
+	svc.Port = port
 
 	// The sidecars join the main container's namespace, which is what
 	// makes them reachable on localhost from it -- the thing a sidecar is
@@ -362,7 +370,7 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 	// every replica the same port and the second would fail to start.
 	nextBase := svc.Port + 1
 	for i := 1; i < replicas; i++ {
-		rep, err := e.startReplica(ctx, svc, i, env, nextBase)
+		rep, err := e.startReplica(ctx, svc, i, env, nextBase, &held)
 		if err != nil {
 			return err
 		}
@@ -701,13 +709,9 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 // the time this runs, so a replica costs a container start and nothing
 // else.
 func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
-	baseEnv map[string]string, portBase int) (Replica, error) {
+	baseEnv map[string]string, portBase int, held *[]int) (Replica, error) {
 
-	port, err := docker.FreePort(portBase)
-	if err != nil {
-		return Replica{}, err
-	}
-	rep := Replica{Container: replicaName(e.cfg.NamePrefix, svc, index), Port: port}
+	rep := Replica{Container: replicaName(e.cfg.NamePrefix, svc, index)}
 	_ = e.docker.Remove(ctx, rep.Container)
 
 	env := map[string]string{}
@@ -719,23 +723,27 @@ func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
 	// sets for exactly this reason.
 	env["CONTAINER_APP_REPLICA_NAME"] = rep.Container
 
-	if _, err := e.docker.Run(ctx, docker.RunOptions{
-		Name:  rep.Container,
-		Image: svc.Image,
-		Args:  append(append([]string{}, svc.Command...), svc.Args...),
-		Ports: map[string]string{
-			fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
-		},
-		Env:     env,
-		Restart: restartPolicy(svc),
-		Labels: map[string]string{
-			docker.LabelService:  svc.Name,
-			docker.LabelResource: svc.ResourceID,
-			docker.LabelRole:     e.cfg.Role,
-		},
-	}); err != nil {
+	port, err := e.runPublished(ctx, portBase, held, func(port int) docker.RunOptions {
+		return docker.RunOptions{
+			Name:  rep.Container,
+			Image: svc.Image,
+			Args:  append(append([]string{}, svc.Command...), svc.Args...),
+			Ports: map[string]string{
+				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
+			},
+			Env:     env,
+			Restart: restartPolicy(svc),
+			Labels: map[string]string{
+				docker.LabelService:  svc.Name,
+				docker.LabelResource: svc.ResourceID,
+				docker.LabelRole:     e.cfg.Role,
+			},
+		}
+	})
+	if err != nil {
 		return Replica{}, fmt.Errorf("starting replica %d of %s: %w", index+1, svc.Name, err)
 	}
+	rep.Port = port
 
 	rep.Sidecars, err = e.startSidecars(ctx, svc, rep.Container, svc.Sidecars, index)
 	if err != nil {

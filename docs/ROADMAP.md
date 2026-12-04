@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **44 entries under Shipped** (each saying what it
+three subsections: **45 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**11 under Intake** -- nine bounded pieces of work, the Azure container
+**10 under Intake** -- eight bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1424,6 +1424,55 @@ this file is worth re-measuring before it is believed, including ours.
     after a restart and destroys). Leaves out: sovereign clouds, where the
     same name is legal on another suffix, and any other name validation.
 
+- **The GCP role catalogue is held to Google's published lists on 27
+  permissions, not only `setIamPolicy`** (since 2026-12-04). The
+  catalogue writes each role as the wildcards it amounts to, and a
+  wildcard grants more than the role. `TestNoBundledRoleGrantsIAMByAccident`
+  already declared, per role, whether Google's role holds `setIamPolicy`
+  (it found `roles/cloudfunctions.developer` granting it). The audit now
+  extends to the permissions where an over-broad wildcard does real harm:
+  acting as and minting tokens for a service account (`actAs`,
+  `getAccessToken`, `getOpenIdToken`, `signJwt`, `signBlob`,
+  `implicitDelegation`), `serviceAccountKeys.create`, `delete` on every
+  collection the catalogue covers, `compute.instances.setMetadata` and
+  `compute.projects.setCommonInstanceMetadata` (how SSH keys reach an
+  instance), `container.clusters.getCredentials`, `iam.roles.create` and
+  `update`, and `resourcemanager.projects.delete`.
+  `TestEveryBundledRoleMatchesGooglesListOnTheAuditedPermissions` declares
+  for every bundled role which of them Google's role holds; everything
+  else must be refused, and a role with no declaration fails.
+  - **Source:** Google's role pages, read verbatim on 2026-12-04 at
+    `docs.cloud.google.com/iam/docs/roles-permissions/{iam, compute,
+    container, storage, pubsub, run, cloudfunctions, resourcemanager}`.
+    Predefined roles were read from their full lists; the basic roles from
+    each permission's "included in roles" entry, where they appear as
+    Owner (Legacy), Editor (Legacy) and Viewer (Legacy). Read at
+    development time and committed as test data; nothing is fetched at
+    runtime.
+  - **It found six over-grants, all fixed:**
+    `roles/iam.serviceAccountAdmin` held all six impersonation permissions;
+    `roles/compute.networkAdmin` could create, update and delete firewalls
+    (Google's are read-only); `roles/owner` and `roles/editor` could mint
+    tokens for and sign as any service account; `roles/editor` could delete
+    the project; Owner and Editor could delete objects
+    (`storage.objects.delete` lists no basic role); and Editor could create
+    and update custom roles. **Two were live through ordinary requests**:
+    a Network Admin could write firewalls, and an Owner or Editor could
+    delete objects, both of which Nimbus serves. The other four were
+    latent -- Nimbus serves none of the impersonation verbs, derives no
+    `actAs`, and has no custom-role or project-delete endpoint -- but
+    `nimbus can` and `/api/authz` said yes to them, and they would have gone
+    live the moment such an endpoint existed. Proven with
+    `nimbus can` against a scratch `--enforce-iam` server: Compute Admin
+    may `setMetadata` and Network Admin may not, Owner may create a custom
+    role and Editor may not, Editor may `actAs` and Compute Admin may not.
+  - **What stays unchecked:** every permission outside the 27, so a role
+    granting one `get` or `list` too many is still possible and not
+    detected; the basic roles stay approximations (Google's are enormous
+    explicit lists); and the lists can drift as Google revises a role,
+    which nothing detects -- the date beside each declaration is the only
+    record of when it was true.
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1539,6 +1588,8 @@ this file is worth re-measuring before it is believed, including ours.
   real documents are enormous explicit lists. Any role not in a catalogue
   REFUSES and names itself. They are transcriptions rather than fetched,
   so they drift as the clouds revise a role, and nothing detects that.
+  GCP's are checked against Google's lists on 27 high-risk permissions
+  (Shipped, 2026-12-04); everything else is not.
 - **Ten condition keys and twenty-six operators are supported**, and the
   rule for what is in the list is "can the server answer it from the
   request in front of it". So the caller's ARN, name, derived id, type and
@@ -1678,24 +1729,6 @@ this file is worth re-measuring before it is believed, including ours.
   api-version from the provider's registered resource types first.
   Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
   investigated further.
-- **An approximation written with `.*` grants more than the real role**, and
-  for `setIamPolicy` that is now checked rather than noticed.
-  `TestNoBundledRoleGrantsIAMByAccident` declares, for every bundled role,
-  whether Google's published definition includes it — and a role with no
-  declaration FAILS, so one added later is covered before anyone thinks
-  about it. The test is two-sided: a role that grants IAM and should not is
-  an escalation, and one that should and does not cannot do its own job.
-  - It found `roles/cloudfunctions.developer` granting
-    `cloudfunctions.functions.setIamPolicy`, because it was written with the
-    same bare `cloudfunctions.*` as the admin role. Not reachable through a
-    request — Cloud Functions serves no IAM endpoint — but `nimbus can` and
-    `/api/authz` would have said a deployer may hand out access, and it
-    would have become live the moment such an endpoint existed.
-  - The audit covers **`setIamPolicy` only**, deliberately. It is the
-    permission that hands out every other permission, so an approximation
-    loose about it is a privilege escalation; a role granting one `get` too
-    many is a divergence nobody is hurt by. Other over-grants remain
-    possible and are not checked.
 - **Lambda and the AKS and GKE clusters authorize the API call, not what is
   behind it.** A Lambda's execution role is recorded and the handler's own
   calls arrive as root, since Nimbus mints no instance or function

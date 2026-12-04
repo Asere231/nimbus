@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**The GCP role catalogue no longer grants more than Google's roles on the
+permissions that matter most.** Each bundled role is now checked against
+Google's published role lists, read on 2026-12-04, on 27 permissions:
+acting as and minting tokens for a service account, creating its keys,
+deleting things, writing instance metadata, cluster credentials, custom
+roles and deleting the project. A role nobody declared fails the test. It
+found six over-grants, now fixed: Service Account Admin could act as any
+account; Compute Network Admin could create, update and delete firewalls;
+Owner and Editor could mint tokens for and sign as any service account and
+could delete objects; Editor could delete the project and create or update
+custom roles. Two of these (firewall writes and object deletes) were
+reachable through ordinary requests; the rest showed only in `nimbus can`
+and `/api/authz`. Permissions outside the 27 are still not checked.
+
 **A DynamoDB secondary index returns what it projects.** A Query or Scan
 that names an index used to return the whole item whatever the index's
 projection, and a Scan of an index read the whole table. Now KEYS_ONLY

@@ -117,6 +117,13 @@ type Server struct {
 	webhookDir      string
 	webhookEndpoint string
 
+	// eksStarts counts EKS clusters' background starts still running.
+	// Nothing in production waits on it -- Shutdown is unchanged, since a
+	// real start may take minutes -- it exists so a test can wait for a
+	// start to finish, including the save that follows its last status
+	// change. See waitForEKSStarts.
+	eksStarts sync.WaitGroup
+
 	cfg     Config
 	store   *core.Store
 	bus     *core.Bus

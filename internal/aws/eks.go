@@ -264,15 +264,24 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 	// Starting a cluster takes a minute or two, and the provider polls
 	// DescribeCluster until it reports ACTIVE -- so answer now and finish
 	// in the background, as the ARM side does with its Provision hook.
-	go s.provisionEKSCluster(c.Name)
+	s.eksStarts.Add(1)
+	go func(name string) {
+		defer s.eksStarts.Done()
+		s.provisionEKSCluster(name)
+	}(c.Name)
 
 	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 
 // waitForEKSStarts waits for every cluster's background start to finish.
-// Not yet implemented: it returns at once.
-func (s *Server) waitForEKSStarts() {}
+//
+// It exists for tests. A start's last act is a save, and Store.Put makes the
+// new status visible BEFORE it writes state.json -- so a test that polls for
+// FAILED or ACTIVE can see it while that write is still queued, and then
+// return with the write landing in its deleted temp directory. Waiting for
+// the goroutine itself is the only signal that covers the write.
+func (s *Server) waitForEKSStarts() { s.eksStarts.Wait() }
 
 // provisionEKSCluster starts the k3s container and moves the cluster to
 // ACTIVE, or to FAILED with the reason attached.

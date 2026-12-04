@@ -260,13 +260,18 @@ func (s *Server) deleteItem(w http.ResponseWriter, req map[string]any) *apiError
 //
 // An IndexName needs no separate storage. A secondary index's keys are
 // ordinary attributes of the same items, so the key condition selects on
-// them directly and the sort key orders them -- the one thing this does not
-// model is a projection type, so an index query can return attributes a
-// KEYS_ONLY index would have omitted. Returning too much is the direction
-// to be wrong in: a client narrows what it asked for, and nothing breaks.
+// them directly and the sort key orders them; which items the index holds
+// and what it returns of them are dynamoIndex's (dynamodb_index.go).
 func (s *Server) queryItems(w http.ResponseWriter, req map[string]any) *apiError {
 	t, aerr := s.loadDynamoTable(req)
 	if aerr != nil {
+		return aerr
+	}
+	ix, aerr := lookupIndex(t, req)
+	if aerr != nil {
+		return aerr
+	}
+	if aerr := ix.checkRead(req); aerr != nil {
 		return aerr
 	}
 	keyExpr := str(req["KeyConditionExpression"])
@@ -286,6 +291,9 @@ func (s *Server) queryItems(w http.ResponseWriter, req map[string]any) *apiError
 	var matched []map[string]any
 	scanned := 0
 	for _, item := range s.items.all(t.TableName) {
+		if ix != nil && !ix.holds(item) {
+			continue
+		}
 		if !keyCond.matches(item) {
 			continue
 		}
@@ -314,7 +322,7 @@ func (s *Server) queryItems(w http.ResponseWriter, req map[string]any) *apiError
 			return cmp > 0
 		})
 	}
-	return s.writeItemPage(w, t, req, matched, scanned)
+	return s.writeItemPage(w, t, ix, req, matched, scanned)
 }
 
 // queryRangeKey is the attribute a query's results are ordered by: the
@@ -345,24 +353,37 @@ func (s *Server) scanItems(w http.ResponseWriter, req map[string]any) *apiError 
 	if aerr != nil {
 		return aerr
 	}
+	ix, aerr := lookupIndex(t, req)
+	if aerr != nil {
+		return aerr
+	}
+	if aerr := ix.checkRead(req); aerr != nil {
+		return aerr
+	}
 	filter, aerr := parseCondition(str(req["FilterExpression"]), exprNames(req), exprValues(req))
 	if aerr != nil {
 		return aerr
 	}
+	// A Scan of an index reads the INDEX: only the items that carry its
+	// keys, which is what ScannedCount counts too.
 	var matched []map[string]any
-	all := s.items.all(t.TableName)
-	for _, item := range all {
+	scanned := 0
+	for _, item := range s.items.all(t.TableName) {
+		if ix != nil && !ix.holds(item) {
+			continue
+		}
+		scanned++
 		if filter.matches(item) {
 			matched = append(matched, item)
 		}
 	}
-	return s.writeItemPage(w, t, req, matched, len(all))
+	return s.writeItemPage(w, t, ix, req, matched, scanned)
 }
 
 // writeItemPage applies ExclusiveStartKey, Limit, Select and the projection,
 // which Query and Scan share.
-func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, req map[string]any,
-	matched []map[string]any, scanned int) *apiError {
+func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, ix *dynamoIndex,
+	req map[string]any, matched []map[string]any, scanned int) *apiError {
 
 	// Paging is by the key the client was last given, not by an offset: an
 	// item inserted between two pages must not shift the ones after it.
@@ -414,7 +435,7 @@ func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, req map[st
 	names := exprNames(req)
 	items := make([]map[string]any, 0, len(matched))
 	for _, item := range matched {
-		projected, aerr := projection(item, expr, names)
+		projected, aerr := projection(ix.view(req, item), expr, names)
 		if aerr != nil {
 			return aerr
 		}

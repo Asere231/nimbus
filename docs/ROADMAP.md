@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **48 entries under Shipped** (each saying what it
+three subsections: **49 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**8 under Intake** -- six bounded pieces of work, the Azure container
+**10 under Intake** -- eight bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1608,6 +1608,23 @@ this file is worth re-measuring before it is believed, including ours.
     empty. Sessions run as the image's own user whichever name logged
     in. GCE project-wide `ssh-keys` are not read.
 
+- **Shutting down without `--persist` removes every instance container
+  (2026-12-04).** No cloud's `Shutdown` called `vms.Shutdown`, so a
+  SIGTERM left instance containers running with nothing to remove them;
+  measured on all three clouds at once (an EC2, a GCE and an Azure
+  instance, all still Up after the server exited). Each cloud now calls it
+  LAST, after clusters, functions, apps and registries, and after the
+  `--persist` return, so `--persist` is unchanged. The vm engine refuses a
+  new start once a removing shutdown begins, waits within the shutdown
+  budget for boots still in `docker run`, and a boot that finishes after
+  closing began removes its own container. Proven: the same three-cloud
+  SIGTERM left zero instance containers; with `--persist` the three
+  survived and the next start created none.
+  - **What it leaves out.** A boot that outlasts the 2-minute shutdown
+    budget (a very slow image pull) can still leak if the process exits
+    before it finishes. Containers orphaned by an older Nimbus are not
+    looked for. Azure function apps are a separate gap (Intake).
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1847,6 +1864,26 @@ this file is worth re-measuring before it is believed, including ours.
   pulling the plug. (Moved here from "Left to confirm" in Milestone 28.)
 
 ### Intake
+
+- **Every cloud's vm engine adopts EVERY cloud's instances after a
+  `--persist` restart**, so SSH to a recorded port is refused for some of
+  them. Each cloud's `reattach` passes `s.store.Exists` as
+  `vm.Engine.Reattach`'s `keep` filter, and the store is shared, so it
+  cannot tell clouds apart -- though `reattach.go` says the plugin is meant
+  to recognise its own. Measured 2026-12-04 with one EC2, one GCE and one
+  Azure instance under `--persist`, then SIGTERM and a restart: the process
+  held 9 SSH listeners for 3 instances; the recorded ports all changed;
+  `nimbusSSHUser` became `""` for the EC2 and GCE instances (Azure's Record,
+  which writes `adminUsername`, ran last); and `ssh -i key -p 62097
+  ec2-user@127.0.0.1` on the EC2 instance's recorded port answered
+  `Permission denied (publickey)` with the right key, as did the Azure VM's.
+  The containers were adopted (no new ones). A single-cloud restart is
+  unaffected, which is why the SSH restart tests passed. A fix would filter
+  by the resource's cloud in each `keep`.
+- **Azure's `Shutdown` never stops function apps.** `s.funcapps`, the
+  second run engine (`internal/azure/server.go`), is never stopped, while
+  container apps (`s.apps`) are. Found by reading, not measured -- that
+  needs a function app and its image build.
 
 - **Functions, k3s clusters and container registries still pick a host
   port with a bare `docker.FreePort`**, the flaw the `run` engine had

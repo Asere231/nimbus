@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Stopping Nimbus without `--persist` no longer leaves instances
+running.** A SIGTERM used to leave every EC2 instance, Azure VM and GCE
+instance container behind, with nothing left that knew about it. Shutdown
+now removes them on all three clouds and closes their SSH ports, including
+an instance whose boot was still in progress when the signal came. With
+`--persist` they stay running, as before, and the next start adopts them.
+Not done: a boot still pulling its image after the 2-minute shutdown
+budget can still leak; Azure function apps are not stopped at shutdown.
+
 **An instance answers real SSH, on all three clouds.** `ssh -i key.pem
 user@127.0.0.1 -p PORT` works with the unmodified OpenSSH client:
 `nimbus ssh NAME --print` prints the line. The user and key are the cloud's

@@ -1610,8 +1610,9 @@ this file is worth re-measuring before it is believed, including ours.
   in one apply: both `docker run`s asked for `-p 127.0.0.1:9500:80` and
   the second failed (`Bind for 127.0.0.1:9500 failed: port is already
   allocated`, or `listen tcp4 127.0.0.1:9500: bind: address already in
-  use`). Reproduced on `f6cf5b1`, before the FQDN change, in 2 of 3
-  applies, so it is not that change. `FreePort` asks the OS whether a port
+  use`). Reproduced on `f6cf5b1`, before the FQDN change: 2 of 3
+  applies exited 1 and the first one's log shows the clash, so it is not
+  that change. `FreePort` asks the OS whether a port
   is free, and two starts in flight both hear yes -- the shape the replica
   code already guards against within one app. `-parallelism=1` avoids it.
 - **A container app's `eventStreamEndpoint` is keyed by app NAME**

@@ -95,25 +95,11 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	exp := now + 3600
-	claims := map[string]any{
-		"aud": aud,
-		"iss": fmt.Sprintf("%s/%s/v2.0", s.cfg.PublicURL, tenant),
-		"iat": now,
-		"nbf": now,
-		"exp": exp,
-		// Derived from the client_id this token was asked for, which is
-		// what lets a later request be attributed to a principal -- see
-		// principal.go. Without a client_id it is the default identity,
-		// which holds no assignments and is unrestricted.
-		"oid":   principalFromClientID(r.Form.Get("client_id")),
-		"sub":   principalFromClientID(r.Form.Get("client_id")),
-		"tid":   tenant,
-		"appid": clientID,
-		"azp":   clientID,
-		"idtyp": "app",
-		"ver":   "2.0",
-		"roles": []string{},
-	}
+	// The oid is derived from the client_id this token was asked for,
+	// which is what lets a later request be attributed to a principal --
+	// see principal.go. Without a client_id it is the default identity,
+	// which holds no assignments and is unrestricted.
+	claims := s.accessTokenClaims(tenant, aud, principalFromClientID(r.Form.Get("client_id")), clientID, now, exp)
 	writeJSON(w, 200, map[string]any{
 		"token_type":     "Bearer",
 		"expires_in":     3599,
@@ -121,6 +107,27 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		"expires_on":     fmt.Sprint(exp),
 		"access_token":   fakeJWT(claims),
 	})
+}
+
+// accessTokenClaims are the claims of every access token Nimbus issues,
+// from the token endpoint and from a VM's IMDS alike, so a token from
+// either is read the same way by principal.go.
+func (s *Server) accessTokenClaims(tenant, aud, oid, clientID string, now, exp int64) map[string]any {
+	return map[string]any{
+		"aud":   aud,
+		"iss":   fmt.Sprintf("%s/%s/v2.0", s.cfg.PublicURL, tenant),
+		"iat":   now,
+		"nbf":   now,
+		"exp":   exp,
+		"oid":   oid,
+		"sub":   oid,
+		"tid":   tenant,
+		"appid": clientID,
+		"azp":   clientID,
+		"idtyp": "app",
+		"ver":   "2.0",
+		"roles": []string{},
+	}
 }
 
 // handleOpenID lets MSAL-based clients (the az CLI, the Azure SDKs for

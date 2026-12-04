@@ -206,11 +206,18 @@ func (s *Server) bootVM(id string, body map[string]any) error {
 		Image:      vmDockerImage(body),
 		UserData:   script,
 		PublicKeys: vmPublicKeys(osProfile),
-		// Azure's IMDS has no endpoint override the way AWS's and
-		// Google's do -- there is no AZURE_METADATA_HOST that any SDK
-		// reads -- so a VM is given its metadata as environment
-		// variables instead, and that limitation is stated rather than
-		// half-emulated. See docs/ROADMAP.md.
+		// The VM's IMDS, for its managed identity's token (see
+		// vm_identity.go). msal and azure-identity read
+		// AZURE_POD_IDENTITY_AUTHORITY_HOST in place of 169.254.169.254,
+		// so that is how the VM is told where it is. Every VM gets one,
+		// so a VM with no identity is refused the way Azure refuses it
+		// rather than finding nothing listening.
+		Metadata: s.vmMetadata(id),
+		MetadataEnv: func(endpoint, _ string) map[string]string {
+			return map[string]string{"AZURE_POD_IDENTITY_AUTHORITY_HOST": endpoint}
+		},
+		// The rest of Azure's instance metadata is not served, so it is
+		// given as environment variables instead.
 		Env: map[string]string{
 			"NIMBUS_VM_NAME":     lastPathSegment(id),
 			"NIMBUS_VM_ID":       str(props["vmId"]),

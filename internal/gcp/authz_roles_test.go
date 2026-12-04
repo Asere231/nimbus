@@ -254,6 +254,19 @@ func TestBundledRolesDoNotExceedGooglesLists(t *testing.T) {
 			kept:   []string{"resourcemanager.projects.delete"},
 		},
 		{
+			// Custom roles are created and updated by Owner (Legacy), not
+			// Editor (Legacy): the entries list Admin, Owner (Legacy), IAM
+			// Admin, Role Administrator and Organization Role Administrator.
+			role:   "roles/editor",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/iam",
+			denied: []string{"iam.roles.create", "iam.roles.update"},
+		},
+		{
+			role:   "roles/owner",
+			source: "https://docs.cloud.google.com/iam/docs/roles-permissions/iam",
+			kept:   []string{"iam.roles.create", "iam.roles.update"},
+		},
+		{
 			// The published entry for storage.objects.delete lists no
 			// basic role; bucket deletion stays with both.
 			role:   "roles/owner",

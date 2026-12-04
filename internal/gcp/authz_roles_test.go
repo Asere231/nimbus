@@ -160,3 +160,41 @@ func roleReaches(role, probe string) bool {
 	}
 	return false
 }
+
+// roles/iam.serviceAccountAdmin manages service accounts and does NOT act as
+// them. Google's published list for the role (read in full on 2026-12-04 at
+// https://docs.cloud.google.com/iam/docs/roles-permissions/iam) has 20
+// entries -- create, delete, disable, enable, get, getIamPolicy, list,
+// setIamPolicy, undelete, update and the tag-binding permissions on service
+// accounts, the iam.serviceAccountApiKeyBindings.* group, and
+// resourcemanager.projects.get and list -- and none of the six below. The
+// catalogue's bare `iam.serviceAccounts.*` granted all six: a role that may
+// create an account could also act as any account or mint its tokens.
+// Not reachable through a request today (Nimbus serves none of those verbs,
+// and nothing derives actAs), but `nimbus can` and /api/authz would have
+// said yes, and it would go live the moment such an endpoint existed.
+func TestServiceAccountAdminDoesNotActAsAnAccount(t *testing.T) {
+	for _, p := range []string{
+		"iam.serviceAccounts.actAs",
+		"iam.serviceAccounts.getAccessToken",
+		"iam.serviceAccounts.getOpenIdToken",
+		"iam.serviceAccounts.signJwt",
+		"iam.serviceAccounts.signBlob",
+		"iam.serviceAccounts.implicitDelegation",
+	} {
+		if roleGrants("roles/iam.serviceAccountAdmin", p) {
+			t.Errorf("roles/iam.serviceAccountAdmin grants %s; Google's published role does not", p)
+		}
+	}
+	// The exclusion must not cost the role its own job.
+	for _, p := range []string{
+		"iam.serviceAccounts.create", "iam.serviceAccounts.delete", "iam.serviceAccounts.get",
+		"iam.serviceAccounts.list", "iam.serviceAccounts.update", "iam.serviceAccounts.disable",
+		"iam.serviceAccounts.enable", "iam.serviceAccounts.undelete",
+		"iam.serviceAccounts.getIamPolicy", "iam.serviceAccounts.setIamPolicy",
+	} {
+		if !roleGrants("roles/iam.serviceAccountAdmin", p) {
+			t.Errorf("roles/iam.serviceAccountAdmin does not grant %s; Google's published role does", p)
+		}
+	}
+}

@@ -540,15 +540,16 @@ func (s *Server) lambdaEnv(fn *lambdaFunction) map[string]string {
 	endpoint = strings.Replace(endpoint, "127.0.0.1", "host.docker.internal", 1)
 
 	defaults := map[string]string{
-		"AWS_ENDPOINT_URL":      endpoint,
-		"AWS_DEFAULT_REGION":    s.cfg.Region,
-		"AWS_REGION":            s.cfg.Region,
-		"AWS_ACCESS_KEY_ID":     "nimbus",
-		"AWS_SECRET_ACCESS_KEY": "nimbus",
+		"AWS_ENDPOINT_URL":   endpoint,
+		"AWS_DEFAULT_REGION": s.cfg.Region,
+		"AWS_REGION":         s.cfg.Region,
 		// Path-style, because Nimbus's S3 is addressed that way: a
 		// bucket.host name would need DNS and a certificate.
 		"AWS_S3_FORCE_PATH_STYLE":  "true",
 		"AWS_LAMBDA_FUNCTION_NAME": fn.FunctionName,
+	}
+	for k, v := range s.executionRoleCredentials(fn) {
+		defaults[k] = v
 	}
 	// A variable the client set wins: it may be pointing somewhere on
 	// purpose, and silently overriding it would be baffling.

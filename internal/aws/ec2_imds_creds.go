@@ -132,13 +132,20 @@ func (s *Server) serveInstanceIAM(w http.ResponseWriter, r *http.Request, i *ins
 // ec2MayAssume asks the role's trust policy whether EC2 may assume it,
 // which is what an instance profile requires of its role.
 func (s *Server) ec2MayAssume(r *http.Request, role iamRole) authz.Decision {
+	return s.serviceMayAssume(r, "ec2.amazonaws.com", role)
+}
+
+// serviceMayAssume asks the role's trust policy whether an AWS service --
+// EC2 for an instance profile, Lambda for an execution role -- may assume
+// it. The request supplies the condition context.
+func (s *Server) serviceMayAssume(r *http.Request, service string, role iamRole) authz.Decision {
 	rules := s.policies.rules([]policyDocument{{
 		Source:   "the trust policy of " + role.Arn,
 		Document: role.AssumeRolePolicyDocument,
 		Kind:     resourcePolicy,
 		Attached: role.Arn,
 	}})
-	principal := authz.Principal{ID: "ec2.amazonaws.com", Name: "ec2.amazonaws.com", Kind: serviceKind}
+	principal := authz.Principal{ID: service, Name: service, Kind: serviceKind}
 	return authz.Evaluate(authz.Request{
 		Principal: principal,
 		Action:    "sts:AssumeRole",

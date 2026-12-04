@@ -150,8 +150,25 @@ func (s *Server) callerForKey(key string) (caller, bool) {
 			}, true
 		}
 	}
+
+	// A TEMPORARY key that matches no role is a principal with no
+	// policies, never the account root. Such a key was issued for a role
+	// -- by AssumeRole, instance metadata or a Lambda runtime -- and the
+	// role is gone, or Lambda was not allowed to assume it, or nobody
+	// issued it at all. Falling through to root would make deleting a
+	// role the way to give its holders everything; the GCP twin is an
+	// unrecognised ya29. token, refused for the same reason. A plain key
+	// such as "nimbus" is not a temporary credential and stays root.
+	if strings.HasPrefix(key, "ASIA") {
+		return caller{Principal: authz.Principal{
+			ID: key, Name: key, Kind: unmatchedSessionKind,
+		}}, true
+	}
 	return caller{}, false
 }
+
+// unmatchedSessionKind marks a temporary access key that matches no role.
+const unmatchedSessionKind = "unmatched-session"
 
 func (s *Server) callerForRole(role iamRole) caller {
 	return caller{

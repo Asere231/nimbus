@@ -139,6 +139,9 @@ func describePrincipal(p authz.Principal) string {
 		// "anonymous anonymous". There is no identity to name here --
 		// that is the whole point of this caller.
 		return "an anonymous caller"
+	case p.Kind == unmatchedSessionKind:
+		return "the temporary access key " + p.ID + " (it matches no role: the role was deleted, " +
+			"its trust policy does not allow the service that was given the key, or nobody issued it)"
 	}
 	return p.Kind + " " + p.ID
 }

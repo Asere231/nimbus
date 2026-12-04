@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**The plan overlay relates pending resources inside module calls.** It used
+to read only the root module's references, so a pending resource declared
+in a `module` block carried none and the network view put it on the orphan
+strip. References inside a module are now qualified by the change's module
+instance, a `var.` is followed to the calling module's input and a module
+output into the module that declares it, nested modules and `count`/
+`for_each` instances included; a counted resource in any module finds its
+own configuration too. As before, only an address that is itself a pending
+change is kept. Proven with Terraform 1.16.4 on a config with a nested,
+a for_each and a count module: all six module resources link to their VPC.
+
 **A Key Vault name is global.** A second vault with a name a live vault
 already holds -- in any resource group or subscription, in any casing -- is
 refused with 409 `VaultAlreadyExists` and Microsoft's message; Nimbus used

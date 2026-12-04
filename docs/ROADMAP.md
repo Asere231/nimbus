@@ -969,9 +969,19 @@ this file is worth re-measuring before it is believed, including ours.
   `configuration` section as a Terraform ADDRESS, which `PlanChange.References`
   now carries. The network view resolves those against the other ghosts,
   picking the one whose type is that cloud's network — addresses rather than
-  per-provider field names, so it needs no table to keep up to date. Only
-  `root_module`: a reference into a module call is a different shape, and a
-  wrong parent is worse than none.
+  per-provider field names, so it needs no table to keep up to date.
+  **References inside MODULE CALLS are resolved too** (2026-12-03): inside a
+  module Terraform writes addresses and references module-relative and
+  keyless (`aws_vpc.main.id`) while the change is `module.app["a"].…`, so a
+  reference is qualified by the change's `module_address`; a `var.` is
+  followed to the caller's module-call expression and a `module.N[k].out`
+  into that module's output, and the result is still kept only if it is a
+  pending change. A counted referrer (`aws_subnet.x[0]`) finds its
+  configuration with the key stripped. Measured with Terraform 1.16.4 on a
+  config with a nested module, a for_each module and a count module: all
+  six module resources were unrelated before and link after. Not followed:
+  `local.*` (the plan carries no locals expressions), `data.*`, `each.*`,
+  `count.*`.
 - **`REQUESTS_CA_BUNDLE` replaces the trust store rather than adding to it,
   and `nimbus az register` now writes a COMBINED bundle** — the CAs `az`
   already trusted plus ours, at `~/.nimbus/certs/nimbus-ca-bundle.pem` — so
@@ -1662,8 +1672,6 @@ this file is worth re-measuring before it is believed, including ours.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
-  - **Plan overlay**: a reference into a MODULE CALL is not resolved --
-    `root_module` only (Plan overlays reach the network view).
   - **Key Vault**: key IMPORT, HSM key types, P-256K, key and secret
     backup, `storage`/`rng`, and non-`Self` issuers (Key Vault emulates
     secrets, keys and certificates). These stay here: rotation policies

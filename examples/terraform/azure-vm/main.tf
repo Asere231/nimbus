@@ -22,12 +22,13 @@
 # VM is. What is not: there is no kernel of its own, no managed disk, no
 # waagent, no VM extensions, no IMDS at 169.254.169.254 (a managed
 # identity's token is served on the VM's own metadata port, which
-# AZURE_POD_IDENTITY_AUTHORITY_HOST names) and **no sshd** --
-# Nimbus is stdlib-only, so it cannot run an SSH server. `nimbus ssh` is
-# `docker exec`. The key below is a real throwaway public key, because
-# azurerm decodes it client-side and refuses an invalid one; it is written
-# to the machine's authorized_keys so the configuration is honest, but
-# `ssh -i` does not work.
+# AZURE_POD_IDENTITY_AUTHORITY_HOST names).
+#
+# SSH is real: apply with `-var "admin_public_key=$(cat ~/.ssh/id_ed25519.pub)"`,
+# then `nimbus ssh vm-nimbus --print` prints `ssh -i KEY -p PORT
+# nimbus@127.0.0.1` -- the admin_username, with the admin_ssh_key. The server
+# runs on your machine and each session is a `docker exec`; there is no PTY.
+# `nimbus ssh vm-nimbus` needs no key at all.
 
 terraform {
   required_version = ">= 1.5"
@@ -63,8 +64,8 @@ variable "admin_public_key" {
     A throwaway public key. azurerm decodes this client-side and fails with
     `decoding "admin_ssh_key.0.public_key" for public key data` if it is not
     a real key -- the aws provider accepts an obviously fake one, this does
-    not. Replace it with your own if you like; nothing verifies it, because
-    there is no sshd to verify it against.
+    not. Replace it with your own to log in with ssh -i; nobody holds the
+    private half of this one.
   TEXT
 }
 
@@ -161,6 +162,11 @@ output "private_ip" {
 output "shell" {
   value       = "nimbus ssh vm-nimbus"
   description = "A shell on the machine. docker exec, not SSH -- see the note at the top."
+}
+
+output "ssh" {
+  value       = "nimbus ssh vm-nimbus --print"
+  description = "Prints the real ssh command for the machine: ssh -i KEY -p PORT nimbus@127.0.0.1."
 }
 
 output "boot_log" {

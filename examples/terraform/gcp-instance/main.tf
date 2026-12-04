@@ -16,11 +16,13 @@
 # What is real: the instance is a container that boots, runs its
 # startup-script, keeps its filesystem across a stop and start, and serves
 # GCE-shaped metadata. What is not: there is no kernel of its own, no
-# persistent disk, no guest environment, no OS Login and **no sshd** --
-# Nimbus is stdlib-only, so it cannot run an SSH server. `nimbus ssh` is
-# `docker exec`. The ssh-keys metadata below is recorded and written to the
-# instance's authorized_keys so the machine looks the way this file says it
-# does; `ssh -i` does not work, and that is a limitation rather than a bug.
+# persistent disk, no guest environment and no OS Login.
+#
+# SSH is real: apply with `-var "ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"`,
+# then `nimbus ssh web --print` prints `ssh -i KEY -p PORT nimbus@127.0.0.1`.
+# Each ssh-keys line names its user, and a key logs in as that user only. The
+# server runs on your machine and each session is a `docker exec`; there is
+# no PTY. `nimbus ssh web` needs no key at all.
 
 terraform {
   required_version = ">= 1.5"
@@ -57,6 +59,12 @@ variable "project" {
 variable "region" {
   type    = string
   default = "us-central1"
+}
+
+variable "ssh_public_key" {
+  type        = string
+  default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForNimbusLocalOnly nimbus@local"
+  description = "Your public key, for ssh -i as the user nimbus. The default is a placeholder that logs nobody in."
 }
 
 variable "nimbus_endpoint" {
@@ -139,7 +147,7 @@ resource "google_compute_instance" "web" {
   metadata = {
     # "user:key" per line, because one instance can carry keys for several
     # users. Nimbus keeps the key and drops the user prefix.
-    ssh-keys = "nimbus:ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForNimbusLocalOnly nimbus@local"
+    ssh-keys = "nimbus:${var.ssh_public_key}"
   }
 
   # Network tags -- strings a firewall rule matches on -- not the key/value
@@ -172,6 +180,11 @@ output "internal_ip" {
 output "shell" {
   value       = "nimbus ssh web"
   description = "A shell on the instance. docker exec, not SSH -- see the note at the top."
+}
+
+output "ssh" {
+  value       = "nimbus ssh web --print"
+  description = "Prints the real ssh command for the instance: ssh -i KEY -p PORT nimbus@127.0.0.1."
 }
 
 output "startup_log" {

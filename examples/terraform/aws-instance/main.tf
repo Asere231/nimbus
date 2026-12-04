@@ -15,12 +15,13 @@
 #
 # What is real: the instance is a container that boots, runs your user data,
 # keeps its filesystem across a stop and start, and serves its own instance
-# metadata. What is not: there is no kernel of its own, no EBS volume, and
-# **no sshd** -- Nimbus is stdlib-only, so it cannot run an SSH server, and
-# no official base image ships one. `nimbus ssh` is `docker exec`, and the
-# key pair below is recorded and written to the instance's authorized_keys
-# so the machine looks the way this file says it does. `ssh -i key.pem` does
-# not work, and that is a limitation rather than a bug.
+# metadata. What is not: there is no kernel of its own and no EBS volume.
+#
+# SSH is real: `terraform apply -var "ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"`,
+# then `nimbus ssh web --print` prints the command -- `ssh -i KEY -p PORT
+# ec2-user@127.0.0.1`. The server runs on your machine, not in the image, and
+# each session is a `docker exec`; there is no PTY, so an interactive login is
+# a line-mode shell. `nimbus ssh web` needs no key at all.
 
 terraform {
   required_version = ">= 1.5"
@@ -67,6 +68,12 @@ variable "nimbus_endpoint" {
   type        = string
   default     = "http://localhost:4702"
   description = "Nimbus's AWS port. One endpoint serves every service."
+}
+
+variable "ssh_public_key" {
+  type        = string
+  default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForNimbusLocalEmulatorOnly nimbus@local"
+  description = "Your public key, for ssh -i. The default is a placeholder that logs nobody in."
 }
 
 variable "instance_image" {
@@ -125,11 +132,10 @@ resource "aws_security_group" "web" {
 
 # aws_key_pair always IMPORTS: it has no mode where AWS generates a key, so
 # the action on the wire is ImportKeyPair and the public key below is yours.
-# Replace it with your own if you like; nothing verifies it, because there
-# is no sshd to verify it against.
+# It is the key `ssh -i` logs in with.
 resource "aws_key_pair" "web" {
   key_name   = "nimbus-web"
-  public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForNimbusLocalEmulatorOnly nimbus@local"
+  public_key = var.ssh_public_key
 }
 
 # --- the instance -------------------------------------------------------------
@@ -175,7 +181,12 @@ output "private_ip" {
 
 output "shell" {
   value       = "nimbus ssh web"
-  description = "A shell on the instance. docker exec, not SSH -- see the note at the top."
+  description = "A shell on the instance. docker exec, not SSH, and needs no key."
+}
+
+output "ssh" {
+  value       = "nimbus ssh web --print"
+  description = "Prints the real ssh command for the instance: ssh -i KEY -p PORT ec2-user@127.0.0.1."
 }
 
 output "console" {

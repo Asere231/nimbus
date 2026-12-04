@@ -97,8 +97,8 @@ CI: run 47443623642 on `821f6a2` (which includes every code commit), 30 of
 against the real client" step echoed all 28 PASS lines on Linux
 (OpenSSH_10.2p1) and macOS (OpenSSH_10.5p1), and the real-daemon step in
 the `terraform azure-aks (k3s)` job echoed `TestARealInstanceAnswersSSH`
-(0.62s) on Docker Engine. Windows ran the same tests through plain
-`go test ./...` and passed, but is not checked by name.
+(0.62s) on Docker Engine. The Windows leg's `go test ./...` passed;
+whether its ssh.exe ran the SSH tests or they skipped was not checked.
 
 ## Proof
 

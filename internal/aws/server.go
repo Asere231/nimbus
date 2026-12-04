@@ -443,6 +443,11 @@ func (s *Server) Shutdown(ctx context.Context) {
 		s.k3s.Stop(ctx, cl)
 	}
 	s.shutdownLambdas(ctx)
+	// Instances LAST: nothing depends on one, removing one is quick, and
+	// the vm engine's wait for boots still in flight then cannot spend the
+	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left
+	// every instance container running with nothing to remove it.
+	s.vms.Shutdown(ctx)
 }
 
 // UseDocker swaps the Docker client, for tests.

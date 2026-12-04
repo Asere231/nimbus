@@ -123,6 +123,10 @@ type Engine struct {
 
 	mu   sync.Mutex
 	inst map[string]*Instance
+	// closing is set by a Shutdown that removes containers, and starting
+	// counts boots inside Start; see shutdown.go.
+	closing  bool
+	starting int
 }
 
 func New(cfg Config, d docker.Client) *Engine {
@@ -166,6 +170,10 @@ func (e *Engine) All() []*Instance {
 // Start pulls the image if it is missing, serves the instance's metadata and
 // runs the container.
 func (e *Engine) Start(ctx context.Context, i *Instance) error {
+	if !e.beginStart() {
+		return errShuttingDown(i)
+	}
+	defer e.endStart()
 	if err := e.docker.Available(ctx); err != nil {
 		return fmt.Errorf("%w\n\nNimbus runs instances as containers, so Docker must be "+
 			"running. Start Docker Desktop (or your runtime) and try again.", err)
@@ -243,6 +251,13 @@ func (e *Engine) Start(ctx context.Context, i *Instance) error {
 	e.Put(i)
 	if err := e.serveSSH(i); err != nil {
 		return err
+	}
+	// Shutdown began while this boot was in docker run, and may already
+	// have stopped waiting for it: remove what was just started rather
+	// than leave a container nothing will ever clean up.
+	if e.isClosing() {
+		e.discard(i)
+		return errShuttingDown(i)
 	}
 	return nil
 }
@@ -322,15 +337,25 @@ func (e *Engine) Running(ctx context.Context, i *Instance) bool {
 }
 
 // Shutdown stops what this engine started, unless the caller asked for the
-// containers to be left running.
+// containers to be left running. Without KeepRunning it first refuses new
+// starts and waits, within ctx, for the boots already in flight; see
+// shutdown.go.
 func (e *Engine) Shutdown(ctx context.Context) {
+	if !e.cfg.KeepRunning {
+		e.mu.Lock()
+		e.closing = true
+		e.mu.Unlock()
+		e.waitForStarts(ctx)
+	}
+	rctx, cancel := removalContext(ctx)
+	defer cancel()
 	for _, i := range e.All() {
 		e.closeMetadata(i)
 		e.closeSSH(i)
 		if e.cfg.KeepRunning {
 			continue
 		}
-		_ = e.docker.Remove(ctx, i.Container)
+		_ = e.docker.Remove(rctx, i.Container)
 	}
 }
 

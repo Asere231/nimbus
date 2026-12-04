@@ -254,14 +254,13 @@ not block the *feature*: `REGISTRY_AUTH=token` verifies RS256 JWTs, which
 And note what is NOT on this list. **Writing** a modern PKCS#12 is
 stdlib-only — `crypto/pbkdf2` (Go 1.24), `crypto/aes`, `crypto/des`,
 `encoding/asn1`, `crypto/x509` — so encoding and decoding are not
-symmetric. An **SSH server** is stdlib-only too: `crypto/ecdh` provides
-X25519 and P-256, `crypto/ed25519` signs a host key, `crypto/aes` with
-`crypto/cipher` gives AES-CTR and AES-GCM, and `crypto/hmac` with
-`crypto/sha256` gives the MAC. Checked against OpenSSH on macOS 27, which
-offers `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
-`hmac-sha2-256` and `ssh-ed25519` — every one covered.
-ChaCha20-Poly1305 is the only common algorithm outside the stdlib and is
-not required. Both are **work**, and are in ROADMAP rather than here.
+symmetric. An **SSH server** is stdlib-only too, and it exists:
+`internal/sshd` (2026-12-04) uses `crypto/ecdh` for X25519,
+`crypto/ed25519` for the host key, `crypto/aes` with `crypto/cipher` for
+AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` for the MAC,
+and OpenSSH 10.3 connects to it with its defaults. What the stdlib lacks
+at this module's Go floor is the post-quantum hybrids (`crypto/mlkem` is
+Go 1.24), so OpenSSH warns that the exchange is not post-quantum.
 
 ### Nothing authenticates a caller's genuineness, by design
 
@@ -301,7 +300,7 @@ survived because nothing failed when it was false.
 | "No cloud mints instance credentials" | Milestone 26 made GCP's metadata server mint both an access token and an ID token |
 | "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The true claim is narrower: RBAC `dataActions` cannot be |
 | "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
-| "Nimbus cannot implement an SSH server" | Every primitive is present; it is a large piece of work |
+| "Nimbus cannot implement an SSH server" | Every primitive is present; `internal/sshd` was built on them (2026-12-04) |
 
 Two shapes, both avoidable:
 

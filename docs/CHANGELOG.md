@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**An instance answers real SSH, on all three clouds.** `ssh -i key.pem
+user@127.0.0.1 -p PORT` works with the unmodified OpenSSH client:
+`nimbus ssh NAME --print` prints the line. The user and key are the cloud's
+own: an EC2 key pair (as `ec2-user`, `root`, `ubuntu` or `admin`), an Azure
+VM's `adminUsername` and `admin_ssh_key`, a GCE `ssh-keys` line's user and
+key. The port survives stop/start and a `--persist` restart, and one host
+key per Nimbus home keeps `known_hosts` quiet. The server is new
+(`internal/sshd`, standard library only) and runs on your machine, each
+session a `docker exec`, so nothing is installed in the image. Proven with
+aws-cli, Terraform (google and azurerm) and OpenSSH 10.3. Not done: no PTY,
+so a login is a line-mode shell and `ssh -t` fails; no SFTP, `scp` or
+forwarding; OpenSSH warns that the key exchange is not post-quantum.
+`nimbus ssh NAME` is unchanged.
+
 **A Lambda handler calls AWS as its execution role.** The runtime is given
 the role's temporary credentials (`AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), as in real Lambda, so with

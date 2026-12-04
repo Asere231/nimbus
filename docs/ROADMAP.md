@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **47 entries under Shipped** (each saying what it
+three subsections: **48 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**9 under Intake** -- seven bounded pieces of work, the Azure container
+**8 under Intake** -- six bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1574,6 +1574,40 @@ this file is worth re-measuring before it is believed, including ours.
     not an `assumed-role/...` session ARN, as for any `AssumeRole` key.
     Credential expiry is not enforced.
 
+- **An instance answers real SSH, on all three clouds (2026-12-04).**
+  `ssh -i key.pem user@127.0.0.1 -p PORT` with the unmodified OpenSSH
+  client. `internal/sshd` is an SSH server on the standard library alone
+  (curve25519-sha256 with strict key exchange and EXT_INFO, an ed25519
+  host key, AES-GCM and AES-CTR with HMAC-SHA2, client keys ed25519, RSA
+  with SHA-2 and ECDSA). The vm engine runs one per instance on loopback,
+  and each session is `docker exec -i` into the instance, so nothing is
+  installed in the image. Who may log in is each cloud's rule: AWS, the
+  key pair as it was at launch, as `ec2-user`, `root`, `ubuntu` or
+  `admin`; Azure, `adminUsername` with `linuxConfiguration`'s keys; GCP,
+  each `ssh-keys` line's key as that line's user only. Azure's and GCP's
+  keys are read at each login. The port is recorded on the instance
+  (`nimbusSSHPort`, `nimbusSSHUser`) and kept across stop/start and a
+  `--persist` restart; one host key per Nimbus home keeps `known_hosts`
+  quiet. `nimbus ssh NAME --print` prints the command; `nimbus ssh NAME`
+  itself is unchanged.
+  - **Proven** with aws-cli 1.40.33, Terraform's google 6.x and azurerm
+    4.81.0 providers, and OpenSSH_10.3p1: a command's output, stdin and
+    exit status; another cloud's user and a stranger's key refused; a
+    line-mode shell at a terminal; stop refuses and start answers on the
+    same port; a `--persist` restart answers on the same port with the
+    same host key; plans clean; destroys leave no container.
+  - **What it leaves out.** No PTY: `docker exec -t` refuses piped
+    input, so a plain `ssh` at a terminal gives a line-mode shell (no
+    prompt, no line editing) and `ssh -t` fails, as OpenSSH makes a
+    refused PTY it insisted on fatal. No SFTP or `scp`, no port, agent or
+    X11 forwarding, no password or certificate login, no environment
+    requests. No chacha20-poly1305 and no post-quantum key exchange, so
+    OpenSSH 10 warns on every connection that the exchange is not
+    post-quantum (the hybrids need `crypto/mlkem`, Go 1.24, above this
+    module's floor). Not port 22, and EC2's `PublicIpAddress` stays
+    empty. Sessions run as the image's own user whichever name logged
+    in. GCE project-wide `ssh-keys` are not read.
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1838,27 +1872,6 @@ this file is worth re-measuring before it is believed, including ours.
   entries decide who reaches an EKS cluster and what they may do there
   (Shipped, 2026-12-03), and a Lambda handler calls as its execution role
   (Shipped, 2026-12-04).
-- **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
-  `docker exec`. Key pairs round-trip and the public key is written to
-  `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`
-  does not work.
-
-  This used to say Nimbus "cannot implement an SSH server" because it is
-  stdlib-only, and that is **not true**: every primitive a server needs is
-  in the standard library -- `crypto/ecdh` does X25519 and P-256,
-  `crypto/ed25519` signs a host key, `crypto/aes` with `crypto/cipher`
-  gives AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` gives
-  the MAC. Checked against this machine's OpenSSH client: it offers
-  `curve25519-sha256`, `aes128-ctr`, `aes256-gcm@openssh.com`,
-  `hmac-sha2-256` and `ssh-ed25519`, all of which that set covers.
-  ChaCha20-Poly1305 is the only common algorithm outside the stdlib and
-  is not required.
-
-  So it is WORK -- the SSH binary packet protocol, key exchange, user auth
-  and channels, which is a lot of it -- rather than a closed door. The
-  "no vendor-official base image ships one" half also stops mattering
-  under the design that avoids it: a server on the HOST side, proxying a
-  session into `docker exec`, needs nothing in the image at all.
 - **A running deployment reports `provisioningState: "Creating"`**, which
   is not one of ARM's deployment states (Accepted, Running, Succeeded,
   Failed, Canceled). It comes from the generic `Hook.Provision` path, which

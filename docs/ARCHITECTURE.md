@@ -139,8 +139,12 @@ the engine no longer remembers building it, so the plugin removes it by
 its derived tag instead — without that, a destroy left a 3 GB image that
 nothing in `docker ps` would show.
 
-`nimbus ssh` is `docker exec`: Nimbus is stdlib-only and cannot run an SSH
-server, and no vendor base image ships `sshd`.
+`nimbus ssh` is `docker exec`. Real SSH is served too, from the HOST:
+`internal/sshd` is a stdlib-only SSH server, and the `vm` engine runs one per
+instance on 127.0.0.1, each session a `docker exec -i` into the instance --
+no vendor base image ships `sshd`, so nothing goes in the image. The engine
+owns the listener; each cloud supplies who may log in with which key
+(`ec2_ssh.go`, `vm_ssh.go`, `instance_ssh.go`).
 
 ## The visualizer
 

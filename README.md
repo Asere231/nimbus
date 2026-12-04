@@ -386,12 +386,12 @@ It is not a virtual machine. There is no kernel of its own, no block device,
 no systemd, no cloud-init and no guest agent, so anything that needs one will
 not work. Two limits are worth naming outright:
 
-- **There is no `sshd`.** Nimbus is stdlib-only and cannot implement an SSH
-  server, and no vendor-official base image ships one. `nimbus ssh NAME`
-  gives you a shell — it is `docker exec` underneath, and the help text says
-  so. Key pairs round-trip and the public key is written to the instance's
-  `authorized_keys`, so a configuration is honest, but `ssh -i key.pem` does
-  not work.
+- **SSH is served from your machine, not the image.** `ssh -i key.pem
+  user@127.0.0.1 -p PORT` works with the real OpenSSH client and the
+  instance's own key and user (`nimbus ssh NAME --print` prints the line),
+  but each session is a `docker exec`, so there is **no PTY**: a login is a
+  line-mode shell, and SFTP, `scp` and forwarding are refused.
+  `nimbus ssh NAME` gives a shell with no key at all.
 - **The metadata service is not at `169.254.169.254`.** That address is
   link-local and a container cannot reach it without a route only root can
   add. Each instance gets its own metadata endpoint instead, and is told

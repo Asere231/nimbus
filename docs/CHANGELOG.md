@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**A Key Vault name is global.** A second vault with a name a live vault
+already holds -- in any resource group or subscription, in any casing -- is
+refused with 409 `VaultAlreadyExists` and Microsoft's message; Nimbus used
+to accept it, and the two ARM resources then shared one data-plane vault's
+secrets. `checkNameAvailability` now reports a live vault's name as taken.
+Updates, the soft-deleted conflict and `createMode: recover` are unchanged.
+A `--persist` store that already holds duplicates loads unchanged and logs
+one warning per duplicated name. The status is Nimbus's choice: Microsoft
+names the code but no page states the status. Proven with `az keyvault
+create` and Terraform's `azurerm_key_vault`, before and after a restart.
+
 **EKS access entries decide who reaches a cluster and what they may do.**
 The token webhook used to answer `system:masters` for every token. Now each
 cluster has its own token-review and authorize webhooks: a `get-token`

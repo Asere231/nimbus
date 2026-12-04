@@ -14,11 +14,10 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **42 entries under Shipped** (each saying what it
+three subsections: **43 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**10 under Intake** -- seven bounded pieces of work, the Azure container
-lease, a Key Vault name that is not global, and one list of the residual gaps inside
-shipped entries. **Intake is built only when a study design needs one of
+**9 under Intake** -- seven bounded pieces of work, the Azure container
+lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
@@ -1332,6 +1331,35 @@ this file is worth re-measuring before it is believed, including ours.
     or absent by name. A cluster started before this change still calls the
     old shared webhook, which refuses with a reason to recreate it.
 
+- **A Key Vault name is global (2026-12-03).** A vault's name is its
+  data-plane hostname, so Azure allows one vault per name across every
+  resource group and subscription. Nimbus used to answer 201 to a second
+  one (measured: two `az keyvault create -n kvdupcheck` in two groups both
+  exited 0 with the same `vaultUri`, and Terraform applied two
+  `azurerm_key_vault` named `kvtfdup`), and since the data plane finds a
+  vault by name alone the two ARM resources shared one vault's secrets.
+  - **The refusal:** the vault create (and only the create) refuses a name a
+    live vault holds anywhere, in any casing, with **409
+    `VaultAlreadyExists`** and Microsoft's message "The vault name '...' is
+    already in use. Vault names are globally unique so it is possible that
+    the name is already taken." The code and message are Microsoft's; no
+    Microsoft page states the status, so 409 is Nimbus's choice. Neither
+    client can catch it first: `az` checks only the same resource group, and
+    azurerm reads only its own group's vault and the deleted-vault entry.
+  - **checkNameAvailability** now reports a live vault's name as taken
+    (`AlreadyExists`, same message); it knew only soft-deleted vaults.
+  - **Unchanged:** updates in any casing, the soft-deleted conflict (409
+    `ConflictError`) and `createMode: recover`; the data plane.
+  - **An existing `--persist` store with duplicates** loads unchanged --
+    both vaults keep working and still share one data-plane vault -- and
+    startup logs one warning per duplicated name, naming every vault id.
+  - Proven with az 2.90.0 (the second create exits 1 with
+    `VaultAlreadyExists`, also after a restart) and Terraform with azurerm
+    4.x (the apply exits 1 on the second vault with `unexpected status 409
+    (409 Conflict) with error: VaultAlreadyExists`; the first plans clean
+    after a restart and destroys). Leaves out: sovereign clouds, where the
+    same name is legal on another suffix, and any other name validation.
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1681,11 +1709,3 @@ this file is worth re-measuring before it is believed, including ours.
   /{container}?restype=container&comp=lease` falls through to
   "Unsupported container operation." No client measured here leases a
   container. Same shape as the blob lease when one does.
-- **A Key Vault name is not global.** Azure vault names are unique across
-  every subscription, because the name is the data-plane hostname; Nimbus
-  answered 201 to a second `kvsdkcheck` in a different resource group
-  (seen while building the Key Vault SDK harness, not fixed). The data
-  plane keys vaults by name, so the two ARM resources share one vault's
-  secrets. Real Azure refuses the second create. Bounded: a name check in
-  the vault hook, plus deciding what a soft-deleted name in another group
-  should answer.

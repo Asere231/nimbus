@@ -226,3 +226,29 @@ func TestNoSSHConfigServesNothing(t *testing.T) {
 		t.Errorf("SSHPort = %d with no SSH configured", i.SSHPort)
 	}
 }
+
+// A cloud re-boots a machine on update by starting a NEW Instance for the
+// same resource. The old one's listener must close, not leak, and SSH must
+// stay where it was even when nothing recorded the port.
+func TestRebootingTheSameResourceKeepsItsSSHPort(t *testing.T) {
+	x := newSSHFixture(t)
+	x.e.cfg.SSH.Port = nil // nothing recorded: only the engine remembers
+	ctx := context.Background()
+	first := inst()
+	if err := x.e.Start(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	second := inst()
+	if err := x.e.Start(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if second.SSHPort != first.SSHPort {
+		t.Errorf("the re-boot moved SSH from %d to %d", first.SSHPort, second.SSHPort)
+	}
+	if first.ssh != nil {
+		t.Error("the replaced instance's SSH server was left open")
+	}
+	if r := sshdtest.Run(t, second.SSHPort, x.key, "ec2-user", "", "true"); r.Code != 3 {
+		t.Errorf("after the re-boot: %d %q", r.Code, r.Stderr)
+	}
+}

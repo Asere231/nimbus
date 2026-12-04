@@ -1,6 +1,9 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -34,5 +37,55 @@ func TestDockerCLIHintsAreSuppressed(t *testing.T) {
 	// needs DOCKER_HOST, PATH and the rest to work at all.
 	if !strings.Contains(src, "append(os.Environ()") {
 		t.Error("the environment is replaced rather than extended, which would break docker")
+	}
+}
+
+func resourcesServer(t *testing.T, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/resources" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// `nimbus ssh web --print` prints the plain ssh command for an instance,
+// from what the instance recorded: its port and its usual user. It runs
+// nothing, so it is what a person copies into another tool.
+func TestPrintGivesThePlainSSHCommand(t *testing.T) {
+	base := resourcesServer(t, `[
+	 {"id":"i-0abc","name":"web","body":{"nimbusContainer":"nimbus-ec2-web-1","nimbusSSHPort":52011,"nimbusSSHUser":"ec2-user"}},
+	 {"id":"vpc-1","name":"main","body":{}}]`)
+	inst, err := findInstance(base, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := sshCommandFor(inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ssh -i KEY -p 52011 ec2-user@127.0.0.1"; got != want {
+		t.Errorf("--print = %q, want %q", got, want)
+	}
+	if inst.Container != "nimbus-ec2-web-1" {
+		t.Errorf("container = %q; the exec path must still find it", inst.Container)
+	}
+}
+
+// An instance that recorded no port -- started before Nimbus served SSH,
+// or by a Nimbus with no host key -- says so rather than printing a
+// command that cannot connect.
+func TestPrintRefusesAnInstanceWithNoSSH(t *testing.T) {
+	base := resourcesServer(t, `[{"id":"i-0abc","name":"web","body":{"nimbusContainer":"c"}}]`)
+	inst, err := findInstance(base, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sshCommandFor(inst); err == nil || !strings.Contains(err.Error(), "does not answer SSH") {
+		t.Errorf("err = %v, want one saying the instance does not answer SSH", err)
 	}
 }

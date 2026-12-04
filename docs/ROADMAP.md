@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **46 entries under Shipped** (each saying what it
+three subsections: **47 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **9 under Intake** -- seven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1534,6 +1534,46 @@ this file is worth re-measuring before it is believed, including ours.
     listener is not restored until it next starts (`reattach.go`), so
     neither is its credential path.
 
+- **A Lambda handler calls AWS as its execution role (2026-12-04).** The
+  runtime is given `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+  `AWS_SESSION_TOKEN` for the role, derived exactly as `sts:AssumeRole`
+  and EC2 instance metadata derive them, so `principal.go` maps the
+  handler's calls back to the role and `--enforce-iam` decides them by
+  its policies as they are at the time of the call -- editing a policy
+  needs no redeploy. Measured before: a function whose role allowed only
+  S3 reads ran as the account root, and its `PutObject` was allowed.
+  Whether Lambda may assume the role is decided when the container
+  starts, by the role's trust policy with `lambda.amazonaws.com` as the
+  principal (the same evaluation as an instance profile's); a role that
+  does not exist or does not trust Lambda gives the handler a temporary
+  key matching no role.
+  - **A temporary (`ASIA`) key that matches no role is refused, not
+    root.** It is a principal with no policies, and the refusal says the
+    key matches no role. This covers a deleted role's `AssumeRole`,
+    instance-metadata and Lambda keys, and EKS token review, which
+    resolves keys through the same rule. Plain keys such as `nimbus`
+    still resolve to root, so the examples behave as before.
+  - **EKS was measured and needed no change.** With aws-cli 1.40.33,
+    kubectl v1.36.1 and k3s v1.34.12: ClusterAdmin may do everything;
+    Edit may write, read secrets and exec but not create a Role; View may
+    read but not write, list secrets or exec; Edit scoped to `team-a` is
+    refused in `team-b`; a role with no entry is `Unauthorized`. Each
+    Forbidden names the policy and scope that decided.
+  - **Proven with a real handler** (python3.12, boto3, `--enforce-iam`):
+    `GetCallerIdentity` is the role, a list is allowed, a put is refused
+    naming `s3:PutObject`; after the policy gained `s3:PutObject` the same
+    container's put was allowed; after the role was deleted every call
+    was refused naming the key; a function whose role trusts only EC2 was
+    refused the same way.
+  - **What it leaves out.** Real Lambda refuses a create whose role it
+    cannot assume ("The role defined for the function cannot be assumed
+    by Lambda"); Nimbus accepts it and the handler's calls are refused
+    instead, because many configurations and tests name a role they never
+    create. A trust policy changed after the container started is not
+    seen until it restarts. `GetCallerIdentity` reports the role's ARN,
+    not an `assumed-role/...` session ARN, as for any `AssumeRole` key.
+    Credential expiry is not enforced.
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1790,13 +1830,14 @@ this file is worth re-measuring before it is believed, including ours.
   api-version from the provider's registered resource types first.
   Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
   investigated further.
-- **Lambda and the AKS and GKE clusters authorize the API call, not what is
-  behind it.** A Lambda's execution role is recorded and the handler's own
-  calls arrive as root, since Nimbus mints no FUNCTION credentials
-  (instance credentials ship on all three clouds since 2026-12-04). GKE's token webhook still answers `system:masters` for
-  everyone, and AKS hands out k3s's own admin kubeconfig. EKS was the third
-  case here and is not any more: access entries decide who reaches an EKS
-  cluster and what they may do there (Shipped, 2026-12-03).
+- **The AKS and GKE clusters authorize the API call, not what is behind
+  it.** GKE's token webhook still answers `system:masters` for everyone,
+  and AKS hands out k3s's own admin kubeconfig. Each needs its own design:
+  Google IAM mapped onto Kubernetes for GKE, Entra ID with Azure RBAC for
+  AKS. EKS and Lambda were in this entry and are not any more: access
+  entries decide who reaches an EKS cluster and what they may do there
+  (Shipped, 2026-12-03), and a Lambda handler calls as its execution role
+  (Shipped, 2026-12-04).
 - **There is no `sshd` in an instance, on any cloud.** `nimbus ssh` is
   `docker exec`. Key pairs round-trip and the public key is written to
   `authorized_keys`, so a configuration is honest, but `ssh -i key.pem`

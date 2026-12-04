@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**A Lambda handler calls AWS as its execution role.** The runtime is given
+the role's temporary credentials (`AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), as in real Lambda, so with
+`--enforce-iam` a handler may do what its role allows and nothing more.
+Before, every handler ran as the account root. A role that does not exist
+or does not trust `lambda.amazonaws.com` gives the handler a key that
+every call refuses. Also: a temporary (`ASIA`) access key that matches no
+role, such as one issued for a role deleted since, is now refused instead
+of being treated as the account root; plain keys such as `nimbus` are
+unchanged. EKS access entries were re-measured with kubectl for each
+policy and needed no change. Proven with a boto3 handler. Not done: GKE
+and AKS still authorize every cluster caller as an admin.
+
 **An EC2 instance or an Azure VM with an identity gets credentials for it.**
 Code inside an instance can now authenticate as the instance, with no key
 on disk, on all three clouds (GCP has since Milestone 26). An EC2 instance

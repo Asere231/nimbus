@@ -102,8 +102,9 @@ resource "aws_dynamodb_table" "items" {
 
 # --- the function's role ----------------------------------------------------
 #
-# Recorded, never enforced: Nimbus refuses nothing for lacking a role, so
-# this proves the shape of a deployment rather than its permissions.
+# The handler calls AWS AS this role: its runtime is given the role's
+# temporary credentials, as real Lambda's is. Without --enforce-iam nothing
+# is refused; with it, the policy below is what the handler may do.
 
 resource "aws_iam_role" "writer" {
   name = "nimbus-writer"

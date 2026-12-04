@@ -182,7 +182,12 @@ framing, which Nimbus decodes.
 Nothing special. Set `AWS_ENDPOINT_URL` and an SDK written against real AWS
 works unchanged — including code running **inside** a Nimbus Lambda, where
 the variable is set for you (pointing at `host.docker.internal`, because
-inside a container `localhost` is the container).
+inside a container `localhost` is the container). So are
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`: the
+function's execution role's temporary credentials, as in real Lambda, so
+with `--enforce-iam` the handler may do what its role allows and nothing
+more. A role that does not exist, or that does not trust
+`lambda.amazonaws.com`, gives the handler a key that every call refuses.
 
 ## Google Cloud
 

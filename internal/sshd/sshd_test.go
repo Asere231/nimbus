@@ -247,14 +247,63 @@ func TestALineModeShellWorks(t *testing.T) {
 		t.Errorf("a shell = %d %q %q, want exit 4 and its input echoed", r.code, r.stdout, r.stderr)
 	}
 
-	// Asking for a terminal is refused, and the session carries on in line
-	// mode, which is what OpenSSH does when a server says no.
+	// An EXPLICIT -t or -tt is refused and OpenSSH stops there: a TTY the
+	// user insisted on is fatal when refused (clientloop.c turns the
+	// confirmation into a close for REQUEST_TTY_FORCE and _YES). The case
+	// that carries on, a plain `ssh host` at a terminal, is the next test.
 	r = runSSH(t, port, key, "root", "echo b\n", []string{"-tt"})
-	if !strings.Contains(r.stderr, "PTY allocation request failed") {
-		t.Errorf("-tt stderr = %q, want the client to say the PTY was refused", r.stderr)
+	if r.code != 255 || !strings.Contains(r.stderr, "PTY allocation request failed") {
+		t.Errorf("-tt = %d %q, want the PTY refused and the client to stop", r.code, r.stderr)
 	}
-	if r.code != 4 || !strings.Contains(r.stdout, "echo b") {
-		t.Errorf("-tt = %d %q, want the shell to run anyway", r.code, r.stdout)
+}
+
+// At a real terminal OpenSSH asks for a PTY on its own (RequestTTY=auto),
+// is refused, says so, and carries on with a line-mode shell. `script`
+// gives the client that terminal; measured by hand first on macOS, where
+// the shell's own exit code 4 came back.
+func TestAShellAtATerminalCarriesOnWithoutAPTY(t *testing.T) {
+	requireOpenSSH(t)
+	if _, err := exec.LookPath("script"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("no script(1) to give the client a terminal")
+	}
+	key, pub := keygen(t, "-t", "ed25519")
+	port := startServer(t, "root", pub)
+
+	sshArgs := []string{"ssh", "-F", "none", "-p", fmt.Sprint(port), "-i", key,
+		"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "LogLevel=ERROR", "root@127.0.0.1"}
+	var cmd *exec.Cmd
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if runtime.GOOS == "darwin" {
+		cmd = exec.CommandContext(ctx, "script", append([]string{"-q", "/dev/null"}, sshArgs...)...)
+	} else {
+		cmd = exec.CommandContext(ctx, "script", "-q", "-e", "-c", strings.Join(sshArgs, " "), "/dev/null")
+	}
+	// The input arrives after the session is up, then end-of-file as a
+	// terminal sends it.
+	pr, pw := io.Pipe()
+	go func() {
+		time.Sleep(2 * time.Second)
+		_, _ = io.WriteString(pw, "echo b\n")
+		time.Sleep(time.Second)
+		_, _ = io.WriteString(pw, "\x04")
+		time.Sleep(2 * time.Second)
+		_ = pw.Close()
+	}()
+	cmd.Stdin = pr
+	out, err := cmd.CombinedOutput()
+	code := 0
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("script: %v", err)
+	}
+	if !strings.Contains(string(out), "PTY allocation request failed") ||
+		!strings.Contains(string(out), "shell root got: echo b") || code != 4 {
+		t.Errorf("at a terminal = %d %q, want the PTY refused and the shell to run, exiting 4", code, out)
 	}
 }
 
@@ -315,9 +364,14 @@ func TestEveryCipherWorksAndALongTransferRekeys(t *testing.T) {
 		{"aes256-ctr", "hmac-sha2-512-etm@openssh.com"},
 	} {
 		opts := []string{"-o", "Ciphers=" + c.cipher, "-o", "MACs=" + c.mac, "-o", "RekeyLimit=256K"}
-		r := runSSH(t, port, key, "root", "", opts, "big")
+		r := runSSH(t, port, key, "root", "", append(opts, "-v"), "big")
 		if r.code != 0 || len(r.stdout) != 3<<20 {
 			t.Errorf("%s/%s out: exit %d, %d bytes, stderr:\n%s", c.cipher, c.mac, r.code, len(r.stdout), r.stderr)
+		}
+		// The client logs each key exchange it starts; more than one means
+		// the RekeyLimit really did make it rekey mid-transfer.
+		if n := strings.Count(r.stderr, "SSH2_MSG_KEXINIT sent"); n < 2 {
+			t.Errorf("%s/%s: %d key exchanges, want a rekey during the transfer", c.cipher, c.mac, n)
 		}
 		in := strings.Repeat("y", 3<<20)
 		r = runSSH(t, port, key, "root", in, opts, "count")

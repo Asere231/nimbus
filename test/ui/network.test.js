@@ -620,3 +620,31 @@ test("a pending subnet in a live network still uses the descriptor", () => {
   assert.equal(model.vnets[0].subnets.length, 0);
   assert.ok(map.has((GHOST_PREFIX + "google_compute_subnetwork.private").toLowerCase()));
 });
+
+// Pending resources INSIDE module calls. The server now qualifies a
+// module's references by the module instance, so a change's references
+// are full addresses carrying instance keys -- quotes and brackets
+// included. Those must resolve to the ghosts exactly as root addresses do;
+// the shapes below are what Terraform 1.16.4 writes.
+test("pending subnets inside module calls are drawn inside their pending network", () => {
+  const live = new Map();
+  const vpc = "module.net.aws_vpc.main";
+  const overlay = {
+    changes: [
+      { address: vpc, action: "create", type: "AWS::EC2::VPC" },
+      { address: "module.net.aws_subnet.a", action: "create", type: "AWS::EC2::Subnet", references: [vpc] },
+      { address: "module.net.module.sub.aws_subnet.nested", action: "create", type: "AWS::EC2::Subnet", references: [vpc] },
+      { address: 'module.app["a"].aws_subnet.s', action: "create", type: "AWS::EC2::Subnet", references: [vpc] },
+      { address: "module.extra[0].aws_subnet.s", action: "create", type: "AWS::EC2::Subnet", references: [vpc] },
+    ],
+  };
+  const model = networkModel(withGhosts(overlay, live, "aws"), "aws");
+  assert.equal(model.vnets.length, 1, "the pending VPC inside the module should be drawn");
+  assert.deepEqual(model.vnets[0].subnets.map((s) => s.name).sort(), [
+    "module.app[\"a\"].aws_subnet.s",
+    "module.extra[0].aws_subnet.s",
+    "module.net.aws_subnet.a",
+    "module.net.module.sub.aws_subnet.nested",
+  ], "every module subnet should be inside it");
+  assert.equal(model.orphans.length, 0, "nothing should be left on the orphan strip");
+});

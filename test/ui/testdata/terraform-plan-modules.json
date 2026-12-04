@@ -1,0 +1,938 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.16.4",
+ "resource_changes": [
+  {
+   "address": "aws_route_table.rt",
+   "mode": "managed",
+   "type": "aws_route_table",
+   "name": "rt",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "id": true,
+     "owner_id": true,
+     "propagating_vgws": true,
+     "route": true,
+     "tags": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_subnet.many[0]",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "many",
+   "index": 0,
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.1.10.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_subnet.many[1]",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "many",
+   "index": 1,
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.1.11.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_subnet.root",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "root",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.30.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_subnet.rootsub",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "rootsub",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.1.1.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_subnet.tocounted",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "tocounted",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.2.1.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "aws_vpc.counted[0]",
+   "mode": "managed",
+   "type": "aws_vpc",
+   "name": "counted",
+   "index": 0,
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_generated_ipv6_cidr_block": null,
+     "cidr_block": "10.2.0.0/16",
+     "enable_dns_support": true,
+     "instance_tenancy": "default",
+     "ipv4_ipam_pool_id": null,
+     "ipv4_netmask_length": null,
+     "ipv6_ipam_pool_id": null,
+     "ipv6_netmask_length": null,
+     "tags": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "default_network_acl_id": true,
+     "default_route_table_id": true,
+     "default_security_group_id": true,
+     "dhcp_options_id": true,
+     "enable_dns_hostnames": true,
+     "enable_network_address_usage_metrics": true,
+     "id": true,
+     "ipv6_association_id": true,
+     "ipv6_cidr_block": true,
+     "ipv6_cidr_block_network_border_group": true,
+     "main_route_table_id": true,
+     "owner_id": true,
+     "tags_all": true
+    }
+   }
+  },
+  {
+   "address": "aws_vpc.counted[1]",
+   "mode": "managed",
+   "type": "aws_vpc",
+   "name": "counted",
+   "index": 1,
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_generated_ipv6_cidr_block": null,
+     "cidr_block": "10.2.0.0/16",
+     "enable_dns_support": true,
+     "instance_tenancy": "default",
+     "ipv4_ipam_pool_id": null,
+     "ipv4_netmask_length": null,
+     "ipv6_ipam_pool_id": null,
+     "ipv6_netmask_length": null,
+     "tags": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "default_network_acl_id": true,
+     "default_route_table_id": true,
+     "default_security_group_id": true,
+     "dhcp_options_id": true,
+     "enable_dns_hostnames": true,
+     "enable_network_address_usage_metrics": true,
+     "id": true,
+     "ipv6_association_id": true,
+     "ipv6_cidr_block": true,
+     "ipv6_cidr_block_network_border_group": true,
+     "main_route_table_id": true,
+     "owner_id": true,
+     "tags_all": true
+    }
+   }
+  },
+  {
+   "address": "aws_vpc.rootvpc",
+   "mode": "managed",
+   "type": "aws_vpc",
+   "name": "rootvpc",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_generated_ipv6_cidr_block": null,
+     "cidr_block": "10.1.0.0/16",
+     "enable_dns_support": true,
+     "instance_tenancy": "default",
+     "ipv4_ipam_pool_id": null,
+     "ipv4_netmask_length": null,
+     "ipv6_ipam_pool_id": null,
+     "ipv6_netmask_length": null,
+     "tags": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "default_network_acl_id": true,
+     "default_route_table_id": true,
+     "default_security_group_id": true,
+     "dhcp_options_id": true,
+     "enable_dns_hostnames": true,
+     "enable_network_address_usage_metrics": true,
+     "id": true,
+     "ipv6_association_id": true,
+     "ipv6_cidr_block": true,
+     "ipv6_cidr_block_network_border_group": true,
+     "main_route_table_id": true,
+     "owner_id": true,
+     "tags_all": true
+    }
+   }
+  },
+  {
+   "address": "module.app[\"a\"].aws_subnet.s",
+   "module_address": "module.app[\"a\"]",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "s",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.10.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "module.app[\"b\"].aws_subnet.s",
+   "module_address": "module.app[\"b\"]",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "s",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.11.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "module.extra[0].aws_subnet.s",
+   "module_address": "module.extra[0]",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "s",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.20.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "module.net.aws_subnet.a",
+   "module_address": "module.net",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "a",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.1.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  },
+  {
+   "address": "module.net.aws_vpc.main",
+   "module_address": "module.net",
+   "mode": "managed",
+   "type": "aws_vpc",
+   "name": "main",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_generated_ipv6_cidr_block": null,
+     "cidr_block": "10.0.0.0/16",
+     "enable_dns_support": true,
+     "instance_tenancy": "default",
+     "ipv4_ipam_pool_id": null,
+     "ipv4_netmask_length": null,
+     "ipv6_ipam_pool_id": null,
+     "ipv6_netmask_length": null,
+     "tags": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "default_network_acl_id": true,
+     "default_route_table_id": true,
+     "default_security_group_id": true,
+     "dhcp_options_id": true,
+     "enable_dns_hostnames": true,
+     "enable_network_address_usage_metrics": true,
+     "id": true,
+     "ipv6_association_id": true,
+     "ipv6_cidr_block": true,
+     "ipv6_cidr_block_network_border_group": true,
+     "main_route_table_id": true,
+     "owner_id": true,
+     "tags_all": true
+    }
+   }
+  },
+  {
+   "address": "module.net.module.sub.aws_subnet.nested",
+   "module_address": "module.net.module.sub",
+   "mode": "managed",
+   "type": "aws_subnet",
+   "name": "nested",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "assign_ipv6_address_on_creation": false,
+     "cidr_block": "10.0.2.0/24",
+     "customer_owned_ipv4_pool": null,
+     "enable_dns64": false,
+     "enable_lni_at_device_index": null,
+     "enable_resource_name_dns_a_record_on_launch": false,
+     "enable_resource_name_dns_aaaa_record_on_launch": false,
+     "ipv6_cidr_block": null,
+     "ipv6_native": false,
+     "map_customer_owned_ip_on_launch": null,
+     "map_public_ip_on_launch": false,
+     "outpost_arn": null,
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "arn": true,
+     "availability_zone": true,
+     "availability_zone_id": true,
+     "id": true,
+     "ipv6_cidr_block_association_id": true,
+     "owner_id": true,
+     "private_dns_hostname_type_on_launch": true,
+     "tags_all": true,
+     "vpc_id": true
+    }
+   }
+  }
+ ],
+ "configuration": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_route_table.rt",
+     "mode": "managed",
+     "type": "aws_route_table",
+     "name": "rt",
+     "provider_config_key": "aws",
+     "expressions": {
+      "tags": {
+       "references": [
+        "module.extra[0].subnet_id",
+        "module.extra[0]",
+        "module.app[\"a\"].subnet_id",
+        "module.app[\"a\"]"
+       ]
+      },
+      "vpc_id": {
+       "references": [
+        "module.net.vpc_id",
+        "module.net"
+       ]
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_subnet.many",
+     "mode": "managed",
+     "type": "aws_subnet",
+     "name": "many",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "references": [
+        "count.index"
+       ]
+      },
+      "vpc_id": {
+       "references": [
+        "aws_vpc.rootvpc.id",
+        "aws_vpc.rootvpc"
+       ]
+      }
+     },
+     "schema_version": 1,
+     "count_expression": {
+      "constant_value": 2
+     }
+    },
+    {
+     "address": "aws_subnet.root",
+     "mode": "managed",
+     "type": "aws_subnet",
+     "name": "root",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.0.30.0/24"
+      },
+      "vpc_id": {
+       "references": [
+        "module.net.vpc_id",
+        "module.net"
+       ]
+      }
+     },
+     "schema_version": 1
+    },
+    {
+     "address": "aws_subnet.rootsub",
+     "mode": "managed",
+     "type": "aws_subnet",
+     "name": "rootsub",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.1.1.0/24"
+      },
+      "vpc_id": {
+       "references": [
+        "aws_vpc.rootvpc.id",
+        "aws_vpc.rootvpc"
+       ]
+      }
+     },
+     "schema_version": 1
+    },
+    {
+     "address": "aws_subnet.tocounted",
+     "mode": "managed",
+     "type": "aws_subnet",
+     "name": "tocounted",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.2.1.0/24"
+      },
+      "vpc_id": {
+       "references": [
+        "aws_vpc.counted[1].id",
+        "aws_vpc.counted[1]",
+        "aws_vpc.counted"
+       ]
+      }
+     },
+     "schema_version": 1
+    },
+    {
+     "address": "aws_vpc.counted",
+     "mode": "managed",
+     "type": "aws_vpc",
+     "name": "counted",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.2.0.0/16"
+      }
+     },
+     "schema_version": 1,
+     "count_expression": {
+      "constant_value": 2
+     }
+    },
+    {
+     "address": "aws_vpc.rootvpc",
+     "mode": "managed",
+     "type": "aws_vpc",
+     "name": "rootvpc",
+     "provider_config_key": "aws",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.1.0.0/16"
+      }
+     },
+     "schema_version": 1
+    }
+   ],
+   "module_calls": {
+    "app": {
+     "source": "./modules/app",
+     "expressions": {
+      "cidr": {
+       "references": [
+        "each.key"
+       ]
+      },
+      "vpc_id": {
+       "references": [
+        "module.net.vpc_id",
+        "module.net"
+       ]
+      }
+     },
+     "module": {
+      "outputs": {
+       "subnet_id": {
+        "expression": {
+         "references": [
+          "aws_subnet.s.id",
+          "aws_subnet.s"
+         ]
+        }
+       }
+      },
+      "resources": [
+       {
+        "address": "aws_subnet.s",
+        "mode": "managed",
+        "type": "aws_subnet",
+        "name": "s",
+        "provider_config_key": "aws",
+        "expressions": {
+         "cidr_block": {
+          "references": [
+           "var.cidr"
+          ]
+         },
+         "vpc_id": {
+          "references": [
+           "var.vpc_id"
+          ]
+         }
+        },
+        "schema_version": 1
+       }
+      ],
+      "variables": {
+       "cidr": {},
+       "vpc_id": {}
+      }
+     }
+    },
+    "extra": {
+     "source": "./modules/app",
+     "expressions": {
+      "cidr": {
+       "constant_value": "10.0.20.0/24"
+      },
+      "vpc_id": {
+       "references": [
+        "module.net.vpc_id",
+        "module.net"
+       ]
+      }
+     },
+     "count_expression": {
+      "constant_value": 1
+     },
+     "module": {
+      "outputs": {
+       "subnet_id": {
+        "expression": {
+         "references": [
+          "aws_subnet.s.id",
+          "aws_subnet.s"
+         ]
+        }
+       }
+      },
+      "resources": [
+       {
+        "address": "aws_subnet.s",
+        "mode": "managed",
+        "type": "aws_subnet",
+        "name": "s",
+        "provider_config_key": "aws",
+        "expressions": {
+         "cidr_block": {
+          "references": [
+           "var.cidr"
+          ]
+         },
+         "vpc_id": {
+          "references": [
+           "var.vpc_id"
+          ]
+         }
+        },
+        "schema_version": 1
+       }
+      ],
+      "variables": {
+       "cidr": {},
+       "vpc_id": {}
+      }
+     }
+    },
+    "net": {
+     "source": "./modules/net",
+     "expressions": {
+      "cidr": {
+       "constant_value": "10.0.0.0/16"
+      }
+     },
+     "module": {
+      "outputs": {
+       "vpc_id": {
+        "expression": {
+         "references": [
+          "aws_vpc.main.id",
+          "aws_vpc.main"
+         ]
+        }
+       }
+      },
+      "resources": [
+       {
+        "address": "aws_subnet.a",
+        "mode": "managed",
+        "type": "aws_subnet",
+        "name": "a",
+        "provider_config_key": "aws",
+        "expressions": {
+         "cidr_block": {
+          "references": [
+           "var.cidr"
+          ]
+         },
+         "vpc_id": {
+          "references": [
+           "aws_vpc.main.id",
+           "aws_vpc.main"
+          ]
+         }
+        },
+        "schema_version": 1
+       },
+       {
+        "address": "aws_vpc.main",
+        "mode": "managed",
+        "type": "aws_vpc",
+        "name": "main",
+        "provider_config_key": "aws",
+        "expressions": {
+         "cidr_block": {
+          "references": [
+           "var.cidr"
+          ]
+         }
+        },
+        "schema_version": 1
+       }
+      ],
+      "module_calls": {
+       "sub": {
+        "source": "./modules/sub",
+        "expressions": {
+         "vpc_id": {
+          "references": [
+           "aws_vpc.main.id",
+           "aws_vpc.main"
+          ]
+         }
+        },
+        "module": {
+         "resources": [
+          {
+           "address": "aws_subnet.nested",
+           "mode": "managed",
+           "type": "aws_subnet",
+           "name": "nested",
+           "provider_config_key": "aws",
+           "expressions": {
+            "cidr_block": {
+             "constant_value": "10.0.2.0/24"
+            },
+            "vpc_id": {
+             "references": [
+              "var.vpc_id"
+             ]
+            }
+           },
+           "schema_version": 1
+          }
+         ],
+         "variables": {
+          "vpc_id": {}
+         }
+        }
+       }
+      },
+      "variables": {
+       "cidr": {}
+      }
+     }
+    }
+   }
+  }
+ }
+}

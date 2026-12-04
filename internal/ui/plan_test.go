@@ -300,3 +300,105 @@ func TestOnlyPendingAddressesAreCarried(t *testing.T) {
 		t.Errorf("references to things that are not pending were carried: %v", refs)
 	}
 }
+
+// References made INSIDE a module call, read from a real `terraform show
+// -json` (Terraform 1.16.4, aws provider 5.x) of a config with a module
+// holding a VPC, a subnet and a NESTED module, a for_each module, a count
+// module, and root resources reading module outputs.
+//
+// Inside a module, Terraform writes both the resource's own address and
+// its references RELATIVE to the module and with no instance keys
+// (`aws_vpc.main.id`), while the change is addressed absolutely
+// (`module.app["a"].aws_subnet.s`). So a reference only means something
+// once it is qualified by the module INSTANCE the change belongs to -- and
+// a `var.` or a module output has to be followed to where the value comes
+// from. Before this, every one of these six module resources carried
+// nothing and the network view put them all on the orphan strip.
+func TestAPlanCarriesReferencesMadeInsideModuleCalls(t *testing.T) {
+	f, err := os.Open(filepath.Join("..", "..", "test", "ui", "testdata", "terraform-plan-modules.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	overlay, err := ReadPlan(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string][]string{}
+	for _, c := range overlay.Changes {
+		refs[c.Address] = c.References
+	}
+	vpc := "module.net.aws_vpc.main"
+	for _, tc := range []struct {
+		address, why string
+		want         []string
+	}{
+		// Rule 1: a resource reference is qualified by the module instance.
+		{"module.net.aws_subnet.a", "a reference inside a module call", []string{vpc}},
+		// Rule 2: var.vpc_id follows the caller (module.net), whose input
+		// expression names aws_vpc.main relative to module.net.
+		{"module.net.module.sub.aws_subnet.nested", "a nested module reading a var its caller set", []string{vpc}},
+		// Rules 2 and 3: var.vpc_id -> the root's module.net.vpc_id -> that
+		// module's output -> aws_vpc.main, qualified as module.net.
+		{`module.app["a"].aws_subnet.s`, "a for_each instance reading a var set from another module's output", []string{vpc}},
+		{`module.app["b"].aws_subnet.s`, "the other for_each instance", []string{vpc}},
+		{"module.extra[0].aws_subnet.s", "a count instance", []string{vpc}},
+		// Rule 3 from the root, into keyed module instances.
+		{"aws_subnet.root", "a root resource reading a module output", []string{vpc}},
+		{"aws_route_table.rt", "a root resource reading outputs of keyed module instances",
+			[]string{`module.app["a"].aws_subnet.s`, "module.extra[0].aws_subnet.s", vpc}},
+		// The root-module behaviour that already worked.
+		{"aws_subnet.rootsub", "a plain root reference", []string{"aws_vpc.rootvpc"}},
+		{"aws_subnet.tocounted", "a reference to one instance of a counted resource", []string{"aws_vpc.counted[1]"}},
+		// A COUNTED referrer: its change is aws_subnet.many[0] while its
+		// configuration is aws_subnet.many.
+		{"aws_subnet.many[0]", "a counted referrer", []string{"aws_vpc.rootvpc"}},
+		{"aws_subnet.many[1]", "a counted referrer", []string{"aws_vpc.rootvpc"}},
+		{vpc, "a resource pointing at nothing pending", nil},
+		{"aws_vpc.counted[0]", "a resource pointing at nothing pending", nil},
+	} {
+		got, ok := refs[tc.address]
+		if !ok {
+			t.Errorf("the fixture has no change %s", tc.address)
+			continue
+		}
+		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Errorf("%s (%s) references %q, want %q", tc.address, tc.why, got, tc.want)
+		}
+	}
+}
+
+// Rule 4: what the plan carries nothing to follow for is dropped, never
+// guessed at -- each.key, count.index, a local, a data source, a bare
+// module. And a var whose caller sets it to nothing pending carries
+// nothing either.
+func TestUnfollowableModuleReferencesAreDropped(t *testing.T) {
+	plan := `{
+      "format_version": "1.2",
+      "resource_changes": [
+        {"address": "module.m[\"x\"].aws_subnet.s", "module_address": "module.m[\"x\"]", "type": "aws_subnet", "name": "s",
+         "change": {"actions": ["create"], "after": {}, "after_unknown": {"id": true}}},
+        {"address": "aws_vpc.v", "type": "aws_vpc", "name": "v",
+         "change": {"actions": ["create"], "after": {}, "after_unknown": {"id": true}}}
+      ],
+      "configuration": {"root_module": {
+        "resources": [{"address": "aws_vpc.v", "expressions": {}}],
+        "module_calls": {"m": {"source": "./m",
+          "expressions": {"vpc_id": {"references": ["each.key", "local.vpc", "data.aws_vpc.x.id", "module.other"]}},
+          "module": {"resources": [{"address": "aws_subnet.s", "expressions": {
+            "vpc_id": {"references": ["var.vpc_id"]},
+            "tags": {"references": ["each.value", "count.index", "path.module", "local.v", "var.missing"]}
+          }}]}
+        }}
+      }}
+    }`
+	overlay, err := ReadPlan(strings.NewReader(plan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range overlay.Changes {
+		if len(c.References) != 0 {
+			t.Errorf("%s carries %v, want nothing", c.Address, c.References)
+		}
+	}
+}

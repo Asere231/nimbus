@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **43 entries under Shipped** (each saying what it
+three subsections: **44 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**12 under Intake** -- ten bounded pieces of work, the Azure container
+**11 under Intake** -- nine bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -882,6 +882,46 @@ this file is worth re-measuring before it is believed, including ours.
   the useful direction for an emulator and cannot hide a bug. An attribute
   that is not a readable unix time leaves the item alone, as real DynamoDB
   does — deleting too much is the one mistake here that cannot be undone.
+- **A DynamoDB secondary index answers with what it PROJECTS, and holds
+  only the items that carry its keys** (since 2026-12-04). Measured
+  before, with aws-cli 1.40.33: a Query on a KEYS_ONLY global index
+  returned all seven attributes of an item where DynamoDB returns the four
+  keys, INCLUDE did the same, a Scan of any index returned an item with no
+  index key at all, and an unknown `IndexName` answered from the base
+  table. Now, from the botocore model's `Projection` and `Select`:
+  KEYS_ONLY is the index keys plus the table's keys, INCLUDE adds
+  `NonKeyAttributes`, ALL is the whole item, and a read naming an index
+  defaults to `ALL_PROJECTED_ATTRIBUTES`. Query and Scan share one lookup
+  (`lookupIndex`, `internal/aws/dynamodb_index.go`); a global index holds
+  items with its partition key and its sort key if it has one, a local
+  index items with its sort key. A GLOBAL index refuses, with
+  `ValidationException` (400), `Select=ALL_ATTRIBUTES` unless it projects
+  ALL and a `ProjectionExpression` naming an attribute it does not
+  project, since it cannot fetch from the table; a LOCAL index answers
+  both from the whole item, as AWS fetches them from the table. An
+  unknown `IndexName` is refused the same way. **The refusals' message
+  text is Nimbus's own** -- real DynamoDB's wording could not be checked
+  offline -- and says so. The base table is unchanged, and the projection
+  lives in the stored table definition, so it survives a `--persist`
+  restart with no storage change. Proven with the AWS CLI on a table with
+  one global index of each type, a KEYS_ONLY local index and a sparse
+  item, before and after a restart. What it leaves out is under Intake's
+  residual gaps.
+
+  **Condition expressions have real precedence, parentheses, `NOT`,
+  `size()` and nested attribute paths.** The old parser held a FLAT list
+  of terms and evaluated them left to right, which is not DynamoDB's
+  grouping -- measured against an item where a=1, b=9, c=9,
+  `a = 1 OR b = 2 AND c = 3` returned FALSE where DynamoDB returns true,
+  because it computed `(a OR b) AND c`. Silently wrong items, which is
+  worse than the parenthesis refusal beside it, because it looked like it
+  worked. Now `OR` < `AND` < `NOT` as in DynamoDB, brackets group,
+  `profile.address.city` and `tags[1]` resolve (through maps and lists,
+  with every `#name` component substituted), and `size()` is an operand
+  defined on the types real DynamoDB defines it on -- a binary's size is
+  its DECODED byte count, and a type it is not defined on reports absent
+  rather than zero. Proven with the real CLI. An expression that does not
+  parse as a WHOLE is still refused rather than partly applied.
 - **CloudWatch Logs keeps 10,000 events per stream, and they SURVIVE a
   restart with `--persist`.** They used not to, defended in the code as
   deliberate: "logs are the one thing nobody expects to survive a restart
@@ -1696,25 +1736,6 @@ this file is worth re-measuring before it is believed, including ours.
   signed ID token. AWS and Azure still mint none, so EC2's
   `iam/security-credentials/` path and Azure's IMDS token path answer
   nothing -- this entry said "no cloud" until the GCP half shipped.
-- **DynamoDB has no index projections.** A
-  secondary index works because its keys are ordinary attributes of the same
-  items, so a query on it needs no separate storage — but a `KEYS_ONLY`
-  index returns the whole item, which is too much rather than too little.
-
-  **Condition expressions have real precedence, parentheses, `NOT`,
-  `size()` and nested attribute paths.** The old parser held a FLAT list
-  of terms and evaluated them left to right, which is not DynamoDB's
-  grouping -- measured against an item where a=1, b=9, c=9,
-  `a = 1 OR b = 2 AND c = 3` returned FALSE where DynamoDB returns true,
-  because it computed `(a OR b) AND c`. Silently wrong items, which is
-  worse than the parenthesis refusal beside it, because it looked like it
-  worked. Now `OR` < `AND` < `NOT` as in DynamoDB, brackets group,
-  `profile.address.city` and `tags[1]` resolve (through maps and lists,
-  with every `#name` component substituted), and `size()` is an operand
-  defined on the types real DynamoDB defines it on -- a binary's size is
-  its DECODED byte count, and a type it is not defined on reports absent
-  rather than zero. Proven with the real CLI. An expression that does not
-  parse as a WHOLE is still refused rather than partly applied.
 - **A running deployment reports `provisioningState: "Creating"`**, which
   is not one of ARM's deployment states (Accepted, Running, Succeeded,
   Failed, Canceled). It comes from the generic `Hook.Provision` path, which
@@ -1759,6 +1780,12 @@ this file is worth re-measuring before it is believed, including ours.
     DLQ; an event source mapping has no filter criteria, no on-failure
     destination, no bisect-on-error and no parallelisation factor (Lambda;
     DynamoDB streams).
+  - **DynamoDB indexes**: `Select=ALL_PROJECTED_ATTRIBUTES` is accepted
+    on a read that names no index, where AWS allows it only with one; and
+    an index query's `LastEvaluatedKey` carries only the table's keys,
+    where AWS adds the index's -- paging still works within Nimbus, the
+    shape differs (A DynamoDB secondary index answers with what it
+    projects).
   - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
     by name today (CloudWatch Logs keeps 10,000 events).
   - **EKS**: Fargate profiles, add-ons, reading the aws-auth ConfigMap,

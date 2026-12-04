@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**A DynamoDB secondary index returns what it projects.** A Query or Scan
+that names an index used to return the whole item whatever the index's
+projection, and a Scan of an index read the whole table. Now KEYS_ONLY
+returns the index and table keys, INCLUDE adds its `NonKeyAttributes`, ALL
+returns the whole item, and an index holds only the items that carry its
+keys, for global and local indexes alike. A global index refuses
+`Select=ALL_ATTRIBUTES` or a `ProjectionExpression` it cannot answer from
+what it projects, as AWS does; a local index fetches the rest from the
+table. An unknown `IndexName` is refused instead of answered from the base
+table. The refusals are `ValidationException`s whose wording is Nimbus's
+own. Proven with the AWS CLI, before and after a `--persist` restart.
+
 **Two container apps created at the same time get two host ports.** The
 `run` engine (behind Container Apps, Cloud Run and function apps) used to
 ask the OS for a free port and nothing else, so two starts in flight both

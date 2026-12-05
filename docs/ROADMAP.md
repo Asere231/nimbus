@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **55 entries under Shipped** (each saying what it
+three subsections: **56 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**12 under Intake** -- ten bounded pieces of work, the Azure container
+**13 under Intake** -- eleven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1345,6 +1345,29 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **A certificate's key says `"managed": true` (2026-12-05).** Every key
+  bundle used to say `"managed": false`, so a certificate's key looked like a
+  plain one: measured with az 2.90.0, `az keyvault key show -n cert1 --query
+  managed` answered `false` for a certificate's key, and `key list` and
+  `key list-versions` said the same. The SDKs' own models give the rule
+  ("If this is a key backing a certificate, then managed will be true"). Now
+  a key VERSION is managed exactly when a certificate version of the same
+  name, live or in the recycle bin, was signed with it
+  (`CertVersion.KeyVersion`); every other version, a plain key's included,
+  is `false`. It is derived, not stored, so a store written before the fix
+  reads correctly after a restart with no migration. The rule is per
+  version, so a plain `key create` on a certificate's name -- which Nimbus
+  allows and real Key Vault may not, unchecked -- adds a version that reads
+  `false` while the certificate's own version stays `true`. Visible in az:
+  `az keyvault key list` hides managed keys unless `--include-managed` is
+  passed (azure-cli 2.90.0 `keyvault/custom.py` `list_keys`), so a
+  certificate's key no longer appears in a plain listing, as in Azure.
+  Imported, restored and rotated certificate keys do not arise: key import
+  and key backup are refused by name and a certificate's key cannot be
+  rotated on its own, and a rotated plain key stays `false`. Leaves out:
+  `managed` on a certificate's SECRET, which still carries no field (so
+  `az keyvault secret list` shows it where Azure would hide it), and
+  refusing a plain key create on a certificate's name.
 - **User delegation SAS and stored access policies (2026-12-03).** Set
   Container ACL now stores both halves it carries, as Azure replaces them:
   up to five stored access policies and the `x-ms-blob-public-access` level,
@@ -2199,6 +2222,15 @@ this file is worth re-measuring before it is believed, including ours.
   it: the cluster came back `Succeeded`. That points at timing, probably
   the container being started while the old process shut down. Not
   investigated further and not fixed.
+- **A certificate's SECRET carries no `"managed"` field.** Real Key Vault
+  says `"managed": true` on the secret backing a certificate (the SDK
+  models: "If this is a secret backing a certificate, then managed will be
+  true"), and azure-cli 2.90.0's `secret list` hides managed secrets unless
+  `--include-managed` is passed. Measured 2026-12-05: `az keyvault secret
+  list --vault-name kvmanaged` listed `.../secrets/cert1` with `managed`
+  `None`, and `secret show -n cert1 --query managed` printed nothing. The
+  key half was fixed the same day; this half was out of that job's scope.
+  Not fixed.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

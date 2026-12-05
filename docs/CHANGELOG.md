@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A certificate's key reports `"managed": true`.** Every Key Vault key
+used to say `false`, so a certificate's key could not be told from a plain
+one, and `az keyvault key list` listed certificate keys it hides in Azure.
+A key version is managed now exactly when a certificate was signed with
+it; a plain key is still `false`.
+
 **Blob operations honour `If-Match`, `If-None-Match`, `If-Modified-Since`
 and `If-Unmodified-Since`.** A stale ETag, an `If-None-Match: *` upload
 over an existing blob or a past `If-Unmodified-Since` used to be ignored,

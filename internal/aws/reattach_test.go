@@ -7,6 +7,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/foreigntest"
 )
 
 // A restart with --persist adopts EVERY engine's containers, not just k3s.
@@ -124,5 +125,55 @@ func TestARestartLeavesContainersWhoseResourceIsGone(t *testing.T) {
 
 	if s.lambda.Get("arn:aws:lambda:us-east-1:000000000000:function:ghost") != nil {
 		t.Error("adopted a function whose resource no longer exists")
+	}
+}
+
+// One store and one Docker daemon serve all three clouds, and the k3s and
+// functions engines' role labels are shared across them: every cluster's
+// server is `server`, and a Lambda and a Cloud Function are both
+// `function`. A restart must adopt only AWS's own. Before this, each
+// cloud's reattach adopted all of them -- measured on a three-cloud
+// --persist restart, every cluster's body came back carrying all three
+// clouds' fields (a GKE cluster read `status: ACTIVE` and an `https://`
+// endpoint), and every mirrored Kubernetes object said it was AWS's.
+func TestAMultiCloudRestartAdoptsOnlyAWSClustersAndFunctions(t *testing.T) {
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{
+		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
+		ClusterTimeout: 50 * time.Millisecond, KeepClusters: true,
+	}, store, bus)
+	f := docker.NewFake()
+	s.UseDocker(f)
+	ctx := context.Background()
+
+	// AWS's own: a cluster and a function, as the single-cloud test has.
+	own := []foreigntest.Foreign{
+		foreigntest.Add(t, store, f, "aws", "arn:aws:eks:us-east-1:000000000000:cluster/mine", "server", `{"name":"mine","status":"ACTIVE"}`),
+		foreigntest.Add(t, store, f, "aws", "arn:aws:lambda:us-east-1:000000000000:function:mine", "function", `{"FunctionName":"mine"}`),
+	}
+	others := []foreigntest.Foreign{
+		foreigntest.Add(t, store, f, "azure", "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/aks1", "server", `{"properties":{"provisioningState":"Succeeded"}}`),
+		foreigntest.Add(t, store, f, "gcp", "http://localhost:4703/v1/projects/p/locations/us-central1/clusters/gke1", "server", `{"status":"RUNNING","endpoint":"127.0.0.1:6700"}`),
+		foreigntest.Add(t, store, f, "gcp", "http://localhost:4703/v2/projects/p/locations/us-central1/functions/fn1", "function", `{"state":"ACTIVE"}`),
+	}
+
+	s.reattach(ctx)
+
+	if s.k3s.Get(own[0].ID) == nil {
+		t.Error("AWS's own EKS cluster was not adopted")
+	}
+	if s.lambda.Get(own[1].ID) == nil {
+		t.Error("AWS's own Lambda was not adopted")
+	}
+	for _, x := range others {
+		if x.Role == "server" {
+			foreigntest.CheckUntouched(t, store, x, "k3s", s.k3s.Get(x.ID) != nil)
+		} else {
+			foreigntest.CheckUntouched(t, store, x, "lambda", s.lambda.Get(x.ID) != nil)
+		}
 	}
 }

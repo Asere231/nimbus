@@ -3,9 +3,11 @@ package azure
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/foreigntest"
 )
 
 // A restart adopts a function app into the RIGHT engine.
@@ -182,5 +184,54 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsImage(t *testing.T) {
 
 	if present, _ := f.ImagePresent(ctx, tag); present {
 		t.Errorf("the built image %s survived the delete; nothing in docker ps would show it", tag)
+	}
+}
+
+// One store and one Docker daemon serve all three clouds, and the k3s and
+// run engines' role labels are shared across them: every cluster's server
+// is `server`, and a container app and a Cloud Run service are both
+// `service`. A restart must adopt only Azure's own. Before this, measured
+// on a three-cloud --persist restart, every cluster's body came back
+// carrying all three clouds' fields -- an EKS and a GKE cluster each
+// gained `properties.provisioningState` -- and Azure's container-app
+// engine held the Cloud Run service.
+func TestAMultiCloudRestartAdoptsOnlyAzureClustersAndContainerApps(t *testing.T) {
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{
+		PublicURL: "https://localhost:4701", DataDir: t.TempDir(),
+		ClusterTimeout: 50 * time.Millisecond, KeepClusters: true,
+	}, store, bus)
+	f := docker.NewFake()
+	s.useDocker(f)
+	ctx := context.Background()
+
+	own := []foreigntest.Foreign{
+		foreigntest.Add(t, store, f, "azure", "/subscriptions/0/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/mine", "server", `{"properties":{}}`),
+		foreigntest.Add(t, store, f, "azure", "/subscriptions/0/resourceGroups/rg/providers/Microsoft.App/containerApps/mine", "service", `{"properties":{}}`),
+	}
+	others := []foreigntest.Foreign{
+		foreigntest.Add(t, store, f, "aws", "arn:aws:eks:us-east-1:000000000000:cluster/eks1", "server", `{"name":"eks1","status":"ACTIVE"}`),
+		foreigntest.Add(t, store, f, "gcp", "http://localhost:4703/v1/projects/p/locations/us-central1/clusters/gke1", "server", `{"status":"RUNNING","endpoint":"127.0.0.1:6700"}`),
+		foreigntest.Add(t, store, f, "gcp", "http://localhost:4703/v2/projects/p/locations/us-central1/services/run1", "service", `{"uri":"http://localhost:4703/_nimbus/run/run1"}`),
+	}
+
+	s.reattach(ctx)
+
+	if s.k3s.Get(own[0].ID) == nil {
+		t.Error("Azure's own AKS cluster was not adopted")
+	}
+	if s.apps.Get(own[1].ID) == nil {
+		t.Error("Azure's own container app was not adopted")
+	}
+	for _, x := range others {
+		if x.Role == "server" {
+			foreigntest.CheckUntouched(t, store, x, "k3s", s.k3s.Get(x.ID) != nil)
+		} else {
+			foreigntest.CheckUntouched(t, store, x, "container-app", s.apps.Get(x.ID) != nil)
+		}
 	}
 }

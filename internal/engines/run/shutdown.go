@@ -1,6 +1,110 @@
 package run
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"time"
+)
 
-// Shutdown is a stub: the tests beside it are written first.
-func (e *Engine) Shutdown(ctx context.Context) {}
+// Shutting down while a service is still starting.
+//
+// A start spends its time building or pulling the image, in `docker run`
+// and in the readiness probe, and a service is registered only once it
+// answers. A Shutdown that only stopped registered services would miss it:
+// Nimbus would exit and the container a `docker run` already created would
+// run on with nothing left to remove it. Measured with an Azure function
+// app whose container had been up less than a second: still Up, image and
+// all, after the server had gone.
+//
+// So Shutdown closes the door first -- no new start begins -- then waits,
+// within its context, for the starts already in flight; such a start stops
+// waiting for readiness and removes what it made. One that outlasts the
+// wait (a slow build or pull) removes its own when it gets there, and can
+// still leak if the process exits first: nothing here can reach a
+// container that does not exist yet. The vm engine handles booting
+// instances the same way.
+//
+// Only a caller whose services must not outlive Nimbus calls this -- today
+// Azure's function apps. Container apps, Cloud Run and Cloud Functions
+// stop their registered services one by one, as before.
+
+// shutdownPoll is how often Shutdown looks for starts still in flight.
+const shutdownPoll = 20 * time.Millisecond
+
+func errShuttingDown(svc *Service) error {
+	return fmt.Errorf("service %s was not started: Nimbus is shutting down", svc.Name)
+}
+
+// Shutdown stops every service, with the images Nimbus built for them,
+// including any whose start is still in flight.
+func (e *Engine) Shutdown(ctx context.Context) {
+	e.mu.Lock()
+	e.closing = true
+	e.mu.Unlock()
+	e.waitForStarts(ctx)
+	rctx, cancel := removalContext(ctx)
+	defer cancel()
+	for _, svc := range e.All() {
+		e.Stop(rctx, svc)
+	}
+}
+
+// beginStart counts a start in, unless shutdown has begun.
+func (e *Engine) beginStart() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closing {
+		return false
+	}
+	e.starting++
+	return true
+}
+
+func (e *Engine) endStart() {
+	e.mu.Lock()
+	e.starting--
+	e.mu.Unlock()
+}
+
+func (e *Engine) isClosing() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closing
+}
+
+// waitForStarts returns once no start is in flight or ctx is done.
+func (e *Engine) waitForStarts(ctx context.Context) {
+	t := time.NewTicker(shutdownPoll)
+	defer t.Stop()
+	for {
+		e.mu.Lock()
+		n := e.starting
+		e.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// discard undoes a start that finished after shutdown began: its whole
+// container group and the image built for it, registered or not.
+func (e *Engine) discard(svc *Service) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	e.Stop(ctx, svc)
+}
+
+// removalContext is ctx, unless waiting for starts used it up: removing
+// services that ARE registered must not fail because a slow build spent
+// the budget.
+func removalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx.Err() == nil {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.Background(), 30*time.Second)
+}

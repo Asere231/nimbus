@@ -265,7 +265,24 @@ func (e *Engine) All() []*Service {
 
 // Start pulls the image if it is missing, runs the container and waits
 // until it answers.
+//
+// Once Shutdown has begun it refuses, and a start already in flight when
+// it began removes whatever it made instead of registering it; see
+// shutdown.go.
 func (e *Engine) Start(ctx context.Context, svc *Service) error {
+	if !e.beginStart() {
+		return errShuttingDown(svc)
+	}
+	defer e.endStart()
+	err := e.start(ctx, svc)
+	if e.isClosing() {
+		e.discard(svc)
+		return errShuttingDown(svc)
+	}
+	return err
+}
+
+func (e *Engine) start(ctx context.Context, svc *Service) error {
 	if err := e.docker.Available(ctx); err != nil {
 		return fmt.Errorf("%w\n\nNimbus runs services as containers, so Docker must be "+
 			"running. Start Docker Desktop (or your runtime) and try again.", err)
@@ -414,6 +431,12 @@ func (e *Engine) waitReady(ctx context.Context, svc *Service) error {
 	url := fmt.Sprintf("http://127.0.0.1:%d/", svc.Port)
 	var last error
 	for time.Now().Before(deadline) {
+		// A service that shutdown is about to throw away need not become
+		// ready first: without this a function host still short of ready
+		// held the shutdown for the whole start timeout.
+		if e.isClosing() {
+			return errShuttingDown(svc)
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return err

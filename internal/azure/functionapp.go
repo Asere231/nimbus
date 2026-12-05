@@ -200,8 +200,25 @@ func (s *Server) functionRoot() string {
 			_ = os.MkdirAll(dir, 0o755)
 		}
 		s.funcRoot = dir
+		s.funcRootTemp = err == nil
 	})
 	return s.funcRoot
+}
+
+// removeFunctionRoot removes the deploy root when this process made it as
+// a temporary directory. Never the shared fallback, and never one under
+// the data directory, which --persist keeps.
+func (s *Server) removeFunctionRoot() {
+	if s.cfg.DataDir != "" {
+		return
+	}
+	// Through functionRoot, not around it: settling the Once with nothing
+	// in it would leave any later caller a root of "" -- a RELATIVE path,
+	// the very bug functionRoot's comment describes.
+	root := s.functionRoot()
+	if s.funcRootTemp {
+		_ = os.RemoveAll(root)
+	}
 }
 
 // prepareDeployDir makes a directory buildable: a host.json so the host

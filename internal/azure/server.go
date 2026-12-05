@@ -139,6 +139,9 @@ type Server struct {
 	// once per process when there is no data directory to put them under.
 	funcRoot     string
 	funcRootOnce sync.Once
+	// funcRootTemp says funcRoot is a temporary directory this process
+	// made, and so this process removes it at shutdown.
+	funcRootTemp bool
 	// logs is what a Log Analytics workspace actually holds. Bounded and
 	// in memory, like CloudWatch's -- see logstore.go.
 	logs *logStore
@@ -365,6 +368,12 @@ func (s *Server) Shutdown(ctx context.Context) {
 	for _, svc := range s.apps.All() {
 		s.apps.Stop(ctx, svc)
 	}
+	// Function apps, with their built images and any still starting.
+	// Missing until 2026-12-04: a SIGTERM left a function app's container
+	// Up and its 3 GB image behind. Then this run's deploy root, since
+	// without --persist the code lives as long as the process does.
+	s.funcapps.Shutdown(ctx)
+	s.removeFunctionRoot()
 	// Registries too. A registry container that outlives Nimbus is worse than
 	// an orphaned cluster: it holds the port its login server names, so the
 	// next run either collides with it or picks a different port and leaves

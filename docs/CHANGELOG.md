@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A three-cloud `--persist` restart no longer hands every cluster,
+function and service to every cloud.** Clusters, Lambdas and Cloud
+Functions, and container apps and Cloud Run services share container
+labels across clouds, and each cloud's restart adopted all of them: a
+GKE cluster came back reading EKS's `status: ACTIVE` and an `https://`
+endpoint, every cluster's body carried the other clouds' fields, and
+every mirrored Kubernetes object said it was AWS's. Each cloud now
+adopts only its own, as instances already did.
+
 **What a principal may do inside an AKS cluster follows its Azure role**,
 with `--enforce-iam`. Every AKS credential used to be the cluster's admin
 certificate, so the Cluster User Role alone made you a cluster

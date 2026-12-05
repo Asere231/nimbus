@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **53 entries under Shipped** (each saying what it
+three subsections: **54 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**14 under Intake** -- twelve bounded pieces of work, the Azure container
+**13 under Intake** -- eleven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1743,7 +1743,33 @@ this file is worth re-measuring before it is believed, including ours.
   three-cloud restart: 3 listeners, the ports and users unchanged, SSH
   working for each.
   - **What it leaves out.** Only the vm engine. Clusters, functions and
-    container apps have the same shape (Intake).
+    container apps had the same shape, fixed the next day (below).
+
+- **A multi-cloud `--persist` restart adopts each cluster, function and
+  service once, into its own cloud (2026-12-05).** The k3s, functions and
+  `run` engines' role labels are shared across clouds -- every cluster's
+  server is `role=server`, Lambda and Cloud Functions are both
+  `role=function`, and Azure container apps and Cloud Run are both
+  `role=service` -- and each cloud's `reattach` still kept anything the
+  store held. Measured on a three-cloud restart with one AKS, EKS and GKE
+  cluster, a Lambda, a container app and a Cloud Run service: every
+  cluster's body came back carrying all three clouds' fields (the GKE
+  cluster read `status: ACTIVE` and endpoint `https://127.0.0.1:6700`,
+  EKS's wording, where it had read `RUNNING` and `127.0.0.1:6700`), and
+  every mirrored Kubernetes object said it was AWS's. The functions and
+  services still answered, because each proxy is built from its own
+  engine; the other clouds' engines held them silently. Each cloud now
+  passes its own `core.Store.OwnedBy` to every engine but the two whose
+  labels nobody else uses (Azure's registries and function apps). Proven
+  on a fresh three-cloud restart with az, gcloud, aws and kubectl: each
+  cluster's body byte-identical across it, each cloud's mirrored objects
+  its own, both clusters' `kubectl get nodes` Ready, the Lambda, container
+  app and Cloud Run service answering, and every delete leaving zero
+  containers.
+  - **What it leaves out.** A store that a restart before this fix
+    already rewrote keeps the foreign fields: nothing removes them (by
+    reading, not measured). Cloud Run was created through its Admin API, because
+    `gcloud run deploy` speaks Knative, which Nimbus serves read-only.
 
 - **Shutting down without `--persist` removes Azure function apps, their
   built images and the deploy root (2026-12-04).** Azure's `Shutdown`
@@ -2008,16 +2034,6 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **Clusters, functions and container apps cross-adopt after a
-  `--persist` restart, as instances did.** Each cloud's `reattach` still
-  passes the shared store's `Exists` to its k3s, functions and `run`
-  engines, and those engines' role labels are shared across clouds: every
-  cloud's k3s engine lists `role=server` (so each would also write its own
-  status onto another cloud's cluster -- `setGKEStatus` on an AKS one),
-  Lambda and Cloud Functions both use `role=function`, and Azure container
-  apps and Cloud Run both use the `run` engine's default `role=service`.
-  Found by reading on 2026-12-04, NOT measured. `core.Store.OwnedBy` is
-  the shape a fix would use, as the vm engine now does.
 - **A relative `--home` makes every instance fail to start.** The CA is
   bind-mounted from the home's `certs` directory, and with `--home
   ./home3` Docker refuses the mount: `docker run ... -v

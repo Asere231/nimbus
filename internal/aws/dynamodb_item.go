@@ -410,10 +410,18 @@ func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, ix *dynamo
 		lastItem := matched[cut-1]
 		matched = matched[:cut]
 		// LastEvaluatedKey is only the KEY attributes, which is what the
-		// client passes back as ExclusiveStartKey.
+		// client passes back as ExclusiveStartKey. A read of an index adds
+		// the index's own keys to the table's, as DynamoDB does: measured
+		// before this, an index page came back with the table's keys
+		// alone. Paging still goes by the table key below, which an index
+		// key always contains, so a start key in either shape resumes.
 		hash, rangeKey := keyNames(t)
+		names := []string{hash, rangeKey}
+		if ix != nil {
+			names = ix.keyNames()
+		}
 		last = map[string]any{}
-		for _, name := range []string{hash, rangeKey} {
+		for _, name := range names {
 			if name != "" {
 				last[name] = lastItem[name]
 			}

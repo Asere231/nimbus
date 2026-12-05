@@ -114,6 +114,26 @@ func (ix *dynamoIndex) projects(attr string) bool {
 	return false
 }
 
+// keyNames is every attribute an index read's LastEvaluatedKey carries: the
+// index's own keys and the table's, without repeats (a local index shares
+// the table's partition key).
+func (ix *dynamoIndex) keyNames() []string {
+	var out []string
+	for _, k := range []string{ix.tableHash, ix.tableRange, ix.hash, ix.rangeKey} {
+		if k == "" {
+			continue
+		}
+		dup := false
+		for _, seen := range out {
+			dup = dup || seen == k
+		}
+		if !dup {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // project narrows an item to what the index carries.
 func (ix *dynamoIndex) project(item map[string]any) map[string]any {
 	if ix.projType == "ALL" {
@@ -130,8 +150,22 @@ func (ix *dynamoIndex) project(item map[string]any) map[string]any {
 
 // checkRead refuses what a GLOBAL index cannot answer, before any item is
 // read. A local index fetches from the table, so it refuses nothing here.
+//
+// With no index at all, the one thing refused is ALL_PROJECTED_ATTRIBUTES:
+// it means "what the index projects", and a read of the table has no
+// projection to mean. Measured before this, a Query and a Scan carrying it
+// answered as if it were ALL_ATTRIBUTES. Any index, local or global,
+// accepts it -- it is the default there.
 func (ix *dynamoIndex) checkRead(req map[string]any) *apiError {
-	if ix == nil || ix.local {
+	if ix == nil {
+		if str(req["Select"]) == "ALL_PROJECTED_ATTRIBUTES" {
+			return dynamoBadRequest(
+				"Select ALL_PROJECTED_ATTRIBUTES needs an IndexName: it returns what an index " +
+					"projects, and a read of the table names none (Nimbus's wording)")
+		}
+		return nil
+	}
+	if ix.local {
 		return nil
 	}
 	if str(req["Select"]) == "ALL_ATTRIBUTES" && ix.projType != "ALL" {

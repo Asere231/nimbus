@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Restarting with `--persist` and several clouds keeps each instance's
+SSH where it was.** Every cloud used to adopt every cloud's instances on
+restart, so three instances got nine SSH listeners, their recorded ports
+moved, and an EC2 instance refused its own key on every port. Each cloud
+now adopts only its own instances. Not done: clusters, functions and
+container apps still adopt each other's in the same way (found by
+reading, not measured).
+
 **Stopping Nimbus without `--persist` no longer leaves instances
 running.** A SIGTERM used to leave every EC2 instance, Azure VM and GCE
 instance container behind, with nothing left that knew about it. Shutdown

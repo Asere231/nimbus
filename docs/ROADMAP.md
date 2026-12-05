@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **49 entries under Shipped** (each saying what it
+three subsections: **50 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**10 under Intake** -- eight bounded pieces of work, the Azure container
+**12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1625,6 +1625,20 @@ this file is worth re-measuring before it is believed, including ours.
     before it finishes. Containers orphaned by an older Nimbus are not
     looked for. Azure function apps are a separate gap (Intake).
 
+- **A multi-cloud `--persist` restart adopts each instance once, into its
+  own cloud (2026-12-04).** Every cloud's `reattach` passed the shared
+  store's `Exists` to `vm.Engine.Reattach`, and every cloud's instance
+  containers carry `role=instance`, so each cloud adopted all three
+  clouds' instances. Measured with one EC2, one GCE and one Azure
+  instance: 9 SSH listeners for 3 instances, every recorded port moved,
+  `nimbusSSHUser` blanked for the EC2 and GCE instances, and EC2 refusing
+  its own key on every port. Each cloud now keeps only resources whose
+  `Cloud` is its own (`core.Store.OwnedBy`). Proven on the same
+  three-cloud restart: 3 listeners, the ports and users unchanged, SSH
+  working for each.
+  - **What it leaves out.** Only the vm engine. Clusters, functions and
+    container apps have the same shape (Intake).
+
 ### Known limits
 
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
@@ -1865,21 +1879,29 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **Every cloud's vm engine adopts EVERY cloud's instances after a
-  `--persist` restart**, so SSH to a recorded port is refused for some of
-  them. Each cloud's `reattach` passes `s.store.Exists` as
-  `vm.Engine.Reattach`'s `keep` filter, and the store is shared, so it
-  cannot tell clouds apart -- though `reattach.go` says the plugin is meant
-  to recognise its own. Measured 2026-12-04 with one EC2, one GCE and one
-  Azure instance under `--persist`, then SIGTERM and a restart: the process
-  held 9 SSH listeners for 3 instances; the recorded ports all changed;
-  `nimbusSSHUser` became `""` for the EC2 and GCE instances (Azure's Record,
-  which writes `adminUsername`, ran last); and `ssh -i key -p 62097
-  ec2-user@127.0.0.1` on the EC2 instance's recorded port answered
-  `Permission denied (publickey)` with the right key, as did the Azure VM's.
-  The containers were adopted (no new ones). A single-cloud restart is
-  unaffected, which is why the SSH restart tests passed. A fix would filter
-  by the resource's cloud in each `keep`.
+- **Clusters, functions and container apps cross-adopt after a
+  `--persist` restart, as instances did.** Each cloud's `reattach` still
+  passes the shared store's `Exists` to its k3s, functions and `run`
+  engines, and those engines' role labels are shared across clouds: every
+  cloud's k3s engine lists `role=server` (so each would also write its own
+  status onto another cloud's cluster -- `setGKEStatus` on an AKS one),
+  Lambda and Cloud Functions both use `role=function`, and Azure container
+  apps and Cloud Run both use the `run` engine's default `role=service`.
+  Found by reading on 2026-12-04, NOT measured. `core.Store.OwnedBy` is
+  the shape a fix would use, as the vm engine now does.
+- **A relative `--home` makes every instance fail to start.** The CA is
+  bind-mounted from the home's `certs` directory, and with `--home
+  ./home3` Docker refuses the mount: `docker run ... -v
+  home3/certs/nimbus-ca.pem:/etc/nimbus/nimbus-ca.pem:ro ...` answered
+  `"home3/certs/nimbus-ca.pem" includes invalid characters for a local
+  volume name ... If you intended to pass a host directory, use absolute
+  path`, and the GCE instance and the Azure VM both failed to start.
+  Measured 2026-12-04; an absolute `--home` works.
+- **Changing a GCE instance's metadata in place fails.** Changing
+  `ssh-keys` on a `google_compute_instance` makes the google provider 6.x
+  call `POST .../instances/web/setMetadata`, and Nimbus answers `Error
+  404: Nimbus does not implement the instance verb "setMetadata" yet`, so
+  the apply fails. `-replace` works around it. Measured 2026-12-04.
 - **Azure's `Shutdown` never stops function apps.** `s.funcapps`, the
   second run engine (`internal/azure/server.go`), is never stopped, while
   container apps (`s.apps`) are. Found by reading, not measured -- that

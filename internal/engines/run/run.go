@@ -218,6 +218,9 @@ type Engine struct {
 	// reserved holds the host ports promised to a Start still in flight;
 	// see allocPort.
 	reserved map[int]bool
+	// closing and starting: see shutdown.go.
+	closing  bool
+	starting int
 }
 
 func New(cfg Config, d docker.Client) *Engine {

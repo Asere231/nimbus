@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -846,12 +847,39 @@ var namespaces = []string{
 	"Microsoft.HealthcareApis", "Microsoft.Maps", "Microsoft.Purview", "Microsoft.ServiceFabric",
 }
 
+// providerJSON is one namespace's registration, with the resource types
+// Nimbus can name an API version for.
+//
+// `az resource show --ids X` with no --api-version reads this first and
+// looks X's type up in resourceTypes (case-insensitively; for a child, the
+// top-level type), taking the first version that is not a preview. With
+// the list empty it failed "Resource type containerApps not found." for
+// every type in every namespace. The spec table is the one place a real
+// API version is recorded per type, so it is the source; a type it does not
+// cover is left out rather than given a version nobody measured, and az
+// still says "not found" for that type. Names are the table's lower-cased
+// keys, which az compares case-insensitively.
 func providerJSON(ns string) map[string]any {
+	types := []any{}
+	prefix := strings.ToLower(ns) + "/"
+	var names []string
+	for typ := range specTypes {
+		if strings.HasPrefix(typ, prefix) {
+			names = append(names, typ)
+		}
+	}
+	sort.Strings(names)
+	for _, typ := range names {
+		types = append(types, map[string]any{
+			"resourceType": strings.TrimPrefix(typ, prefix),
+			"apiVersions":  []any{specTypes[typ].APIVersion},
+		})
+	}
 	return map[string]any{
 		"id":                "/providers/" + ns,
 		"namespace":         ns,
 		"registrationState": "Registered",
-		"resourceTypes":     []any{},
+		"resourceTypes":     types,
 	}
 }
 

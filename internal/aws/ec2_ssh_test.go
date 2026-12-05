@@ -17,6 +17,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/vm/vmtest"
 	"github.com/Asere231/nimbus/internal/sshd/sshdtest"
 )
 
@@ -186,5 +187,43 @@ func TestARestartServesSSHAgainOnTheRecordedPort(t *testing.T) {
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "ec2-user", "", "true"); r.Code != 7 {
 		t.Errorf("after a restart, on the recorded port %d: %d %q", port, r.Code, r.Stderr)
+	}
+}
+
+// One store and one Docker daemon serve all three clouds, so every cloud's
+// instance containers carry the same role label. A restart must adopt only
+// AWS's own: before this, each cloud adopted all of them, served SSH for
+// each a second and third time, and rewrote the recorded port and user --
+// so an EC2 instance refused its own key on every port.
+func TestAMultiCloudRestartAdoptsOnlyEC2Instances(t *testing.T) {
+	ctx := context.Background()
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, f := sshServer(t, store, bus, true)
+	key, pub := sshdtest.Keygen(t)
+	id := runWithKey(t, s, "laptop", pub)
+	before := instanceSSH(t, s, id)
+	others := []vmtest.Foreign{
+		vmtest.AddForeign(t, store, f, "azure", "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/other", "nimbus"),
+		vmtest.AddForeign(t, store, f, "gcp", "http://localhost:4703/compute/v1/projects/p/zones/us-central1-a/instances/other", "alice"),
+	}
+	s.vms.Shutdown(ctx)
+
+	fresh, _ := sshServer(t, store, bus, true)
+	fresh.UseDocker(f)
+	fresh.reattach(ctx)
+
+	after := instanceSSH(t, fresh, id)
+	if after.Port != before.Port || after.User != before.User {
+		t.Errorf("the EC2 instance's SSH moved from %d %q to %d %q", before.Port, before.User, after.Port, after.User)
+	}
+	if r := sshdtest.Run(t, before.Port, key, "ec2-user", "", "true"); r.Code != 7 {
+		t.Errorf("SSH on the recorded port %d: %d %q", before.Port, r.Code, r.Stderr)
+	}
+	for _, x := range others {
+		vmtest.CheckUntouched(t, store, x, fresh.vms.Get(x.ID) != nil)
 	}
 }

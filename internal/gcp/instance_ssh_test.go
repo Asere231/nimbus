@@ -12,6 +12,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/vm/vmtest"
 	"github.com/Asere231/nimbus/internal/sshd/sshdtest"
 )
 
@@ -100,5 +101,38 @@ func TestARestartedGCPServesInstanceSSHOnTheRecordedPort(t *testing.T) {
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "alice", "", "true"); r.Code != 7 {
 		t.Errorf("after a restart, on %d: %d %q", port, r.Code, r.Stderr)
+	}
+}
+
+// One store and one Docker daemon serve all three clouds, so a restart
+// must adopt only GCP's own instances -- not serve SSH for an EC2 instance
+// or an Azure VM as well, nor move the port they recorded.
+func TestAMultiCloudRestartAdoptsOnlyGCEInstances(t *testing.T) {
+	ctx := context.Background()
+	bus := core.NewBus(100)
+	store, _ := core.NewStore(bus, "")
+	f := sshGCPFake()
+	s := sshGCPServer(t, store, bus, f, true)
+	key, pub := sshdtest.Keygen(t)
+	got := runInstanceWithKeys(t, s, "alice:"+pub)
+	port, user := sshPortOf(got), str(got["nimbusSSHUser"])
+	others := []vmtest.Foreign{
+		vmtest.AddForeign(t, store, f, "aws", "i-0123456789abcdef0", "ec2-user"),
+		vmtest.AddForeign(t, store, f, "azure", "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/other", "nimbus"),
+	}
+	s.vms.Shutdown(ctx)
+
+	fresh := sshGCPServer(t, store, bus, f, true)
+	fresh.reattach(ctx)
+
+	after := must(t, fresh, "GET", zonePath+"/instances/web", "")
+	if sshPortOf(after) != port || str(after["nimbusSSHUser"]) != user {
+		t.Errorf("the instance's SSH moved from %d %q to %v %v", port, user, after["nimbusSSHPort"], after["nimbusSSHUser"])
+	}
+	if r := sshdtest.Run(t, port, key, "alice", "", "true"); r.Code != 7 {
+		t.Errorf("SSH on the recorded port %d: %d %q", port, r.Code, r.Stderr)
+	}
+	for _, x := range others {
+		vmtest.CheckUntouched(t, store, x, fresh.vms.Get(x.ID) != nil)
 	}
 }

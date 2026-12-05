@@ -14,6 +14,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/vm/vmtest"
 	"github.com/Asere231/nimbus/internal/sshd/sshdtest"
 )
 
@@ -135,5 +136,45 @@ func TestARestartedAzureServesVMSSHOnTheRecordedPort(t *testing.T) {
 	fresh.reattach(context.Background())
 	if r := sshdtest.Run(t, port, key, "nimbus", "", "true"); r.Code != 7 {
 		t.Errorf("after a restart, on %d: %d %q", port, r.Code, r.Stderr)
+	}
+}
+
+// One store and one Docker daemon serve all three clouds, so a restart
+// must adopt only Azure's own VMs -- not serve SSH for an EC2 or GCE
+// instance as well, nor write a blank adminUsername into theirs.
+func TestAMultiCloudRestartAdoptsOnlyAzureVMs(t *testing.T) {
+	ctx := context.Background()
+	bus := core.NewBus(100)
+	store, _ := core.NewStore(bus, "")
+	f := sshFake()
+	srv, az := sshVMServer(t, store, bus, f, true)
+	key, pub := sshdtest.Keygen(t)
+	id, port, user := putVMWithKey(t, srv, pub)
+	others := []vmtest.Foreign{
+		vmtest.AddForeign(t, store, f, "aws", "i-0123456789abcdef0", "ec2-user"),
+		vmtest.AddForeign(t, store, f, "gcp", "http://localhost:4703/compute/v1/projects/p/zones/us-central1-a/instances/other", "alice"),
+	}
+	az.vms.Shutdown(ctx)
+
+	_, fresh := sshVMServer(t, store, bus, f, true)
+	fresh.reattach(ctx)
+
+	r, err := store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after struct {
+		Port int    `json:"nimbusSSHPort"`
+		User string `json:"nimbusSSHUser"`
+	}
+	_ = json.Unmarshal(r.Body, &after)
+	if after.Port != port || after.User != user {
+		t.Errorf("the VM's SSH moved from %d %q to %d %q", port, user, after.Port, after.User)
+	}
+	if r := sshdtest.Run(t, port, key, "nimbus", "", "true"); r.Code != 7 {
+		t.Errorf("SSH on the recorded port %d: %d %q", port, r.Code, r.Stderr)
+	}
+	for _, x := range others {
+		vmtest.CheckUntouched(t, store, x, fresh.vms.Get(x.ID) != nil)
 	}
 }

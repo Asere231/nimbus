@@ -640,6 +640,9 @@ func readBody(r *http.Request) (map[string]any, error) {
 // test can put the system in the state it means to assert about instead of
 // racing a background adoption.
 func (s *Server) reattach(ctx context.Context) {
+	// First, and before any engine: nothing an engine does depends on it,
+	// and a deployment's state is wrong from the moment the server starts.
+	s.failInterruptedDeployments()
 	s.reattachRegistries(ctx)
 	// A cluster whose container is gone or unreachable is Failed: the
 	// resource is what Terraform reads, so it has to say so.

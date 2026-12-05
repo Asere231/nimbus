@@ -62,6 +62,12 @@ type Hook struct {
 	// moves to Succeeded, or to Failed carrying the error, and the operation
 	// does the same. A type without this stays fully synchronous.
 	Provision func(s *Server, t target, body map[string]any) error
+	// RunningState is the provisioningState a Provision type reports while
+	// it runs. Empty means "Creating", which is right for a resource and
+	// wrong for a deployment: ARM's deployment states are Accepted,
+	// Running, Succeeded, Failed and Canceled, and a deployment read
+	// "Creating" here for as long as it ran (measured with az 2.90.0).
+	RunningState string
 	// Deprovision is the teardown counterpart, run in the background on
 	// delete. AfterDelete still runs synchronously for bookkeeping; this is
 	// for stopping engines, which can be slow.
@@ -427,7 +433,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	// A type that provisions something real answers now and finishes later.
 	if h.Provision != nil && t.Kind == "resource" {
 		op := s.ops.start(t.ID)
-		s.setProvisioningState(t.ID, "Creating")
+		running := h.RunningState
+		if running == "" {
+			running = "Creating"
+		}
+		s.setProvisioningState(t.ID, running)
 		go s.provision(h, t, deepCopy(body), op)
 
 		if res, err := s.store.Get(t.ID); err == nil {

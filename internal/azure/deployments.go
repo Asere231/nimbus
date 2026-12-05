@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/azure/deployments"
+	"github.com/Asere231/nimbus/internal/core"
 )
 
 // Template deployments.
@@ -57,7 +58,53 @@ func registerDeploymentHooks(s *Server) {
 		Provision: func(s *Server, t target, body map[string]any) error {
 			return s.runDeployment(t, body)
 		},
+		// Running, not Accepted: ARM reports Accepted while it validates
+		// and queues, and Nimbus validates in BeforePut and starts the run
+		// at once, so there is no queued moment to report. Nimbus's choice.
+		RunningState: "Running",
 	})
+}
+
+// failInterruptedDeployments marks Failed every deployment a restart caught
+// mid-run.
+//
+// A deployment runs in a goroutine, and a restarted Nimbus is not running
+// it: measured with az 2.90.0, one caught by a --persist restart read
+// "Creating" (the old running word) for as long as anyone looked. It is not
+// resumed, because resuming means PUTting every resource again, which runs
+// the Provision hooks of VMs and clusters the restart has just adopted --
+// more than a deployment's state is worth. Failed with a reason is the
+// honest answer, and the same `az deployment group create` finishes it:
+// Incremental mode keeps what the first run made and creates the rest.
+//
+// "Creating" is matched as well as "Running" and "Accepted" because a store
+// written before RunningState existed holds it. The state and the reason
+// go in ONE write, for failProvision's reason: a reader must never see
+// Failed without its error.
+func (s *Server) failInterruptedDeployments() {
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return r.Cloud == "azure" && strings.EqualFold(r.Type, typeDeployment)
+	}) {
+		_ = s.store.Update(r.ID, func(body map[string]any) error {
+			props, _ := body["properties"].(map[string]any)
+			if props == nil {
+				return errNoChange
+			}
+			switch str(props["provisioningState"]) {
+			case "Running", "Accepted", "Creating":
+			default:
+				return errNoChange
+			}
+			props["provisioningState"] = "Failed"
+			props["error"] = map[string]any{
+				"code": "DeploymentInterrupted",
+				"message": "Nimbus restarted while this deployment was running, and a restart " +
+					"does not resume a run. Resources it created before the restart are kept; " +
+					"deploy it again to finish (Nimbus's wording).",
+			}
+			return nil
+		})
+	}
 }
 
 // templateOf pulls the template out of a deployment's properties. ARM accepts

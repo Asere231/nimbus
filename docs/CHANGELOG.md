@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Lambda functions, k3s clusters and container registries no longer
+collide on a host port.** Each picked its port by asking the OS, so a
+create while another's container was still starting got the same port
+and failed to bind. The port is now chosen and reserved in one locked
+step; a Lambda whose publish is refused retries once. **A container app's
+`eventStreamEndpoint` carries its subscription, group and name**, so two
+apps of one name in two environments no longer share it. **`az resource
+show` works without `--api-version`** for the types Nimbus's spec table
+covers, container apps and environments included: every provider used to
+list no resource types.
+
 **A certificate's key reports `"managed": true`.** Every Key Vault key
 used to say `false`, so a certificate's key could not be told from a plain
 one, and `az keyvault key list` listed certificate keys it hides in Azure.

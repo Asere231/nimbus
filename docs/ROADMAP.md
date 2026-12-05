@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **56 entries under Shipped** (each saying what it
+three subsections: **57 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**13 under Intake** -- eleven bounded pieces of work, the Azure container
+**14 under Intake** -- twelve bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1345,6 +1345,49 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **Ports are reserved in every engine, a container app's event stream is
+  its own, and a provider lists its types (2026-12-05).** Three report-only
+  bugs, each measured first against a scratch server. **Ports:** Lambda,
+  k3s and ACR picked a host port with a bare `docker.FreePort`, which asks
+  the OS, so a create while another's container was still starting got
+  the same port. Measured: four `aws lambda create-function` calls 150 ms
+  apart, two failed with `Bind for 127.0.0.1:9102 failed: port is already
+  allocated`; two AKS clusters PUT 100 ms apart both got 6443, and two
+  registries both answered loginServer `localhost:5001`, the second of each
+  failing with `bind: address already in use`. Lambda now copies the `run`
+  engine's shape: the port is reserved under the engine's lock (skipping
+  starts in flight, registered functions and OS-taken ports), released when
+  Start returns, and a refused publish is retried once on the next free
+  port. k3s and ACR already registered a cluster or registry with its port
+  the moment they chose it, so the fix there is to choose and register in
+  one locked step, skipping every registered port: the registration is the
+  reservation. Neither retries on another port, because the port is
+  already in what the client was told (a GKE create's endpoint, a
+  registry's loginServer). After: four Lambdas 150 ms apart got 9100-9103
+  and all invoked 200; the two clusters got 6443 and 6444 and both reached
+  Succeeded; the two registries got 5001 and 5002. **Event stream:**
+  `eventStreamEndpoint` was `/_nimbus/containerapps/{name}/eventstream`, so
+  two apps called `web` in two environments shared it. It is now
+  `/_nimbus/containerapps/subscriptions/{sub}/resourceGroups/{rg}/containerApps/{name}/eventstream`,
+  the shape az 2.90.0's `az containerapp logs show` builds itself after
+  cutting the field at `/subscriptions/` (`containerapp/custom.py`,
+  `stream_containerapp_logs`) -- the old value had no `/subscriptions/` in
+  it at all. **`az resource show` without `--api-version`:** az reads
+  `GET /subscriptions/{sub}/providers/{namespace}` and looks the type up in
+  `resourceTypes` (case-insensitively, the top-level type for a child),
+  taking the first stable version (`resource/custom.py`,
+  `resolve_api_version`). Nimbus answered every namespace with an empty
+  list, so it failed `Resource type containerApps not found.` for EVERY
+  type, `managedEnvironments` and `virtualNetworks` included. Each
+  namespace now lists the spec table's types with the version the table
+  records; `az resource show` for a container app or an environment answers
+  with and without `--api-version 2024-03-01`. Leaves out: nothing serves
+  the event stream (it answers 404, as before); types outside the spec
+  table (virtual networks, storage accounts, vaults, managed clusters) are
+  still not listed, so az still cannot resolve a version for them; type
+  names are the table's lower-cased keys, which az compares
+  case-insensitively; reservations are memory only, as the `run`
+  engine's are.
 - **A certificate's key says `"managed": true` (2026-12-05).** Every key
   bundle used to say `"managed": false`, so a certificate's key looked like a
   plain one: measured with az 2.90.0, `az keyvault key show -n cert1 --query
@@ -1981,7 +2024,8 @@ this file is worth re-measuring before it is believed, including ours.
   both, and the plan was clean before and after a `--persist` restart; the
   destroys left no container. What it leaves out: reservations are memory only (after a
   restart Reattach registers what is running, which covers it), and
-  Functions, k3s and ACR still use the bare `FreePort` (Intake).
+  Lambda, k3s and ACR were given the same reservation on 2026-12-05
+  (Shipped).
 
   `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
   Both are honest rather than lazy: scaling OUT means reacting to load and
@@ -2174,22 +2218,26 @@ this file is worth re-measuring before it is believed, including ours.
   the other three do not, by decision (2026-12-04). Found for them by
   reading, not measured.
 
-- **Functions, k3s clusters and container registries still pick a host
-  port with a bare `docker.FreePort`**, the flaw the `run` engine had
-  until 2026-12-04: it asks the OS, and two starts in flight both hear
-  that a port no container has bound yet is free. Found by reading
-  (`internal/engines/funcs/funcs.go`, `internal/engines/k3s/engine.go`,
-  `internal/azure/acr.go`), not measured; the `run` engine's
-  `allocPort` + `runPublished` is the shape a fix would copy.
-- **A container app's `eventStreamEndpoint` is keyed by app NAME**
-  (`/_nimbus/containerapps/{name}/eventstream`), so two environments'
-  apps of one name share it, as their FQDNs did until 2026-12-04. Not
-  measured.
-- **`az resource show --id .../containerApps/web` without `--api-version`
-  fails** with `Resource type containerApps not found`: az resolves the
-  api-version from the provider's registered resource types first.
-  Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
-  investigated further.
+- **Nothing serves a container app's event stream, and `az containerapp
+  logs show` stops before reaching it.** The `eventStreamEndpoint` path
+  answers 404. Before that, az 2.90.0 fails with `KeyError: 'name'` for an
+  app with external ingress: `_ping_containerapp_if_need`
+  (`containerapp/_validators.py`) parses `properties.environmentId`, and
+  Nimbus returns only `managedEnvironmentId` (`environmentId` reads
+  `None`). Measured 2026-12-05 against a scratch server. Not fixed.
+- **`az resource show` without `--api-version` still fails for types
+  outside the spec table** -- `virtualNetworks`, storage accounts, vaults,
+  managed clusters -- with `Resource type virtualNetworks not found.`,
+  because Nimbus records no API version for them. Measured 2026-12-05 after
+  the spec-table types were listed. Not fixed.
+- **Deleting a Lambda whose container failed to start leaves the container
+  `Created`.** Measured 2026-12-05 on the binary before the port fix: two
+  functions whose `docker run` lost a port clash were deleted with `aws
+  lambda delete-function`, and `nimbus-lambda-f4-...` and
+  `nimbus-lambda-f6-...` stayed `Created` until removed by hand. The port
+  clash is fixed and a refused publish now removes its container before
+  the retry; a start that fails `docker run` any other way was not
+  re-measured. Not fixed.
 - **`az login` as a limited service principal fails under
   `--enforce-iam`.** `GET /subscriptions` is evaluated as
   `Microsoft.Resources/subscriptions/read` at scope `/`, so only a

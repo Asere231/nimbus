@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Stopping Nimbus without `--persist` no longer leaves Azure function apps
+running.** A SIGTERM used to leave each function app's container up and
+its built image (about 3 GB) behind -- including one still starting when
+the signal came. Shutdown now removes both, and this run's temporary
+deploy directory. With `--persist` they stay, as before. Not done:
+container apps, Cloud Run and Cloud Functions still starting at shutdown
+can still outlive Nimbus.
+
 **Restarting with `--persist` and several clouds keeps each instance's
 SSH where it was.** Every cloud used to adopt every cloud's instances on
 restart, so three instances got nine SSH listeners, their recorded ports
@@ -17,7 +25,7 @@ now removes them on all three clouds and closes their SSH ports, including
 an instance whose boot was still in progress when the signal came. With
 `--persist` they stay running, as before, and the next start adopts them.
 Not done: a boot still pulling its image after the 2-minute shutdown
-budget can still leak; Azure function apps are not stopped at shutdown.
+budget can still leak.
 
 **An instance answers real SSH, on all three clouds.** `ssh -i key.pem
 user@127.0.0.1 -p PORT` works with the unmodified OpenSSH client:

@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **50 entries under Shipped** (each saying what it
+three subsections: **51 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1623,7 +1623,8 @@ this file is worth re-measuring before it is believed, including ours.
   - **What it leaves out.** A boot that outlasts the 2-minute shutdown
     budget (a very slow image pull) can still leak if the process exits
     before it finishes. Containers orphaned by an older Nimbus are not
-    looked for. Azure function apps are a separate gap (Intake).
+    looked for. Azure function apps were a separate gap, fixed the same
+    day (below).
 
 - **A multi-cloud `--persist` restart adopts each instance once, into its
   own cloud (2026-12-04).** Every cloud's `reattach` passed the shared
@@ -1638,6 +1639,30 @@ this file is worth re-measuring before it is believed, including ours.
   working for each.
   - **What it leaves out.** Only the vm engine. Clusters, functions and
     container apps have the same shape (Intake).
+
+- **Shutting down without `--persist` removes Azure function apps, their
+  built images and the deploy root (2026-12-04).** Azure's `Shutdown`
+  stopped container apps and never `s.funcapps`, so a SIGTERM left the
+  function app's container Up and its 3.19 GB built image behind --
+  measured, and also for one whose container was still short of ready,
+  which a Stop loop cannot see because the `run` engine registers a
+  service only once it answers. `run.Engine.Shutdown`, the vm engine's
+  shape: `Start` refuses once closing, in-flight starts are waited for
+  within the shutdown budget, registered services go with their built
+  images, and a start that finishes after closing removes its own (its
+  readiness probe gives up at once). Azure calls it after the container
+  apps, below the `--persist` return, then removes this run's temporary
+  deploy root (`$TMPDIR/nimbus-functions-*`, only one this process made).
+  Proven with azurerm 4.81.0 and the `azure-functions` example: a running
+  function app and one still starting both left no container, no image
+  and no deploy root; with `--persist` the container stayed Up and served
+  after a restart.
+  - **What it leaves out.** Only function apps: container apps, Cloud Run
+    and Cloud Functions still stop just their registered services, so one
+    still starting can outlive Nimbus (Intake). A start that outlasts the
+    2-minute shutdown budget (a slow build) can still leak. Containers,
+    images and deploy roots left by older Nimbus runs, or by test servers,
+    are not looked for.
 
 ### Known limits
 
@@ -1902,10 +1927,15 @@ this file is worth re-measuring before it is believed, including ours.
   call `POST .../instances/web/setMetadata`, and Nimbus answers `Error
   404: Nimbus does not implement the instance verb "setMetadata" yet`, so
   the apply fails. `-replace` works around it. Measured 2026-12-04.
-- **Azure's `Shutdown` never stops function apps.** `s.funcapps`, the
-  second run engine (`internal/azure/server.go`), is never stopped, while
-  container apps (`s.apps`) are. Found by reading, not measured -- that
-  needs a function app and its image build.
+- **A container app, Cloud Run service or Cloud Function still STARTING
+  at shutdown can outlive Nimbus.** The `run` engine registers a service
+  only once it answers, and those three are stopped by a loop over the
+  registered ones, so a start in flight when the signal comes is never
+  seen -- measured with an Azure function app before its fix (container up
+  under a second, still Up 21 s after the server exited). Function apps
+  now go through `run.Engine.Shutdown`, which waits for starts in flight;
+  the other three do not, by decision (2026-12-04). Found for them by
+  reading, not measured.
 
 - **Functions, k3s clusters and container registries still pick a host
   port with a bare `docker.FreePort`**, the flaw the `run` engine had

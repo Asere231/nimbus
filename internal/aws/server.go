@@ -353,12 +353,16 @@ func (s *Server) startLogFlusher(ctx context.Context) {
 // test can put the system in the state it means to assert about instead of
 // racing a background adoption.
 func (s *Server) reattach(ctx context.Context) {
-	for _, found := range s.k3s.Reattach(ctx, s.store.Exists) {
+	// Only this cloud's own, here and below: the store and every engine's
+	// role label are shared across clouds. A cluster is `server` and a
+	// Lambda and a Cloud Function are both `function`, so with Exists each
+	// cloud adopted the others' and wrote its own status onto them.
+	mine := s.store.OwnedBy("aws")
+	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
-	// Only this cloud's own: the store and the role label are shared.
-	s.vms.Reattach(ctx, s.store.OwnedBy("aws"))
-	s.lambda.Reattach(ctx, s.store.Exists)
+	s.vms.Reattach(ctx, mine)
+	s.lambda.Reattach(ctx, mine)
 	s.reattachLogGroups()
 	// AFTER the index is rebuilt, because a group's events are only
 	// restored for a group that still exists -- see logStore.load.

@@ -554,11 +554,16 @@ func lastSegment(s string) string {
 // test can put the system in the state it means to assert about instead of
 // racing a background adoption.
 func (s *Server) reattach(ctx context.Context) {
-	for _, found := range s.k3s.Reattach(ctx, s.store.Exists) {
+	// Only this cloud's own, here and below: the store and every engine's
+	// role label are shared across clouds. A cluster is `server`, a Cloud
+	// Function and a Lambda are both `function`, and a Cloud Run service
+	// and a container app are both `service`, so with Exists each cloud
+	// adopted the others' and wrote its own status onto them.
+	mine := s.store.OwnedBy("gcp")
+	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setGKEStatus(found)
 	}
-	// Only this cloud's own: the store and the role label are shared.
-	s.vms.Reattach(ctx, s.store.OwnedBy("gcp"))
-	s.services.Reattach(ctx, s.store.Exists)
-	s.functions.Reattach(ctx, s.store.Exists)
+	s.vms.Reattach(ctx, mine)
+	s.services.Reattach(ctx, mine)
+	s.functions.Reattach(ctx, mine)
 }

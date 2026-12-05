@@ -643,16 +643,21 @@ func (s *Server) reattach(ctx context.Context) {
 	s.reattachRegistries(ctx)
 	// A cluster whose container is gone or unreachable is Failed: the
 	// resource is what Terraform reads, so it has to say so.
-	for _, found := range s.k3s.Reattach(ctx, s.store.Exists) {
+	// Only this cloud's own, here and below: the store and every engine's
+	// role label are shared across clouds. A cluster is `server` and a
+	// container app and a Cloud Run service are both `service`, so with
+	// Exists each cloud adopted the others' and wrote its own status onto
+	// them. (Registries and function apps carry labels no other cloud uses.)
+	mine := s.store.OwnedBy("azure")
+	for _, found := range s.k3s.Reattach(ctx, mine) {
 		state := "Failed"
 		if found.Ready {
 			state = "Succeeded"
 		}
 		s.setProvisioningState(found.Cluster.ResourceID, state)
 	}
-	// Only this cloud's own: the store and the role label are shared.
-	s.vms.Reattach(ctx, s.store.OwnedBy("azure"))
-	s.apps.Reattach(ctx, s.store.Exists)
+	s.vms.Reattach(ctx, mine)
+	s.apps.Reattach(ctx, mine)
 	// EVERY engine, which this forgot at first: without it a function app
 	// came back unregistered, so requests to it 404'd while its container
 	// was plainly Up and a delete could not reach it.

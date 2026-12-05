@@ -127,10 +127,15 @@ const (
 
 // Server is the GCP emulator.
 type Server struct {
-	cfg     Config
-	store   *core.Store
-	bus     *core.Bus
-	objects *objectStore
+	cfg Config
+	// gkeWebhookDir holds each GKE cluster's two webhook kubeconfigs, and
+	// gkeWebhookEndpoint is the address a cluster reaches them on from
+	// inside Docker. See gke_access.go.
+	gkeWebhookDir      string
+	gkeWebhookEndpoint string
+	store              *core.Store
+	bus                *core.Bus
+	objects            *objectStore
 	// tokens are the access tokens minted at the OAuth endpoint. In
 	// memory on purpose -- see tokens.go: the authority lives in the
 	// service-account key, which persists, so a restart costs a client

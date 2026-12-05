@@ -67,6 +67,8 @@ var rolesThatGrantIAM = map[string]bool{
 	"roles/compute.viewer":           false,
 	"roles/pubsub.publisher":         false,
 	"roles/container.viewer":         false,
+	"roles/container.developer":      false,
+	"roles/container.clusterViewer":  false,
 	"roles/run.viewer":               false,
 	"roles/cloudfunctions.developer": false,
 	"roles/cloudfunctions.viewer":    false,
@@ -389,6 +391,10 @@ var googleGrants = map[string][]string{
 
 	"roles/container.admin":  {"container.clusters.delete", "container.clusters.getCredentials"},
 	"roles/container.viewer": nil,
+	// Developer works inside clusters and does not delete them or fetch
+	// their credentials; clusterViewer only reaches them.
+	"roles/container.developer":     nil,
+	"roles/container.clusterViewer": nil,
 
 	"roles/pubsub.admin":     {"pubsub.topics.delete", "pubsub.subscriptions.delete"},
 	"roles/pubsub.publisher": nil,

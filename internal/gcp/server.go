@@ -540,7 +540,8 @@ func (s *Server) reattach(ctx context.Context) {
 	for _, found := range s.k3s.Reattach(ctx, s.store.Exists) {
 		s.setGKEStatus(found)
 	}
-	s.vms.Reattach(ctx, s.store.Exists)
+	// Only this cloud's own: the store and the role label are shared.
+	s.vms.Reattach(ctx, s.store.OwnedBy("gcp"))
 	s.services.Reattach(ctx, s.store.Exists)
 	s.functions.Reattach(ctx, s.store.Exists)
 }

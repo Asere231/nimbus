@@ -610,7 +610,8 @@ func (s *Server) reattach(ctx context.Context) {
 		}
 		s.setProvisioningState(found.Cluster.ResourceID, state)
 	}
-	s.vms.Reattach(ctx, s.store.Exists)
+	// Only this cloud's own: the store and the role label are shared.
+	s.vms.Reattach(ctx, s.store.OwnedBy("azure"))
 	s.apps.Reattach(ctx, s.store.Exists)
 	// EVERY engine, which this forgot at first: without it a function app
 	// came back unregistered, so requests to it 404'd while its container

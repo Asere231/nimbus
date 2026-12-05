@@ -356,7 +356,8 @@ func (s *Server) reattach(ctx context.Context) {
 	for _, found := range s.k3s.Reattach(ctx, s.store.Exists) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
-	s.vms.Reattach(ctx, s.store.Exists)
+	// Only this cloud's own: the store and the role label are shared.
+	s.vms.Reattach(ctx, s.store.OwnedBy("aws"))
 	s.lambda.Reattach(ctx, s.store.Exists)
 	s.reattachLogGroups()
 	// AFTER the index is rebuilt, because a group's events are only

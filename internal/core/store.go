@@ -79,6 +79,20 @@ func (s *Store) Exists(id string) bool {
 	return err == nil
 }
 
+// OwnedBy returns a test for "this resource exists AND belongs to cloud".
+//
+// One store serves every cloud, and one Docker daemon runs every cloud's
+// containers, so an engine's labels cannot say whose a container is: the
+// resource's Cloud can. A reattach that kept anything the store held made
+// each cloud adopt the other two's instances after a --persist restart,
+// serve SSH for each again and rewrite the port and user they recorded.
+func (s *Store) OwnedBy(cloud string) func(id string) bool {
+	return func(id string) bool {
+		r, err := s.Get(id)
+		return err == nil && r.Cloud == cloud
+	}
+}
+
 // Put creates or replaces a resource and publishes a create/update event.
 // It returns true if the resource was newly created.
 func (s *Store) Put(r *Resource) bool {

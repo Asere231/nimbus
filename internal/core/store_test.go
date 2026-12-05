@@ -162,3 +162,25 @@ func TestUpdatePublishes(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 }
+
+// OwnedBy keeps a resource only for the cloud it belongs to, and nothing
+// the store does not hold.
+func TestOwnedByKeepsOnlyThatCloudsResources(t *testing.T) {
+	s, _ := NewStore(NewBus(10), "")
+	s.Put(&Resource{Cloud: "aws", ID: "i-1", Type: "AWS::EC2::Instance", Name: "i-1"})
+	s.Put(&Resource{Cloud: "gcp", ID: "http://x/instances/web", Type: "compute.googleapis.com/Instance", Name: "web"})
+	aws, gcp := s.OwnedBy("aws"), s.OwnedBy("gcp")
+	for _, c := range []struct {
+		keep func(string) bool
+		id   string
+		want bool
+	}{
+		{aws, "i-1", true}, {aws, "http://x/instances/web", false},
+		{gcp, "http://x/instances/web", true}, {gcp, "i-1", false},
+		{aws, "i-missing", false},
+	} {
+		if got := c.keep(c.id); got != c.want {
+			t.Errorf("keep(%q) = %v, want %v", c.id, got, c.want)
+		}
+	}
+}

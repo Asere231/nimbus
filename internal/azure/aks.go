@@ -84,6 +84,15 @@ func registerAKSHooks(s *Server) {
 					},
 				}
 			}
+			// AKS in-cluster authorization: a NEW cluster gets its own two
+			// webhook files, written here -- in the create, synchronously
+			// -- because k3s reads them at startup. See aks_access.go.
+			if existing == nil && s.cfg.EnforceIAM {
+				if err := s.writeAKSWebhooks(t.ID); err != nil {
+					return &armError{500, "InternalServerError",
+						"Nimbus could not prepare the cluster's in-cluster authorization: " + err.Error()}
+				}
+			}
 			setDefault(props, "enableRBAC", true)
 			setDefault(props, "supportPlan", "KubernetesOfficial")
 			setDefault(props, "networkProfile", map[string]any{
@@ -110,6 +119,9 @@ func registerAKSHooks(s *Server) {
 			cl, err := s.k3s.NewCluster(t.ID, t.Name)
 			if err != nil {
 				return err
+			}
+			if s.aksHasWebhooks(t.ID) {
+				cl.ServerArgs = append(cl.ServerArgs, aksAccessWebhookArgs(aksWebhookStem(t.ID))...)
 			}
 			if err := s.k3s.Start(ctx, cl); err != nil {
 				s.k3s.Remove(t.ID)
@@ -142,6 +154,10 @@ func registerAKSHooks(s *Server) {
 		// so a destroy that has returned has really taken it with it.
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			s.deleteNodeResourceGroup(t, body)
+			// Gone when the delete answers, not when the container
+			// stops: a destroy followed at once by a shutdown otherwise
+			// leaves the pair behind (measured on GKE).
+			s.removeAKSWebhooks(t.ID)
 		},
 
 		Deprovision: func(s *Server, t target) {
@@ -379,12 +395,25 @@ func (s *Server) clusterAction(t target, _ map[string]any) (any, bool) {
 	}
 
 	name := "clusterUser"
-	if strings.EqualFold(t.Action, "listClusterAdminCredential") {
+	kubeconfig := cl.Kubeconfig
+	switch strings.ToLower(t.Action) {
+	case "listclusteradmincredential":
+		// The certificate, always: Azure documents it as "a non-auditable
+		// backdoor" that bypasses Entra ID, until local accounts are off.
 		name = "clusterAdmin"
+	case "listclusterusercredential":
+		// An Azure RBAC cluster's user credential carries no certificate
+		// at all: it is an Entra ID login, which the cluster's own
+		// webhooks then decide about. See aks_access.go.
+		var body map[string]any
+		_ = json.Unmarshal(res.Body, &body)
+		if s.aksUsesAzureRBAC(body) {
+			kubeconfig = aksExecKubeconfig(cl, t.ResourceGroup)
+		}
 	}
 	return map[string]any{"kubeconfigs": []any{map[string]any{
 		"name":  name,
-		"value": base64.StdEncoding.EncodeToString(cl.Kubeconfig),
+		"value": base64.StdEncoding.EncodeToString(kubeconfig),
 	}}}, true
 }
 

@@ -115,11 +115,12 @@ type Server struct {
 	docker        docker.Client
 	// k3s runs the AKS clusters. The engine is shared with AWS's EKS and
 	// knows nothing about either -- see internal/engines/k3s.
-	k3s        *k3s.Engine
+	k3s *k3s.Engine
 	// aksWebhookDir holds every AKS cluster's two webhook kubeconfigs,
 	// with --enforce-iam; empty without. See aks_access.go.
 	aksWebhookDir string
-	registries *registries
+	aksWebhookErr error
+	registries    *registries
 	// signingKey and registryTokenDER sign the registry's bearer tokens
 	// and present the signer as a certificate; see acr_token.go.
 	signingKey       *core.SigningKey
@@ -205,13 +206,29 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 			s.registryTokenCert = path
 		}
 	}
+	// AKS in-cluster authorization (aks_access.go): every cluster's webhook
+	// kubeconfigs live in one directory, mounted for the engine. Only
+	// with --enforce-iam; without it a cluster is started exactly as it
+	// always was.
+	var aksVolumes map[string]string
+	if cfg.EnforceIAM {
+		// A failure is kept rather than logged: it is reported to the
+		// client whose cluster create it refuses, which is the one
+		// place it means something.
+		if err := s.prepareAKSWebhooks(); err != nil {
+			s.aksWebhookErr = err
+		} else {
+			aksVolumes = map[string]string{s.aksWebhookDir: aksWebhookDirInContainer}
+		}
+	}
 	s.k3s = k3s.New(k3s.Config{
-		Image:       cfg.K3sImage,
-		Version:     cfg.KubernetesVersion,
-		PortBase:    cfg.ClusterPortBase,
-		Timeout:     cfg.ClusterTimeout,
-		KeepRunning: cfg.KeepClusters,
-		NamePrefix:  "nimbus-aks",
+		Image:         cfg.K3sImage,
+		Version:       cfg.KubernetesVersion,
+		PortBase:      cfg.ClusterPortBase,
+		Timeout:       cfg.ClusterTimeout,
+		KeepRunning:   cfg.KeepClusters,
+		NamePrefix:    "nimbus-aks",
+		ServerVolumes: aksVolumes,
 	}, s.docker, store, "azure")
 	s.vms = vm.New(vm.Config{
 		NamePrefix:   "nimbus-vm",
@@ -476,6 +493,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	if r.URL.Path == registryTokenPath {
 		s.serveRegistryToken(w, r)
 		return "registry token"
+	}
+
+	// An AKS cluster's own webhooks, BEFORE authorization for the same
+	// reason: the caller is the cluster's API server, which carries no
+	// Entra token. See aks_access.go.
+	if strings.HasPrefix(r.URL.Path, aksWebhookPrefix) {
+		return s.serveAKSWebhook(w, r)
 	}
 
 	// Authorization, in one place in front of ARM.

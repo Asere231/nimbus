@@ -187,15 +187,137 @@ var builtInRoles = []builtInRole{
 		"Create, Read, Update, and Delete User Assigned Identity",
 		[]string{"Microsoft.ManagedIdentity/userAssignedIdentities/*"}, nil},
 
+	// The AKS roles are Microsoft's published definitions, transcribed
+	// from the JSON block of each in the built-in roles reference
+	// (MicrosoftDocs azure-docs, articles/role-based-access-control/
+	// built-in-roles/containers.md, commit 56b41e87, 2026-11-26) -- not
+	// recalled. Two kinds, and the difference is the point: the Cluster
+	// Admin and Cluster User roles are ARM roles that only FETCH a
+	// kubeconfig, and grant nothing inside the cluster; the four RBAC
+	// roles carry DATA actions, which is what an Azure RBAC cluster's
+	// webhook decides with (aks_access.go). RBAC Cluster Admin listed one
+	// ARM action and no data actions here until 2026-12-05, which made it
+	// grant nothing in a cluster.
 	{"4abbcc35-e782-43d8-92c5-2d3f1bd2253f", "Azure Kubernetes Service Cluster User Role",
 		"List cluster user credential action.",
-		[]string{"Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"}, nil},
+		[]string{
+			"Microsoft.ContainerService/managedClusters/listClusterUserCredential/action",
+			"Microsoft.ContainerService/managedClusters/read",
+		}, nil},
 	{"0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8", "Azure Kubernetes Service Cluster Admin Role",
 		"List cluster admin credential action.",
-		[]string{"Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action"}, nil},
+		[]string{
+			"Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action",
+			"Microsoft.ContainerService/managedClusters/accessProfiles/listCredential/action",
+			"Microsoft.ContainerService/managedClusters/read",
+			"Microsoft.ContainerService/managedClusters/runcommand/action",
+		}, nil},
 	{"b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b", "Azure Kubernetes Service RBAC Cluster Admin",
 		"Lets you manage all resources in the cluster.",
-		[]string{"Microsoft.ContainerService/managedClusters/read"}, nil},
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Resources/subscriptions/operationresults/read",
+			"Microsoft.Resources/subscriptions/read",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.ContainerService/managedClusters/listClusterUserCredential/action",
+		},
+		[]string{"Microsoft.ContainerService/managedClusters/*"}},
+	{"3498e952-d568-435e-9b2c-8d77e338d7f7", "Azure Kubernetes Service RBAC Admin",
+		"Lets you manage all resources under cluster/namespace, except update or delete resource quotas and namespaces.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Resources/subscriptions/operationresults/read",
+			"Microsoft.Resources/subscriptions/read",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.ContainerService/managedClusters/listClusterUserCredential/action",
+		},
+		[]string{"Microsoft.ContainerService/managedClusters/*"}},
+	{"7f6c6a51-bcf8-42ba-9220-52d62157d7db", "Azure Kubernetes Service RBAC Reader",
+		"Allows read-only access to see most objects in a namespace. It does not allow viewing roles or role bindings. This role does not allow viewing Secrets, since reading the contents of Secrets enables access to ServiceAccount credentials in the namespace, which would allow API access as any ServiceAccount in the namespace (a form of privilege escalation). Applying this role at cluster scope will give access across all namespaces.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Resources/subscriptions/operationresults/read",
+			"Microsoft.Resources/subscriptions/read",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+		},
+		[]string{
+			"Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read",
+			"Microsoft.ContainerService/managedClusters/apps/daemonsets/read",
+			"Microsoft.ContainerService/managedClusters/apps/deployments/read",
+			"Microsoft.ContainerService/managedClusters/apps/replicasets/read",
+			"Microsoft.ContainerService/managedClusters/apps/statefulsets/read",
+			"Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/read",
+			"Microsoft.ContainerService/managedClusters/batch/cronjobs/read",
+			"Microsoft.ContainerService/managedClusters/batch/jobs/read",
+			"Microsoft.ContainerService/managedClusters/configmaps/read",
+			"Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read",
+			"Microsoft.ContainerService/managedClusters/endpoints/read",
+			"Microsoft.ContainerService/managedClusters/events.k8s.io/events/read",
+			"Microsoft.ContainerService/managedClusters/events/read",
+			"Microsoft.ContainerService/managedClusters/extensions/daemonsets/read",
+			"Microsoft.ContainerService/managedClusters/extensions/deployments/read",
+			"Microsoft.ContainerService/managedClusters/extensions/ingresses/read",
+			"Microsoft.ContainerService/managedClusters/extensions/networkpolicies/read",
+			"Microsoft.ContainerService/managedClusters/extensions/replicasets/read",
+			"Microsoft.ContainerService/managedClusters/limitranges/read",
+			"Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read",
+			"Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read",
+			"Microsoft.ContainerService/managedClusters/namespaces/read",
+			"Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/read",
+			"Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/read",
+			"Microsoft.ContainerService/managedClusters/persistentvolumeclaims/read",
+			"Microsoft.ContainerService/managedClusters/pods/read",
+			"Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/read",
+			"Microsoft.ContainerService/managedClusters/replicationcontrollers/read",
+			"Microsoft.ContainerService/managedClusters/resourcequotas/read",
+			"Microsoft.ContainerService/managedClusters/serviceaccounts/read",
+			"Microsoft.ContainerService/managedClusters/services/read",
+		}},
+	{"a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb", "Azure Kubernetes Service RBAC Writer",
+		"Allows read/write access to most objects in a namespace.This role does not allow viewing or modifying roles or role bindings. However, this role allows accessing Secrets and running Pods as any ServiceAccount in the namespace, so it can be used to gain the API access levels of any ServiceAccount in the namespace. Applying this role at cluster scope will give access across all namespaces.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Resources/subscriptions/operationresults/read",
+			"Microsoft.Resources/subscriptions/read",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+		},
+		[]string{
+			"Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read",
+			"Microsoft.ContainerService/managedClusters/apps/daemonsets/*",
+			"Microsoft.ContainerService/managedClusters/apps/deployments/*",
+			"Microsoft.ContainerService/managedClusters/apps/replicasets/*",
+			"Microsoft.ContainerService/managedClusters/apps/statefulsets/*",
+			"Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/*",
+			"Microsoft.ContainerService/managedClusters/batch/cronjobs/*",
+			"Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/read",
+			"Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/write",
+			"Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/delete",
+			"Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read",
+			"Microsoft.ContainerService/managedClusters/batch/jobs/*",
+			"Microsoft.ContainerService/managedClusters/configmaps/*",
+			"Microsoft.ContainerService/managedClusters/endpoints/*",
+			"Microsoft.ContainerService/managedClusters/events.k8s.io/events/read",
+			"Microsoft.ContainerService/managedClusters/events/*",
+			"Microsoft.ContainerService/managedClusters/extensions/daemonsets/*",
+			"Microsoft.ContainerService/managedClusters/extensions/deployments/*",
+			"Microsoft.ContainerService/managedClusters/extensions/ingresses/*",
+			"Microsoft.ContainerService/managedClusters/extensions/networkpolicies/*",
+			"Microsoft.ContainerService/managedClusters/extensions/replicasets/*",
+			"Microsoft.ContainerService/managedClusters/limitranges/read",
+			"Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read",
+			"Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read",
+			"Microsoft.ContainerService/managedClusters/namespaces/read",
+			"Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/*",
+			"Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/*",
+			"Microsoft.ContainerService/managedClusters/persistentvolumeclaims/*",
+			"Microsoft.ContainerService/managedClusters/pods/*",
+			"Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/*",
+			"Microsoft.ContainerService/managedClusters/replicationcontrollers/*",
+			"Microsoft.ContainerService/managedClusters/resourcequotas/read",
+			"Microsoft.ContainerService/managedClusters/secrets/*",
+			"Microsoft.ContainerService/managedClusters/serviceaccounts/*",
+			"Microsoft.ContainerService/managedClusters/services/*",
+		}},
 	{"4d97b98b-1d4f-4787-a291-c67834d212e7", "Network Contributor",
 		"Lets you manage networks, but not access to them.",
 		[]string{"Microsoft.Network/*"}, nil},
@@ -203,8 +325,8 @@ var builtInRoles = []builtInRole{
 
 // roleNotActions holds the exclusions, for the roles that have any.
 //
-// A sixth column on builtInRole would have been nil for twenty-two of the
-// twenty-three entries and would have broken every positional literal in
+// A sixth column on builtInRole would have been nil for nearly every
+// entry and would have broken every positional literal in
 // the table above. Kept separate instead, which also makes the point: the
 // difference between Owner and Contributor is ENTIRELY this.
 //
@@ -219,6 +341,28 @@ var roleNotActions = map[string][]string{
 		"Microsoft.Authorization/*/Write",
 		"Microsoft.Authorization/elevateAccess/Action",
 	},
+}
+
+// roleNotDataActions is roleNotActions for the DATA axis: subtracted from
+// a role's dataActions in the same way. AKS RBAC Admin is the one entry --
+// everything in the cluster except changing quotas and namespaces.
+var roleNotDataActions = map[string][]string{
+	"3498e952-d568-435e-9b2c-8d77e338d7f7": {
+		"Microsoft.ContainerService/managedClusters/resourcequotas/write",
+		"Microsoft.ContainerService/managedClusters/resourcequotas/delete",
+		"Microsoft.ContainerService/managedClusters/namespaces/write",
+		"Microsoft.ContainerService/managedClusters/namespaces/delete",
+	},
+}
+
+// notDataActionsFor is the data-axis exclusion list for a role.
+func notDataActionsFor(guid string) []string {
+	for known, list := range roleNotDataActions {
+		if eq(known, guid) {
+			return list
+		}
+	}
+	return nil
 }
 
 // notActionsFor is the exclusion list for a role, empty for most.
@@ -367,6 +511,10 @@ func roleDefinitionJSON(role builtInRole, scope string) map[string]any {
 	if notActions == nil {
 		notActions = []string{}
 	}
+	notDataActions := notDataActionsFor(role.GUID)
+	if notDataActions == nil {
+		notDataActions = []string{}
+	}
 	return map[string]any{
 		"id":   scope + "/" + role.GUID,
 		"name": role.GUID,
@@ -382,7 +530,7 @@ func roleDefinitionJSON(role builtInRole, scope string) map[string]any {
 				"actions":        actions,
 				"notActions":     notActions,
 				"dataActions":    dataActions,
-				"notDataActions": []string{},
+				"notDataActions": notDataActions,
 			}},
 		},
 	}

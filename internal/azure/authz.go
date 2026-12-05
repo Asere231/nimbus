@@ -255,6 +255,7 @@ func compileAssignment(name string, props map[string]any) authz.Rule {
 	rule.actions = lowerAll(role.Actions)
 	rule.notActions = lowerAll(notActionsFor(role.GUID))
 	rule.dataActions = lowerAll(role.DataActions)
+	rule.notDataActions = lowerAll(notDataActionsFor(role.GUID))
 	return rule
 }
 

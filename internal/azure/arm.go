@@ -271,7 +271,13 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	}
 
 	// The parent must exist (a VNet needs its resource group, a subnet its VNet).
-	if t.Kind == "resource" && t.ParentID != "" && !s.store.Exists(t.ParentID) {
+	// One parent never does: a role assignment at an AKS cluster's
+	// {cluster}/namespaces/{ns} -- Microsoft's own documented scope for a
+	// namespace-limited Kubernetes role -- names a Kubernetes namespace, not
+	// an ARM resource, so only the CLUSTER has to exist. It used to 404
+	// with ParentResourceNotFound.
+	if t.Kind == "resource" && t.ParentID != "" && !s.store.Exists(t.ParentID) &&
+		!s.isClusterNamespaceScope(t) {
 		if t.ResourceGroup != "" && !s.store.Exists("/subscriptions/"+t.Subscription+"/resourceGroups/"+t.ResourceGroup) {
 			writeError(w, 404, "ResourceGroupNotFound", "Resource group '%s' could not be found.", t.ResourceGroup)
 			return ""

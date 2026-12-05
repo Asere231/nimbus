@@ -60,6 +60,10 @@ type Config struct {
 	// refused, which is how this cloud behaved before Milestone 14 and is
 	// still the default: existing examples must apply unchanged.
 	EnforceIAM bool
+	// CAFile is the Nimbus CA certificate. An AKS cluster's webhook
+	// kubeconfigs embed it, so the cluster's API server can verify Nimbus
+	// when it asks who a token is and what it may do.
+	CAFile string
 	// Principal is the object id a request with no bearer token is taken
 	// to be. Empty means the default identity, which holds no assignments
 	// and is treated as unrestricted -- see principal.go.
@@ -112,6 +116,9 @@ type Server struct {
 	// k3s runs the AKS clusters. The engine is shared with AWS's EKS and
 	// knows nothing about either -- see internal/engines/k3s.
 	k3s        *k3s.Engine
+	// aksWebhookDir holds every AKS cluster's two webhook kubeconfigs,
+	// with --enforce-iam; empty without. See aks_access.go.
+	aksWebhookDir string
 	registries *registries
 	// signingKey and registryTokenDER sign the registry's bearer tokens
 	// and present the signer as a certificate; see acr_token.go.

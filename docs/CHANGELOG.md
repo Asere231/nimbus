@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A running ARM deployment reports `Running`, and a `--persist` restart no
+longer strands one.** A deployment used to read `Creating`, which is not
+one of ARM's deployment states, for as long as it ran. One caught mid-run
+by a restart read `Creating` for ever, because nothing resumes a run. Now
+it is marked `Failed` with `DeploymentInterrupted` as Nimbus starts, and
+running the same deployment again finishes it.
+
 **DynamoDB refuses `Select=ALL_PROJECTED_ATTRIBUTES` on a read that
 names no index**, as AWS's reference says it is allowed only when reading
 one; Nimbus used to answer it with every item. **An index read's

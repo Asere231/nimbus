@@ -16,7 +16,7 @@ is a defect.
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **54 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**13 under Intake** -- eleven bounded pieces of work, the Azure container
+**12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1102,6 +1102,42 @@ this file is worth re-measuring before it is believed, including ours.
   awaited ONE AT A TIME, where ARM runs independent ones in parallel, so a
   template with several VMs takes their sum. `--no-wait` is client-side
   and needs nothing here.
+
+  **A deployment reports ARM's own states, and a restart cannot strand
+  one (2026-12-05).** Measured with az 2.90.0 and a template holding one
+  AKS cluster: `az deployment group show` read `Creating` while the
+  deployment ran. That is the generic state every `Hook.Provision` type
+  shares, and it is not one of ARM's deployment states (Accepted, Running,
+  Succeeded, Failed, Canceled). A deployment caught mid-run by a
+  `--persist` SIGTERM read `Creating` in `state.json` and at every read
+  for minutes after the restart, because the run is a goroutine and
+  nothing resumes it.
+
+  Now `Hook.RunningState` lets a type report its own in-progress word, and
+  a deployment reports `Running`. It never reports `Accepted`: ARM uses
+  that while it validates and queues, and Nimbus validates in `BeforePut`
+  and starts at once. That is Nimbus's choice. On startup, Azure's
+  `reattach` marks every deployment still `Running`, `Accepted` or
+  `Creating` (the word a store written before this holds) as `Failed`. The
+  state and the reason go in one write, with code `DeploymentInterrupted`
+  (Nimbus's code and wording) saying a restart does not resume a run and
+  to deploy again.
+
+  It is failed rather than resumed, because resuming would PUT every
+  resource again and re-run the `Provision` of VMs and clusters the
+  restart has just adopted. Finished deployments and every other type's
+  state are untouched.
+
+  Proven with az: `Running`, `Running`, then `Succeeded` while one ran.
+  One caught mid-run read `Running` before the SIGTERM and in
+  `state.json`, then `Failed` with `DeploymentInterrupted` from the first
+  read after the restart, and still `Failed` 30 s later. A finished
+  deployment stayed `Succeeded`. The same `az deployment group create`
+  then exited 0 with `Succeeded`.
+
+  What it leaves out: nothing is resumed or retried. Deploying again is
+  the client's step, and a nested deployment caught mid-run is failed like
+  any other.
 - **A resource group's location is immutable now, as it is in real ARM.**
   A write that changes it is refused 409 naming both locations; a write
   that omits it carries the existing one forward, because an immutable
@@ -2117,16 +2153,19 @@ this file is worth re-measuring before it is believed, including ours.
   write landing after the test returned: 12 of 30 runs under `-race` and
   1 of 30 without, measured 2026-12-05 on `d5085af`, before the AKS change.
   Not fixed.
-- **A running deployment reports `provisioningState: "Creating"`**, which
-  is not one of ARM's deployment states (Accepted, Running, Succeeded,
-  Failed, Canceled). It comes from the generic `Hook.Provision` path, which
-  every long-running type shares. Found while measuring the deployment
-  wait (2026-12-04); not fixed there, because it is a different change.
-- **A deployment caught mid-run by a `--persist` restart stays `Creating`
-  for ever.** The run is a goroutine and nothing resumes it after a
-  restart. Pre-existing; waiting for long-running resources makes the
-  window longer, since a deployment holding a VM now runs as long as the
-  VM takes to start.
+- **An AKS cluster being created when Nimbus restarts can stay `Creating`
+  after the restart.** Seen once, on 2026-12-05, with az 2.90.0. A
+  deployment that was creating the AKS cluster `aksr` was caught by a
+  `--persist` SIGTERM. After the restart, `az aks show -g rgd -n aksr
+  --query provisioningState -o tsv` answered `Creating` at every read from
+  16:49:59 to 16:57:57 UTC, which is more than 9 minutes and past the
+  5-minute cluster timeout. Its container `nimbus-aks-aksr-6f418535` was
+  Up throughout. A goroutine dump showed no `reattach` still running, only
+  the k3s watchers, so the restart had finished without moving the
+  cluster's state. A second attempt with the same steps did NOT reproduce
+  it: the cluster came back `Succeeded`. That points at timing, probably
+  the container being started while the old process shut down. Not
+  investigated further and not fixed.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

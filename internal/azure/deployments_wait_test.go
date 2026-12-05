@@ -249,7 +249,8 @@ func TestADeploymentFailsWhenAWaitedForResourceFails(t *testing.T) {
 
 // With --persist, a deployment that finished waiting is still Succeeded
 // after a restart, and so is the VM it waited for. A deployment caught
-// mid-run by a restart is a separate, known gap (see docs/ROADMAP.md).
+// mid-run by a restart is marked Failed instead; that is
+// TestADeploymentCaughtMidRunByARestartFails.
 func TestAWaitedDeploymentSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := waitServer(t, dir)

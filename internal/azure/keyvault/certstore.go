@@ -101,6 +101,27 @@ func (v *Vault) Certificate(name string) *Certificate {
 	return v.Certs[strings.ToLower(name)]
 }
 
+// BacksCertificate reports whether a key version is a certificate's key: a
+// certificate of the same name, live or in the recycle bin, has a version
+// signed with it. That is what Key Vault's "managed": true means on a key.
+// It is decided per VERSION, from CertVersion.KeyVersion, so it needs no
+// state of its own and a store written before it existed reads correctly.
+func (v *Vault) BacksCertificate(name, keyVersion string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, c := range []*Certificate{v.Certs[strings.ToLower(name)], v.DeletedCerts[strings.ToLower(name)]} {
+		if c == nil {
+			continue
+		}
+		for _, cv := range c.Versions {
+			if cv.KeyVersion == keyVersion {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (v *Vault) DeletedCertificate(name string) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()

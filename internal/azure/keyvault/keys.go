@@ -384,7 +384,10 @@ func (h *Handler) keyAttributesJSON(v *Vault, k *Key, ver *KeyVersion) map[strin
 	if ver.Expires != nil {
 		attrs["exp"] = ver.Expires.Unix()
 	}
-	out := map[string]any{"attributes": attrs, "managed": false}
+	// A certificate's key is managed by the certificate, and real Key Vault
+	// says so; a key created on its own is not. Every key used to read
+	// false, so a client could not tell the two apart.
+	out := map[string]any{"attributes": attrs, "managed": v.BacksCertificate(k.Name, ver.Version)}
 	if len(ver.Tags) > 0 {
 		out["tags"] = ver.Tags
 	}

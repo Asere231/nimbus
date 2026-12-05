@@ -47,6 +47,18 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		if refuseCopyCousin(w, r, comp) {
 			return "blob: unimplemented copy-from-URL"
 		}
+		// The conditional headers (conditions.go). Put Blob, Copy Blob and
+		// Put Block List may CREATE, so they are judged against an absent
+		// blob too; the others need the blob, and an absent one is their
+		// own 404 rather than a precondition failure. Lease, snapshot and
+		// Put Block are out of scope (Put Block takes no conditions).
+		switch comp {
+		case "", "blocklist", "metadata", "properties", "page", "appendblock":
+			b := c.Blob(blobName)
+			if (b != nil || comp == "" || comp == "blocklist") && !conditionsHold(w, r, b) {
+				return "blob: condition not met"
+			}
+		}
 		switch comp {
 		case "snapshot":
 			return h.snapshotBlob(w, r, a, c, blobName)
@@ -57,7 +69,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		case "appendblock":
 			return h.appendBlock(w, r, a, c, blobName)
 		case "blocklist":
-			return h.putBlockList(w, r, c, blobName)
+			return h.putBlockList(w, r, a, c, blobName)
 		case "metadata":
 			b := c.Blob(blobName)
 			if b == nil {
@@ -66,6 +78,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			}
 			b.Metadata = metadataFrom(r.Header)
 			c.PutBlob(b)
+			h.persist(a)
 			writeBlobWriteResponse(w, b, 200)
 			return ""
 		case "properties":
@@ -82,6 +95,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			}
 			applyBlobHeaders(b, r.Header)
 			c.PutBlob(b)
+			h.persist(a)
 			writeBlobWriteResponse(w, b, 200)
 			return ""
 		case "lease":
@@ -107,15 +121,22 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			notFoundBlob(w)
 			return ""
 		}
-		if comp == "pagelist" {
-			return h.getPageRanges(w, r, c, b)
-		}
+		// Get Block List takes only x-ms-if-tags, so it is not judged.
 		if comp == "blocklist" {
 			return h.blockList(w)
+		}
+		if !conditionsHold(w, r, b) {
+			return "blob: condition not met"
+		}
+		if comp == "pagelist" {
+			return h.getPageRanges(w, r, c, b)
 		}
 		return h.getBlob(w, r, b)
 
 	case http.MethodDelete:
+		if b := c.Blob(blobName); b != nil && !conditionsHold(w, r, b) {
+			return "blob: condition not met"
+		}
 		return h.deleteBaseBlob(w, r, a, c, blobName)
 	}
 
@@ -325,7 +346,7 @@ type blockListRequest struct {
 	Latest      []string `xml:"Latest"`
 }
 
-func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, c *Container, name string) string {
+func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
 	var req blockListRequest
 	if err := xml.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
 		WriteError(w, 400, "InvalidXmlDocument", "The block list could not be parsed.")
@@ -342,6 +363,10 @@ func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, c *Contai
 	if m := metadataFrom(r.Header); len(m) > 0 {
 		b.Metadata = m
 	}
+	// Saved like every other write: without it a blob committed from
+	// blocks -- every large upload an SDK makes -- was gone after a
+	// --persist restart (measured: 201 on both calls, 404 after).
+	h.persist(a)
 	writeBlobWriteResponse(w, b, 201)
 	return ""
 }

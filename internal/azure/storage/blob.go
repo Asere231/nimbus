@@ -281,6 +281,9 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 		note := setContainerACL(w, r, c)
 		if note == "" {
 			h.persist(a)
+			// The level is also ARM's properties.publicAccess, so the ARM
+			// side is told (mirrorDataPlaneContainer).
+			h.changed(a.Name, c.Name, "access")
 		}
 		return note
 
@@ -290,10 +293,11 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")
 			return ""
 		}
-		if comp == "metadata" {
-			c.Metadata = metadataFrom(r.Header)
-		}
+		c.Metadata = metadataFrom(r.Header)
 		c.ETag, c.Modified = newETag(), time.Now().UTC()
+		// Without this the change lived only in memory, and a --persist
+		// restart brought back whatever the previous saved write had left.
+		h.persist(a)
 		w.Header().Set("ETag", c.ETag)
 		w.Header().Set("Last-Modified", httpTime(c.Modified))
 		setCommonHeaders(w)

@@ -138,6 +138,23 @@ func (c *Container) SetAccess(level string, pols []AccessPolicy) {
 	c.policies = append([]AccessPolicy(nil), pols...)
 }
 
+// SetPublicAccess changes only the public access level, keeping the stored
+// policies. It is how an ARM container update reaches the data plane: ARM's
+// properties.publicAccess is the same setting as x-ms-blob-public-access,
+// and ARM has no stored policies to replace.
+func (c *Container) SetPublicAccess(level string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.PublicAccess = level
+}
+
+// Access returns the public access level: "", "blob" or "container".
+func (c *Container) Access() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.PublicAccess
+}
+
 // AccessPolicies returns a copy of the stored policies, in order.
 func (c *Container) AccessPolicies() []AccessPolicy {
 	c.mu.RLock()

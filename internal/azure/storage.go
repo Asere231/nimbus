@@ -112,7 +112,17 @@ func registerContainerHooks(s *Server) {
 					access = strings.ToLower(p)
 				}
 			}
-			a.CreateContainer(t.Name, map[string]string{}, access)
+			// An update reaches a container that already exists: ARM's
+			// publicAccess and the data plane's x-ms-blob-public-access are
+			// one setting. CreateContainer alone did nothing to an existing
+			// container, so an ARM change never reached the data plane
+			// (measured with `az storage container-rm update`). A PATCH has
+			// already been merged into body, so an absent field there keeps
+			// the level the stored body had.
+			if _, created := a.CreateContainer(t.Name, map[string]string{}, access); !created {
+				a.Container(t.Name).SetPublicAccess(access)
+			}
+			s.storage.Store().Save(a)
 		},
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil {
@@ -170,19 +180,61 @@ func (s *Server) mirrorDataPlaneContainer(account, container, action string) {
 	switch action {
 	case "delete":
 		_, _ = s.store.Delete(id)
+	case "access":
+		// A data-plane Set Container ACL changed the level, which is also
+		// ARM's properties.publicAccess.
+		level := armPublicAccess(s.dataPlaneAccess(account, container))
+		_ = s.store.Update(id, func(body map[string]any) error {
+			props, _ := body["properties"].(map[string]any)
+			if props == nil {
+				props = map[string]any{}
+				body["properties"] = props
+			}
+			if str(props["publicAccess"]) == level {
+				return errNoChange
+			}
+			props["publicAccess"] = level
+			return nil
+		})
 	case "create":
 		if s.store.Exists(id) {
 			return
 		}
 		body, _ := json.Marshal(map[string]any{
 			"id": id, "name": container, "type": typeStorageContainer,
-			"properties": map[string]any{"publicAccess": "None", "provisioningState": "Succeeded"},
+			"properties": map[string]any{
+				"publicAccess":      armPublicAccess(s.dataPlaneAccess(account, container)),
+				"provisioningState": "Succeeded",
+			},
 		})
 		s.store.Put(&core.Resource{
 			Cloud: "azure", ID: id, Type: typeStorageContainer, Name: container,
 			ParentID: acct[0].ID, Backing: "real", Body: body,
 		})
 	}
+}
+
+// dataPlaneAccess is a data-plane container's public access level, or ""
+// when the account or container is not there.
+func (s *Server) dataPlaneAccess(account, container string) string {
+	if a := s.storage.Store().Account(account); a != nil {
+		if c := a.Container(container); c != nil {
+			return c.Access()
+		}
+	}
+	return ""
+}
+
+// armPublicAccess spells a data-plane level ("", "blob", "container") the
+// way ARM does ("None", "Blob", "Container").
+func armPublicAccess(level string) string {
+	switch level {
+	case "blob":
+		return "Blob"
+	case "container":
+		return "Container"
+	}
+	return "None"
 }
 
 // accountFromContainerID pulls the account out of

@@ -16,7 +16,7 @@ is a defect.
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **57 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**14 under Intake** -- twelve bounded pieces of work, the Azure container
+**13 under Intake** -- eleven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.

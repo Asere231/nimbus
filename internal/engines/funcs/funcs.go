@@ -106,10 +106,14 @@ type Engine struct {
 
 	mu    sync.Mutex
 	funcs map[string]*Function
+	// reserved holds the host ports promised to a Start still in flight;
+	// see allocPort.
+	reserved map[int]bool
 }
 
 func New(cfg Config, d docker.Client) *Engine {
-	return &Engine{cfg: cfg.withDefaults(), docker: d, funcs: map[string]*Function{}}
+	return &Engine{cfg: cfg.withDefaults(), docker: d, funcs: map[string]*Function{},
+		reserved: map[int]bool{}}
 }
 
 // SetDocker swaps the Docker client, for tests.
@@ -197,11 +201,6 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 		}
 	}
 
-	port, err := docker.FreePort(e.cfg.PortBase)
-	if err != nil {
-		return err
-	}
-	fn.Port = port
 	fn.Container = docker.Name(e.cfg.NamePrefix, fn.ResourceID, fn.Name)
 
 	// A container left over from a previous run is removed rather than
@@ -209,31 +208,40 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 	// an update is that the next invocation runs the new code.
 	_ = e.docker.Remove(ctx, fn.Container)
 
-	if _, err := e.docker.Run(ctx, docker.RunOptions{
-		Name:  fn.Container,
-		Image: fn.Image,
-		Args:  fn.Command,
-		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port): "8080"},
-		Env:   fn.Env,
-		// READ-ONLY, which is what real Lambda does: /var/task is not
-		// writable there and only /tmp is. It is also what stops a handler
-		// leaving root-owned files in the code directory -- Python writes
-		// __pycache__ on its first import -- which on any host that
-		// enforces Unix ownership made the directory unremovable by the
-		// ordinary user Nimbus runs as, so the next deploy of that
-		// function failed and the destroy before it failed silently.
-		// Invisible on Windows and macOS, where Docker Desktop presents a
-		// bind mount permissively; the Linux CI never saw it because no job
-		// deploys the same function twice.
-		VolumesRO: volumesFor(fn),
-		Labels: map[string]string{
-			docker.LabelFunction: fn.Name,
-			docker.LabelResource: fn.ResourceID,
-			docker.LabelRole:     "function",
-		},
-	}); err != nil {
+	// The port stays reserved until Start returns: on success the
+	// registered function holds it from then on, and on failure nothing
+	// should keep it.
+	var held []int
+	defer func() { e.releasePorts(held) }()
+	port, err := e.runPublished(ctx, &held, func(port int) docker.RunOptions {
+		return docker.RunOptions{
+			Name:  fn.Container,
+			Image: fn.Image,
+			Args:  fn.Command,
+			Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port): "8080"},
+			Env:   fn.Env,
+			// READ-ONLY, which is what real Lambda does: /var/task is not
+			// writable there and only /tmp is. It is also what stops a handler
+			// leaving root-owned files in the code directory -- Python writes
+			// __pycache__ on its first import -- which on any host that
+			// enforces Unix ownership made the directory unremovable by the
+			// ordinary user Nimbus runs as, so the next deploy of that
+			// function failed and the destroy before it failed silently.
+			// Invisible on Windows and macOS, where Docker Desktop presents a
+			// bind mount permissively; the Linux CI never saw it because no job
+			// deploys the same function twice.
+			VolumesRO: volumesFor(fn),
+			Labels: map[string]string{
+				docker.LabelFunction: fn.Name,
+				docker.LabelResource: fn.ResourceID,
+				docker.LabelRole:     "function",
+			},
+		}
+	})
+	if err != nil {
 		return fmt.Errorf("starting the function container: %w", err)
 	}
+	fn.Port = port
 	fn.Started = time.Now()
 
 	if err := e.waitReady(ctx, fn); err != nil {

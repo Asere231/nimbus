@@ -246,15 +246,16 @@ func TestAGKEClusterIsStartedWithItsOwnWebhooks(t *testing.T) {
 
 func TestDeletingAGKEClusterRemovesItsWebhookFiles(t *testing.T) {
 	s := newGKEAccessServer(t)
-	authn, _ := gkeWebhookFiles(gkeLocation, gkeCluster)
+	authn, authz := gkeWebhookFiles(gkeLocation, gkeCluster)
 	must(t, s, http.MethodDelete, clusterPath+"/"+gkeCluster, "")
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(filepath.Join(s.gkeWebhookDir, authn)); os.IsNotExist(err) {
-			return
+	// Gone the moment the delete answers, with no poll: measured, a
+	// destroy followed at once by a SIGTERM left them behind while they
+	// were removed by the background stop.
+	for _, f := range []string{authn, authz} {
+		if _, err := os.Stat(filepath.Join(s.gkeWebhookDir, f)); !os.IsNotExist(err) {
+			t.Errorf("%s outlived the delete: %v", f, err)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	t.Error("the cluster's webhook files outlived it")
 }
 
 // --- token review ----------------------------------------------------------
@@ -546,5 +547,29 @@ func TestTheContainerRolesMatchGooglesInClusterLists(t *testing.T) {
 				t.Errorf("%s grants %s; Google's list does not", c.role, p)
 			}
 		}
+	}
+}
+
+// The activity feed hears about a refused IAM member, and not about the
+// cluster's own components, which reach the webhook whenever RBAC does not
+// already cover them: on a live cluster those were the first lines in it.
+func TestOnlyAMembersRefusalReachesTheActivityFeed(t *testing.T) {
+	s := newGKEAccessServer(t)
+	tokens := gkeTokens(t, s)
+	s.cfg.EnforceIAM = true
+	_, viewer := review(t, s, tokens[kviewer])
+	feed := func(user map[string]any) string {
+		body, _ := json.Marshal(map[string]any{"spec": map[string]any{
+			"user": user["username"], "uid": user["uid"],
+			"resourceAttributes": map[string]any{"verb": "get", "resource": "secrets", "namespace": "default"},
+		}})
+		req := httptest.NewRequest(http.MethodPost, gkeHookPath("authorize"), strings.NewReader(string(body)))
+		return s.serveGKEWebhook(httptest.NewRecorder(), req)
+	}
+	if got := feed(viewer); !strings.Contains(got, "container.secrets.get") {
+		t.Errorf("a refused member did not reach the feed naming the permission: %q", got)
+	}
+	if got := feed(map[string]any{"username": "system:k3s-controller", "uid": ""}); got != "" {
+		t.Errorf("a cluster component's refusal reached the feed: %q", got)
 	}
 }

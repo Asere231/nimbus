@@ -167,8 +167,58 @@ var gcpRoles = map[string]gcpRole{
 	"roles/pubsub.admin":     {Permissions: []string{"pubsub.*"}},
 	"roles/pubsub.publisher": {Permissions: []string{"pubsub.topics.publish"}},
 
-	"roles/container.admin":  {Permissions: []string{"container.*"}},
-	"roles/container.viewer": {Permissions: []string{"container.*.get", "container.*.list"}},
+	// The container roles also decide what a member may do INSIDE a
+	// cluster (gke_access.go), so they are transcribed from Google's
+	// published lists (docs.cloud.google.com/kubernetes-engine/docs/how-to/
+	// iam, read 2026-12-04) rather than approximated.
+	"roles/container.admin": {Permissions: []string{"container.*"}},
+	// Read-only everywhere, and NOT secrets: Google's viewer has no
+	// container.secrets.* at all, so the catalogue's old `*.get`/`*.list`
+	// let a viewer read every secret in the cluster. No exec, attach,
+	// port-forward or logs either -- those are their own permissions.
+	"roles/container.viewer": {
+		Permissions: []string{"container.*.get", "container.*.list",
+			"container.*.getStatus", "container.*.getScale",
+			"container.clusters.connect", "container.tokenReviews.create"},
+		Excluded: []string{"container.secrets.*"},
+	},
+	// Reaches the cluster and nothing in it: in-cluster access comes from
+	// RBAC, which is how a team is given one namespace.
+	"roles/container.clusterViewer": {Permissions: []string{
+		"container.clusters.connect", "container.clusters.get", "container.clusters.list",
+		"resourcemanager.projects.get", "resourcemanager.projects.list"}},
+	// Full access to the workloads in a cluster, secrets included, and
+	// none to the cluster itself or to the RBAC objects that would let it
+	// grant itself more: Google lists those, and admission webhooks,
+	// pod security policies and controller revisions, as read-only.
+	"roles/container.developer": {
+		Permissions: []string{"container.*.create", "container.*.delete",
+			"container.*.get", "container.*.list", "container.*.update",
+			"container.*.getStatus", "container.*.updateStatus",
+			"container.*.getScale", "container.*.updateScale",
+			"container.pods.attach", "container.pods.exec", "container.pods.evict",
+			"container.pods.getLogs", "container.pods.initialize",
+			"container.pods.portForward", "container.pods.proxy",
+			"container.services.proxy", "container.nodes.proxy",
+			"container.deployments.rollback",
+			"container.serviceAccounts.createToken", "container.clusters.connect"},
+		Excluded: []string{
+			// The cluster and its pools are the GKE API, not the cluster.
+			"container.clusters.create", "container.clusters.delete", "container.clusters.update",
+			"container.nodePools.*", "container.operations.*",
+			"container.clusterRoleBindings.create", "container.clusterRoleBindings.delete",
+			"container.clusterRoleBindings.update",
+			"container.clusterRoles.create", "container.clusterRoles.delete", "container.clusterRoles.update",
+			"container.roleBindings.create", "container.roleBindings.delete", "container.roleBindings.update",
+			"container.roles.create", "container.roles.delete", "container.roles.update",
+			"container.mutatingWebhookConfigurations.create", "container.mutatingWebhookConfigurations.delete",
+			"container.mutatingWebhookConfigurations.update",
+			"container.podSecurityPolicies.create", "container.podSecurityPolicies.delete",
+			"container.podSecurityPolicies.update",
+			"container.controllerRevisions.create", "container.controllerRevisions.delete",
+			"container.controllerRevisions.update",
+		},
+	},
 
 	// serviceAccountAdmin MANAGES accounts and does not ACT as them.
 	// Google's published list (docs.cloud.google.com/iam/docs/

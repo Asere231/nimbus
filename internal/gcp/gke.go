@@ -215,6 +215,14 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, location 
 	// the field the provider polls -- not the operation.
 	body["status"] = "PROVISIONING"
 	body["statusMessage"] = "Nimbus is starting a k3s container for this cluster"
+	// The cluster's own webhook kubeconfigs (gke_access.go), written HERE
+	// rather than in the background start, so no goroutine writes into
+	// the data directory after the request has been answered -- the EKS
+	// lesson -- and before anything is saved, so a failure leaves nothing.
+	if err := s.writeGKEWebhooks(location, name); err != nil {
+		return errorf(http.StatusInternalServerError, "internalError", "INTERNAL",
+			"writing the cluster's webhook configuration: %v", err)
+	}
 	if aerr := s.saveCluster(location, body); aerr != nil {
 		return aerr
 	}
@@ -362,6 +370,9 @@ func (s *Server) provisionCluster(location, name string) {
 		fail(err.Error())
 		return
 	}
+	// This cluster's own webhooks, whose files createCluster has already
+	// written. A start-time flag, so it is set before Start.
+	cl.ServerArgs = append(cl.ServerArgs, gkeAccessWebhookArgs(location, name)...)
 	if err := s.k3s.Start(ctx, cl); err != nil {
 		s.k3s.Remove(id)
 		fail(err.Error())
@@ -536,6 +547,11 @@ func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *ap
 		body["status"] = "STOPPING"
 		return nil
 	})
+	// The webhook files go NOW, not after the container: k3s read them
+	// when it started and never again, and the provider can be done --
+	// and Nimbus stopped -- before a background stop finishes. Measured:
+	// a destroy followed at once by a SIGTERM left the pair behind.
+	s.removeGKEWebhooks(location, name)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 		defer cancel()

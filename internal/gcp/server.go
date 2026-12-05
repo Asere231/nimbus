@@ -211,14 +211,24 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// a client builds for itself can never be predicted here, so the only
 	// mechanism that works is the one real GKE and real EKS both use.
 	// See gke_auth.go.
+	//
+	// Each cluster has its OWN pair of webhooks (who a token is, what IAM
+	// lets it do), so the arguments are per cluster and are added in
+	// gke.go; what is engine-level is the directory their kubeconfigs live
+	// in, mounted once. The shared file is still written and mounted for
+	// clusters started before per-cluster webhooks existed: a --persist
+	// restart adopts their containers, which still name it. See
+	// gke_access.go.
+	k3sCfg.ServerVolumes = map[string]string{}
 	if path, err := s.writeTokenWebhookConfig(cfg); err == nil {
-		k3sCfg.ServerArgs = []string{
-			"--kube-apiserver-arg=--authentication-token-webhook-config-file=" + webhookPathInContainer,
-			"--kube-apiserver-arg=--authentication-token-webhook-version=v1",
-		}
-		k3sCfg.ServerVolumes = map[string]string{path: webhookPathInContainer}
+		k3sCfg.ServerVolumes[path] = webhookPathInContainer
 	} else {
-		log.Printf("nimbus: GKE token webhook disabled: %v", err)
+		log.Printf("nimbus: GKE shared token webhook disabled: %v", err)
+	}
+	if dir, err := s.prepareGKEWebhooks(cfg); err == nil {
+		k3sCfg.ServerVolumes[dir] = gkeWebhookDirInContainer
+	} else {
+		log.Printf("nimbus: GKE webhooks disabled: %v", err)
 	}
 	s.k3s = k3s.New(k3sCfg, docker.NewCLI(), store, "gcp")
 	s.services = run.New(run.Config{
@@ -456,6 +466,8 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 		return s.serveJWKS(w, r), true
 	case r.URL.Path == TokenReviewPath:
 		return s.serveTokenReview(w, r), true
+	case strings.HasPrefix(r.URL.Path, gkeWebhookPrefix):
+		return s.serveGKEWebhook(w, r), true
 	// An XML-API signed download. Matched on the SIGNATURE being present,
 	// not on the path, because `/{bucket}/{object}` would otherwise
 	// shadow an API prefix for a bucket called `v1`. See signedurl.go.

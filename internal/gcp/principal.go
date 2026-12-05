@@ -41,6 +41,21 @@ var memberPrefixes = []string{
 // resolvePrincipal works out who is asking, from the bearer token.
 func (s *Server) resolvePrincipal(r *http.Request) authz.Principal {
 	member := bearerToken(r)
+	if member == "" {
+		member = s.cfg.Principal
+	}
+	return s.principalForToken(member)
+}
+
+// unknownTokenID is the principal a minted-looking token nobody issued
+// resolves to.
+const unknownTokenID = "nimbus-unknown-token"
+
+// principalForToken is resolvePrincipal for a bearer token that did not
+// arrive on a request to this server -- the one a GKE cluster's API server
+// hands its token-review webhook. One function for both, so a token means
+// the same thing to a cluster as it does to every GCP API.
+func (s *Server) principalForToken(member string) authz.Principal {
 	// A token Nimbus minted at the OAuth endpoint is opaque -- `ya29.`
 	// and nothing readable -- so it resolves through the registry rather
 	// than being read as a member string. Checked BEFORE the fallback
@@ -65,12 +80,9 @@ func (s *Server) resolvePrincipal(r *http.Request) authz.Principal {
 		// --enforce-iam it can do nothing; with the flag off it is
 		// unaffected, like every other principal.
 		return authz.Principal{
-			ID: "nimbus-unknown-token", Name: "an unrecognised access token",
+			ID: unknownTokenID, Name: "an unrecognised access token",
 			Kind: "serviceAccount",
 		}
-	}
-	if member == "" {
-		member = s.cfg.Principal
 	}
 	if !isMember(member) {
 		return authz.Principal{

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Blob operations honour `If-Match`, `If-None-Match`, `If-Modified-Since`
+and `If-Unmodified-Since`.** A stale ETag, an `If-None-Match: *` upload
+over an existing blob or a past `If-Unmodified-Since` used to be ignored,
+so the write went through and the delete deleted. They answer 412
+`ConditionNotMet` now, or 304 for a read that has not changed. **A
+container's public access is one setting**: an ARM update reaches the data
+plane, and a Set Container ACL reaches ARM. **Set Container Metadata, Set
+Blob Metadata, Set Blob Properties and Put Block List are saved** with
+`--persist`; a blob committed from blocks used to vanish on restart.
+
 **A running ARM deployment reports `Running`, and a `--persist` restart no
 longer strands one.** A deployment used to read `Creating`, which is not
 one of ARM's deployment states, for as long as it ran. One caught mid-run

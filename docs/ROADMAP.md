@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **54 entries under Shipped** (each saying what it
+three subsections: **55 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1406,7 +1406,8 @@ this file is worth re-measuring before it is believed, including ours.
   Put Block / Put Page / Append Block From URL (each refused by name), Abort
   Copy, `sr=bs` SAS (refused by name, as before), soft delete, versioning,
   tags, tiers, premium snapshot limits, and conditional (`If-*`) headers on
-  Snapshot Blob, which no blob operation here honours yet. Error codes that
+  Snapshot Blob, which is outside the conditions added on 2026-12-05 (next
+  entry). Error codes that
   are Nimbus's choices, checked against the `StorageErrorCode` list in
   azure-storage-blob 12.31.1 (`azure/storage/blob/_shared/models.py`): a
   write to a snapshot (`InvalidQueryParameterValue`, status 400 documented),
@@ -1418,6 +1419,38 @@ this file is worth re-measuring before it is believed, including ours.
   is not documented by Microsoft for these exact cases either.
   The `storage-blob-preview` az extension cannot drive Nimbus (see Known
   limits).
+- **Blob conditional headers, public access as one setting, and four
+  writes saved (2026-12-05).** Three report-only findings, each measured
+  with az 2.90.0 before the fix. **Conditions**: `If-Match`,
+  `If-None-Match`, `If-Modified-Since` and `If-Unmodified-Since` are
+  honoured on Get Blob, Get Blob Properties, Get Page Ranges, Put Blob, Copy
+  Blob (its destination), Put Block List, Put Page, Append Block, Set Blob
+  Metadata, Set Blob Properties and Delete Blob, with Microsoft's statuses:
+  on a read a failed `If-None-Match` or `If-Modified-Since` is 304 and the
+  rest 412; on a write every failure is 412; the code is `ConditionNotMet`,
+  which azure-storage-blob 12.31.1 rewrites to `BlobAlreadyExists` for an
+  `overwrite=False` upload. Reads combine as `If-Match && If-Unmodified-Since
+  && (If-None-Match || If-Modified-Since)`; on a write `If-Match` decides
+  over `If-Unmodified-Since` and `If-None-Match` over `If-Modified-Since`;
+  `*` works; a date is compared at whole seconds, as Last-Modified is sent.
+  Before, a stale `--if-match` download, an `--if-none-match '*'` upload over
+  an existing blob and an `--if-unmodified-since 2020-01-01` delete all
+  exited 0, and the delete removed the blob. **Public access**: an ARM
+  container PUT or PATCH sets the data-plane level of a container that
+  already exists and saves it (before, `container-rm update --public-access
+  blob` left the data plane private), and Set Container ACL or a data-plane
+  create carries the level into ARM's `properties.publicAccess` (before, ARM
+  said `None` for ever). **Saved writes**: Set Container Metadata, Set Blob
+  Metadata, Set Blob Properties and Put Block List now persist; before, a
+  `--persist` restart brought back whatever the previous saved write had
+  left, and a blob committed from blocks was 404. Proven with az and curl
+  against a scratch server, across a restart. Leaves out, by decision:
+  `x-ms-if-tags`, the `x-ms-source-if-*` conditions on a copy's source,
+  page sequence-number conditions, container-level conditions, conditions
+  on lease, Snapshot Blob and snapshot reads, and Azure's 400 for a write
+  that combines conditions outside the two pairs or names several ETags
+  (Nimbus evaluates them all). An unreadable date is ignored, as RFC 9110
+  says, rather than refused.
 - **EKS access entries decide who reaches a cluster and what they may do
   there (2026-12-03).** The token webhook used to answer `system:masters`
   for every token, so in-cluster authorization did not exist. Now each
@@ -2178,7 +2211,9 @@ this file is worth re-measuring before it is believed, including ours.
   - **Blob storage**: page-blob tiers and sequence-number conditions (All
     three blob types work). Snapshots were built on 2026-12-03 and moved to
     Shipped; of them, soft delete, versioning, tags, tiers, premium limits
-    and `If-*` conditions stay here, and of Copy Blob, asynchronous and
+    and `If-*` conditions on Snapshot Blob stay here (blob operations
+    honour `If-*` since 2026-12-05, except `x-ms-if-tags`, source and
+    sequence-number conditions), and of Copy Blob, asynchronous and
     cross-account copy and every From-URL operation.
   - **SAS**: `sr=d`, service versions before 2015-04-05, and service SAS
     for queue, table or file (A SAS is enforced in full). User delegation

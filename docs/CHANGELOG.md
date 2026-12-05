@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**DynamoDB refuses `Select=ALL_PROJECTED_ATTRIBUTES` on a read that
+names no index**, as AWS's reference says it is allowed only when reading
+one; Nimbus used to answer it with every item. **An index read's
+`LastEvaluatedKey` now carries the index's keys beside the table's**,
+where it carried the table's alone. Paging was already right; a start key
+in the old shape still resumes.
+
 **A three-cloud `--persist` restart no longer hands every cluster,
 function and service to every cloud.** Clusters, Lambdas and Cloud
 Functions, and container apps and Cloud Run services share container

@@ -908,6 +908,31 @@ this file is worth re-measuring before it is believed, including ours.
   item, before and after a restart. What it leaves out is under Intake's
   residual gaps.
 
+  **Two leftovers were closed on 2026-12-05.** Measured with aws-cli
+  1.40.33: a Query and a Scan with `Select=ALL_PROJECTED_ATTRIBUTES` and no
+  `IndexName` both exited 0 with every item. AWS's Query and Scan
+  references say the value is "Allowed only when querying an index", so
+  both are now refused with `ValidationException` (400, Nimbus's wording);
+  any index, local or global, still accepts it. And a page of a
+  global-index Query, a local-index Query and a global-index Scan each
+  returned `LastEvaluatedKey` `{pk, sk}`, the table's keys alone. An index
+  read's `LastEvaluatedKey` now also carries the index's own keys
+  (`{pk, sk, status, ts}` on the global index, `{pk, sk, ts}` on the local
+  one), and a table read's is unchanged. **That shape is not stated in
+  AWS's API reference**, which says only "the primary key of the item
+  where the operation stopped", and it could not be checked against real
+  DynamoDB offline. It is the shape the report described, and it costs
+  nothing if wrong: paging still resumes by the table key, which both
+  shapes contain, so a start key in the old two-key shape keeps working.
+  Measured before the fix, paging with the two-key form already returned
+  the right next page, so the defect was only the shape a client was
+  given. Proven with the AWS CLI: both refusals exit 255 naming
+  `ALL_PROJECTED_ATTRIBUTES`; pages 5 4, 3 2, 1 with the four-key
+  `LastEvaluatedKey`; the CLI's own `--page-size 2` paging gives the same
+  order; and the old shape still resumes at 3 2. Still left out: an
+  `ExclusiveStartKey` that lacks the index keys is accepted rather than
+  refused.
+
   **Condition expressions have real precedence, parentheses, `NOT`,
   `size()` and nested attribute paths.** The old parser held a FLAT list
   of terms and evaluated them left to right, which is not DynamoDB's
@@ -2136,12 +2161,10 @@ this file is worth re-measuring before it is believed, including ours.
     DLQ; an event source mapping has no filter criteria, no on-failure
     destination, no bisect-on-error and no parallelisation factor (Lambda;
     DynamoDB streams).
-  - **DynamoDB indexes**: `Select=ALL_PROJECTED_ATTRIBUTES` is accepted
-    on a read that names no index, where AWS allows it only with one; and
-    an index query's `LastEvaluatedKey` carries only the table's keys,
-    where AWS adds the index's -- paging still works within Nimbus, the
-    shape differs (A DynamoDB secondary index answers with what it
-    projects).
+  - **DynamoDB indexes**: an index read's `ExclusiveStartKey` is accepted
+    without the index's keys, where AWS is reported to refuse it; Nimbus
+    resumes by the table key (A DynamoDB secondary index answers with what
+    it projects).
   - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
     by name today (CloudWatch Logs keeps 10,000 events).
   - **EKS**: Fargate profiles, add-ons, reading the aws-auth ConfigMap,

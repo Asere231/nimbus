@@ -132,23 +132,13 @@ func (e *Engine) All() []*Cluster { return e.clusters.all() }
 // NewCluster registers a cluster for a resource, picking its container
 // names and a free port. It does not start anything.
 func (e *Engine) NewCluster(resourceID, name string) (*Cluster, error) {
-	if cl := e.clusters.get(resourceID); cl != nil {
-		return cl, nil
-	}
-	port, err := docker.FreePort(e.cfg.PortBase)
-	if err != nil {
-		return nil, err
-	}
 	container := docker.Name(e.cfg.NamePrefix, resourceID, name)
-	cl := &Cluster{
+	return e.clusters.register(&Cluster{
 		ResourceID: resourceID,
 		Name:       name,
 		Container:  container,
 		Network:    container + "-net",
-		Port:       port,
-	}
-	e.clusters.put(cl)
-	return cl, nil
+	}, e.cfg.PortBase)
 }
 
 // ClusterFor returns what a cluster's containers would be called, for the

@@ -126,6 +126,42 @@ func (r *registry) update(id string, change func(*Cluster)) bool {
 	return true
 }
 
+// register gives a new cluster an API port and registers it, in ONE step
+// under the registry's lock, or returns the cluster already registered for
+// that resource.
+//
+// docker.FreePort alone asks the OS whether a port is free, and the port
+// of a cluster whose container is still starting has not been bound yet.
+// Measured with az 2.90.0 against a scratch server: two AKS clusters PUT
+// 100 ms apart were both handed 6443, and the second failed with "listen
+// tcp4 127.0.0.1:6443: bind: address already in use". A registered
+// cluster's port is therefore skipped, and since the cluster is registered
+// the moment it is given one, the registration IS the reservation -- held
+// until Remove, with nothing to release. There is no retry on another port:
+// a GKE create reports the endpoint, port included, before the container
+// runs (the provider reads it once and never again), so moving it
+// afterwards would contradict what the client was already told.
+func (r *registry) register(cl *Cluster, base int) (*Cluster, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing := r.m[strings.ToLower(cl.ResourceID)]; existing != nil {
+		return existing.clone(), nil
+	}
+	taken := map[int]bool{}
+	for _, c := range r.m {
+		taken[c.Port] = true
+	}
+	for port := base; port < base+500; port++ {
+		if taken[port] || !docker.PortFree(port) {
+			continue
+		}
+		cl.Port = port
+		r.m[strings.ToLower(cl.ResourceID)] = cl.clone()
+		return cl, nil
+	}
+	return nil, fmt.Errorf("no free port found between %d and %d", base, base+500)
+}
+
 func (r *registry) remove(id string) *Cluster {
 	r.mu.Lock()
 	defer r.mu.Unlock()

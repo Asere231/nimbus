@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **51 entries under Shipped** (each saying what it
+three subsections: **52 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1395,6 +1395,49 @@ this file is worth re-measuring before it is believed, including ours.
     or absent by name. A cluster started before this change still calls the
     old shared webhook, which refuses with a reason to recreate it.
 
+- **GKE in-cluster access follows each member's IAM role (2026-12-04).**
+  The token webhook used to answer `system:masters` for every token, so a
+  service account holding only `roles/container.viewer` could exec into
+  pods, read secrets and create objects (measured with gcloud-minted
+  tokens). Each cluster now calls its own
+  `/_nimbus/gke/{location}/{cluster}/token-review` and `/authorize`, and k3s
+  runs `Node,RBAC,Webhook` with one-second caches.
+  - **Who** (with `--enforce-iam`): a `ya29.` token Nimbus minted is its
+    service account, a member string is that member, and the username is
+    the member's email, so a RoleBinding names it as on GKE. A member
+    without `container.clusters.get` gets `Unauthorized`, as GKE requires;
+    so does a `ya29.` token Nimbus did not issue. Any other token --
+    `nimbus-gke-token`, which `nimbus gcp kubeconfig` and the auth-plugin
+    shim write -- is still `system:masters`.
+  - **What:** RBAC first, then IAM, either one enough, as GKE documents.
+    Requests map to `container.*` permissions by Google's published table
+    (`docs/reference/api-permissions`); where it is silent Nimbus decides,
+    and says so in `gke_access_map.go`: `watch` is `list`, `impersonate` is
+    `container.clusters.impersonate`, `escalate` is
+    `container.{roles,clusterRoles}.escalate`, an unlisted subresource is
+    refused, and IAM never grants a non-resource URL. The webhook answers
+    "not allowed", never "denied".
+  - **Roles:** `container.viewer` no longer reads secrets (it did, by the
+    catalogue's `*.get`/`*.list`); `container.developer` and
+    `container.clusterViewer` are transcribed from Google's lists
+    (`how-to/iam`, read 2026-12-04); `container.admin` is still
+    `container.*`.
+  - Without `--enforce-iam` every token is still `system:masters`.
+  - Proven with gcloud-minted tokens and kubectl 1.34 on a two-node
+    cluster: admin reads, writes, execs and creates roles; viewer reads
+    pods and is refused secrets, writes, logs and exec, naming the
+    permission; developer writes, reads secrets and execs, and is refused
+    roles; a clusterViewer with a RoleBinding writes in `team-a` and is
+    refused in `default`; a member with no container role and a made-up
+    `ya29.` token get `Unauthorized`; a removed binding answered
+    `Unauthorized` within about five seconds.
+  - Leaves out: the basic `roles/viewer`/`roles/editor`, which are
+    approximations and grant far more in-cluster than Google's (viewer
+    reads secrets); Google Groups as RBAC subjects; IAM deny policies;
+    Autopilot, workload identity and private clusters. A cluster started
+    before this change keeps the shared webhook, `system:masters` for
+    every token, until it is recreated.
+
 - **A Key Vault name is global (2026-12-03).** A vault's name is its
   data-plane hostname, so Azure allows one vault per name across every
   resource group and subscription. Nimbus used to answer 201 to a second
@@ -1823,10 +1866,9 @@ this file is worth re-measuring before it is believed, including ours.
   that implies traffic handling.
 - **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
   workload identity, no private clusters, no release channels, no
-  autoscaling: those fields round-trip and nothing acts on them. Every
-  request to the cluster is `system:masters`, because the token webhook
-  says yes to everything. EKS no longer has this limitation (access
-  entries, 2026-12-03); GKE still does, and nothing was built for it. A node pool's
+  autoscaling: those fields round-trip and nothing acts on them. Who may
+  do what inside a cluster follows Google IAM under `--enforce-iam`
+  (Shipped, 2026-12-04), as EKS's access entries do. A node pool's
   nodes are agent containers, not VM instances, so nothing answers
   `instances.list`; the instance group manager behind a pool is derived
   on demand purely so the provider can compute a node count.
@@ -1953,14 +1995,13 @@ this file is worth re-measuring before it is believed, including ours.
   api-version from the provider's registered resource types first.
   Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
   investigated further.
-- **The AKS and GKE clusters authorize the API call, not what is behind
-  it.** GKE's token webhook still answers `system:masters` for everyone,
-  and AKS hands out k3s's own admin kubeconfig. Each needs its own design:
-  Google IAM mapped onto Kubernetes for GKE, Entra ID with Azure RBAC for
-  AKS. EKS and Lambda were in this entry and are not any more: access
-  entries decide who reaches an EKS cluster and what they may do there
-  (Shipped, 2026-12-03), and a Lambda handler calls as its execution role
-  (Shipped, 2026-12-04).
+- **The AKS cluster authorizes the API call, not what is behind it.** AKS
+  hands out k3s's own admin kubeconfig; the design would be Entra ID with
+  Azure RBAC for Kubernetes. EKS, Lambda and GKE were in this entry and
+  are not any more: access entries decide who reaches an EKS cluster and
+  what they may do there (Shipped, 2026-12-03), a Lambda handler calls as
+  its execution role (Shipped, 2026-12-04), and GKE in-cluster access
+  follows Google IAM (Shipped, 2026-12-04).
 - **A running deployment reports `provisioningState: "Creating"`**, which
   is not one of ARM's deployment states (Accepted, Running, Succeeded,
   Failed, Canceled). It comes from the generic `Hook.Provision` path, which

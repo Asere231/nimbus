@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**What a service account may do inside a GKE cluster follows its IAM
+role**, with `--enforce-iam`. Every token used to be a cluster
+administrator, so a `roles/container.viewer` account could exec into pods
+and read secrets. Now a token from `gcloud auth print-access-token` (with a
+key Nimbus issued) is that service account, named by its email for RBAC;
+viewer reads everything but secrets, developer adds writes, exec and
+secrets, clusterViewer gets in and nothing more, admin gets everything;
+an account with no container role, or a token Nimbus did not issue, gets
+`Unauthorized`. RBAC still grants on its own. Without the flag, and for
+the token `nimbus gcp kubeconfig` writes, nothing changes. Clusters
+created before this keep the old behaviour until recreated.
+
 **Stopping Nimbus without `--persist` no longer leaves Azure function apps
 running.** A SIGTERM used to leave each function app's container up and
 its built image (about 3 GB) behind -- including one still starting when

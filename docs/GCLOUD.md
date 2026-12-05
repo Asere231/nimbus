@@ -110,8 +110,39 @@ machine that also talks to real GKE is unaffected.
 The token itself is accepted by a **token authentication webhook**, which
 is how real GKE and real EKS both do it: a bearer token is built on the
 client side, and the only thing that can validate it is something the
-cluster's API server asks. Nimbus says yes to every token, the same
-decision every other signature here got.
+cluster's API server asks. The token both of those write is an
+administrator's (`system:masters`), with or without `--enforce-iam`.
+
+#### Signing in as a service account (with `--enforce-iam`)
+
+Under `--enforce-iam` a cluster asks Google IAM who a token is and what it
+may do, as GKE does. Get a token for a service account with a key Nimbus
+issued, and hand it to kubectl:
+
+```bash
+gcloud auth activate-service-account --key-file=key.json
+kubectl --kubeconfig ./kubeconfig --token "$(gcloud auth print-access-token)" get pods
+# or keep it in the kubeconfig:
+kubectl config set-credentials viewer --token "$(gcloud auth print-access-token)"
+```
+
+- The account's **email** is its Kubernetes username, so a RoleBinding
+  names it as `kind: User`, as on GKE:
+  `kubectl create rolebinding team --clusterrole=edit --user=app@nimbus-local.iam.gserviceaccount.com -n team-a`.
+- A member needs `container.clusters.get` to get in at all; without it
+  kubectl says `Unauthorized`. A `ya29.` token Nimbus did not issue is
+  refused the same way.
+- RBAC is checked first and IAM second, and either one is enough.
+  `roles/container.viewer` reads everything but secrets,
+  `roles/container.developer` adds writes, exec and secrets but not RBAC
+  objects, `roles/container.clusterViewer` reaches the cluster and nothing
+  in it (a RoleBinding gives it a namespace), and `roles/container.admin`
+  is everything.
+- A token minted at the OAuth endpoint lasts an hour and does not survive
+  a restart; mint another. A binding removed from the project stops
+  working within a few seconds.
+- A cluster created before this existed answers `system:masters` for
+  every token until it is recreated.
 
 ### Pub/Sub and Cloud Run
 

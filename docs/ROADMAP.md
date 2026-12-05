@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **52 entries under Shipped** (each saying what it
+three subsections: **53 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**12 under Intake** -- ten bounded pieces of work, the Azure container
+**14 under Intake** -- twelve bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1438,6 +1438,68 @@ this file is worth re-measuring before it is believed, including ours.
     before this change keeps the shared webhook, `system:masters` for
     every token, until it is recreated.
 
+- **AKS in-cluster access follows each principal's Azure RBAC data actions
+  (2026-12-05).** Every AKS credential used to be k3s's own admin
+  certificate: a principal holding only the Cluster User Role got the same
+  certificate as the Cluster Admin Role and was `system:masters` inside
+  (measured with `cmp`). With `--enforce-iam` each NEW cluster calls its own
+  `/_nimbus/aks/{stem}/token-review` and `/authorize` over TLS (the Nimbus
+  CA embedded), and k3s runs `Node,RBAC,Webhook` with one-second caches.
+  - **Who:** a Nimbus Entra token for the AKS server application
+    `6dae42f8-4368-4678-94ff-3960e28e3630` and this tenant is its `oid`
+    (username and uid), in `system:authenticated`. An ARM-audience token,
+    another tenant's, a non-JWT or one with no `oid` gets `Unauthorized`.
+    The default identity is `system:masters`, as it is unrestricted in ARM.
+    The token is not verified, exactly as ARM's enforcement does not verify
+    it; audience and tenant are what is checked.
+  - **What:** guard's own mapping (`kubeguard/guard`,
+    `checkaccessreqhelper.go`):
+    `Microsoft.ContainerService/managedClusters/{group/}{resource}/{read|write|delete}`,
+    `{verb}/action` for bind, escalate, use and impersonate, and only
+    `pods/exec` keeps its subresource -- so reading a log is `pods/read`
+    and RBAC Reader can do it. Evaluated as a DATA action at the cluster,
+    or at `{cluster}/namespaces/{ns}` for a namespaced request; role
+    assignments at that scope are accepted now (they 404'd). The webhook
+    answers "not allowed", never "denied", so a RoleBinding still grants:
+    guard itself answers `denied`, and Microsoft does not say which AKS
+    consults first, so letting either grant is **Nimbus's choice**.
+    `system:` users get no opinion and stay out of the activity feed.
+  - **Credentials:** when a cluster has `aadProfile.enableAzureRBAC` AND
+    Nimbus enforces, `listClusterUserCredential` is a kubelogin exec
+    config with no certificate. It says `--login azurecli`, not the
+    `devicecode` real AKS writes: device code would send whoever ran it to
+    login.microsoftonline.com, and azurecli is exactly what Microsoft's
+    documented `kubelogin convert-kubeconfig -l azurecli` produces. The
+    admin credential keeps the certificate -- Azure's documented backdoor.
+  - **Roles,** transcribed from Microsoft's JSON (built-in roles reference,
+    MicrosoftDocs commit `56b41e87`, 2026-11-26): RBAC Reader, Writer and
+    Admin added; RBAC Cluster Admin had one ARM action and NO data actions,
+    so it granted nothing in a cluster; Cluster User and Cluster Admin had
+    actions missing. `notDataActions` are compiled and served now (RBAC
+    Admin is the first role with any).
+  - Without `--enforce-iam`, or on a cluster without Azure RBAC, nothing
+    changes: the user credential is the certificate and `system:masters`.
+  - Proven with az 2.90.0 (`az aks create --enable-aad
+    --enable-azure-rbac`, role assignments by object id, tokens from `az
+    account get-access-token --resource 6dae42f8-...`) and kubectl 1.34
+    against a live cluster: RBAC Cluster Admin reads, writes, execs and
+    creates cluster roles; RBAC Reader reads pods and logs and is refused
+    secrets, writes, exec and roles, the refusal naming the data action and
+    scope; RBAC Writer at `namespaces/team-a` writes, reads secrets and
+    execs there and is refused in `default`; Cluster User Role alone is
+    refused everything; an ARM-audience token and a made-up one get
+    `Unauthorized`; a `view` RoleBinding granted on its own; a removed
+    assignment was refused within one second. The proof needed Reader at
+    `/` for each principal so `az login` could list subscriptions (see
+    Intake); Reader carries no data actions, so it changes nothing inside.
+  - Leaves out: Entra groups (Nimbus tokens carry no `groups` claim), ABAC
+    conditions and subresource attributes, guard's custom-resource bucket
+    (a CRD maps through its group and resource like anything else), deny
+    assignments, `disableLocalAccounts`, managed namespaces and Fleet,
+    Azure's up-to-five-minute propagation (Nimbus applies a change within
+    about a second), and token signatures. A cluster created before this
+    change keeps the certificate and `system:masters` until it is recreated.
+
 - **A Key Vault name is global (2026-12-03).** A vault's name is its
   data-plane hostname, so Azure allows one vault per name across every
   resource group and subscription. Nimbus used to answer 201 to a second
@@ -1995,13 +2057,25 @@ this file is worth re-measuring before it is believed, including ours.
   api-version from the provider's registered resource types first.
   Measured 2026-12-04 with az 2.90.0; with `--api-version` it works. Not
   investigated further.
-- **The AKS cluster authorizes the API call, not what is behind it.** AKS
-  hands out k3s's own admin kubeconfig; the design would be Entra ID with
-  Azure RBAC for Kubernetes. EKS, Lambda and GKE were in this entry and
-  are not any more: access entries decide who reaches an EKS cluster and
-  what they may do there (Shipped, 2026-12-03), a Lambda handler calls as
-  its execution role (Shipped, 2026-12-04), and GKE in-cluster access
-  follows Google IAM (Shipped, 2026-12-04).
+- **`az login` as a limited service principal fails under
+  `--enforce-iam`.** `GET /subscriptions` is evaluated as
+  `Microsoft.Resources/subscriptions/read` at scope `/`, so only a
+  root-scope assignment satisfies it: a principal holding Reader at the
+  subscription, or any role on one cluster, is refused with
+  `AuthorizationFailed ... over scope '/'`, and az's login fails. Real ARM
+  answers that call with the subscriptions the caller can see and does not
+  refuse it. Measured 2026-12-05 with az 2.90.0 while proving AKS
+  in-cluster access; worked around there with Reader at `/`. Not fixed.
+- **The token endpoint leaves a trailing slash on a `.default` audience.**
+  For scope `6dae42f8-4368-4678-94ff-3960e28e3630/.default` it issues
+  `aud: "6dae42f8-4368-4678-94ff-3960e28e3630/"`; a real Entra v2 token
+  carries the bare app id. The AKS token review accepts both spellings.
+  Measured 2026-12-05; recorded, not fixed.
+- **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
+  RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
+  write landing after the test returned: 12 of 30 runs under `-race` and
+  1 of 30 without, measured 2026-12-05 on `d5085af`, before the AKS change.
+  Not fixed.
 - **A running deployment reports `provisioningState: "Creating"`**, which
   is not one of ARM's deployment states (Accepted, Running, Succeeded,
   Failed, Canceled). It comes from the generic `Hook.Provision` path, which

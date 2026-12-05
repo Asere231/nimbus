@@ -80,6 +80,18 @@ covered too: **Key Vault Crypto User may use a key and not manage one**,
 because its published dataActions are an explicit list with no `create` and
 no `delete` in it.
 
+**Inside an AKS cluster** the same data-action axis decides, for a
+cluster created with Azure RBAC. Each cluster's own webhooks map a
+Kubernetes request the way Azure's own webhook (guard) does --
+`list secrets` in `team-a` needs
+`Microsoft.ContainerService/managedClusters/secrets/read` at
+`{cluster}/namespaces/team-a` -- so **Azure Kubernetes Service RBAC
+Reader** reads pods and their logs and cannot read a secret, and the
+**Cluster User Role** fetches a kubeconfig and grants nothing inside.
+Kubernetes RBAC is checked first and either is enough; that ordering is
+Nimbus's choice, because Microsoft does not document one. See
+`internal/azure/aks_access.go`.
+
 A key and a secret need different permissions, and the asymmetry is the
 model rather than an oversight. A secret has `getSecret` **and**
 `readMetadata`, because its metadata and its value are separately grantable

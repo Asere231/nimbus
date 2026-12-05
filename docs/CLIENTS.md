@@ -240,6 +240,21 @@ KUBECONFIG=./kubeconfig kubectl get nodes
 az aks get-credentials --resource-group rg --name mycluster --file ./kubeconfig
 ```
 
+An AKS cluster created with Azure RBAC (`--enable-aad
+--enable-azure-rbac`) on a Nimbus started with `--enforce-iam` hands its
+users a kubelogin login rather than a certificate, as real AKS does.
+Without kubelogin, pass a token yourself; the audience is the AKS server
+application:
+
+```bash
+TOKEN=$(az account get-access-token --resource 6dae42f8-4368-4678-94ff-3960e28e3630 --query accessToken -o tsv)
+kubectl --kubeconfig ./kubeconfig --token "$TOKEN" get pods
+```
+
+The principal is the one `az` is signed in as, and what it may do is its
+Azure Kubernetes Service RBAC role at the cluster or at
+`{cluster}/namespaces/{ns}`. `--admin` still returns the certificate.
+
 EKS authenticates through a **token authentication webhook**, the same
 mechanism real EKS uses — `aws eks get-token` builds its bearer token
 entirely client-side, so nothing else could work. The `aws` CLI must be on

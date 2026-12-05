@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**What a principal may do inside an AKS cluster follows its Azure role**,
+with `--enforce-iam`. Every AKS credential used to be the cluster's admin
+certificate, so the Cluster User Role alone made you a cluster
+administrator. Now a cluster created with Azure RBAC (`az aks create
+--enable-aad --enable-azure-rbac`, or azurerm's
+`azure_rbac_enabled = true`) hands its users a kubelogin login instead,
+and a token from `az account get-access-token --resource
+6dae42f8-4368-4678-94ff-3960e28e3630` is that principal inside:
+**Azure Kubernetes Service RBAC Reader** reads but not secrets, **Writer**
+adds writes, secrets and exec, **Admin** everything but namespaces and
+quotas, **Cluster Admin** everything, and a role at
+`{cluster}/namespaces/{ns}` -- accepted now -- applies only there. Those
+four roles are new or corrected in the catalogue. Kubernetes RoleBindings
+still grant on their own. The admin credential keeps its certificate, as
+in Azure. Without the flag, or without Azure RBAC on the cluster, nothing
+changes; clusters created before this keep the old behaviour until
+recreated.
+
 **What a service account may do inside a GKE cluster follows its IAM
 role**, with `--enforce-iam`. Every token used to be a cluster
 administrator, so a `roles/container.viewer` account could exec into pods

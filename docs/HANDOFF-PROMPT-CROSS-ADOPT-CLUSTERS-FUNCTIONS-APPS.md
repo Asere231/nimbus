@@ -102,8 +102,8 @@ functions.
 ### Checks
 
 `gofmt -l .` empty, `go vet ./...` clean, `go test ./...` and
-`go test -race ./internal/...` all ok (the `TestAnAppsFQDNSurvivesARestart`
-flake did not show this time), `node --test 'test/ui/*.test.js'` 122/122.
+`go test -race ./internal/...` all ok locally (the `TestAnAppsFQDNSurvivesARestart`
+flake showed once on CI, not locally; see CI above), `node --test 'test/ui/*.test.js'` 122/122.
 
 ### Real clients
 

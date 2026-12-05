@@ -146,8 +146,16 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	props["latestReadyRevisionName"] = revision
 	props["latestRevisionFqdn"] = revision + "." + domain
 	props["runningStatus"] = "Running"
-	props["eventStreamEndpoint"] = s.cfg.PublicURL + "/_nimbus/containerapps/" +
-		strings.ToLower(t.Name) + "/eventstream"
+	// Keyed by what makes an app unique in ARM -- subscription, group and
+	// name -- in the shape real Azure uses
+	// (`.../subscriptions/{sub}/resourceGroups/{rg}/containerApps/{name}/eventstream`).
+	// It was the name alone, so two apps called "web" in two environments
+	// shared one URL. Not the FQDN: an app with no ingress has none and
+	// still has an event stream. t carries the casing the app was created
+	// with, so an update in other casing does not move it. Nothing serves
+	// this path yet; it 404s, as it always has.
+	props["eventStreamEndpoint"] = s.cfg.PublicURL + "/_nimbus/containerapps/subscriptions/" +
+		t.Subscription + "/resourceGroups/" + t.ResourceGroup + "/containerApps/" + t.Name + "/eventstream"
 	props["customDomainVerificationId"] = k3s.StableHex(strings.ToLower(t.ID)+"/customdomain", 16)
 	props["outboundIpAddresses"] = []any{"127.0.0.1"}
 	setDefault(props, "workloadProfileName", "Consumption")

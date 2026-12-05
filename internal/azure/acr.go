@@ -70,6 +70,42 @@ func (r *registries) put(reg *registry) {
 	r.m[strings.ToLower(reg.ResourceID)] = reg
 }
 
+// register registers a registry, giving it a port first when it has none,
+// in ONE step under the lock -- or returns the one already registered.
+//
+// docker.FreePort alone asks the OS whether a port is free, and a registry
+// whose container is still starting has not bound its port yet. Measured
+// with az 2.90.0 against a scratch server: two registries PUT 100 ms apart
+// both answered loginServer "localhost:5001", and the second container
+// failed with "listen tcp4 127.0.0.1:5001: bind: address already in use".
+// So every registered registry's port is skipped, and the registration is
+// the reservation, held until remove. There is no retry on another port:
+// the port is in the loginServer the PUT already answered, and in every
+// image reference pushed since.
+func (r *registries) register(reg *registry, base int) (*registry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing := r.m[strings.ToLower(reg.ResourceID)]; existing != nil {
+		return existing, nil
+	}
+	if reg.Port == 0 {
+		taken := map[int]bool{}
+		for _, other := range r.m {
+			taken[other.Port] = true
+		}
+		for port := base; port < base+500 && reg.Port == 0; port++ {
+			if !taken[port] && docker.PortFree(port) {
+				reg.Port = port
+			}
+		}
+		if reg.Port == 0 {
+			return nil, fmt.Errorf("no free port found between %d and %d", base, base+500)
+		}
+	}
+	r.m[strings.ToLower(reg.ResourceID)] = reg
+	return reg, nil
+}
+
 func (r *registries) remove(id string) *registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -197,18 +233,13 @@ func (s *Server) ensureRegistry(t target, existing map[string]any) (*registry, *
 			port = portOfLoginServer(str(ep["loginServer"]))
 		}
 	}
-	if port == 0 {
-		p, err := docker.FreePort(s.cfg.RegistryPortBase)
-		if err != nil {
-			return nil, &armError{500, "NoPortAvailable", err.Error()}
-		}
-		port = p
-	}
-	reg := &registry{
+	reg, err := s.registries.register(&registry{
 		ResourceID: t.ID, Name: t.Name,
 		Container: registryContainerName(t.ID, t.Name), Port: port,
+	}, s.cfg.RegistryPortBase)
+	if err != nil {
+		return nil, &armError{500, "NoPortAvailable", err.Error()}
 	}
-	s.registries.put(reg)
 	return reg, nil
 }
 

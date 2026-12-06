@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Two flaky tests are fixed.** The container app FQDN restart test now
+waits for the app's background provisioning, whose last save used to land
+after the test had finished. The relative `--home` test picks fresh ports
+and tries again when one it chose is taken before the server binds it.
+Neither changes how Nimbus behaves.
+
 **`az resource show` without `--api-version` works for eight more
 types:** managed identities, container registries, Event Grid topics,
 Log Analytics workspaces, Traffic Manager profiles, API Management

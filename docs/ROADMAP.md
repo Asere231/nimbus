@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **70 entries under Shipped** (each saying what it
+three subsections: **71 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
-**4 under Intake** -- two bounded pieces of work, the Azure container
+**3 under Intake** -- one bounded piece of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1618,6 +1618,31 @@ this file is worth re-measuring before it is believed, including ours.
   the sidecar's tail and a followed sidecar printed its own `side-N`
   lines, one a second, and the destroy left no container. Leaves out:
   `--type system` (Known limits).
+- **Two flaky tests no longer flake (2026-12-06).** Both were test bugs;
+  neither behaviour changed. `TestAnAppsFQDNSurvivesARestart` failed
+  t.TempDir's cleanup with "directory not empty" -- 2 of 30 runs under
+  `-race` and 1 of 30 without, measured that day (12 of 30 on 2026-12-05)
+  -- and on Windows the same race read `state.json` "being used by another
+  process". A probe at the test's return found `state.json` growing after
+  it, while the only Nimbus goroutines alive were the container app's
+  `provision` -> `failProvision` -> `Store.Update` -> `save`: against the
+  Fake an app cannot become ready, so it is marked Failed in the
+  background. Azure now counts those goroutines in an unexported
+  WaitGroup and a test can call `waitForProvisions`; production never
+  waits on it, as with AWS's `waitForEKSStarts`. After: 30/30 and 30/30;
+  without the wait, 2/30 fail again. `TestARelativeHomeIsAbsoluteInTheRunningServer`
+  failed once on macOS CI (run 47606371480): its log has the server's own
+  `port :49181 is busy`. `freePort` closes its probe before the binary
+  binds, and other packages' tests running at the same time can take the
+  port in that gap; the binary exited at once and the test polled it for
+  the full minute. It did not reproduce in 30 local runs, which do not
+  run other packages beside it. Holding the AWS port reproduces it
+  exactly (60.8 s, connection refused, "is busy"). Each attempt now picks
+  its own ports and watches the process: a busy-port exit is retried on
+  fresh ports, up to five times, and any other exit fails at once with the
+  log. After: 30/30 with and without `-race`, and the held port passes in
+  1.2 s. Leaves out: the other tests that use `freePort` or a 100 ms
+  `ClusterTimeout` were not audited for the same races.
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -2537,11 +2562,6 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
-  RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
-  write landing after the test returned: 12 of 30 runs under `-race` and
-  1 of 30 without, measured 2026-12-05 on `d5085af`, before the AKS change.
-  Not fixed.
 - **An AKS cluster being created when Nimbus restarts can stay `Creating`
   after the restart.** Seen once, on 2026-12-05, with az 2.90.0. A
   deployment that was creating the AKS cluster `aksr` was caught by a

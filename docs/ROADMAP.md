@@ -1363,7 +1363,9 @@ this file is worth re-measuring before it is believed, including ours.
   relative `home3`: the EC2 instance ran with its CA mounted from the
   absolute path, a Lambda answered 200, `/api/info` reported an absolute
   `dataDir` under `--persist` and the Lambda there answered 200 too; an
-  absolute `--home` still ran an instance. Leaves out: `--home` on
+  absolute `--home` still ran an instance. CI run 47587373537 passed 30/30
+  (the run before it failed only the new wiring test's temp-directory
+  cleanup on Windows, fixed in the test). Leaves out: `--home` on
   `nimbus cert`, `nimbus az register` and `nimbus env`, which were not
   measured; and an EC2 instance whose container failed to start reads
   `stopped` with no `StateReason` (recorded in Intake).

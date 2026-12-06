@@ -675,7 +675,7 @@ func (s *Server) reattach(ctx context.Context) {
 	s.reattachRegistries(ctx)
 	// After the adoption, as for clusters below: a registry still Creating
 	// had no container to adopt.
-	s.failInterrupted(typeRegistry, "registry")
+	s.failInterrupted(typeRegistry, "registry", nil)
 	// A cluster whose container is gone or unreachable is Failed: the
 	// resource is what Terraform reads, so it has to say so.
 	// Only this cloud's own, here and below: the store and every engine's
@@ -694,10 +694,24 @@ func (s *Server) reattach(ctx context.Context) {
 	// After the loop, which has just set every adopted cluster Succeeded
 	// or Failed: whatever is still Creating had no container to adopt.
 	s.failInterruptedClusters()
-	s.vms.Reattach(ctx, mine)
-	s.apps.Reattach(ctx, mine)
+	// The three below once discarded what they found, so a VM, container
+	// app or function app a restart interrupted stayed Creating for ever,
+	// container or none (restart_interrupted.go).
+	var found []adopted
+	for _, f := range s.vms.Reattach(ctx, mine) {
+		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
+	}
+	for _, f := range s.apps.Reattach(ctx, mine) {
+		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
+	}
 	// EVERY engine, which this forgot at first: without it a function app
 	// came back unregistered, so requests to it 404'd while its container
 	// was plainly Up and a delete could not reach it.
-	s.funcapps.Reattach(ctx, s.store.Exists)
+	for _, f := range s.funcapps.Reattach(ctx, s.store.Exists) {
+		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
+	}
+	s.settleAdopted(found)
+	s.failInterrupted(typeVirtualMachine, "virtual machine", nil)
+	s.failInterrupted(typeContainerApp, "container app", nil)
+	s.failInterrupted(typeFunctionApp, "function app", isFunctionApp)
 }

@@ -119,11 +119,16 @@ func TestADeploymentCaughtMidRunByARestartFails(t *testing.T) {
 		map[string]any{"outputs": map[string]any{"x": map[string]any{"type": "String", "value": "kept"}}})
 	failed := putDeploymentState(t, store, "dep-failed", "Failed",
 		map[string]any{"error": map[string]any{"code": "DeploymentFailed", "message": "its own reason"}})
-	vmBody := `{"properties":{"provisioningState":"Creating"}}`
-	store.Put(&core.Resource{Cloud: "azure", ID: vmWID(), Type: "Microsoft.Compute/virtualMachines",
-		Name: "vm-w", ParentID: waitRGID(), Body: []byte(vmBody)})
+	// Another type's Creating, with no restart rule of its own. This was a
+	// VM until 2026-12-06, when a VM a restart interrupted became Failed
+	// by its own rule (restart_interrupted.go); the point here is only
+	// that the DEPLOYMENT rule reaches nothing but deployments.
+	otherID := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/" + waitRG +
+		"/providers/Microsoft.Storage/storageAccounts/stwait"
+	store.Put(&core.Resource{Cloud: "azure", ID: otherID, Type: "Microsoft.Storage/storageAccounts",
+		Name: "stwait", ParentID: waitRGID(), Body: []byte(`{"properties":{"provisioningState":"Creating"}}`)})
 	before := map[string][]byte{}
-	for _, id := range []string{done, failed, vmWID()} {
+	for _, id := range []string{done, failed, otherID} {
 		r, _ := store.Get(id)
 		before[id] = r.Body
 	}

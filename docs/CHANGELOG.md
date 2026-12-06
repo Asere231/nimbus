@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A certificate's secret is marked as managed.** Every secret used to
+come back with no `managed` field, so `az keyvault secret list` showed a
+certificate's secret beside ordinary ones. It now says `true` for the
+secret that holds a certificate and `false` for everything else, so a
+plain list hides it as Azure does and `--include-managed` brings it
+back. Nothing new is stored: a vault saved before this reads correctly.
+
 **A container app runs the command it was given.** A container app's
 main container ignored `command` and `args` and ran the image's own
 command, while its sidecars honoured theirs. Both now reach the

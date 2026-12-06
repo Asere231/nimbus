@@ -102,6 +102,12 @@ const (
 
 // Server is the Azure plugin.
 type Server struct {
+	// streamMu guards streamStop, closed by stopStreams when Nimbus begins
+	// to stop, which ends every followed container app log stream.
+	streamMu       sync.Mutex
+	streamStop     chan struct{}
+	streamsStopped bool
+
 	cfg           Config
 	store         *core.Store
 	bus           *core.Bus
@@ -370,7 +376,10 @@ func (s *Server) Start() func() {
 	go s.tailContainerApps(ctx)
 	go s.tailAKSPods(ctx)
 	go s.rotateKeys(ctx)
-	return cancel
+	return func() {
+		cancel()
+		s.stopStreams()
+	}
 }
 
 // Shutdown stops clusters when they are not meant to outlive Nimbus.
@@ -596,6 +605,12 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.NewResponseController reach the real writer's Flush,
+// which a followed container app log stream needs: without it the
+// recorder hides Flush and not even the headers leave until the handler
+// returns.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -17,6 +17,7 @@ import (
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
+	"github.com/Asere231/nimbus/internal/engines/run"
 )
 
 // What `az containerapp logs show` needs, and what Nimbus answers.
@@ -108,18 +109,27 @@ func (s *Server) handleContainerAppRevisionView(w http.ResponseWriter, t target)
 	return "container app replicas"
 }
 
+// replicaJSON lists the replica's main container and its own sidecars, by
+// their template names: az matches --container against this list before
+// it asks for a stream (_validators.py _validate_container_exists), and
+// refused a sidecar with "Could not find container" while only the main
+// container was here.
 func replicaJSON(app *core.Resource, revisionID string, rep appReplica) map[string]any {
+	containers := []any{map[string]any{
+		"name": mainContainerName(app), "ready": true, "runningState": "Running",
+	}}
+	for _, side := range rep.sidecars {
+		containers = append(containers, map[string]any{
+			"name": side.Name, "ready": true, "runningState": "Running",
+		})
+	}
 	return map[string]any{
 		"id":   revisionID + "/replicas/" + rep.name,
 		"name": rep.name,
 		"type": typeContainerAppReplicas,
 		"properties": map[string]any{
 			"runningState": "Running",
-			"containers": []any{map[string]any{
-				"name":         mainContainerName(app),
-				"ready":        true,
-				"runningState": "Running",
-			}},
+			"containers":   containers,
 		},
 	}
 }
@@ -181,7 +191,8 @@ func appProperties(app *core.Resource) map[string]any {
 
 type appReplica struct {
 	name      string
-	container string // the Docker container behind it
+	container string // the Docker container behind its main container
+	sidecars  []run.Sidecar
 }
 
 // containerAppReplicas is one replica per running copy of the app's
@@ -194,20 +205,18 @@ func (s *Server) containerAppReplicas(app *core.Resource, rev string) []appRepli
 	if svc == nil || svc.Container == "" {
 		return nil
 	}
-	containers := []string{svc.Container}
-	for _, extra := range svc.Extra {
-		containers = append(containers, extra.Container)
-	}
-	out := make([]appReplica, 0, len(containers))
-	for i, c := range containers {
+	groups := []run.Replica{{Container: svc.Container, Sidecars: svc.Sidecars}}
+	groups = append(groups, svc.Extra...)
+	out := make([]appReplica, 0, len(groups))
+	for i, g := range groups {
 		name := rev + "-" + k3s.StableHex(strings.ToLower(app.ID)+"/replica/"+strconv.Itoa(i), 5)
-		out = append(out, appReplica{name: name, container: c})
+		out = append(out, appReplica{name: name, container: g.Container, sidecars: g.Sidecars})
 	}
 	return out
 }
 
-// mainContainerName is the template's first container: the one whose
-// output the replica's logstream serves. Sidecars are not served.
+// mainContainerName is the template's first container, the one the engine
+// runs as each replica's main container; the others are its sidecars.
 func mainContainerName(app *core.Resource) string {
 	props := appProperties(app)
 	template, _ := props["template"].(map[string]any)
@@ -313,13 +322,21 @@ func (s *Server) serveContainerAppStream(w http.ResponseWriter, r *http.Request)
 		writeError(w, 404, "ResourceNotFound", "The revision %s has no running replica %q.", rev, rest[3])
 		return "container app stream: no replica"
 	}
-	if main := mainContainerName(app); !eq(rest[5], main) {
-		writeError(w, 404, "ResourceNotFound",
-			"The replica has no container %q whose logs Nimbus serves; it serves the template's first container, %q.", rest[5], main)
+	container := ""
+	if eq(rest[5], mainContainerName(app)) {
+		container = replica.container
+	}
+	for _, side := range replica.sidecars {
+		if container == "" && eq(rest[5], side.Name) {
+			container = side.Container
+		}
+	}
+	if container == "" {
+		writeError(w, 404, "ResourceNotFound", "The replica %s has no container %q.", replica.name, rest[5])
 		return "container app stream: no container"
 	}
 
-	out, err := s.apps.Docker().Logs(r.Context(), replica.container, time.Time{})
+	out, err := s.apps.Docker().Logs(r.Context(), container, time.Time{})
 	var nf *docker.NotFoundError
 	switch {
 	case errors.As(err, &nf):
@@ -329,39 +346,121 @@ func (s *Server) serveContainerAppStream(w http.ResponseWriter, r *http.Request)
 		writeError(w, 500, "InternalServerError", "Reading the replica's logs failed: %v", err)
 		return "container app stream: logs failed"
 	}
-	writeLogLines(w, r, out)
-	return "container app console logs"
-}
-
-// writeLogLines answers the last tailLines lines, once, and closes. `follow`
-// is not streamed: a Nimbus log stream is a tail, and az with --follow
-// prints it and exits. Each line is a JSON object when az asks for json
-// (the default), because az passes every line through json.loads; the
-// object's `Log` field is Nimbus's choice, as Microsoft documents no shape.
-func writeLogLines(w http.ResponseWriter, r *http.Request, out []byte) {
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if len(out) == 0 {
-		lines = nil
-	}
-	if n, err := strconv.Atoi(r.URL.Query().Get("tailLines")); err == nil && n > 0 && n < len(lines) {
+	q := r.URL.Query()
+	text := eq(q.Get("output"), "text")
+	lines := logLines(out)
+	sent := len(lines)
+	if n, err := strconv.Atoi(q.Get("tailLines")); err == nil && n > 0 && n < len(lines) {
 		lines = lines[len(lines)-n:]
 	}
-	if eq(r.URL.Query().Get("output"), "text") {
+	if text {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(200)
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(200)
+	writeLogLines(w, lines, text)
+	if !eq(q.Get("follow"), "true") {
+		return "container app console logs"
+	}
+	s.followLogs(w, r, container, sent, text)
+	return "container app console logs (followed)"
+}
+
+// logStreamPoll is how often a followed stream asks Docker for new output.
+const logStreamPoll = time.Second
+
+// followLogs keeps the stream open after the tail and sends each line the
+// container writes afterwards, as az --follow expects: az reads with
+// stream=True and iter_lines until the server closes.
+//
+// It re-reads the container's whole log on each poll and sends the lines
+// past the count already sent. A count, because Docker's json-file log
+// only appends, and because it cannot confuse a repeated line with one
+// already sent -- which matching on the last line, or on `--since` (second
+// granular), can. A log that SHRINKS is a different container, so the count
+// starts again. Polling and the counting rule are Nimbus's choices.
+//
+// It ends when the client goes, when the container can no longer be read
+// (it was removed), or when Nimbus begins to stop -- otherwise a follower
+// would hold the HTTP server's shutdown.
+func (s *Server) followLogs(w http.ResponseWriter, r *http.Request, container string, sent int, text bool) {
+	rc := http.NewResponseController(w)
+	flush := func() { _ = rc.Flush() }
+	flush()
+	stopping := s.streamsStopping()
+	tick := time.NewTicker(logStreamPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-stopping:
+			return
+		case <-tick.C:
+		}
+		out, err := s.apps.Docker().Logs(r.Context(), container, time.Time{})
+		if err != nil {
+			return
+		}
+		lines := logLines(out)
+		if len(lines) < sent {
+			sent = 0
+		}
+		if len(lines) > sent {
+			writeLogLines(w, lines[sent:], text)
+			sent = len(lines)
+			flush()
+		}
+	}
+}
+
+// logLines splits a container's output into lines.
+func logLines(out []byte) []string {
+	if len(out) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+}
+
+// writeLogLines writes lines as text, or as one JSON object per line when
+// az asks for json (the default), because az passes every line through
+// json.loads; the object's `Log` field is Nimbus's choice, as Microsoft
+// documents no shape.
+func writeLogLines(w http.ResponseWriter, lines []string, text bool) {
+	if text {
 		for _, line := range lines {
 			_, _ = w.Write([]byte(line + "\n"))
 		}
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
 	enc := json.NewEncoder(w)
 	for _, line := range lines {
 		_ = enc.Encode(map[string]string{"Log": line})
 	}
 }
 
-// stopStreams ends every followed log stream. A stub until the stream
-// follows at all.
-func (s *Server) stopStreams() {}
+// streamsStopping is closed when Nimbus begins to stop.
+func (s *Server) streamsStopping() <-chan struct{} {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.streamStop == nil {
+		s.streamStop = make(chan struct{})
+	}
+	return s.streamStop
+}
+
+// stopStreams ends every followed log stream. The function Start returns
+// calls it, and main calls that before the HTTP server's Shutdown, which
+// waits for open requests.
+func (s *Server) stopStreams() {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.streamStop == nil {
+		s.streamStop = make(chan struct{})
+	}
+	if !s.streamsStopped {
+		close(s.streamStop)
+		s.streamsStopped = true
+	}
+}

@@ -379,11 +379,21 @@ func TestASidecarsLogsAreServed(t *testing.T) {
 
 // followStream GETs a followed stream and hands each line to a channel;
 // done closes when the response ends.
+//
+// A stream that never ends would hang the test until the binary's own
+// timeout, because httptest.Server.Close waits for the handler. So the
+// connections are dropped at cleanup -- registered after the server's
+// Close, so it runs first -- and the headers have five seconds to arrive.
 func followStream(t *testing.T, ctx context.Context, srv *httptest.Server, url, token string) (<-chan string, <-chan struct{}) {
 	t.Helper()
+	t.Cleanup(srv.CloseClientConnections)
+	ctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	headers := time.AfterFunc(5*time.Second, cancel)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := srv.Client().Do(req)
+	headers.Stop()
 	if err != nil {
 		t.Fatal(err)
 	}

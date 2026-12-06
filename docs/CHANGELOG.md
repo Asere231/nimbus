@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A service still starting at shutdown no longer outlives Nimbus.** A
+container app, Cloud Run service or Cloud Function that was still
+waiting to answer when Nimbus was stopped was left running, and a
+Cloud Function's built image with it. Shutdown now waits for a start in
+flight and removes what it made, as it already did for function apps.
+
 **A limited service principal can log in with `--enforce-iam`.**
 `az login` as a principal holding Reader at its subscription failed,
 because the subscription list was checked at the root scope. The list

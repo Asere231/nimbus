@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **61 entries under Shipped** (each saying what it
+three subsections: **62 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **10 under Intake** -- eight bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1345,6 +1345,36 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **A container app, Cloud Run service or Cloud Function still STARTING
+  at shutdown leaves nothing behind (2026-12-05).** The `run` engine
+  registers a service only once it answers. Azure's and GCP's `Shutdown`
+  stopped these three by looping over the registered ones, so a start in
+  flight when the signal came was in nobody's list. Measured before, each
+  held in its readiness probe and sent SIGTERM, without `--persist`:
+  - an `azurerm_container_app` whose ingress targets a port nginx does
+    not listen on left `nimbus-aca-slow-...` Up after Nimbus exited;
+  - a `google_cloud_run_v2_service` running `sleep 3600` left
+    `nimbus-run-slow-...` Up;
+  - `gcloud functions deploy --gen2` of a function whose module sleeps at
+    import left `nimbus-gcf-slowfn-...` Up, and its built image too.
+
+  Each now goes through `run.Engine.Shutdown`, the path Azure's function
+  apps already took. It closes the engine, so no new start begins. It
+  waits for starts in flight within the 2-minute shutdown budget, and a
+  start stuck in its readiness probe gives up at its next probe. A start
+  that finishes after shutdown began removes its own containers, and a
+  built image. One engine change covers all three; each cloud needed its
+  own one-line wiring. It still runs after the `--persist` return, so a
+  persisted server keeps them.
+
+  After, with the same clients: all three left no container, and the
+  function left no image. A `--persist` restart kept a running Cloud Run
+  service; it answered 200 after the restart and the plan was clean.
+
+  Leaves out: a start that outlasts the 2-minute budget can still leak.
+  That is a slow pull or build, which is not interruptible here; the
+  same is true of instances and function apps. Containers left by older
+  Nimbus runs are not looked for. How a service is started is unchanged.
 - **A limited service principal can `az login` under `--enforce-iam`
   (2026-12-05).** `GET /subscriptions` was judged as
   `Microsoft.Resources/subscriptions/read` at scope `/`, so only a
@@ -2057,8 +2087,9 @@ this file is worth re-measuring before it is believed, including ours.
   and no deploy root; with `--persist` the container stayed Up and served
   after a restart.
   - **What it leaves out.** Only function apps: container apps, Cloud Run
-    and Cloud Functions still stop just their registered services, so one
-    still starting can outlive Nimbus (Intake). A start that outlasts the
+    and Cloud Functions still stopped just their registered services, so
+    one still starting could outlive Nimbus (closed 2026-12-05, in the
+    in-flight shutdown entry). A start that outlasts the
     2-minute shutdown budget (a slow build) can still leak. Containers,
     images and deploy roots left by older Nimbus runs, or by test servers,
     are not looked for.
@@ -2303,15 +2334,13 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **A container app, Cloud Run service or Cloud Function still STARTING
-  at shutdown can outlive Nimbus.** The `run` engine registers a service
-  only once it answers, and those three are stopped by a loop over the
-  registered ones, so a start in flight when the signal comes is never
-  seen -- measured with an Azure function app before its fix (container up
-  under a second, still Up 21 s after the server exited). Function apps
-  now go through `run.Engine.Shutdown`, which waits for starts in flight;
-  the other three do not, by decision (2026-12-04). Found for them by
-  reading, not measured.
+- **A container app's main-container `command` and `args` are ignored.**
+  `containerAppSidecars` reads `command`/`args` for each sidecar, while
+  `provisionContainerApp` builds the main service without them, so the
+  image's default command runs. Measured 2026-12-05 with azurerm 4.x: an
+  `azurerm_container_app` with `command = ["sleep", "3600"]` on
+  `nginx:alpine` applied, and `docker inspect` showed `Cmd=["nginx","-g",
+  "daemon off;"]` answering 200. Cloud Run honours both. Not fixed.
 
 - **Nothing serves a container app's event stream, and `az containerapp
   logs show` stops before reaching it.** The `eventStreamEndpoint` path

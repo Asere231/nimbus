@@ -361,3 +361,7 @@ func writeLogLines(w http.ResponseWriter, r *http.Request, out []byte) {
 		_ = enc.Encode(map[string]string{"Log": line})
 	}
 }
+
+// stopStreams ends every followed log stream. A stub until the stream
+// follows at all.
+func (s *Server) stopStreams() {}

@@ -271,6 +271,15 @@ func (f *Fake) Logs(ctx context.Context, name string, since time.Time) ([]byte, 
 	return f.LogOutput[name], nil
 }
 
+// AppendLog adds output to a container's log under the Fake's lock, so a
+// test can write while something else is reading -- which is what a
+// followed log stream does.
+func (f *Fake) AppendLog(name, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.LogOutput[name] = append(append([]byte{}, f.LogOutput[name]...), text...)
+}
+
 // Inspect returns a container.
 func (f *Fake) Inspect(ctx context.Context, name string) (Container, error) {
 	f.mu.Lock()

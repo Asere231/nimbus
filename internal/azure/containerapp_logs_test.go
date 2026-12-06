@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -54,17 +55,21 @@ func runningLogsApp(t *testing.T) (*httptest.Server, *Server, *docker.Fake, stri
 	s.apps.Put(&run.Service{
 		ResourceID: appPath(logsAppName), Name: logsAppName,
 		Container: "ctr-web-0",
-		Extra:     []run.Replica{{Container: "ctr-web-1"}},
+		Sidecars:  []run.Sidecar{{Name: "side", Container: "ctr-side-0"}},
+		Extra: []run.Replica{{Container: "ctr-web-1",
+			Sidecars: []run.Sidecar{{Name: "side", Container: "ctr-side-1"}}}},
 	})
 	// The Fake serves logs only for a container it has, as Docker does.
-	for _, name := range []string{"ctr-web-0", "ctr-web-1"} {
+	for _, name := range []string{"ctr-web-0", "ctr-web-1", "ctr-side-0", "ctr-side-1"} {
 		if _, err := f.Run(context.Background(), docker.RunOptions{Name: name, Image: "nginx:alpine"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.LogOutput = map[string][]byte{
-		"ctr-web-0": []byte("zero one\nzero two\nzero three\n"),
-		"ctr-web-1": []byte("one only\n"),
+		"ctr-web-0":  []byte("zero one\nzero two\nzero three\n"),
+		"ctr-web-1":  []byte("one only\n"),
+		"ctr-side-0": []byte("side zero\n"),
+		"ctr-side-1": []byte("side one\n"),
 	}
 	_, app := do(t, srv, http.MethodGet, appPath(logsAppName), nil)
 	revision := str(app["properties"].(map[string]any)["latestRevisionName"])
@@ -297,5 +302,125 @@ func TestTheSystemEventStreamRefuses(t *testing.T) {
 	code, body := getStream(t, srv, url, token)
 	if code != 501 || !strings.Contains(body, "system") {
 		t.Errorf("eventstream answered %d %q, want 501 naming system logs", code, body)
+	}
+}
+
+// --follow: the tail, then every line the container writes afterwards,
+// until the client goes. Measured with az 2.90.0 before: the stream
+// answered the tail and closed, so az printed one line and exited while
+// requests sent at +3, +5 and +7 seconds never appeared.
+func TestTheLogstreamFollowSendsLinesWrittenAfterTheTail(t *testing.T) {
+	srv, _, f, revision := runningLogsApp(t)
+	token := authToken(t, srv)
+	names := runningReplicas(t, srv, revision)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lines, done := followStream(t, ctx, srv,
+		logstreamURL(t, srv, revision, names[0], "main", "follow=true&output=text&tailLines=1"), token)
+
+	expectLine(t, lines, "zero three")
+	f.AppendLog("ctr-web-0", "zero four\nzero five\n")
+	expectLine(t, lines, "zero four")
+	expectLine(t, lines, "zero five")
+	// The same line again is new output, not a duplicate of the last.
+	f.AppendLog("ctr-web-0", "zero five\n")
+	expectLine(t, lines, "zero five")
+
+	cancel()
+	waitDone(t, done, "the stream did not end when the client went")
+}
+
+// A followed stream ends when the container goes, and when Nimbus begins
+// to stop -- otherwise it would hold the HTTP server's shutdown.
+func TestAFollowedLogstreamEndsWhenTheContainerOrNimbusStops(t *testing.T) {
+	t.Run("container removed", func(t *testing.T) {
+		srv, _, f, revision := runningLogsApp(t)
+		token := authToken(t, srv)
+		names := runningReplicas(t, srv, revision)
+		lines, done := followStream(t, context.Background(), srv,
+			logstreamURL(t, srv, revision, names[0], "main", "follow=true&output=text&tailLines=1"), token)
+		expectLine(t, lines, "zero three")
+		_ = f.Remove(context.Background(), "ctr-web-0")
+		waitDone(t, done, "the stream outlived its container")
+	})
+	t.Run("nimbus stopping", func(t *testing.T) {
+		srv, s, _, revision := runningLogsApp(t)
+		token := authToken(t, srv)
+		names := runningReplicas(t, srv, revision)
+		lines, done := followStream(t, context.Background(), srv,
+			logstreamURL(t, srv, revision, names[0], "main", "follow=true&output=text&tailLines=1"), token)
+		expectLine(t, lines, "zero three")
+		s.stopStreams()
+		waitDone(t, done, "the stream outlived the start of Nimbus's shutdown")
+	})
+}
+
+// A sidecar is listed in each replica's containers -- az matches --container
+// against that list before it asks for the stream ("Could not find
+// container", measured) -- and its stream is that replica's sidecar output.
+func TestASidecarsLogsAreServed(t *testing.T) {
+	srv, _, _, revision := runningLogsApp(t)
+	token := authToken(t, srv)
+	names := runningReplicas(t, srv, revision)
+	_, out := do(t, srv, http.MethodGet, appPath(logsAppName)+"/revisions/"+revision+"/replicas/"+names[0]+"/", nil)
+	var listed []string
+	for _, c := range out["properties"].(map[string]any)["containers"].([]any) {
+		listed = append(listed, str(c.(map[string]any)["name"]))
+	}
+	if strings.Join(listed, ",") != "main,side" {
+		t.Errorf("replica containers = %q, want main,side", listed)
+	}
+	for i, want := range []string{"side zero\n", "side one\n"} {
+		if code, body := getStream(t, srv, logstreamURL(t, srv, revision, names[i], "side", "output=text"), token); code != 200 || body != want {
+			t.Errorf("replica %d sidecar stream = %d %q, want %q", i, code, body, want)
+		}
+	}
+}
+
+// followStream GETs a followed stream and hands each line to a channel;
+// done closes when the response ends.
+func followStream(t *testing.T, ctx context.Context, srv *httptest.Server, url, token string) (<-chan string, <-chan struct{}) {
+	t.Helper()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 {
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		t.Fatalf("follow: %d %s", res.StatusCode, b)
+	}
+	lines, done := make(chan string, 64), make(chan struct{})
+	go func() {
+		defer close(done)
+		defer res.Body.Close()
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	return lines, done
+}
+
+func expectLine(t *testing.T, lines <-chan string, want string) {
+	t.Helper()
+	select {
+	case got := <-lines:
+		if got != want {
+			t.Fatalf("stream line = %q, want %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no line %q within 5s", want)
+	}
+}
+
+func waitDone(t *testing.T, done <-chan struct{}, msg string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal(msg)
 	}
 }

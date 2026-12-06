@@ -56,6 +56,12 @@ func runningLogsApp(t *testing.T) (*httptest.Server, *Server, *docker.Fake, stri
 		Container: "ctr-web-0",
 		Extra:     []run.Replica{{Container: "ctr-web-1"}},
 	})
+	// The Fake serves logs only for a container it has, as Docker does.
+	for _, name := range []string{"ctr-web-0", "ctr-web-1"} {
+		if _, err := f.Run(context.Background(), docker.RunOptions{Name: name, Image: "nginx:alpine"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.LogOutput = map[string][]byte{
 		"ctr-web-0": []byte("zero one\nzero two\nzero three\n"),
 		"ctr-web-1": []byte("one only\n"),
@@ -106,6 +112,30 @@ func TestARunningContainerAppListsItsReplicas(t *testing.T) {
 	containers, _ := first["properties"].(map[string]any)["containers"].([]any)
 	if len(containers) == 0 || str(containers[0].(map[string]any)["name"]) != "main" {
 		t.Errorf("replica properties = %v, want the template's container named", first["properties"])
+	}
+}
+
+// az then reads the replica it picked, by name and WITH a trailing slash
+// (`.../replicas/{name}/`, _clients.py get_replica), twice: once to check
+// it exists and once to match the container name against
+// properties.containers (_validators.py _validate_replica_exists and
+// _validate_container_exists). Found by the az run after the list was
+// served: the read answered 404 and az failed with a ResourceNotFound.
+func TestAContainerAppsReplicaCanBeReadByName(t *testing.T) {
+	srv, _, _, revision := runningLogsApp(t)
+	names := runningReplicas(t, srv, revision)
+	for _, suffix := range []string{"/", ""} {
+		code, rep := do(t, srv, http.MethodGet, appPath(logsAppName)+"/revisions/"+revision+"/replicas/"+names[1]+suffix, nil)
+		if code != 200 || str(rep["name"]) != names[1] {
+			t.Fatalf("replica read%q: %d %v", suffix, code, rep)
+		}
+		containers, _ := rep["properties"].(map[string]any)["containers"].([]any)
+		if len(containers) == 0 || str(containers[0].(map[string]any)["name"]) != "main" {
+			t.Errorf("replica properties = %v, want containers[0].name main", rep["properties"])
+		}
+	}
+	if code, _ := do(t, srv, http.MethodGet, appPath(logsAppName)+"/revisions/"+revision+"/replicas/"+revision+"-nope/", nil); code != 404 {
+		t.Errorf("an unknown replica answered %d, want 404", code)
 	}
 }
 

@@ -43,7 +43,11 @@ func resolveLikeAz(t *testing.T, provider map[string]any, resourceType string) s
 			return s
 		}
 	}
-	t.Fatalf("no stable api version for %q: %v", resourceType, versions)
+	// As az does: with no stable version, the first listed one.
+	if len(versions) > 0 {
+		return str(versions[0])
+	}
+	t.Fatalf("no api version for %q: %v", resourceType, versions)
 	return ""
 }
 
@@ -130,5 +134,49 @@ func TestHookedTypesOutsideTheSpecTableListTheVersionAzSends(t *testing.T) {
 		"/subscriptions/"+DefaultSubscriptionID+"/providers/Microsoft.App?api-version=2024-11-01", nil)
 	if got := resolveLikeAz(t, app, "containerApps"); got != "2025-07-01" {
 		t.Errorf("containerApps resolves to %q, want 2025-07-01", got)
+	}
+}
+
+// Eight more hooked top-level types, each with the api-version az 2.90.0
+// itself sends for that type, captured with --debug on 2026-12-06 from
+// its own create (or list) and show commands: `az identity`, `az acr show`,
+// `az eventgrid topic`, `az monitor log-analytics workspace`, `az network
+// traffic-manager profile`, `az apim`, `az role assignment` and `az
+// deployment group`. Before, `az resource show --ids` without
+// --api-version said "Resource type X not found." for each. Four are
+// previews; az's resolver (resource/custom.py, resolve_api_version) takes
+// the first stable version and, when there is none, the first listed, so a
+// preview-only list resolves.
+//
+// Management groups are deliberately absent: az refuses their tenant-scope
+// id client-side (azure.mgmt.core.tools requires /subscriptions/), so no
+// listed version would ever be read.
+func TestEightMoreHookedTypesListTheVersionAzSends(t *testing.T) {
+	srv, _ := newTestServer(t)
+	for _, c := range []struct{ ns, typ, version string }{
+		{"Microsoft.ManagedIdentity", "userAssignedIdentities", "2025-05-31-preview"},
+		{"Microsoft.ContainerRegistry", "registries", "2026-03-01-preview"},
+		{"Microsoft.EventGrid", "topics", "2021-10-15-preview"},
+		{"Microsoft.OperationalInsights", "workspaces", "2025-02-01"},
+		{"Microsoft.Network", "trafficManagerProfiles", "2024-04-01-preview"},
+		{"Microsoft.ApiManagement", "service", "2022-08-01"},
+		{"Microsoft.Authorization", "roleAssignments", "2022-04-01"},
+		{"Microsoft.Resources", "deployments", "2025-04-01"},
+		// The four from 2026-12-05 are unchanged.
+		{"Microsoft.Network", "virtualNetworks", "2025-07-01"},
+		{"Microsoft.Storage", "storageAccounts", "2025-08-01"},
+		{"Microsoft.KeyVault", "vaults", "2026-02-01"},
+		{"Microsoft.ContainerService", "managedClusters", "2026-05-01"},
+		// And a spec-table type.
+		{"Microsoft.App", "containerApps", "2025-07-01"},
+	} {
+		code, p := do(t, srv, http.MethodGet,
+			"/subscriptions/"+DefaultSubscriptionID+"/providers/"+c.ns+"?api-version=2024-11-01", nil)
+		if code != 200 {
+			t.Fatalf("GET provider %s = %d %v", c.ns, code, p)
+		}
+		if got := resolveLikeAz(t, p, c.typ); got != c.version {
+			t.Errorf("%s/%s resolves to %q, want %q", c.ns, c.typ, got, c.version)
+		}
 	}
 }

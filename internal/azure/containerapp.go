@@ -190,6 +190,25 @@ func containerAppEnv(props map[string]any) map[string]string {
 	return envFrom(first)
 }
 
+// containerAppCommand reads the FIRST container's `command` or `args`.
+//
+// The engine runs a service as `docker run IMAGE command... args...`, the
+// shape Cloud Run's containerCommand feeds it, so the image's ENTRYPOINT
+// stays and both replace its CMD. Real Container Apps follow Kubernetes,
+// where `command` replaces the entrypoint; the two agree for an image whose
+// entrypoint ends in `exec "$@"`, as nginx:alpine's does, and for
+// `args` alone. Until 2026-12-05 only sidecars had theirs: the main
+// container ran the image's own command whatever the template said.
+func containerAppCommand(props map[string]any, field string) []string {
+	template, _ := props["template"].(map[string]any)
+	containers, _ := template["containers"].([]any)
+	if len(containers) == 0 {
+		return nil
+	}
+	first, _ := containers[0].(map[string]any)
+	return stringsFrom(first[field])
+}
+
 // containerAppPort is what the image listens on inside the container.
 // Azure calls it targetPort; the engine defaults to 8080, which is Cloud
 // Run's convention and wrong for most Azure examples, so an explicit
@@ -224,6 +243,8 @@ func provisionContainerApp(s *Server, t target, body map[string]any) error {
 		ResourceID:    t.ID,
 		Name:          t.Name,
 		Image:         image,
+		Command:       containerAppCommand(props, "command"),
+		Args:          containerAppCommand(props, "args"),
 		Env:           containerAppEnv(props),
 		ContainerPort: containerAppPort(props),
 		Sidecars:      containerAppSidecars(props),

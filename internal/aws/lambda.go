@@ -569,11 +569,17 @@ func lambdaTime() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05.000-0700")
 }
 
-// shutdownLambdas stops every function container this cloud started.
+// shutdownLambdas removes every function container this cloud started,
+// including one whose start failed. A failed start is never registered, and
+// its container is kept for `docker logs` until the function is deleted;
+// on a stop WITHOUT --persist nothing will ever adopt or delete it, so it
+// goes with the rest. Shutdown returns before this on --persist, which is
+// what lets a restart adopt it instead.
 func (s *Server) shutdownLambdas(ctx context.Context) {
 	for _, fn := range s.lambda.All() {
 		s.lambda.Stop(ctx, fn)
 	}
+	s.lambda.RemoveOwned(ctx, s.store.OwnedBy("aws"))
 }
 
 // lambdaDir is where function code is kept: beside the rest of the state

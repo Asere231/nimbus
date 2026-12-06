@@ -404,6 +404,29 @@ func (e *Engine) RemoveFor(ctx context.Context, resourceID string) {
 	}
 }
 
+// RemoveOwned removes every function container whose resource id owned
+// accepts, registered or not.
+//
+// It is RemoveFor for a whole cloud, for a stop of Nimbus without
+// --persist: a start that failed after `docker run` leaves a container the
+// registry never heard of, kept for `docker logs` until the function is
+// deleted -- and with no --persist, nothing will ever adopt it or delete
+// it, so a stop that walked only the registry left it behind for good.
+// Measured 2026-12-06: an `exited` container survived a plain stop while a
+// clean function's was removed. owned is the store's own answer, because
+// a Cloud Function's container carries the same `function` role.
+func (e *Engine) RemoveOwned(ctx context.Context, owned func(resourceID string) bool) {
+	containers, err := e.docker.List(ctx, docker.LabelRole+"=function")
+	if err != nil {
+		return
+	}
+	for _, c := range containers {
+		if id := c.Labels[docker.LabelResource]; id != "" && owned(id) {
+			_ = e.docker.Remove(ctx, c.Name)
+		}
+	}
+}
+
 // Forget drops a function from the registry without touching its
 // container, for a reattach that found it already gone.
 func (e *Engine) Forget(resourceID string) {

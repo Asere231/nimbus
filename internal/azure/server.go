@@ -681,16 +681,16 @@ func (s *Server) reattach(ctx context.Context) {
 	// Exists each cloud adopted the others' and wrote its own status onto
 	// them. (Registries and function apps carry labels no other cloud uses.)
 	mine := s.store.OwnedBy("azure")
-	adopted := map[string]bool{}
 	for _, found := range s.k3s.Reattach(ctx, mine) {
-		adopted[strings.ToLower(found.Cluster.ResourceID)] = true
 		state := "Failed"
 		if found.Ready {
 			state = "Succeeded"
 		}
 		s.setProvisioningState(found.Cluster.ResourceID, state)
 	}
-	s.failInterruptedClusters(adopted)
+	// After the loop, which has just set every adopted cluster Succeeded
+	// or Failed: whatever is still Creating had no container to adopt.
+	s.failInterruptedClusters()
 	s.vms.Reattach(ctx, mine)
 	s.apps.Reattach(ctx, mine)
 	// EVERY engine, which this forgot at first: without it a function app

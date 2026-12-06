@@ -473,5 +473,48 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 	}
 }
 
-// failInterruptedClusters is a stub: it changes nothing yet.
-func (s *Server) failInterruptedClusters(adopted map[string]bool) {}
+// failInterruptedClusters fails every AKS cluster a restart found still
+// Creating with no container behind it.
+//
+// With --persist, Shutdown returns before anything else (KeepClusters), so
+// a cluster still provisioning is abandoned wherever its goroutine stands,
+// and operations are not persisted. reattach then revisits only the
+// clusters k3s.Reattach finds a container for; one abandoned BEFORE its
+// container existed has nothing that will ever move it. Measured
+// 2026-12-06 with az 2.90.0: a SIGTERM the instant the create answered,
+// and `az aks show` read Creating for almost seven minutes after the
+// restart, past the cluster timeout, with no container (2 of 2). A
+// SIGTERM once `docker run` had been invoked recovered: the old process's
+// docker CLI finished the container and reattach adopted it.
+//
+// Failed, with a reason, is Bryan's choice over resuming the creation: it
+// leaves how a cluster is created untouched. State and reason go in one
+// Update, as failProvision's do, so no reader sees one without the other.
+//
+// It needs no list of what was adopted: reattach calls it after setting
+// every adopted cluster Succeeded or Failed, so a cluster still Creating is
+// by then exactly one with no container. An explicit "skip the adopted"
+// filter was written first and an injection removing it broke nothing.
+func (s *Server) failInterruptedClusters() {
+	// The ARM type alone keeps this to Azure's clusters: EKS and GKE store
+	// their own types in the shared store, and an injection dropping a
+	// separate cloud check broke nothing.
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return strings.EqualFold(r.Type, typeManagedCluster)
+	}) {
+		_ = s.store.Update(r.ID, func(body map[string]any) error {
+			props, _ := body["properties"].(map[string]any)
+			if props == nil || str(props["provisioningState"]) != "Creating" {
+				return errNoChange
+			}
+			props["provisioningState"] = "Failed"
+			props["error"] = map[string]any{
+				"code": "ProvisioningInterrupted",
+				"message": "Nimbus restarted before this cluster's container was created, and a " +
+					"restart does not resume a creation. Delete the cluster and create it " +
+					"again (Nimbus's wording).",
+			}
+			return nil
+		})
+	}
+}

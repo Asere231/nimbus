@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -79,6 +80,8 @@ func (s *Server) serveInstances(w http.ResponseWriter, r *http.Request, scope st
 		return s.insertInstance(w, r, scope)
 	case name == "" && r.Method == http.MethodGet:
 		return s.listInstances(w, scope)
+	case verb == "setMetadata" && r.Method == http.MethodPost:
+		return s.setInstanceMetadata(w, r, scope, name)
 	case verb != "" && r.Method == http.MethodPost:
 		return s.instanceVerb(w, scope, name, verb)
 	case r.Method == http.MethodGet:
@@ -481,6 +484,80 @@ func (s *Server) instanceVerb(w http.ResponseWriter, scope, name, verb string) s
 	go s.applyInstanceVerb(link, verb, op.SelfLink)
 	writeJSON(w, http.StatusOK, op)
 	return "instance " + name + " " + verb
+}
+
+// setInstanceMetadata is `POST .../instances/{name}/setMetadata`, which the
+// google provider sends to change `metadata` -- ssh-keys, say -- in place.
+//
+// Google's description is the rule (gcloud's generated compute_v1 client):
+// it "Sets metadata for the specified instance to the data included in the
+// request", so the items are REPLACED, not merged; the provider sends every
+// item, unchanged ones included. The fingerprint is "essentially a hash of
+// the metadata's contents ... used for optimistic locking": one that is not
+// the current one -- or none at all, since one must "always" be given --
+// fails with 412 conditionNotMet, which is how a client learns somebody
+// else changed the metadata first. The check and the write are one
+// store.Update, so two concurrent calls cannot both pass the check.
+//
+// The new fingerprint is derived from the link and the new items, so it
+// changes when the content does and is the same on every read. Changing
+// the metadata does not touch the running container: what reads it --
+// the SSH login and the instance's metadata server -- reads the store on
+// every request, so new keys apply at once, and a changed startup script
+// runs at the next boot rather than now. A synchronous write, so the
+// operation is DONE at once, as every non-boot Compute write here is.
+func (s *Server) setInstanceMetadata(w http.ResponseWriter, r *http.Request, scope, name string) string {
+	link := s.instanceLink(scope, name)
+	if _, err := s.store.Get(link); err != nil {
+		writeError(w, notFound("The resource '%s' was not found", link))
+		return "no such instance"
+	}
+	var req struct {
+		Fingerprint string `json:"fingerprint"`
+		Items       []any  `json:"items"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, badRequest("reading the metadata: %v", err))
+		return "bad metadata"
+	}
+	items := req.Items
+	if items == nil {
+		items = []any{}
+	}
+	var refused *apiError
+	err := s.store.Update(link, func(body map[string]any) error {
+		meta, _ := body["metadata"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+			body["metadata"] = meta
+		}
+		current := str(meta["fingerprint"])
+		if req.Fingerprint == "" || req.Fingerprint != current {
+			refused = preconditionFailed("Supplied fingerprint does not match current metadata fingerprint.")
+			return errors.New("stale fingerprint")
+		}
+		meta["kind"] = "compute#metadata"
+		meta["items"] = items
+		meta["fingerprint"] = metadataFingerprint(link, items)
+		return nil
+	})
+	if refused != nil {
+		writeError(w, refused)
+		return "instance " + name + " setMetadata: stale fingerprint"
+	}
+	if err != nil {
+		writeError(w, internalError(err))
+		return "instance " + name + " setMetadata failed"
+	}
+	writeJSON(w, http.StatusOK, s.newOperation(scope, "setMetadata", link))
+	return "instance " + name + " setMetadata"
+}
+
+// metadataFingerprint derives a metadata fingerprint from the instance and
+// what its metadata now holds.
+func metadataFingerprint(link string, items []any) string {
+	raw, _ := json.Marshal(items)
+	return fingerprintOf(link + "/metadata/" + string(raw))
 }
 
 func (s *Server) applyInstanceVerb(link, verb, opLink string) {

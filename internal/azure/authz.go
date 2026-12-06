@@ -227,6 +227,43 @@ func (s *Server) rulesFor(principal string) []authz.Rule {
 	return rules
 }
 
+// assignmentScopes are the scopes of every assignment a principal holds,
+// whatever its role.
+func (s *Server) assignmentScopes(principal string) []string {
+	var scopes []string
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeRoleAssignment)
+	}) {
+		var body map[string]any
+		if json.Unmarshal(res.Body, &body) != nil {
+			continue
+		}
+		props, _ := body["properties"].(map[string]any)
+		if props != nil && eq(str(props["principalId"]), principal) {
+			scopes = append(scopes, str(props["scope"]))
+		}
+	}
+	return scopes
+}
+
+// subscriptionVisible says whether `GET /subscriptions` lists a
+// subscription for a principal: it holds an assignment AT the
+// subscription, ABOVE it (`/`), or BELOW it (a resource group, a
+// resource). Which role does not matter -- a role on one cluster is a
+// reason to work in that subscription, and reading the subscription
+// itself is still decided by Microsoft.Resources/subscriptions/read. A
+// principal with no assignment sees none. This is Nimbus's rule: real
+// ARM lists "the subscriptions a caller can see", and the below-the-
+// subscription case has not been measured against it.
+func subscriptionVisible(subscriptionID string, scopes []string) bool {
+	for _, scope := range scopes {
+		if scopeCovers(scope, subscriptionID) || scopeCovers(subscriptionID, scope) {
+			return true
+		}
+	}
+	return false
+}
+
 // compileAssignment turns one assignment into a rule. A role definition
 // Nimbus does not know compiles to a rule that REFUSES and names it --
 // never one that grants nothing, which is indistinguishable from a role
@@ -282,6 +319,14 @@ func lowerAll(in []string) []string {
 func (s *Server) authorize(r *http.Request) (*armError, string) {
 	t, ok := parseTarget(r.URL.Path)
 	if !ok {
+		return nil, ""
+	}
+
+	// Listing subscriptions is never refused: it answers with the ones
+	// the caller can see, which listSubscriptions decides. Judging it as
+	// a read at scope `/` let only a root-scope assignment through, so a
+	// principal holding Reader at its subscription could not `az login`.
+	if t.Kind == "subscriptions" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		return nil, ""
 	}
 

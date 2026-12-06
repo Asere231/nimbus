@@ -157,7 +157,7 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 
 	switch t.Kind {
 	case "subscriptions":
-		s.listSubscriptions(w)
+		s.listSubscriptions(w, r)
 	case "subscription":
 		s.getSubscription(w, t)
 	case "locations":
@@ -805,8 +805,23 @@ func subscriptionJSON(sub, tenant string) map[string]any {
 	}
 }
 
-func (s *Server) listSubscriptions(w http.ResponseWriter) {
-	s.listByFilter(w, func(r *core.Resource) bool { return eq(r.Type, "Microsoft.Resources/subscriptions") })
+// listSubscriptions answers with the subscriptions the caller can see:
+// all of them without --enforce-iam or for an unrestricted caller, and
+// otherwise those subscriptionVisible allows -- an empty list, never a
+// refusal, for a caller with no assignment.
+func (s *Server) listSubscriptions(w http.ResponseWriter, req *http.Request) {
+	isSub := func(r *core.Resource) bool { return eq(r.Type, "Microsoft.Resources/subscriptions") }
+	if !s.cfg.EnforceIAM {
+		s.listByFilter(w, isSub)
+		return
+	}
+	p := s.resolvePrincipal(req)
+	if p.Unrestricted {
+		s.listByFilter(w, isSub)
+		return
+	}
+	scopes := s.assignmentScopes(p.ID)
+	s.listByFilter(w, func(r *core.Resource) bool { return isSub(r) && subscriptionVisible(r.ID, scopes) })
 }
 
 func (s *Server) getSubscription(w http.ResponseWriter, t target) {

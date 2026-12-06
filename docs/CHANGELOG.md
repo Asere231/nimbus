@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**`az containerapp logs show` shows a running app's logs.** It lists the
+app's replicas, reads its revision and asks for a log stream token, and
+the stream answers the main container's own output: the last `--tail`
+lines, as JSON or with `--format text`. `--follow` prints the tail and
+exits rather than streaming. `--type system` is refused by name, because
+Nimbus records no platform events. Sidecars' logs are not served.
+
+**`az resource show` without `--api-version` works for virtual networks
+(and their subnets), storage accounts, key vaults and AKS clusters.**
+Each is listed under its provider with the API version az itself sends
+for that type, so az can resolve one.
+
 **A failed start leaves nothing behind that lies about it.** Deleting a
 Lambda whose container failed to start now removes that container too.
 An EC2 instance whose container fails to start reports why in
@@ -13,7 +25,7 @@ removed rather than left behind after terminate.
 A container app now reports its environment as `environmentId` as well
 as `managedEnvironmentId`, so az gets past reading the environment. It
 still cannot show logs: it stops at "Could not find a replica for this
-app", because Nimbus lists no replicas and serves no log stream yet.
+app" (fixed in the entry above).
 
 **A certificate's secret is marked as managed.** Every secret used to
 come back with no `managed` field, so `az keyvault secret list` showed a

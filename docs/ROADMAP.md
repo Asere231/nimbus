@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **66 entries under Shipped** (each saying what it
+three subsections: **67 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **7 under Intake** -- five bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1559,6 +1559,34 @@ this file is worth re-measuring before it is believed, including ours.
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
   engine's are.
+- **`az containerapp logs show` reads a running app's console, and `az
+  resource show` resolves four more types (2026-12-05).** Measured with az
+  2.90.0 before: `logs show` stopped at `Could not find a replica for this
+  app` (exit 3) because the replica list was empty, `--type system` failed
+  with `KeyError: 'properties'` on getAuthToken's `{}`, and `az resource
+  show --ids` without `--api-version` said "Resource type X not found." for
+  virtual networks (and so their subnets), storage accounts, vaults and
+  managed clusters. Now a container app's revision and its replicas are
+  views on the running app: one replica per running copy of its container
+  group, with derived names (`{revision}-{suffix}`) that stay the same
+  between az's list and its reads by name; none for an app the engine is
+  not running, which makes az's own "Could not find a replica" true.
+  `getAuthToken` answers a token, an HMAC of the app id under a key made
+  when the process starts, and the log stream at `eventStreamEndpoint`
+  takes it as a bearer (401 without it) and answers the replica's main
+  container's output, the last `tailLines` lines, as one JSON object per
+  line (`{"Log": ...}`, Nimbus's shape, since az `json.loads` each line and
+  Microsoft documents none) or as text. The four types are listed under
+  their providers with the api-version az sends for each, from `--debug`.
+  **Found by the az run, not by reading the source:** az reads the replica
+  it picked twice more, by name and with a trailing slash, to check it
+  exists and to match the container name; that answered 404 until it was
+  served. After: `logs show`, `--format text` and `--follow` exit 0 with
+  the nginx container's own lines; `--type system` exits 1 on the 501;
+  `az resource show` answers for all four types, a subnet and a container
+  app; the destroy leaves no container. Leaves out: `--follow` is a tail,
+  not a stream; sidecars' logs; system events (501); the other hooked
+  types outside the spec table (Intake).
 - **A failed start leaves nothing that lies about it (2026-12-05).** Two
   measured bugs and one found while measuring them, with aws-cli 1.40.33
   against a scratch server. **Lambda:** a function whose image
@@ -2431,23 +2459,24 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **`az containerapp logs show` stops at `Could not find a replica for
-  this app`, and nothing behind that is served.** Its `KeyError: 'name'`
-  was fixed on 2026-12-05 (Shipped). Measured after the fix with az 2.90.0,
-  for an external and an internal app alike: the app (200) and its
-  environment (200) are read, then `GET .../revisions/{latestRevisionName}/replicas`
-  answers `{"value":[]}` and az exits 3. Past that, read from
-  `containerapp/_validators.py` and `custom.py` and not reached: a revision
-  read (`.../revisions/{name}`), `POST .../getAuthToken` (az reads
-  `properties.token`), and a GET of
-  `{eventStreamEndpoint up to /subscriptions/}/subscriptions/{sub}/resourceGroups/{rg}/containerApps/{app}/revisions/{rev}/replicas/{replica}/containers/{container}/logstream`
-  for the default console logs, or `.../eventstream` for `--type system`.
-  Neither path is served (the event stream answers 404). Not fixed.
-- **`az resource show` without `--api-version` still fails for types
-  outside the spec table** -- `virtualNetworks`, storage accounts, vaults,
-  managed clusters -- with `Resource type virtualNetworks not found.`,
-  because Nimbus records no API version for them. Measured 2026-12-05 after
-  the spec-table types were listed. Not fixed.
+- **`az containerapp logs show` serves a tail of the main container's
+  console, and nothing else.** Since 2026-12-05 (Shipped). Three gaps,
+  each a decision rather than an accident: `--follow` prints the last
+  `--tail` lines and exits instead of streaming new ones (measured with az
+  2.90.0: exit 0 after the tail); `--container` naming a SIDECAR answers
+  404, because only the template's first container is served (read from
+  the code; a test pins an unknown container's 404); and
+  `--type system` answers 501, because Nimbus records no Container Apps
+  platform events. Not built.
+- **`az resource show` without `--api-version` still fails for nine
+  hooked top-level types outside the spec table**: API Management
+  services, role assignments, container registries, Event Grid topics,
+  user-assigned identities, management groups, Traffic Manager profiles,
+  Log Analytics workspaces and deployments. Read from the code (they have
+  hooks and are absent from both the spec table and `measuredAPIVersions`)
+  and not measured with az; the four types az was measured against were
+  listed on 2026-12-05 (Shipped). Each needs the api-version its own az
+  command sends, captured with `--debug`. Not fixed.
 - **A Lambda whose start failed keeps its container when Nimbus stops,
   until the function is deleted.** Measured 2026-12-05 on the binary
   before the failed-start fix: a function whose image (`python:3.11-slim`)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A container app runs the command it was given.** A container app's
+main container ignored `command` and `args` and ran the image's own
+command, while its sidecars honoured theirs. Both now reach the
+container, as they already did for Cloud Run.
+
 **A service still starting at shutdown no longer outlives Nimbus.** A
 container app, Cloud Run service or Cloud Function that was still
 waiting to answer when Nimbus was stopped was left running, and a

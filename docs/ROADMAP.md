@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **62 entries under Shipped** (each saying what it
+three subsections: **63 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**10 under Intake** -- eight bounded pieces of work, the Azure container
+**9 under Intake** -- seven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1345,6 +1345,38 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **A container app's main container runs its `command` and `args`
+  (2026-12-05).** `provisionContainerApp` built the main service without
+  them. Only sidecars read theirs (`containerAppSidecars`), so the image's
+  own command ran whatever the template said, and the plan after the
+  apply was clean, so nothing said so. Measured with azurerm 4.x on
+  `nginx:alpine`, with four apps meant to write their own page before
+  starting nginx (`command` only, `args` only, both, neither): every
+  container's `docker inspect` Cmd was `["nginx","-g","daemon off;"]`,
+  and every one served nginx's default page.
+
+  They are now read from the first container (`containerAppCommand`) into
+  `run.Service.Command` and `Args`, as Cloud Run's `containerCommand`
+  does. The engine runs them as `docker run IMAGE command... args...`.
+  With neither, nothing is appended and the image's own command runs.
+  Sidecars are untouched.
+
+  After, the same apply:
+  - each of the three served its own page (`from-command`, `from-args`,
+    `from-both`), and the one without a command served nginx's default;
+  - the plan was clean;
+  - the prompt's own `command = ["sleep", "3600"]` ran `["sleep","3600"]`,
+    answered nothing, and the app stayed `Creating`.
+
+  **A stated divergence.** Both fields replace the image's CMD and keep
+  its ENTRYPOINT, which is the engine's shape, shared with Cloud Run. Real
+  Container Apps follow Kubernetes, where `command` replaces the
+  entrypoint. The two agree for `args` alone, and for an image whose
+  entrypoint ends in `exec "$@"`, as nginx:alpine's does. An image whose
+  entrypoint ignores its arguments would differ.
+
+  Leaves out: an entrypoint override in the engine, which would also
+  change Cloud Run and sidecars.
 - **A container app, Cloud Run service or Cloud Function still STARTING
   at shutdown leaves nothing behind (2026-12-05).** The `run` engine
   registers a service only once it answers. Azure's and GCP's `Shutdown`
@@ -2333,14 +2365,6 @@ this file is worth re-measuring before it is believed, including ours.
   pulling the plug. (Moved here from "Left to confirm" in Milestone 28.)
 
 ### Intake
-
-- **A container app's main-container `command` and `args` are ignored.**
-  `containerAppSidecars` reads `command`/`args` for each sidecar, while
-  `provisionContainerApp` builds the main service without them, so the
-  image's default command runs. Measured 2026-12-05 with azurerm 4.x: an
-  `azurerm_container_app` with `command = ["sleep", "3600"]` on
-  `nginx:alpine` applied, and `docker inspect` showed `Cmd=["nginx","-g",
-  "daemon off;"]` answering 200. Cloud Run honours both. Not fixed.
 
 - **Nothing serves a container app's event stream, and `az containerapp
   logs show` stops before reaching it.** The `eventStreamEndpoint` path

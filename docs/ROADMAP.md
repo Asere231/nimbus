@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **72 entries under Shipped** (each saying what it
+three subsections: **73 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1667,7 +1667,39 @@ this file is worth re-measuring before it is believed, including ours.
   started may read `Succeeded` with fewer nodes than asked (not measured);
   VMs, container apps, function apps and registries are reattached the
   same way and probably share the bug (not measured; Bryan scoped this to
-  AKS).
+  AKS). They did; see the next entry.
+- **A restart settles an interrupted VM, container app, function app or
+  registry (2026-12-06).** Measured with az 2.90.0 against a `--persist`
+  scratch server, the AKS script per type: `az rest` PUT, a SIGTERM, a
+  restart, then `az vm show`, `az containerapp show`, a GET of the site
+  and `az acr show` every 10 s. A SIGTERM the instant the PUT answered left
+  all four `Creating` for over two minutes: the registry, container app
+  and function app with no container, the VM with its container Up the
+  whole time. At later SIGTERMs (VM 0.1 s, container app and registry
+  0.3 s, function app 1.5 s) the registry recovered as `Succeeded`, the
+  AKS shape, while the other three stayed `Creating` with a container Up,
+  or restarting for the function app. The cause for those three is wider
+  than AKS's: their engines adopted the containers and `reattach`
+  discarded the result, so nothing set a state at all. Bryan chose to
+  settle from what the restart finds, for a resource still `Creating`:
+  a running container is `Succeeded`; a stopped or restarting one is
+  `Failed`; none is `Failed` with `ProvisioningInterrupted` and a message
+  saying to delete and create again. A restarting container counts as not
+  running, and Docker reports one with `Running` true and Status
+  `restarting` (measured), so the engines' `Found` carries Docker's
+  `Status` now. After, same script: the registry, container app and
+  function app at 0 s read `Failed` with that error at the first read;
+  the VM at 0 s and 0.1 s, the container app at 0.3 s and the registry at
+  0.3 s read `Succeeded`; the function app at 1.5 s, restarting, read
+  `Failed`. A plain web app, which shares the function app's type and
+  needs no container, is left alone. Leaves out: offline, the images were
+  stand-ins (`nginx:alpine` tagged as `alpine:3.20` and `registry:2`,
+  `python:3.11-slim` as the Functions host), so the function app's
+  restart loop came from a stand-in that is not a Functions host, though
+  the stuck state came from `reattach`; a VM with no container was not
+  caught live (the old process's `docker run` finished it both times) and
+  is covered by the unit test; AKS node pools also have a Provision hook
+  and were not looked at.
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this

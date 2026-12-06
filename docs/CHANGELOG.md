@@ -8,6 +8,14 @@ its container existed, left it `Creating` for good. After the restart it
 now reads `Failed`, with `ProvisioningInterrupted` and a message saying
 to delete the cluster and create it again.
 
+**VMs, container apps, function apps and registries interrupted by a
+restart no longer stay `Creating`.** After a `--persist` restart, each one
+still being created now settles from what Nimbus finds. A running
+container means `Succeeded`. A stopped or restarting one means `Failed`.
+No container means `Failed`, with `ProvisioningInterrupted` and a message
+saying to delete the resource and create it again. Before, all four
+could stay `Creating` for good, even with their container running.
+
 **Two flaky tests are fixed.** The container app FQDN restart test now
 waits for the app's background provisioning, whose last save used to land
 after the test had finished. The relative `--home` test picks fresh ports

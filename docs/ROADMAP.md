@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **64 entries under Shipped** (each saying what it
+three subsections: **65 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **8 under Intake** -- six bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1558,6 +1558,22 @@ this file is worth re-measuring before it is believed, including ours.
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
   engine's are.
+- **A container app reports `environmentId` as well as
+  `managedEnvironmentId` (2026-12-05).** `az containerapp logs show` failed
+  with `KeyError: 'name'` for every app, internal ingress included:
+  `_ping_containerapp_if_need` (az 2.90.0 `containerapp/_validators.py`)
+  parses `properties.environmentId`, and Nimbus returned only
+  `managedEnvironmentId`, the name azurerm sends and the 2025-07-01 spec
+  marks "Deprecated". It means to skip internal apps, but its `safe_get`
+  returns its default for any falsy value, so `external: false` never
+  matches the `is False` check. Now each field is filled from the other
+  when a client sent only one (`az containerapp create` sends only
+  `environmentId`), and a field the client sent is kept as sent. Returning
+  both is Nimbus's choice: Microsoft's example responses were not checked.
+  Measured after: both apps report both fields, `logs show` reads the
+  environment and gets as far as the replica list, `terraform plan
+  -detailed-exitcode` after the apply exits 0, and the destroy leaves no
+  container. Leaves out: everything `logs show` needs after that (Intake).
 - **A certificate's key says `"managed": true` (2026-12-05).** Every key
   bundle used to say `"managed": false`, so a certificate's key looked like a
   plain one: measured with az 2.90.0, `az keyvault key show -n cert1 --query
@@ -2384,13 +2400,18 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **Nothing serves a container app's event stream, and `az containerapp
-  logs show` stops before reaching it.** The `eventStreamEndpoint` path
-  answers 404. Before that, az 2.90.0 fails with `KeyError: 'name'` for an
-  app with external ingress: `_ping_containerapp_if_need`
-  (`containerapp/_validators.py`) parses `properties.environmentId`, and
-  Nimbus returns only `managedEnvironmentId` (`environmentId` reads
-  `None`). Measured 2026-12-05 against a scratch server. Not fixed.
+- **`az containerapp logs show` stops at `Could not find a replica for
+  this app`, and nothing behind that is served.** Its `KeyError: 'name'`
+  was fixed on 2026-12-05 (Shipped). Measured after the fix with az 2.90.0,
+  for an external and an internal app alike: the app (200) and its
+  environment (200) are read, then `GET .../revisions/{latestRevisionName}/replicas`
+  answers `{"value":[]}` and az exits 3. Past that, read from
+  `containerapp/_validators.py` and `custom.py` and not reached: a revision
+  read (`.../revisions/{name}`), `POST .../getAuthToken` (az reads
+  `properties.token`), and a GET of
+  `{eventStreamEndpoint up to /subscriptions/}/subscriptions/{sub}/resourceGroups/{rg}/containerApps/{app}/revisions/{rev}/replicas/{replica}/containers/{container}/logstream`
+  for the default console logs, or `.../eventstream` for `--type system`.
+  Neither path is served (the event stream answers 404). Not fixed.
 - **`az resource show` without `--api-version` still fails for types
   outside the spec table** -- `virtualNetworks`, storage accounts, vaults,
   managed clusters -- with `Resource type virtualNetworks not found.`,

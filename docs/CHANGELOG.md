@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**`az containerapp logs show` no longer fails with `KeyError: 'name'`.**
+A container app now reports its environment as `environmentId` as well
+as `managedEnvironmentId`, so az gets past reading the environment. It
+still cannot show logs: it stops at "Could not find a replica for this
+app", because Nimbus lists no replicas and serves no log stream yet.
+
 **A certificate's secret is marked as managed.** Every secret used to
 come back with no `managed` field, so `az keyvault secret list` showed a
 certificate's secret beside ordinary ones. It now says `true` for the

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A failed Lambda's container no longer outlives Nimbus.** A function
+whose container failed to start keeps that container so you can read
+its `docker logs`, until the function is deleted. If Nimbus was stopped
+first, without `--persist`, the container was left behind for good. A
+plain stop now removes it with the rest. With `--persist` it is still
+kept, and the next start adopts it as before.
+
 **`az containerapp logs show` shows a running app's logs.** It lists the
 app's replicas, reads its revision and asks for a log stream token, and
 the stream answers the main container's own output: the last `--tail`

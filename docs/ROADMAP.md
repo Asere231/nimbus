@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **67 entries under Shipped** (each saying what it
+three subsections: **68 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**7 under Intake** -- five bounded pieces of work, the Azure container
+**6 under Intake** -- four bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1559,6 +1559,27 @@ this file is worth re-measuring before it is believed, including ours.
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
   engine's are.
+- **A plain stop removes a failed Lambda's container (2026-12-06).**
+  Measured with aws-cli 1.40.33 before: a function whose image
+  (`python:3.11-slim`) exits at once read `Failed`, and its `exited`
+  container was still in `docker ps -a` after Nimbus stopped without
+  `--persist`, while a clean function's container was removed. `Shutdown`
+  walked only the registry, and a start registers a function only once it
+  answers. The failed container is kept for `docker logs` until the
+  function is deleted (Shipped, 2026-12-05); without `--persist` nothing
+  will ever adopt or delete it, so a plain stop now removes it with the
+  rest -- Nimbus's own choice. `funcs.Engine.RemoveOwned` sweeps every
+  `function`-role container whose resource the store holds as AWS's
+  (versions included, since they are stored resources), so a Cloud
+  Function's container, which carries the same role, is left alone.
+  `--persist` is unchanged: `Shutdown` returns before the sweep, the
+  restart adopts the container, and `delete-function` removes it. After,
+  same script: a plain stop left no function container; a `--persist` stop
+  kept the failed and the clean container, the restart answered
+  `get-function-configuration` as before, `f-ok` invoked, and deleting all
+  three left none. A function whose `docker run` itself failed never had a
+  container, before or after. Leaves out: a start still in flight when
+  Nimbus stops; starting a failed function again.
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -2477,15 +2498,6 @@ this file is worth re-measuring before it is believed, including ours.
   and not measured with az; the four types az was measured against were
   listed on 2026-12-05 (Shipped). Each needs the api-version its own az
   command sends, captured with `--debug`. Not fixed.
-- **A Lambda whose start failed keeps its container when Nimbus stops,
-  until the function is deleted.** Measured 2026-12-05 on the binary
-  before the failed-start fix: a function whose image (`python:3.11-slim`)
-  exited at once read `Failed`, and its `exited` container was still in
-  `docker ps -a` after Nimbus stopped (without `--persist`), because
-  `Shutdown` stops only registered functions and a start registers one
-  only once it answers. The fix that followed removes it on
-  `delete-function`; it does not change shutdown, and that path was not
-  measured again. Not fixed.
 - **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
   RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
   write landing after the test returned: 12 of 30 runs under `-race` and

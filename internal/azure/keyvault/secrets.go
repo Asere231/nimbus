@@ -271,6 +271,9 @@ func (h *Handler) secretItemJSON(v *Vault, sec *Secret, ver *SecretVersion) map[
 	out := map[string]any{
 		"id":         h.secretID(v, sec.Name, ver.Version),
 		"attributes": attrs,
+		// True only for a certificate's secret; this one builder feeds the
+		// bundle, both lists and the deleted reads, so they all agree.
+		"managed": v.BacksCertificateSecret(sec.Name, ver.Version),
 	}
 	if ver.ContentType != "" {
 		out["contentType"] = ver.ContentType

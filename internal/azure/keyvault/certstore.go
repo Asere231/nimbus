@@ -122,6 +122,30 @@ func (v *Vault) BacksCertificate(name, keyVersion string) bool {
 	return false
 }
 
+// BacksCertificateSecret is BacksCertificate for the secret half: a
+// secret version is managed when a certificate of the same name, live or
+// in the recycle bin, names it as the secret holding its bundle
+// (CertVersion.SecretVersion). Per version, so a plain set under a
+// certificate's name is not managed, and derived, so a store written
+// before this existed reads correctly with no migration. az hides a
+// managed secret from a plain `secret list` unless --include-managed is
+// given, as it does a certificate's key.
+func (v *Vault) BacksCertificateSecret(name, secretVersion string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, c := range []*Certificate{v.Certs[strings.ToLower(name)], v.DeletedCerts[strings.ToLower(name)]} {
+		if c == nil {
+			continue
+		}
+		for _, cv := range c.Versions {
+			if cv.SecretVersion == secretVersion {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (v *Vault) DeletedCertificate(name string) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()

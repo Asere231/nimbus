@@ -673,6 +673,9 @@ func (s *Server) reattach(ctx context.Context) {
 	// and a deployment's state is wrong from the moment the server starts.
 	s.failInterruptedDeployments()
 	s.reattachRegistries(ctx)
+	// After the adoption, as for clusters below: a registry still Creating
+	// had no container to adopt.
+	s.failInterrupted(typeRegistry, "registry")
 	// A cluster whose container is gone or unreachable is Failed: the
 	// resource is what Terraform reads, so it has to say so.
 	// Only this cloud's own, here and below: the store and every engine's

@@ -496,11 +496,20 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 // by then exactly one with no container. An explicit "skip the adopted"
 // filter was written first and an injection removing it broke nothing.
 func (s *Server) failInterruptedClusters() {
-	// The ARM type alone keeps this to Azure's clusters: EKS and GKE store
+	s.failInterrupted(typeManagedCluster, "cluster")
+}
+
+// failInterrupted fails every resource of one type that a restart found
+// still Creating, with the reason failInterruptedClusters gives. It is
+// shared because a registry has the cluster's exact shape: its reattach
+// settles every resource it finds a container for, so whatever is still
+// Creating afterwards had none. Call it only AFTER that adoption.
+func (s *Server) failInterrupted(typ, noun string) {
+	// The ARM type alone keeps this to Azure's resources: EKS and GKE store
 	// their own types in the shared store, and an injection dropping a
 	// separate cloud check broke nothing.
 	for _, r := range s.store.List(func(r *core.Resource) bool {
-		return strings.EqualFold(r.Type, typeManagedCluster)
+		return strings.EqualFold(r.Type, typ)
 	}) {
 		_ = s.store.Update(r.ID, func(body map[string]any) error {
 			props, _ := body["properties"].(map[string]any)
@@ -510,9 +519,8 @@ func (s *Server) failInterruptedClusters() {
 			props["provisioningState"] = "Failed"
 			props["error"] = map[string]any{
 				"code": "ProvisioningInterrupted",
-				"message": "Nimbus restarted before this cluster's container was created, and a " +
-					"restart does not resume a creation. Delete the cluster and create it " +
-					"again (Nimbus's wording).",
+				"message": "Nimbus restarted before this " + noun + "'s container was created, and a restart does not resume a creation. " +
+					"Delete the " + noun + " and create it again (Nimbus's wording).",
 			}
 			return nil
 		})

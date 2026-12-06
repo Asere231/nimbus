@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -532,7 +533,7 @@ func (s *Server) setInstanceMetadata(w http.ResponseWriter, r *http.Request, sco
 			body["metadata"] = meta
 		}
 		current := str(meta["fingerprint"])
-		if req.Fingerprint == "" || req.Fingerprint != current {
+		if !sameFingerprint(req.Fingerprint, current) {
 			refused = preconditionFailed("Supplied fingerprint does not match current metadata fingerprint.")
 			return errors.New("stale fingerprint")
 		}
@@ -551,6 +552,33 @@ func (s *Server) setInstanceMetadata(w http.ResponseWriter, r *http.Request, sco
 	}
 	writeJSON(w, http.StatusOK, s.newOperation(scope, "setMetadata", link))
 	return "instance " + name + " setMetadata"
+}
+
+// sameFingerprint compares two fingerprints as the BYTES they encode.
+//
+// The field is bytes in Google's API, and the clients disagree about the
+// alphabet: gcloud 592.0.0 read "a28+4ER7HE8=" and sent back
+// "a28-4ER7HE8=", because its generated client decodes a BytesField and
+// re-encodes it URL-safe; the google provider sends back the string it
+// read. A missing fingerprint never matches.
+func sameFingerprint(sent, current string) bool {
+	if sent == "" || current == "" {
+		return false
+	}
+	if sent == current {
+		return true
+	}
+	decode := func(v string) []byte {
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding,
+			base64.RawStdEncoding, base64.RawURLEncoding} {
+			if b, err := enc.DecodeString(v); err == nil {
+				return b
+			}
+		}
+		return nil
+	}
+	a, b := decode(sent), decode(current)
+	return a != nil && b != nil && bytes.Equal(a, b)
 }
 
 // metadataFingerprint derives a metadata fingerprint from the instance and

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**A limited service principal can log in with `--enforce-iam`.**
+`az login` as a principal holding Reader at its subscription failed,
+because the subscription list was checked at the root scope. The list
+now shows the subscriptions the caller holds a role at, above or below,
+and is empty rather than refused for a caller with none. **A `.default`
+token's audience no longer ends in a slash**: a token for
+`{app-id}/.default` carries the bare app id, as Entra's does.
+
 **A GCE instance's metadata can be changed in place.** Changing
 `ssh-keys` on a `google_compute_instance` used to fail the apply with a
 404 from `setMetadata`, so only `-replace` worked. The metadata is now

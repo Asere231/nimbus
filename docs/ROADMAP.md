@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **59 entries under Shipped** (each saying what it
+three subsections: **61 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**12 under Intake** -- ten bounded pieces of work, the Azure container
+**10 under Intake** -- eight bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1345,6 +1345,59 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **A limited service principal can `az login` under `--enforce-iam`
+  (2026-12-05).** `GET /subscriptions` was judged as
+  `Microsoft.Resources/subscriptions/read` at scope `/`, so only a
+  root-scope assignment satisfied it. Measured with az 2.90.0: a principal
+  holding Reader at its subscription got `AuthorizationFailed ... over
+  scope '/'` and exit 1, with `--allow-no-subscriptions` too, because a
+  403 is an error and not an empty list. The AKS in-cluster proof had
+  worked around it with Reader at `/`, which grants every subscription.
+  With enforcement off, the same principal logged in.
+
+  The listing is no longer refused. It answers with each subscription the
+  caller holds an assignment AT, ABOVE (`/`) or BELOW (a resource group, a
+  resource); which role it is does not matter. An unrestricted caller, or
+  a server without enforcement, sees every subscription. A caller with no
+  assignment gets an empty list. **The "below" rule is Nimbus's choice**:
+  real ARM lists "the subscriptions a caller can see", and that case has
+  not been measured against it.
+
+  After, measured with az 2.90.0:
+  - a subscription Reader: `az login` exit 0, the subscription listed,
+    `az group list` answered;
+  - a Reader of one resource group: `az login` exit 0, the subscription
+    listed, `az group show -n team` answered, and `az group list` still
+    refused at the subscription, as its role says;
+  - no role anywhere: `az login` exit 1 with `No subscriptions found`, and
+    `--allow-no-subscriptions` logs in at tenant level (exit 0).
+
+  Leaves out: reading ONE subscription (`GET /subscriptions/{id}`) is
+  still decided by its own action, so a group-only principal is refused
+  it. Management-group membership is not modelled, so an assignment at a
+  management group does not make a subscription visible.
+- **A `.default` scope's audience is the resource it names (2026-12-05).**
+  The token endpoint trimmed `.default` and kept the slash before it, so
+  EVERY `.default` audience gained one. Measured against the
+  `/{tenant}/oauth2/v2.0/token` endpoint as MSAL calls it:
+  `6dae42f8-.../.default` gave `6dae42f8-.../`, where a real Entra v2
+  token carries the bare app id; az's
+  `https://management.core.windows.net//.default` gave a double slash;
+  and `https://vault.azure.net/.default` gave `https://vault.azure.net/`.
+  The v1 `resource=` form already gave the bare value.
+
+  The audience is now the scope with `/.default` removed. A scope that is
+  not `.default`, the v1 form and a request with neither are unchanged.
+  AKS token review, the only reader of `aud`, still accepts the slashed
+  spelling, because az caches a token for up to an hour. After, measured
+  with `az account get-access-token --resource X`: `6dae42f8-...` gave
+  `6dae42f8-...`, `https://management.core.windows.net/` gave
+  `https://management.core.windows.net/`, and `https://vault.azure.net`
+  gave `https://vault.azure.net`.
+
+  Leaves out: the audience of a URI resource is the resource as the client
+  named it. What real Entra puts there for each Microsoft resource has not
+  been measured.
 - **GCE `setMetadata` changes an instance's metadata in place
   (2026-12-05).** Changing `metadata.ssh-keys` on a
   `google_compute_instance` made google provider 6.50.0 POST
@@ -2287,20 +2340,6 @@ this file is worth re-measuring before it is believed, including ours.
   answered `stopped None`, while the server log held the `docker run`
   failure. The cause is fixed; any other start failure would look the
   same. Not fixed.
-- **`az login` as a limited service principal fails under
-  `--enforce-iam`.** `GET /subscriptions` is evaluated as
-  `Microsoft.Resources/subscriptions/read` at scope `/`, so only a
-  root-scope assignment satisfies it: a principal holding Reader at the
-  subscription, or any role on one cluster, is refused with
-  `AuthorizationFailed ... over scope '/'`, and az's login fails. Real ARM
-  answers that call with the subscriptions the caller can see and does not
-  refuse it. Measured 2026-12-05 with az 2.90.0 while proving AKS
-  in-cluster access; worked around there with Reader at `/`. Not fixed.
-- **The token endpoint leaves a trailing slash on a `.default` audience.**
-  For scope `6dae42f8-4368-4678-94ff-3960e28e3630/.default` it issues
-  `aud: "6dae42f8-4368-4678-94ff-3960e28e3630/"`; a real Entra v2 token
-  carries the bare app id. The AKS token review accepts both spellings.
-  Measured 2026-12-05; recorded, not fixed.
 - **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
   RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
   write landing after the test returned: 12 of 30 runs under `-race` and

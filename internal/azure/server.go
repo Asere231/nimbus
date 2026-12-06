@@ -114,10 +114,13 @@ type Server struct {
 	// follows its last state change. See waitForProvisions.
 	provisions sync.WaitGroup
 
-	cfg           Config
-	store         *core.Store
-	bus           *core.Bus
-	hooks         map[string]Hook
+	cfg   Config
+	store *core.Store
+	bus   *core.Bus
+	hooks map[string]Hook
+	// hookTypes maps a lower-cased registered type to the casing its hook
+	// was registered under; canonicalType answers a top-level type with it.
+	hookTypes     map[string]string
 	storage       *storage.Handler
 	keyvault      *keyvault.Handler
 	ops           *operations
@@ -197,6 +200,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s := &Server{
 		cfg: cfg, store: store, bus: bus,
 		hooks:         map[string]Hook{},
+		hookTypes:     map[string]string{},
 		storage:       storage.NewHandler(storage.NewStore()),
 		keyvault:      keyvault.NewHandler(keyvault.NewStore()),
 		ops:           newOperations(),

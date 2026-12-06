@@ -109,7 +109,43 @@ type armError struct {
 
 func (s *Server) hookFor(typ string) Hook { return s.hooks[strings.ToLower(typ)] }
 
-func (s *Server) registerHook(typ string, h Hook) { s.hooks[strings.ToLower(typ)] = h }
+func (s *Server) registerHook(typ string, h Hook) {
+	s.hooks[strings.ToLower(typ)] = h
+	// Every registration is recorded, children included, though only a
+	// top-level key is ever looked up; no type is registered twice in two
+	// casings. Guards for both were written first, and injections removing
+	// them broke nothing.
+	s.hookTypes[strings.ToLower(typ)] = typ
+}
+
+// canonicalType answers a type with its TOP-LEVEL part -- the namespace and
+// the first type segment -- in the casing its hook was registered under,
+// and the rest as the path sent it. A type no hook knows is left alone.
+//
+// parseTarget builds a type from the request path, so it carries whatever
+// casing the client used, and az's azure-mgmt-trafficmanager 1.0.0 sends
+// `trafficmanagerprofiles` all lower-case (as the spec's own path does).
+// Real ARM corrects it: Microsoft's trafficmanager 2022-04-01 examples
+// answer `Microsoft.Network/trafficManagerProfiles`. Measured 2026-12-06
+// with az 2.90.0: before this, `az resource show` read the lower-case
+// type. A survey of every hooked type against the paths az's SDKs send
+// found Traffic Manager the only one that differs, so today only it
+// changes. Bryan's scope: the type only, for hooked types; the id keeps
+// the path's casing, a separate finding.
+func (s *Server) canonicalType(typ string) string {
+	parts := strings.SplitN(typ, "/", 3)
+	if len(parts) < 2 {
+		return typ
+	}
+	top, ok := s.hookTypes[strings.ToLower(parts[0]+"/"+parts[1])]
+	if !ok {
+		return typ
+	}
+	if len(parts) == 3 {
+		return top + "/" + parts[2]
+	}
+	return top
+}
 
 // handleARM is the generic Resource Manager implementation. It accepts any
 // resource type (the "accepted" tier) and defers to hooks for richer ones.
@@ -379,6 +415,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	// and the async-operation URL all agree with what reads will report.
 	body["id"] = t.ID
 	body["name"] = t.Name
+	t.Type = s.canonicalType(t.Type)
 	body["type"] = t.Type
 	if loc, ok := body["location"].(string); ok {
 		body["location"] = normalizeLocation(loc)

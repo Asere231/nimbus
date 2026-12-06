@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **65 entries under Shipped** (each saying what it
+three subsections: **66 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**8 under Intake** -- six bounded pieces of work, the Azure container
+**7 under Intake** -- five bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1513,8 +1513,9 @@ this file is worth re-measuring before it is believed, including ours.
   (the run before it failed only the new wiring test's temp-directory
   cleanup on Windows, fixed in the test). Leaves out: `--home` on
   `nimbus cert`, `nimbus az register` and `nimbus env`, which were not
-  measured; and an EC2 instance whose container failed to start reads
-  `stopped` with no `StateReason` (recorded in Intake).
+  measured. An EC2 instance whose container failed to start read
+  `stopped` with no `StateReason`; that was fixed separately on
+  2026-12-05.
 - **Ports are reserved in every engine, a container app's event stream is
   its own, and a provider lists its types (2026-12-05).** Three report-only
   bugs, each measured first against a scratch server. **Ports:** Lambda,
@@ -1558,6 +1559,36 @@ this file is worth re-measuring before it is believed, including ours.
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
   engine's are.
+- **A failed start leaves nothing that lies about it (2026-12-05).** Two
+  measured bugs and one found while measuring them, with aws-cli 1.40.33
+  against a scratch server. **Lambda:** a function whose image
+  (`python:3.11-slim`) exits at once read `Failed` ("the function
+  container did not answer within 2m0s") and its `exited` container
+  survived `aws lambda delete-function`, because the delete stopped only
+  what the engine had registered and a start registers a function only
+  once it answers. `funcs.Engine.RemoveFor` removes every container
+  labelled with the function's (or a version's) resource id and the
+  function role, and the delete, a qualifier delete and the version sweep
+  all call it. The failed container is kept until then on purpose,
+  because the failure message says to read `docker logs` on it. **EC2:**
+  an instance whose `docker run` failed (an image with no shell) or whose
+  image could not be pulled answered `describe-instances` with `stopped
+  None None`, the docker error only in the server log. It now carries
+  `stateReason` `Server.InternalError`, EC2's code for a launch that
+  failed on the service side (botocore's StateReason documentation), with
+  Nimbus's message naming the docker error, written in one update with
+  the state. Real EC2 then reports the instance `terminated`; Nimbus keeps
+  it `stopped`, a stated divergence chosen to change only the reason. A
+  clean instance has no `stateReason`, as before. **Found while
+  measuring:** the failed `docker run` left its container `created`, and
+  it survived `terminate-instances` and a Nimbus stop. `vm.Engine.Start`
+  now removes the container its failed run created, which applies to GCE
+  and Azure VMs as well, since they share the engine. After: the same
+  script left no Nimbus container at any point, and the clean Lambda and
+  instance were unchanged. Leaves out: a failed Lambda's container when
+  Nimbus stops without a delete (Intake), and starting a failed instance
+  again (read from `applyInstanceChange`, not measured: `StartInstances`
+  finds no registered container and does nothing).
 - **A container app reports `environmentId` as well as
   `managedEnvironmentId` (2026-12-05).** `az containerapp logs show` failed
   with `KeyError: 'name'` for every app, internal ingress included:
@@ -2417,21 +2448,15 @@ this file is worth re-measuring before it is believed, including ours.
   managed clusters -- with `Resource type virtualNetworks not found.`,
   because Nimbus records no API version for them. Measured 2026-12-05 after
   the spec-table types were listed. Not fixed.
-- **Deleting a Lambda whose container failed to start leaves the container
-  `Created`.** Measured 2026-12-05 on the binary before the port fix: two
-  functions whose `docker run` lost a port clash were deleted with `aws
-  lambda delete-function`, and `nimbus-lambda-f4-...` and
-  `nimbus-lambda-f6-...` stayed `Created` until removed by hand. The port
-  clash is fixed and a refused publish now removes its container before
-  the retry; a start that fails `docker run` any other way was not
-  re-measured. Not fixed.
-- **An EC2 instance whose container fails to start reads `stopped`, with
-  no reason.** Measured 2026-12-05 on the binary before the relative
-  `--home` fix: `aws ec2 describe-instances --query
-  'Reservations[0].Instances[0].[State.Name,StateReason.Message]'`
-  answered `stopped None`, while the server log held the `docker run`
-  failure. The cause is fixed; any other start failure would look the
-  same. Not fixed.
+- **A Lambda whose start failed keeps its container when Nimbus stops,
+  until the function is deleted.** Measured 2026-12-05 on the binary
+  before the failed-start fix: a function whose image (`python:3.11-slim`)
+  exited at once read `Failed`, and its `exited` container was still in
+  `docker ps -a` after Nimbus stopped (without `--persist`), because
+  `Shutdown` stops only registered functions and a start registers one
+  only once it answers. The fix that followed removes it on
+  `delete-function`; it does not change shutdown, and that path was not
+  measured again. Not fixed.
 - **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
   RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
   write landing after the test returned: 12 of 30 runs under `-race` and

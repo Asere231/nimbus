@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A failed start leaves nothing behind that lies about it.** Deleting a
+Lambda whose container failed to start now removes that container too.
+An EC2 instance whose container fails to start reports why in
+`describe-instances` (`StateReason` `Server.InternalError`, with the
+error) instead of a bare `stopped`, and the half-made container is
+removed rather than left behind after terminate.
+
 **`az containerapp logs show` no longer fails with `KeyError: 'name'`.**
 A container app now reports its environment as `environmentId` as well
 as `managedEnvironmentId`, so az gets past reading the environment. It

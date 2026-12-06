@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A GCE instance's metadata can be changed in place.** Changing
+`ssh-keys` on a `google_compute_instance` used to fail the apply with a
+404 from `setMetadata`, so only `-replace` worked. The metadata is now
+replaced as Google documents, with the fingerprint checked and saved
+under `--persist`; `gcloud compute instances add-metadata` and
+`remove-metadata` work too, and new SSH keys apply at once.
+
 **A relative `--home` works.** `nimbus start --home home3` used to start,
 and then every container it asked Docker for was refused, because Docker
 reads a relative mount source as a volume name: instances, Lambdas and

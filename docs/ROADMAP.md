@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **58 entries under Shipped** (each saying what it
+three subsections: **59 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
-**13 under Intake** -- eleven bounded pieces of work, the Azure container
+**12 under Intake** -- ten bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1345,6 +1345,37 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **GCE `setMetadata` changes an instance's metadata in place
+  (2026-12-05).** Changing `metadata.ssh-keys` on a
+  `google_compute_instance` made google provider 6.50.0 POST
+  `.../instances/web/setMetadata`, and Nimbus answered 404 `Nimbus does not
+  implement the instance verb "setMetadata" yet`, failing the apply.
+  Measured: the provider sends EVERY item, unchanged ones included, plus
+  the fingerprint it read. Google's own description (gcloud's generated
+  `compute_v1` client) is the rule Nimbus follows. The call "Sets metadata
+  for the specified instance to the data included in the request", so the
+  items are REPLACED. The fingerprint is "essentially a hash of the
+  metadata's contents ... used for optimistic locking", and a stale one
+  fails with "412 conditionNotMet". So a missing or stale fingerprint is
+  refused with 412 `conditionNotMet`. The new fingerprint is derived from
+  the link and the new items, and the answer is a DONE operation. The check
+  and the write are one `store.Update`, which saves under `--persist`.
+  gcloud sends the fingerprint it read in the URL-SAFE base64 alphabet
+  (read `a28+4ER7HE8=`, sent `a28-4ER7HE8=`), so the comparison is on the
+  bytes. The SSH login and the instance's metadata server read the store on
+  every request, so new keys apply at once with no restart. After, measured
+  against `--persist` with provider 6.50.0 and gcloud 592.0.0:
+  - the in-place apply reported `Modifications complete`, and the plan
+    after it was clean, before and after a restart;
+  - `gcloud compute instances add-metadata` and `remove-metadata` worked;
+  - a freshly generated key set with `add-metadata --metadata-from-file
+    ssh-keys=...` logged in over SSH straight away.
+
+  Leaves out: every other instance verb (`setLabels`, `setTags`,
+  `setMachineType` and the rest still 404); a changed `startup-script`
+  is not re-run until the next boot; a changed `nimbus-image` does not
+  replace the running container; no metadata size limit is
+  checked.
 - **A relative `--home` works (2026-12-05).** Docker reads a relative `-v`
   source as a NAMED VOLUME, so with `nimbus start --home home3` every
   container Nimbus asked for was refused. Measured with aws-cli 1.40.33 on
@@ -2219,11 +2250,6 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **Changing a GCE instance's metadata in place fails.** Changing
-  `ssh-keys` on a `google_compute_instance` makes the google provider 6.x
-  call `POST .../instances/web/setMetadata`, and Nimbus answers `Error
-  404: Nimbus does not implement the instance verb "setMetadata" yet`, so
-  the apply fails. `-replace` works around it. Measured 2026-12-04.
 - **A container app, Cloud Run service or Cloud Function still STARTING
   at shutdown can outlive Nimbus.** The `run` engine registers a service
   only once it answers, and those three are stopped by a loop over the

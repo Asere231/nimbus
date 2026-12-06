@@ -472,3 +472,6 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 		}
 	}
 }
+
+// failInterruptedClusters is a stub: it changes nothing yet.
+func (s *Server) failInterruptedClusters(adopted map[string]bool) {}

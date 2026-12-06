@@ -380,6 +380,30 @@ func (e *Engine) Stop(ctx context.Context, fn *Function) {
 	_ = e.docker.Remove(ctx, fn.Container)
 }
 
+// RemoveFor removes every function container labelled with resourceID,
+// registered or not.
+//
+// Stop reaches only a REGISTERED function, and a start registers one only
+// once it answers -- so a start that failed after `docker run` (a
+// container that exited, or never answered in time) leaves a container
+// nothing refers to. It is kept on purpose, because the failure message
+// tells you to read `docker logs` on it; this is what removes it when the
+// function is deleted. Measured 2026-12-05: a function whose image exited
+// at once kept its `exited` container after `aws lambda delete-function`.
+// Matched on the resource id AND the function role, so another engine's
+// container carrying the same id is never touched.
+func (e *Engine) RemoveFor(ctx context.Context, resourceID string) {
+	containers, err := e.docker.List(ctx, docker.LabelResource+"="+resourceID)
+	if err != nil {
+		return
+	}
+	for _, c := range containers {
+		if c.Labels[docker.LabelRole] == "function" {
+			_ = e.docker.Remove(ctx, c.Name)
+		}
+	}
+}
+
 // Forget drops a function from the registry without touching its
 // container, for a reattach that found it already gone.
 func (e *Engine) Forget(resourceID string) {

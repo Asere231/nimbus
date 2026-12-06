@@ -243,6 +243,16 @@ func (s *Server) restartFunction(name string) {
 	}
 }
 
+// stopLambdaContainer removes a function's (or a version's) container for
+// a delete: the registered one through Stop, and one a failed start left
+// behind, which the engine never registered, through RemoveFor.
+func (s *Server) stopLambdaContainer(ctx context.Context, arn string) {
+	if running := s.lambda.Get(arn); running != nil {
+		s.lambda.Stop(ctx, running)
+	}
+	s.lambda.RemoveFor(ctx, arn)
+}
+
 func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name string) *apiError {
 	fn, aerr := s.loadFunction(name)
 	if aerr != nil {
@@ -262,9 +272,7 @@ func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name str
 			w.WriteHeader(204)
 			return nil
 		}
-		if running := s.lambda.Get(version.FunctionArn); running != nil {
-			s.lambda.Stop(ctx, running)
-		}
+		s.stopLambdaContainer(ctx, version.FunctionArn)
 		s.lambda.RemoveCode(version.FunctionArn)
 		_, _ = s.store.Delete(version.FunctionArn)
 		w.WriteHeader(204)
@@ -275,9 +283,7 @@ func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name str
 			Message: "$LATEST cannot be deleted on its own; delete the function instead"}
 	}
 
-	if running := s.lambda.Get(fn.FunctionArn); running != nil {
-		s.lambda.Stop(ctx, running)
-	}
+	s.stopLambdaContainer(ctx, fn.FunctionArn)
 	s.lambda.RemoveCode(fn.FunctionArn)
 	// A version's container and code directory are not store resources,
 	// so the cascade that removes their records cannot reach them. They

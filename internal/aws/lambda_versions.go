@@ -580,9 +580,7 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 // made it.
 func (s *Server) stopLambdaQualifiers(ctx context.Context, name string) {
 	for _, v := range s.lambdaVersions(name) {
-		if running := s.lambda.Get(v.FunctionArn); running != nil {
-			s.lambda.Stop(ctx, running)
-		}
+		s.stopLambdaContainer(ctx, v.FunctionArn)
 		s.lambda.RemoveCode(v.FunctionArn)
 	}
 }

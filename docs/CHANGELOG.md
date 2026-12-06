@@ -16,6 +16,13 @@ No container means `Failed`, with `ProvisioningInterrupted` and a message
 saying to delete the resource and create it again. Before, all four
 could stay `Creating` for good, even with their container running.
 
+**A Traffic Manager profile's `type` keeps its capitals.** az sends the
+path in lower case, and Nimbus used to echo it, so `az resource show`
+read `Microsoft.Network/trafficmanagerprofiles`. A type Nimbus has a hook
+for now answers in its registered casing,
+`Microsoft.Network/trafficManagerProfiles`, as real Azure does. The id
+still keeps the casing it was created with.
+
 **Two flaky tests are fixed.** The container app FQDN restart test now
 waits for the app's background provisioning, whose last save used to land
 after the test had finished. The relative `--home` test picks fresh ports

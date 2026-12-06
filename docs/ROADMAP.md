@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **73 entries under Shipped** (each saying what it
+three subsections: **74 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1700,6 +1700,31 @@ this file is worth re-measuring before it is believed, including ours.
   caught live (the old process's `docker run` finished it both times) and
   is covered by the unit test; AKS node pools also have a Provision hook
   and were not looked at.
+- **A hooked type answers with its registered casing (2026-12-06).**
+  Recorded on 2026-12-06 as seen once: a Traffic Manager profile's `type`
+  came back `Microsoft.Network/trafficmanagerprofiles`. Measured with az
+  2.90.0 before: `az network traffic-manager profile create`, `az
+  resource show --ids` and `az resource list` all read the lower-case
+  type, and an endpoint read `.../trafficmanagerprofiles/externalEndpoints`
+  (every exit 0). The cause was not the hook: `parseTarget` builds a type
+  from the request path, so it carries the client's casing, and az's
+  `azure-mgmt-trafficmanager` 1.0.0 sends `trafficmanagerprofiles`, as the
+  spec's own path spells it. Real ARM corrects it: Microsoft's
+  trafficmanager 2022-04-01 examples (azure-rest-api-specs at `8e8e976d`:
+  Profile-GET-WithEndpoints, Profile-PUT-NoEndpoints,
+  Profile-GET-ByResourceGroup) answer `Microsoft.Network/trafficManagerProfiles`
+  and `.../trafficManagerProfiles/externalEndpoints`. Now the top-level
+  part of a hooked type -- namespace and first type segment -- takes the
+  casing its hook was registered under, and the rest stays as sent
+  (Bryan's option B). A survey of every hooked type against the paths
+  az's SDKs send found Traffic Manager the only one that differs
+  (management groups already had a fixed type), so only it changes. After,
+  same script: `Microsoft.Network/trafficManagerProfiles` and
+  `.../trafficManagerProfiles/externalEndpoints` in all three commands.
+  Leaves out: the `id` keeps the path's lower-case segment, where
+  Microsoft's examples answer `trafficManagerProfiles` (Intake); a type
+  with no hook is answered as sent; a resource stored before the fix
+  keeps its old type until it is written again.
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -2665,6 +2690,11 @@ this file is worth re-measuring before it is believed, including ours.
     changing a running cluster's authentication mode (`UpdateClusterConfig`),
     access entry types other than STANDARD, and the access policies other
     than ClusterAdmin, Admin, Edit and View (EKS access entries).
+  - **ARM ids**: an id keeps the casing of the path that created it, so
+    a Traffic Manager profile az creates has `.../trafficmanagerprofiles/...`
+    in its id, where Microsoft's examples answer `trafficManagerProfiles`.
+    Ids are store keys and Terraform state, so this needs its own job (A
+    hooked type answers with its registered casing).
   - **Policy evaluation**: a role's trust policy when it is assumed, and a
     Lambda's own resource policy -- both stored, neither evaluated
     (Resource policies ARE evaluated, under Known limits).

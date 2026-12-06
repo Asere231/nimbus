@@ -525,6 +525,9 @@ func (s *Server) provision(h Hook, t target, body map[string]any, op *operation)
 	})
 }
 
+// waitForProvisions is a stub: it does not wait yet.
+func (s *Server) waitForProvisions() {}
+
 func (s *Server) failProvision(t target, op *operation, aerr *armError) {
 	// The state and the reason go in ONE write, which is not tidiness.
 	//

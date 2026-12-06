@@ -191,6 +191,14 @@ func TestAnAppsFQDNSurvivesARestart(t *testing.T) {
 		t.Fatalf("an update moved the fqdn: %q then %q", fqdn, got)
 	}
 	standIn(t, s, fqdnAppPath("rg-us", "web"), "web-us")
+	// The app's provisioning ends in a background save of state.json --
+	// it cannot reach Succeeded against the Fake, so it writes Failed. Left
+	// running, that save raced the reload below (on Windows: "The process
+	// cannot access the file because it is being used by another process")
+	// and landed after the test returned, failing t.TempDir's cleanup with
+	// "directory not empty". Waiting for the goroutine covers the save,
+	// which polling provisioningState cannot.
+	s.waitForProvisions()
 
 	// state.json is written after a change is visible, so the reload is
 	// retried until it has caught up.

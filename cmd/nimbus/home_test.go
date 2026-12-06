@@ -1,0 +1,141 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A relative --home must reach Docker as an ABSOLUTE path.
+//
+// Measured 2026-12-05 with `nimbus start --home home3 --clouds
+// azure,aws,gcp` from a scratch directory: the server started, and every
+// container Nimbus then asked for was refused, because the CA is
+// bind-mounted from the home and Docker reads a relative `-v` source as a
+// NAMED VOLUME --
+//
+//	docker run ... -v home3/certs/nimbus-ca.pem:/etc/nimbus/nimbus-ca.pem:ro ...
+//	create home3/certs/nimbus-ca.pem: "home3/certs/nimbus-ca.pem" includes
+//	invalid characters for a local volume name ... If you intended to pass
+//	a host directory, use absolute path
+//
+// An EC2 instance (`aws ec2 run-instances`, aws-cli 1.40.33) read
+// `stopped` and a Lambda `Failed`. Without Azure the CA is not mounted, and
+// with `--persist` a Lambda still failed on `-v
+// home3/data/lambda/...:/var/task:ro`: every path derived from the home
+// had the flaw, not only the CA. So the home is resolved ONCE, right after
+// the flags are parsed, and every later use inherits the absolute path.
+
+func TestResolveHomeMakesARelativePathAbsolute(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveHome("home3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(got) {
+		t.Fatalf("resolveHome(%q) = %q, not absolute", "home3", got)
+	}
+	if want := filepath.Join(wd, "home3"); got != want {
+		t.Errorf("resolveHome(%q) = %q, want %q", "home3", got, want)
+	}
+}
+
+// An absolute home is left exactly as it was, so a server started the way
+// every handoff so far has started one sees no change at all.
+func TestResolveHomeLeavesAnAbsolutePathAlone(t *testing.T) {
+	abs := t.TempDir()
+	got, err := resolveHome(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != abs {
+		t.Errorf("resolveHome(%q) = %q, want it unchanged", abs, got)
+	}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// The WIRING, not just the function: the real binary, started from a
+// directory with a relative --home, must report an absolute data
+// directory -- the same value every bind mount of its files is built
+// from. A test of resolveHome alone would pass with start never calling
+// it, which is the trap that left vm.Engine.Reattach tested and unused.
+func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the nimbus binary")
+	}
+	bin := filepath.Join(t.TempDir(), "nimbus")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	work := t.TempDir()
+	ui := freePort(t)
+	args := []string{"start", "--home", "home3", "--persist", "--clouds", "aws",
+		"--ui-port", fmt.Sprint(ui), "--aws-port", fmt.Sprint(freePort(t)),
+		"--aws-tls-port", fmt.Sprint(freePort(t)), "--azure-port", fmt.Sprint(freePort(t)),
+		"--azure-http-port", fmt.Sprint(freePort(t)), "--gcp-port", fmt.Sprint(freePort(t))}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = work
+	var log strings.Builder
+	cmd.Stdout, cmd.Stderr = &log, &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	var info struct {
+		DataDir string `json:"dataDir"`
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/info", ui))
+		if err == nil {
+			err = json.NewDecoder(resp.Body).Decode(&info)
+			resp.Body.Close()
+			if err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server never answered /api/info: %v\n%s", err, log.String())
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	// The working directory as the OS reports it: on macOS t.TempDir is
+	// under /var, which is a symlink to /private/var, and Abs does not
+	// resolve symlinks -- so compare against what the process saw.
+	want := filepath.Join(work, "home3", "data")
+	if !filepath.IsAbs(info.DataDir) {
+		t.Fatalf("a relative --home reached the server as data directory %q", info.DataDir)
+	}
+	if real, err := filepath.EvalSymlinks(info.DataDir); err == nil {
+		if w, err := filepath.EvalSymlinks(want); err == nil && real != w {
+			t.Errorf("data directory %q is not %q", info.DataDir, want)
+		}
+	}
+}

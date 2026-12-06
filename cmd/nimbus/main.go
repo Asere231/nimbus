@@ -97,6 +97,9 @@ Usage:
 `)
 }
 
+// resolveHome is a stub until the fix: it returns the home unchanged.
+func resolveHome(home string) (string, error) { return home, nil }
+
 func defaultHome() string {
 	if h := os.Getenv("NIMBUS_HOME"); h != "" {
 		return h

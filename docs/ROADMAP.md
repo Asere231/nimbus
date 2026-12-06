@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **57 entries under Shipped** (each saying what it
+three subsections: **58 entries under Shipped** (each saying what it
 leaves out), **21 Known limits** (deliberate, each with its reason) and
 **13 under Intake** -- eleven bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
@@ -1345,6 +1345,28 @@ this file is worth re-measuring before it is believed, including ours.
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
 
+- **A relative `--home` works (2026-12-05).** Docker reads a relative `-v`
+  source as a NAMED VOLUME, so with `nimbus start --home home3` every
+  container Nimbus asked for was refused. Measured with aws-cli 1.40.33 on
+  `--clouds azure,aws,gcp`: an EC2 instance read `stopped` and a Lambda
+  `Failed`, on `docker run ... -v home3/certs/nimbus-ca.pem:/etc/nimbus/nimbus-ca.pem:ro`
+  answered `"home3/certs/nimbus-ca.pem" includes invalid characters for a
+  local volume name ... use absolute path`. It was not only the CA: with
+  `--clouds aws --persist` (no CA mount) the instance ran and the Lambda
+  still failed on `-v home3/data/lambda/...:/var/task:ro`. The server
+  itself always started. `nimbus start` now makes the home absolute with
+  `filepath.Abs` right after parsing its flags, so every path derived from
+  it -- the CA mount, the data directory, Lambda code, the k3s webhook
+  files, the registry token certificate -- is absolute. `NIMBUS_HOME`
+  feeds the flag's default, so it is covered too. Symlinks are not
+  followed, and a clean absolute home is unchanged. After, with the same
+  relative `home3`: the EC2 instance ran with its CA mounted from the
+  absolute path, a Lambda answered 200, `/api/info` reported an absolute
+  `dataDir` under `--persist` and the Lambda there answered 200 too; an
+  absolute `--home` still ran an instance. Leaves out: `--home` on
+  `nimbus cert`, `nimbus az register` and `nimbus env`, which were not
+  measured; and an EC2 instance whose container failed to start reads
+  `stopped` with no `StateReason` (recorded in Intake).
 - **Ports are reserved in every engine, a container app's event stream is
   its own, and a provider lists its types (2026-12-05).** Three report-only
   bugs, each measured first against a scratch server. **Ports:** Lambda,
@@ -2195,14 +2217,6 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **A relative `--home` makes every instance fail to start.** The CA is
-  bind-mounted from the home's `certs` directory, and with `--home
-  ./home3` Docker refuses the mount: `docker run ... -v
-  home3/certs/nimbus-ca.pem:/etc/nimbus/nimbus-ca.pem:ro ...` answered
-  `"home3/certs/nimbus-ca.pem" includes invalid characters for a local
-  volume name ... If you intended to pass a host directory, use absolute
-  path`, and the GCE instance and the Azure VM both failed to start.
-  Measured 2026-12-04; an absolute `--home` works.
 - **Changing a GCE instance's metadata in place fails.** Changing
   `ssh-keys` on a `google_compute_instance` makes the google provider 6.x
   call `POST .../instances/web/setMetadata`, and Nimbus answers `Error
@@ -2238,6 +2252,13 @@ this file is worth re-measuring before it is believed, including ours.
   clash is fixed and a refused publish now removes its container before
   the retry; a start that fails `docker run` any other way was not
   re-measured. Not fixed.
+- **An EC2 instance whose container fails to start reads `stopped`, with
+  no reason.** Measured 2026-12-05 on the binary before the relative
+  `--home` fix: `aws ec2 describe-instances --query
+  'Reservations[0].Instances[0].[State.Name,StateReason.Message]'`
+  answered `stopped None`, while the server log held the `docker run`
+  failure. The cause is fixed; any other start failure would look the
+  same. Not fixed.
 - **`az login` as a limited service principal fails under
   `--enforce-iam`.** `GET /subscriptions` is evaluated as
   `Microsoft.Resources/subscriptions/read` at scope `/`, so only a

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A relative `--home` works.** `nimbus start --home home3` used to start,
+and then every container it asked Docker for was refused, because Docker
+reads a relative mount source as a volume name: instances, Lambdas and
+everything else that mounts the CA or a file under the data directory.
+The home is made absolute as the server starts.
+
 **Lambda functions, k3s clusters and container registries no longer
 collide on a host port.** Each picked its port by asking the OS, so a
 create while another's container was still starting got the same port

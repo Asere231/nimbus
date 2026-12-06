@@ -503,6 +503,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 		return s.serveAKSWebhook(w, r)
 	}
 
+	// A container app's log stream, BEFORE authorization: its credential
+	// is the getAuthToken bearer, not an Entra token. getAuthToken itself
+	// is an ARM action and is authorized as one.
+	if strings.HasPrefix(r.URL.Path, containerAppStreamPrefix) {
+		return s.serveContainerAppStream(w, r)
+	}
+
 	// Authorization, in one place in front of ARM.
 	//
 	// It sits AFTER the data-plane Host checks above, because a Shared Key

@@ -1,0 +1,363 @@
+package azure
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/k3s"
+)
+
+// What `az containerapp logs show` needs, and what Nimbus answers.
+//
+// Read from az 2.90.0's containerapp module (_validators.py, custom.py,
+// _clients.py) and measured on 2026-12-05. For the default console logs,
+// az:
+//
+//  1. reads the app, then its environment;
+//  2. lists GET .../revisions/{latestRevisionName}/replicas and takes
+//     replicas[0].name, refusing "Could not find a replica for this app"
+//     on an empty list;
+//  3. reads GET .../revisions/{name} for properties.template.containers[0].name;
+//  4. POSTs .../getAuthToken and reads properties.token;
+//  5. cuts eventStreamEndpoint at /subscriptions/ and GETs
+//     {base}/subscriptions/{sub}/resourceGroups/{rg}/containerApps/{app}/
+//     revisions/{rev}/replicas/{replica}/containers/{container}/logstream
+//     with follow, output (json by default) and tailLines (20 by default),
+//     the token as a bearer, and prints each line -- through json.loads
+//     unless --format text.
+//
+// `--type system` skips steps 2 and 3 and GETs .../containerApps/{app}/
+// eventstream instead.
+//
+// Before this, step 2 answered `{"value":[]}` (az exit 3) and step 4
+// answered `{}` (KeyError: 'properties').
+
+const containerAppStreamPrefix = "/_nimbus/containerapps/"
+
+// revisionsType and replicasType are what parseTarget makes of a revision
+// read and of a revision's replica list.
+const (
+	typeContainerAppRevision = typeContainerApp + "/revisions"
+	typeContainerAppReplicas = typeContainerApp + "/revisions/replicas"
+)
+
+// isContainerAppRevisionView says whether a request is one of the two
+// revision reads az makes. Neither is a stored resource: a revision is the
+// app's template as it is running, and a replica is a running container.
+func isContainerAppRevisionView(r *http.Request, t target) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	return (t.Kind == "resource" && eq(t.Type, typeContainerAppRevision)) ||
+		(t.Kind == "resource" && eq(t.Type, typeContainerAppReplicas)) ||
+		(t.Kind == "collection" && eq(t.Type, typeContainerAppReplicas) && eq(t.Action, "replicas"))
+}
+
+func (s *Server) handleContainerAppRevisionView(w http.ResponseWriter, t target) string {
+	// A revision's id is the app's id plus /revisions/{name}; a replica's
+	// parent is its revision; the replica list's target carries the
+	// revision's id.
+	revID := t.ID
+	replicaRead := t.Kind == "resource" && eq(t.Type, typeContainerAppReplicas)
+	switch {
+	case replicaRead:
+		revID = t.ParentID
+	case t.Kind == "resource":
+		revID = t.ParentID + "/revisions/" + t.Name
+	}
+	app, rev, ok := s.containerAppRevision(revID)
+	if !ok {
+		writeError(w, 404, "ResourceNotFound", "The container app revision %q was not found.", revID)
+		return "container app revision not found"
+	}
+	revisionID := app.ID + "/revisions/" + rev
+	if replicaRead {
+		// az reads the replica it picked to check it exists and to match
+		// the container name (_validators.py _validate_replica_exists,
+		// _validate_container_exists), with a trailing slash.
+		for _, rep := range s.containerAppReplicas(app, rev) {
+			if eq(rep.name, t.Name) {
+				writeJSON(w, 200, replicaJSON(app, revisionID, rep))
+				return "container app replica"
+			}
+		}
+		writeError(w, 404, "ResourceNotFound", "The revision %s has no running replica %q.", rev, t.Name)
+		return "container app replica not found"
+	}
+	if t.Kind == "resource" {
+		writeJSON(w, 200, s.revisionJSON(app, rev, revisionID))
+		return "container app revision"
+	}
+	value := []any{}
+	for _, rep := range s.containerAppReplicas(app, rev) {
+		value = append(value, replicaJSON(app, revisionID, rep))
+	}
+	writeJSON(w, 200, map[string]any{"value": value})
+	return "container app replicas"
+}
+
+func replicaJSON(app *core.Resource, revisionID string, rep appReplica) map[string]any {
+	return map[string]any{
+		"id":   revisionID + "/replicas/" + rep.name,
+		"name": rep.name,
+		"type": typeContainerAppReplicas,
+		"properties": map[string]any{
+			"runningState": "Running",
+			"containers": []any{map[string]any{
+				"name":         mainContainerName(app),
+				"ready":        true,
+				"runningState": "Running",
+			}},
+		},
+	}
+}
+
+// containerAppRevision finds the app a revision id names, and the
+// revision's name in the casing the app reports. Only the latest revision
+// exists: Nimbus runs one revision per app (see beforeContainerAppPut).
+func (s *Server) containerAppRevision(revID string) (*core.Resource, string, bool) {
+	i := strings.LastIndex(strings.ToLower(revID), "/revisions/")
+	if i < 0 {
+		return nil, "", false
+	}
+	app, err := s.store.Get(revID[:i])
+	if err != nil || !eq(app.Type, typeContainerApp) {
+		return nil, "", false
+	}
+	props := appProperties(app)
+	latest := str(props["latestRevisionName"])
+	if latest == "" || !eq(latest, revID[i+len("/revisions/"):]) {
+		return nil, "", false
+	}
+	return app, latest, true
+}
+
+func (s *Server) revisionJSON(app *core.Resource, rev, id string) map[string]any {
+	props := appProperties(app)
+	running := "Stopped"
+	replicas := len(s.containerAppReplicas(app, rev))
+	if replicas > 0 {
+		running = "Running"
+	}
+	return map[string]any{
+		"id":   id,
+		"name": rev,
+		"type": typeContainerAppRevision,
+		"properties": map[string]any{
+			"active":            true,
+			"fqdn":              props["latestRevisionFqdn"],
+			"template":          props["template"],
+			"provisioningState": "Provisioned",
+			"runningState":      running,
+			"replicas":          replicas,
+			"trafficWeight":     100,
+		},
+	}
+}
+
+// appBody decodes a stored app; a body that does not decode reads as empty.
+func appBody(app *core.Resource) map[string]any {
+	var body map[string]any
+	_ = json.Unmarshal(app.Body, &body)
+	return body
+}
+
+func appProperties(app *core.Resource) map[string]any {
+	props, _ := appBody(app)["properties"].(map[string]any)
+	return props
+}
+
+type appReplica struct {
+	name      string
+	container string // the Docker container behind it
+}
+
+// containerAppReplicas is one replica per running copy of the app's
+// container group. The names are DERIVED -- az lists them and then names
+// one in a URL, so they must not change between the two reads -- in the
+// shape real Azure uses, `{revision}-{suffix}`. An app the engine is not
+// running has none, which makes az's own "Could not find a replica" true.
+func (s *Server) containerAppReplicas(app *core.Resource, rev string) []appReplica {
+	svc := s.apps.Get(app.ID)
+	if svc == nil || svc.Container == "" {
+		return nil
+	}
+	containers := []string{svc.Container}
+	for _, extra := range svc.Extra {
+		containers = append(containers, extra.Container)
+	}
+	out := make([]appReplica, 0, len(containers))
+	for i, c := range containers {
+		name := rev + "-" + k3s.StableHex(strings.ToLower(app.ID)+"/replica/"+strconv.Itoa(i), 5)
+		out = append(out, appReplica{name: name, container: c})
+	}
+	return out
+}
+
+// mainContainerName is the template's first container: the one whose
+// output the replica's logstream serves. Sidecars are not served.
+func mainContainerName(app *core.Resource) string {
+	props := appProperties(app)
+	template, _ := props["template"].(map[string]any)
+	containers, _ := template["containers"].([]any)
+	if len(containers) == 0 {
+		return ""
+	}
+	c, _ := containers[0].(map[string]any)
+	return str(c["name"])
+}
+
+// getAuthToken answers the token the log stream is read with. It is an
+// HMAC of the app's id under a key made when this process started, so it
+// is stable for as long as the process lives -- az asks for a fresh one
+// on every command, so a restart costs nothing -- and cannot be computed
+// by anyone who has not been handed it by ARM. The expiry is a real time
+// an hour out; nothing checks it, as nothing here checks an Entra token's.
+func (s *Server) containerAppAuthToken(app *core.Resource) map[string]any {
+	return map[string]any{
+		"id":       app.ID + "/getAuthToken",
+		"name":     app.Name,
+		"type":     typeContainerApp + "/getAuthToken",
+		"location": appBody(app)["location"],
+		"properties": map[string]any{
+			"token":   s.logStreamToken(app.ID),
+			"expires": time.Now().UTC().Add(time.Hour).Format(time.RFC3339),
+		},
+	}
+}
+
+var (
+	logTokenOnce sync.Once
+	logTokenKey  []byte
+)
+
+func (s *Server) logStreamToken(appID string) string {
+	logTokenOnce.Do(func() {
+		logTokenKey = make([]byte, 32)
+		if _, err := rand.Read(logTokenKey); err != nil {
+			panic("azure: no randomness for the log stream key: " + err.Error())
+		}
+	})
+	mac := hmac.New(sha256.New, logTokenKey)
+	mac.Write([]byte(strings.ToLower(appID)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// serveContainerAppStream answers what az reads at eventStreamEndpoint.
+// It is routed ahead of ARM authorization, because its credential is the
+// getAuthToken bearer rather than an Entra token -- and getAuthToken
+// itself is an ordinary ARM action, authorized like any other.
+func (s *Server) serveContainerAppStream(w http.ResponseWriter, r *http.Request) string {
+	if r.Method != http.MethodGet {
+		writeError(w, 405, "MethodNotAllowed", "The log stream answers GET only.")
+		return "container app stream: method"
+	}
+	// subscriptions/{sub}/resourceGroups/{rg}/containerApps/{app}/...
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, containerAppStreamPrefix), "/"), "/")
+	if len(parts) < 7 || !eq(parts[0], "subscriptions") || !eq(parts[2], "resourceGroups") || !eq(parts[4], "containerApps") {
+		writeError(w, 404, "ResourceNotFound", "Nimbus does not recognise the log stream path %q.", r.URL.Path)
+		return "container app stream: path"
+	}
+	appID := "/subscriptions/" + parts[1] + "/resourceGroups/" + parts[3] + "/providers/" + typeContainerApp + "/" + parts[5]
+	app, err := s.store.Get(appID)
+	if err != nil || !eq(app.Type, typeContainerApp) {
+		writeError(w, 404, "ResourceNotFound", "The container app %q was not found.", appID)
+		return "container app stream: no app"
+	}
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || subtle.ConstantTimeCompare([]byte(bearer), []byte(s.logStreamToken(app.ID))) != 1 {
+		writeError(w, 401, "Unauthorized", "The log stream needs the token from POST %s/getAuthToken as a bearer.", app.ID)
+		return "container app stream: token"
+	}
+	rest := parts[6:]
+
+	// --type system: Container Apps' platform events -- scheduling,
+	// revision and replica lifecycle. Nimbus records none, and an empty
+	// stream would read as "nothing has happened", so it refuses by name.
+	if len(rest) == 1 && eq(rest[0], "eventstream") {
+		writeError(w, 501, "NotImplemented",
+			"Nimbus records no Container Apps system logs (--type system). Console logs (--type console, the default) are served.")
+		return "container app stream: system logs refused"
+	}
+
+	// revisions/{rev}/replicas/{replica}/containers/{container}/logstream
+	if len(rest) != 7 || !eq(rest[0], "revisions") || !eq(rest[2], "replicas") || !eq(rest[4], "containers") || !eq(rest[6], "logstream") {
+		writeError(w, 404, "ResourceNotFound", "Nimbus does not recognise the log stream path %q.", r.URL.Path)
+		return "container app stream: path"
+	}
+	_, rev, ok := s.containerAppRevision(app.ID + "/revisions/" + rest[1])
+	if !ok {
+		writeError(w, 404, "ResourceNotFound", "The container app %s has no revision %q.", app.Name, rest[1])
+		return "container app stream: no revision"
+	}
+	var replica *appReplica
+	for _, rep := range s.containerAppReplicas(app, rev) {
+		if eq(rep.name, rest[3]) {
+			replica = &rep
+			break
+		}
+	}
+	if replica == nil {
+		writeError(w, 404, "ResourceNotFound", "The revision %s has no running replica %q.", rev, rest[3])
+		return "container app stream: no replica"
+	}
+	if main := mainContainerName(app); !eq(rest[5], main) {
+		writeError(w, 404, "ResourceNotFound",
+			"The replica has no container %q whose logs Nimbus serves; it serves the template's first container, %q.", rest[5], main)
+		return "container app stream: no container"
+	}
+
+	out, err := s.apps.Docker().Logs(r.Context(), replica.container, time.Time{})
+	var nf *docker.NotFoundError
+	switch {
+	case errors.As(err, &nf):
+		writeError(w, 404, "ResourceNotFound", "The replica %s is no longer running.", replica.name)
+		return "container app stream: container gone"
+	case err != nil:
+		writeError(w, 500, "InternalServerError", "Reading the replica's logs failed: %v", err)
+		return "container app stream: logs failed"
+	}
+	writeLogLines(w, r, out)
+	return "container app console logs"
+}
+
+// writeLogLines answers the last tailLines lines, once, and closes. `follow`
+// is not streamed: a Nimbus log stream is a tail, and az with --follow
+// prints it and exits. Each line is a JSON object when az asks for json
+// (the default), because az passes every line through json.loads; the
+// object's `Log` field is Nimbus's choice, as Microsoft documents no shape.
+func writeLogLines(w http.ResponseWriter, r *http.Request, out []byte) {
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(out) == 0 {
+		lines = nil
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("tailLines")); err == nil && n > 0 && n < len(lines) {
+		lines = lines[len(lines)-n:]
+	}
+	if eq(r.URL.Query().Get("output"), "text") {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(200)
+		for _, line := range lines {
+			_, _ = w.Write([]byte(line + "\n"))
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	enc := json.NewEncoder(w)
+	for _, line := range lines {
+		_ = enc.Encode(map[string]string{"Log": line})
+	}
+}

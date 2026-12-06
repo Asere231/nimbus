@@ -155,6 +155,12 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return s.handleSiteConfig(w, t)
 	}
 
+	// A container app's revision and its replica list are VIEWS on the
+	// app as it is running, not stored resources -- see containerapp_logs.go.
+	if isContainerAppRevisionView(r, t) {
+		return s.handleContainerAppRevisionView(w, t)
+	}
+
 	switch t.Kind {
 	case "subscriptions":
 		s.listSubscriptions(w, r)
@@ -870,24 +876,34 @@ var namespaces = []string{
 // top-level type), taking the first version that is not a preview. With
 // the list empty it failed "Resource type containerApps not found." for
 // every type in every namespace. The spec table is the one place a real
-// API version is recorded per type, so it is the source; a type it does not
-// cover is left out rather than given a version nobody measured, and az
-// still says "not found" for that type. Names are the table's lower-cased
-// keys, which az compares case-insensitively.
+// API version is recorded per type, so it is the first source;
+// measuredAPIVersions adds hooked types the table does not cover. A type in
+// neither is left out rather than given a version nobody measured, and az
+// still says "not found" for it. Names are lower-cased keys, which az
+// compares case-insensitively.
 func providerJSON(ns string) map[string]any {
 	types := []any{}
 	prefix := strings.ToLower(ns) + "/"
-	var names []string
-	for typ := range specTypes {
+	versions := map[string]string{}
+	for typ, info := range specTypes {
 		if strings.HasPrefix(typ, prefix) {
-			names = append(names, typ)
+			versions[typ] = info.APIVersion
 		}
+	}
+	for typ, v := range measuredAPIVersions {
+		if _, inTable := versions[typ]; strings.HasPrefix(typ, prefix) && !inTable {
+			versions[typ] = v
+		}
+	}
+	names := make([]string, 0, len(versions))
+	for typ := range versions {
+		names = append(names, typ)
 	}
 	sort.Strings(names)
 	for _, typ := range names {
 		types = append(types, map[string]any{
 			"resourceType": strings.TrimPrefix(typ, prefix),
-			"apiVersions":  []any{specTypes[typ].APIVersion},
+			"apiVersions":  []any{versions[typ]},
 		})
 	}
 	return map[string]any{
@@ -896,6 +912,20 @@ func providerJSON(ns string) map[string]any {
 		"registrationState": "Registered",
 		"resourceTypes":     types,
 	}
+}
+
+// measuredAPIVersions is the api-version az 2.90.0 itself sends for a few
+// hooked types the spec table does not cover, captured with --debug on
+// 2026-12-05 (`az network vnet create/show`, `az storage account create`,
+// `az keyvault create/show`, `az aks show`). Nimbus ignores the version a
+// request carries, so the value matters only to the client: az resolves
+// it here, then sends it back. Other hooked top-level types are not listed
+// until someone measures what their client sends (docs/ROADMAP.md).
+var measuredAPIVersions = map[string]string{
+	"microsoft.network/virtualnetworks":          "2025-07-01",
+	"microsoft.storage/storageaccounts":          "2025-08-01",
+	"microsoft.keyvault/vaults":                  "2026-02-01",
+	"microsoft.containerservice/managedclusters": "2026-05-01",
 }
 
 func (s *Server) listProviders(w http.ResponseWriter) {

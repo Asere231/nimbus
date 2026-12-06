@@ -163,8 +163,8 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	// It was the name alone, so two apps called "web" in two environments
 	// shared one URL. Not the FQDN: an app with no ingress has none and
 	// still has an event stream. t carries the casing the app was created
-	// with, so an update in other casing does not move it. Nothing serves
-	// this path yet; it 404s, as it always has.
+	// with, so an update in other casing does not move it. Served by
+	// serveContainerAppStream (containerapp_logs.go).
 	props["eventStreamEndpoint"] = s.cfg.PublicURL + "/_nimbus/containerapps/subscriptions/" +
 		t.Subscription + "/resourceGroups/" + t.ResourceGroup + "/containerApps/" + t.Name + "/eventstream"
 	props["customDomainVerificationId"] = k3s.StableHex(strings.ToLower(t.ID)+"/customdomain", 16)
@@ -360,10 +360,15 @@ func (s *Server) containerAppAction(t target) (any, bool) {
 	if err != nil || !eq(res.Type, typeContainerApp) {
 		return nil, false
 	}
-	if !eq(t.Action, "listSecrets") {
-		return nil, false
+	switch {
+	case eq(t.Action, "listSecrets"):
+		return map[string]any{"value": []any{}}, true
+	case eq(t.Action, "getAuthToken"):
+		// `az containerapp logs show` reads properties.token from this
+		// and fails with KeyError: 'properties' on the generic {}.
+		return s.containerAppAuthToken(res), true
 	}
-	return map[string]any{"value": []any{}}, true
+	return nil, false
 }
 
 // containerAppSidecars is every container in the template after the first.

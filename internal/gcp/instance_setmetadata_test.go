@@ -168,3 +168,39 @@ func TestSetMetadataSurvivesARestart(t *testing.T) {
 		t.Errorf("after a restart the fingerprint is %q, want %q", got, fp2)
 	}
 }
+
+// gcloud sends the SAME fingerprint in the URL-safe base64 alphabet.
+//
+// Measured with gcloud 592.0.0 (`compute instances add-metadata web
+// --metadata owner=team-a --log-http`): the GET returned
+// "fingerprint":"a28+4ER7HE8=" and the setMetadata that followed sent
+// "fingerprint": "a28-4ER7HE8=" -- gcloud's generated client declares the
+// field as BYTES (compute_v1_messages.py, `fingerprint =
+// _messages.BytesField(1)`), decodes it and re-encodes it URL-safe. A
+// string comparison refused it with 412 conditionNotMet, so the
+// fingerprint is compared as the BYTES it encodes.
+func TestSetMetadataAcceptsAURLSafeFingerprint(t *testing.T) {
+	s, _ := instanceServer(t)
+	runInstance(t, s)
+	fp, _ := metadataOf(t, s)
+	// Make sure the stored value has a character the two alphabets spell
+	// differently, or this would pass for the wrong reason.
+	for i := 0; !strings.ContainsAny(fp, "+/"); i++ {
+		if i > 50 {
+			t.Fatal("could not get a fingerprint containing + or /")
+		}
+		must(t, s, "POST", zonePath+"/instances/web/setMetadata",
+			setMetadataBody(fp, map[string]string{"ssh-keys": newKeys, "n": strings.Repeat("x", i)}))
+		fp, _ = metadataOf(t, s)
+	}
+	urlSafe := strings.NewReplacer("+", "-", "/", "_").Replace(fp)
+	rec, _ := call(t, s, "POST", zonePath+"/instances/web/setMetadata",
+		setMetadataBody(urlSafe, map[string]string{"ssh-keys": newKeys, "owner": "team-a"}))
+	if rec.Code != 200 {
+		t.Fatalf("the current fingerprint in the URL-safe alphabet (%q for %q) was refused: %d %s",
+			urlSafe, fp, rec.Code, rec.Body)
+	}
+	if _, items := metadataOf(t, s); items["owner"] != "team-a" {
+		t.Errorf("metadata after a URL-safe fingerprint = %v", items)
+	}
+}

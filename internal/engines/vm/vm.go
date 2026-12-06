@@ -244,6 +244,13 @@ func (e *Engine) Start(ctx context.Context, i *Instance) error {
 		},
 	}); err != nil {
 		e.closeMetadata(i)
+		// A run that failed can still have CREATED the container -- the
+		// daemon makes it, then cannot execute its process. Measured
+		// 2026-12-05 with an image that has no shell: it stayed in `docker
+		// ps -a` as `created` after the instance was terminated and after
+		// Nimbus stopped, because nothing had registered it. It never ran,
+		// so there is nothing in it worth keeping.
+		_ = e.docker.Remove(ctx, i.Container)
 		return fmt.Errorf("starting instance %s: %w", i.Name, err)
 	}
 

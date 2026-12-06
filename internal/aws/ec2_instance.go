@@ -84,6 +84,12 @@ type instanceState struct {
 	Name string `xml:"name" json:"name"`
 }
 
+// stateReason is EC2's account of the most recent state change.
+type stateReason struct {
+	Code    string `xml:"code" json:"code"`
+	Message string `xml:"message" json:"message"`
+}
+
 type instanceProfileRef struct {
 	Arn string `xml:"arn" json:"arn"`
 	ID  string `xml:"id" json:"id"`
@@ -101,16 +107,20 @@ type placement struct {
 }
 
 type instance struct {
-	InstanceID   string        `xml:"instanceId" json:"instanceId"`
-	ImageID      string        `xml:"imageId" json:"imageId"`
-	State        instanceState `xml:"instanceState" json:"instanceState"`
-	PrivateDNS   string        `xml:"privateDnsName" json:"privateDnsName"`
-	PublicDNS    string        `xml:"dnsName" json:"dnsName"`
-	KeyName      string        `xml:"keyName,omitempty" json:"keyName,omitempty"`
-	AMILaunchIdx int           `xml:"amiLaunchIndex" json:"amiLaunchIndex"`
-	InstanceType string        `xml:"instanceType" json:"instanceType"`
-	LaunchTime   string        `xml:"launchTime" json:"launchTime"`
-	Placement    placement     `xml:"placement" json:"placement"`
+	InstanceID string        `xml:"instanceId" json:"instanceId"`
+	ImageID    string        `xml:"imageId" json:"imageId"`
+	State      instanceState `xml:"instanceState" json:"instanceState"`
+	// StateReason says why the instance is in its state, when Nimbus knows:
+	// today only a start that failed. A pointer so an instance with none
+	// omits the element, as before.
+	StateReason  *stateReason `xml:"stateReason,omitempty" json:"stateReason,omitempty"`
+	PrivateDNS   string       `xml:"privateDnsName" json:"privateDnsName"`
+	PublicDNS    string       `xml:"dnsName" json:"dnsName"`
+	KeyName      string       `xml:"keyName,omitempty" json:"keyName,omitempty"`
+	AMILaunchIdx int          `xml:"amiLaunchIndex" json:"amiLaunchIndex"`
+	InstanceType string       `xml:"instanceType" json:"instanceType"`
+	LaunchTime   string       `xml:"launchTime" json:"launchTime"`
+	Placement    placement    `xml:"placement" json:"placement"`
 	Monitoring   struct {
 		State string `xml:"state" json:"state"`
 	} `xml:"monitoring" json:"monitoring"`
@@ -377,7 +387,23 @@ func (s *Server) bootInstance(i *instance, keys []string) {
 	}
 	if err := s.vms.Start(ctx, m); err != nil {
 		log.Printf("nimbus: instance %s failed to start: %v", i.InstanceID, err)
-		s.setInstanceState(i.InstanceID, stateStopped)
+		// The reason goes on the instance, not only in the server log:
+		// measured 2026-12-05, describe-instances answered `stopped None`
+		// while the docker error sat in the log. Server.InternalError is
+		// EC2's code for a launch that failed on the service side ("An
+		// internal error caused the instance to terminate during launch",
+		// botocore's StateReason documentation). Real EC2 then reports the
+		// instance terminated; Nimbus keeps it stopped, a stated
+		// divergence. State and reason are one write, so a reader never
+		// sees the one without the other.
+		_ = s.store.Update(i.InstanceID, func(body map[string]any) error {
+			body["instanceState"] = map[string]any{"code": stateCode(stateStopped), "name": stateStopped}
+			body["stateReason"] = map[string]any{
+				"code":    "Server.InternalError",
+				"message": "Server.InternalError: Nimbus could not start the instance's container: " + err.Error(),
+			}
+			return nil
+		})
 		return
 	}
 	// One Update for both, so a reader never sees a running instance with

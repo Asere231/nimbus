@@ -327,12 +327,13 @@ func (s *Server) Shutdown(ctx context.Context) {
 	for _, cl := range s.k3s.All() {
 		s.k3s.Stop(ctx, cl)
 	}
-	for _, fn := range s.functions.All() {
-		s.functions.Stop(ctx, fn)
-	}
-	for _, svc := range s.services.All() {
-		s.services.Stop(ctx, svc)
-	}
+	// Cloud Functions and Cloud Run services, through the engine's
+	// Shutdown, so one still STARTING is waited for and removes what it
+	// made -- a function its built image too. Until 2026-12-05 these
+	// looped over registered services only, and one still in its
+	// readiness probe was left Up after Nimbus exited.
+	s.functions.Shutdown(ctx)
+	s.services.Shutdown(ctx)
 	// Instances LAST: nothing depends on one, removing one is quick, and
 	// the vm engine's wait for boots still in flight then cannot spend the
 	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left

@@ -24,9 +24,11 @@ import (
 // container that does not exist yet. The vm engine handles booting
 // instances the same way.
 //
-// Only a caller whose services must not outlive Nimbus calls this -- today
-// Azure's function apps. Container apps, Cloud Run and Cloud Functions
-// stop their registered services one by one, as before.
+// Every caller whose services must not outlive Nimbus calls this: Azure's
+// function apps and container apps, and GCP's Cloud Run services and Cloud
+// Functions, each from its cloud's Shutdown after the --persist return.
+// Until 2026-12-05 only function apps did, and the other three left a
+// service still in its readiness probe Up after Nimbus exited.
 
 // shutdownPoll is how often Shutdown looks for starts still in flight.
 const shutdownPoll = 20 * time.Millisecond

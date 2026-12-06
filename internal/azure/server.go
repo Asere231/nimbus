@@ -388,10 +388,11 @@ func (s *Server) Shutdown(ctx context.Context) {
 	}
 	// Container apps too: a container holding a published port outlives
 	// the process that started it, and the next run would either collide
-	// with it or pick a different port.
-	for _, svc := range s.apps.All() {
-		s.apps.Stop(ctx, svc)
-	}
+	// with it or pick a different port. Through the engine's Shutdown, so
+	// an app still STARTING is waited for and removes what it made: until
+	// 2026-12-05 this looped over registered apps only, and an app still
+	// in its readiness probe was left Up after Nimbus exited.
+	s.apps.Shutdown(ctx)
 	// Function apps, with their built images and any still starting.
 	// Missing until 2026-12-04: a SIGTERM left a function app's container
 	// Up and its 3 GB image behind. Then this run's deploy root, since

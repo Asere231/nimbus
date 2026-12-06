@@ -914,18 +914,33 @@ func providerJSON(ns string) map[string]any {
 	}
 }
 
-// measuredAPIVersions is the api-version az 2.90.0 itself sends for a few
-// hooked types the spec table does not cover, captured with --debug on
-// 2026-12-05 (`az network vnet create/show`, `az storage account create`,
-// `az keyvault create/show`, `az aks show`). Nimbus ignores the version a
-// request carries, so the value matters only to the client: az resolves
-// it here, then sends it back. Other hooked top-level types are not listed
-// until someone measures what their client sends (docs/ROADMAP.md).
+// measuredAPIVersions is the api-version az 2.90.0 itself sends for the
+// hooked top-level types the spec table does not cover, captured with
+// --debug from each type's own commands: on 2026-12-05 `az network vnet`,
+// `az storage account`, `az keyvault` and `az aks show`; on 2026-12-06 `az
+// identity`, `az acr show`, `az eventgrid topic`, `az monitor
+// log-analytics workspace`, `az network traffic-manager profile`, `az
+// apim`, `az role assignment` and `az deployment group`. Nimbus ignores the
+// version a request carries, so the value matters only to the client: az
+// resolves it here, then sends it back. A preview is listed as measured;
+// az's resolver takes it when a type has no stable version.
+//
+// Management groups are the one hooked top-level type left out: az
+// refuses their tenant-scope id client-side (azure.mgmt.core.tools requires
+// /subscriptions/), so no listed version would ever be read.
 var measuredAPIVersions = map[string]string{
-	"microsoft.network/virtualnetworks":          "2025-07-01",
-	"microsoft.storage/storageaccounts":          "2025-08-01",
-	"microsoft.keyvault/vaults":                  "2026-02-01",
-	"microsoft.containerservice/managedclusters": "2026-05-01",
+	"microsoft.network/virtualnetworks":                "2025-07-01",
+	"microsoft.storage/storageaccounts":                "2025-08-01",
+	"microsoft.keyvault/vaults":                        "2026-02-01",
+	"microsoft.containerservice/managedclusters":       "2026-05-01",
+	"microsoft.managedidentity/userassignedidentities": "2025-05-31-preview",
+	"microsoft.containerregistry/registries":           "2026-03-01-preview",
+	"microsoft.eventgrid/topics":                       "2021-10-15-preview",
+	"microsoft.operationalinsights/workspaces":         "2025-02-01",
+	"microsoft.network/trafficmanagerprofiles":         "2024-04-01-preview",
+	"microsoft.apimanagement/service":                  "2022-08-01",
+	"microsoft.authorization/roleassignments":          "2022-04-01",
+	"microsoft.resources/deployments":                  "2025-04-01",
 }
 
 func (s *Server) listProviders(w http.ResponseWriter) {

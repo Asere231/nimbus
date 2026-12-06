@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**`az resource show` without `--api-version` works for eight more
+types:** managed identities, container registries, Event Grid topics,
+Log Analytics workspaces, Traffic Manager profiles, API Management
+services, role assignments and deployments. Each is listed with the API
+version az itself sends for it. Management groups still cannot be read
+this way, because az rejects their ID before asking Nimbus.
+
 **A failed Lambda's container no longer outlives Nimbus.** A function
 whose container failed to start keeps that container so you can read
 its `docker logs`, until the function is deleted. If Nimbus was stopped

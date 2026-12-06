@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **68 entries under Shipped** (each saying what it
-leaves out), **21 Known limits** (deliberate, each with its reason) and
-**6 under Intake** -- four bounded pieces of work, the Azure container
+three subsections: **69 entries under Shipped** (each saying what it
+leaves out), **22 Known limits** (deliberate, each with its reason) and
+**5 under Intake** -- three bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1559,6 +1559,24 @@ this file is worth re-measuring before it is believed, including ours.
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
   engine's are.
+- **`az resource show` resolves eight more hooked types (2026-12-06).**
+  Measured with az 2.90.0 before: `az resource show --ids` without
+  `--api-version` said "Resource type X not found." for user-assigned
+  identities, container registries, Event Grid topics, Log Analytics
+  workspaces, Traffic Manager profiles, API Management services, role
+  assignments and deployments -- the hooked top-level types the 2026-12-05
+  entry left out. Each is now listed under its provider with the version
+  its own az command sent, captured with `--debug` on its create (or list)
+  and show: `2025-05-31-preview`, `2026-03-01-preview` (from `az acr show`
+  alone, against a registry that does not exist, since creating one would
+  pull `registry:2`), `2021-10-15-preview`, `2025-02-01`,
+  `2024-04-01-preview`, `2022-08-01`, `2022-04-01` and `2025-04-01`. az's
+  resolver takes the first stable version and, with none, the first
+  listed, so a preview-only type resolves. After, same script: each answers
+  with its type and name, a role assignment included; the registry now
+  resolves and answers `ResourceNotFound`; a vnet and a container app are
+  unchanged. A scan of the hooks found no other top-level type outside both
+  tables. Leaves out: management groups (Known limits).
 - **A plain stop removes a failed Lambda's container (2026-12-06).**
   Measured with aws-cli 1.40.33 before: a function whose image
   (`python:3.11-slim`) exits at once read `Failed`, and its `exited`
@@ -2242,6 +2260,14 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Known limits
 
+- **`az resource show --ids` cannot read a management group, and the
+  fault is the client.** Measured with az 2.90.0 on 2026-12-06: `az
+  resource show --ids /providers/Microsoft.Management/managementGroups/mg1`
+  fails `argument --ids: invalid ResourceId value` before any request,
+  because `azure.mgmt.core.tools` validates ids against a pattern that
+  requires `/subscriptions/`. Its version resolver also reads the
+  subscription's provider list, so no version Nimbus lists would be read;
+  none is. `az account management-group show` works.
 - **The `storage-blob-preview` az extension cannot drive Nimbus's blob data
   plane, and the fault is the extension.** Measured with 1.0.0b3 on az
   2.90.0 (2026-12-03): without a key it fails to fetch one ("'method' object
@@ -2489,15 +2515,6 @@ this file is worth re-measuring before it is believed, including ours.
   the code; a test pins an unknown container's 404); and
   `--type system` answers 501, because Nimbus records no Container Apps
   platform events. Not built.
-- **`az resource show` without `--api-version` still fails for nine
-  hooked top-level types outside the spec table**: API Management
-  services, role assignments, container registries, Event Grid topics,
-  user-assigned identities, management groups, Traffic Manager profiles,
-  Log Analytics workspaces and deployments. Read from the code (they have
-  hooks and are absent from both the spec table and `measuredAPIVersions`)
-  and not measured with az; the four types az was measured against were
-  listed on 2026-12-05 (Shipped). Each needs the api-version its own az
-  command sends, captured with `--debug`. Not fixed.
 - **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
   RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
   write landing after the test returned: 12 of 30 runs under `-race` and

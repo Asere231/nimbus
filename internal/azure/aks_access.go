@@ -310,9 +310,9 @@ func (s *Server) reviewAKSToken(token string) (*aksTokenStatus, string) {
 		return refuse(fmt.Sprintf("the token is for tenant %q, not this cluster's tenant %s", tid, s.cfg.TenantID))
 	}
 	// Entra's audience check. A v2 token for scope `{app}/.default` has
-	// the app id as its audience; Nimbus's token endpoint currently
-	// leaves the trailing slash on it (recorded in docs/ROADMAP.md, not
-	// fixed here), so both spellings are the AKS server.
+	// the app id as its audience, which is what the token endpoint issues.
+	// Until 2026-12-05 it issued `{app}/`, and az caches a token for up to
+	// an hour, so the slashed spelling is still the AKS server.
 	if aud := str(claims["aud"]); !eq(strings.TrimSuffix(aud, "/"), aksServerID) {
 		return refuse(fmt.Sprintf("the token's audience is %q, not the AKS server application %s "+
 			"(ask for one with: az account get-access-token --resource %s)", aud, aksServerID, aksServerID))

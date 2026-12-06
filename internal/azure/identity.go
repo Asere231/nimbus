@@ -89,7 +89,13 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 	aud := s.cfg.PublicURL + "/"
 	if scope := r.Form.Get("scope"); scope != "" {
-		aud = strings.TrimSuffix(strings.Fields(scope)[0], ".default")
+		// A scope is `{resource}/.default`, so the audience is the
+		// resource: the bare app id for `{guid}/.default`, as a real Entra
+		// v2 token carries it, and `https://management.core.windows.net/`
+		// for az's `https://management.core.windows.net//.default`. Trimming
+		// only `.default` left a slash on every one. A scope that is not
+		// `.default` is passed through unchanged.
+		aud = strings.TrimSuffix(strings.Fields(scope)[0], "/.default")
 	} else if res := r.Form.Get("resource"); res != "" {
 		aud = res
 	}

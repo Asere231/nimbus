@@ -148,7 +148,9 @@ func TestClientSecretTokenHasParsableClaims(t *testing.T) {
 	if claims["tid"] != "my-tenant" || claims["appid"] != "abc" || claims["oid"] == nil {
 		t.Errorf("unexpected claims: %v", claims)
 	}
-	if claims["aud"] != srv.URL+"/" {
+	// The scope is `{resource}/.default`, so the audience is the resource,
+	// with no slash (token_audience_test.go).
+	if claims["aud"] != srv.URL {
 		t.Errorf("aud = %v", claims["aud"])
 	}
 }

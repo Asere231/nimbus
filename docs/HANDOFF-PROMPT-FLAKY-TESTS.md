@@ -256,9 +256,12 @@ Do not redo finished items:
     `run_in_background`.
   - `gh run list --commit` needs the FULL sha.
   - A bare `sleep N` followed by more commands is refused by the tool.
-  - `terraform azure-functions` has a known timer race, and
-    `TestAnAppsFQDNSurvivesARestart` is a known flake. Rerun both
+  - `terraform azure-functions` has a known timer race: rerun it
     (`gh run rerun <id> --failed`) before changing code.
+    `TestAnAppsFQDNSurvivesARestart` and
+    `TestARelativeHomeIsAbsoluteInTheRunningServer` are FIXED as of this
+    handoff: if either fails again, that is a new finding to investigate
+    and report, not a flake to rerun.
 - **Git.** Never stash, reset or switch branches. macOS has no `timeout`;
   `perl -e 'alarm 40; exec @ARGV' <cmd>` does the same job -- EXCEPT for
   `az`: see the next rule.

@@ -22,9 +22,7 @@ import (
 // identically: the gap was every type, not containerApps.
 //
 // The versions come from the spec table, the one place Nimbus records a
-// real API version per type. A type that is not in it (virtualNetworks,
-// storageAccounts, vaults, managedClusters) still has nothing to report,
-// and az still says "not found" for it -- recorded in the roadmap.
+// real API version per type, plus a few hooked types measured against az.
 
 func resolveLikeAz(t *testing.T, provider map[string]any, resourceType string) string {
 	t.Helper()
@@ -100,5 +98,37 @@ func TestAContainerAppReadsWithTheResolvedVersion(t *testing.T) {
 		if code != 200 || str(body["name"]) != "web" {
 			t.Errorf("GET with api-version %s = %d %v", v, code, body)
 		}
+	}
+}
+
+// Four hooked types the spec table does not cover answer az too, each with
+// the api-version az itself sends for that type. Measured with az 2.90.0
+// --debug on 2026-12-05: `az network vnet create/show` sends 2025-07-01,
+// `az storage account` 2025-08-01, `az keyvault create/show` 2026-02-01 and
+// `az aks show` 2026-05-01. Before this, `az resource show --ids` without
+// --api-version failed on each with "Resource type X not found.", and a
+// subnet failed on virtualNetworks, its top-level type.
+func TestHookedTypesOutsideTheSpecTableListTheVersionAzSends(t *testing.T) {
+	srv, _ := newTestServer(t)
+	for _, c := range []struct{ ns, typ, version string }{
+		{"Microsoft.Network", "virtualNetworks", "2025-07-01"},
+		{"Microsoft.Storage", "storageAccounts", "2025-08-01"},
+		{"Microsoft.KeyVault", "vaults", "2026-02-01"},
+		{"Microsoft.ContainerService", "managedClusters", "2026-05-01"},
+	} {
+		code, p := do(t, srv, http.MethodGet,
+			"/subscriptions/"+DefaultSubscriptionID+"/providers/"+c.ns+"?api-version=2024-11-01", nil)
+		if code != 200 {
+			t.Fatalf("GET provider %s = %d %v", c.ns, code, p)
+		}
+		if got := resolveLikeAz(t, p, c.typ); got != c.version {
+			t.Errorf("%s/%s resolves to %q, want %q", c.ns, c.typ, got, c.version)
+		}
+	}
+	// A spec-table type is unchanged.
+	_, app := do(t, srv, http.MethodGet,
+		"/subscriptions/"+DefaultSubscriptionID+"/providers/Microsoft.App?api-version=2024-11-01", nil)
+	if got := resolveLikeAz(t, app, "containerApps"); got != "2025-07-01" {
+		t.Errorf("containerApps resolves to %q, want 2025-07-01", got)
 	}
 }

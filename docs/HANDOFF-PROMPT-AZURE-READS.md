@@ -219,11 +219,9 @@ Do not redo finished items:
   `00000000-0000-0000-0000-000000000001`, client
   `00000000-0000-0000-0000-000000000002`, secret `nimbus`. AWS key and
   secret `nimbus`.
-- **No network at runtime.** Nothing was pulled. The failing images were
-  local: `nimbus-nosh:test`, built offline from `FROM scratch` plus one
-  file, so it has no shell, and `python:3.11-slim`, which exits at once
-  as a Lambda. The pull failure used `localhost:1/nimbus-nope:x`, which
-  fails on loopback without reaching the internet.
+- **No network at runtime.** The only image was `nginx:alpine`, already
+  local from earlier jobs; the AKS cluster used for `az resource show`
+  ran the local k3s image.
 - **Scratch servers.**
   - Use a scratch `--home` (relative or absolute), after copying
     `nimbus-ca.pem` and `nimbus-ca-key.pem` from `~/.nimbus/certs` into

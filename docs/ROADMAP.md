@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **69 entries under Shipped** (each saying what it
-leaves out), **22 Known limits** (deliberate, each with its reason) and
-**5 under Intake** -- three bounded pieces of work, the Azure container
+three subsections: **70 entries under Shipped** (each saying what it
+leaves out), **23 Known limits** (deliberate, each with its reason) and
+**4 under Intake** -- two bounded pieces of work, the Azure container
 lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -1598,6 +1598,26 @@ this file is worth re-measuring before it is believed, including ours.
   three left none. A function whose `docker run` itself failed never had a
   container, before or after. Leaves out: a start still in flight when
   Nimbus stops; starting a failed function again.
+- **`az containerapp logs show --follow` streams, and sidecars' logs are
+  served (2026-12-06).** Measured with az 2.90.0 before: `--follow --tail
+  1` printed one line and exited 0, and requests sent to the app at +3, +5
+  and +7 seconds never appeared; `--container side` failed with `Could not
+  find container` before any stream request, because a replica's
+  `properties.containers` listed only the main container, which az checks
+  `--container` against. A followed stream now stays open: after the tail
+  it re-reads the container's log every second and sends the lines past
+  the count already sent -- a count, so a line repeated word for word is
+  new output rather than a duplicate -- and it ends when the client goes,
+  when the container can no longer be read, or when Nimbus begins to stop,
+  before the HTTP server's shutdown waits for open requests. Polling, the
+  one-second interval and the counting rule are Nimbus's choices.
+  `statusRecorder` gained `Unwrap`: without it `Flush` was hidden and not
+  even the headers left. A replica now lists its main container and its
+  own sidecars by their template names, and the stream serves that
+  replica's sidecar. After, same script: the three requests appeared live,
+  the sidecar's tail and a followed sidecar printed its own `side-N`
+  lines, one a second, and the destroy left no container. Leaves out:
+  `--type system` (Known limits).
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -1624,8 +1644,9 @@ this file is worth re-measuring before it is believed, including ours.
   the nginx container's own lines; `--type system` exits 1 on the 501;
   `az resource show` answers for all four types, a subnet and a container
   app; the destroy leaves no container. Leaves out: `--follow` is a tail,
-  not a stream; sidecars' logs; system events (501); the other hooked
-  types outside the spec table (Intake).
+  not a stream, and sidecars' logs (both closed 2026-12-06, in the
+  `--follow` entry); system events (501, Known limits); the other hooked
+  types outside the spec table (closed 2026-12-05 and 2026-12-06).
 - **A failed start leaves nothing that lies about it (2026-12-05).** Two
   measured bugs and one found while measuring them, with aws-cli 1.40.33
   against a scratch server. **Lambda:** a function whose image
@@ -2503,18 +2524,19 @@ this file is worth re-measuring before it is believed, including ours.
   stopping Docker Desktop mid-session would disrupt the machine, so the ARM
   error and feed note are covered by a test against the Fake rather than by
   pulling the plug. (Moved here from "Left to confirm" in Milestone 28.)
+- **`az containerapp logs show --type system` answers 501** --
+  deliberately. az reads platform events from the `eventstream` path and
+  prints `Got bad status from the logstream API: 501` (measured with az
+  2.90.0 on 2026-12-06). Serving them honestly would mean Nimbus recording
+  Container Apps platform events (revision provisioning, replica starts,
+  probe failures), which it does not do, and the shape real Azure gives
+  those events cannot be checked offline. An empty stream would read as
+  "nothing happened", which is the ambiguity this project refuses
+  elsewhere. Console logs (the default) are served, followed and for
+  sidecars too.
 
 ### Intake
 
-- **`az containerapp logs show` serves a tail of the main container's
-  console, and nothing else.** Since 2026-12-05 (Shipped). Three gaps,
-  each a decision rather than an accident: `--follow` prints the last
-  `--tail` lines and exits instead of streaming new ones (measured with az
-  2.90.0: exit 0 after the tail); `--container` naming a SIDECAR answers
-  404, because only the template's first container is served (read from
-  the code; a test pins an unknown container's 404); and
-  `--type system` answers 501, because Nimbus records no Container Apps
-  platform events. Not built.
 - **`TestAnAppsFQDNSurvivesARestart` is flaky.** It fails with `TempDir
   RemoveAll cleanup: ... directory not empty`, the shape of a `state.json`
   write landing after the test returned: 12 of 30 runs under `-race` and

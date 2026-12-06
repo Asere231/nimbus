@@ -18,10 +18,10 @@ kept, and the next start adopts it as before.
 
 **`az containerapp logs show` shows a running app's logs.** It lists the
 app's replicas, reads its revision and asks for a log stream token, and
-the stream answers the main container's own output: the last `--tail`
-lines, as JSON or with `--format text`. `--follow` prints the tail and
-exits rather than streaming. `--type system` is refused by name, because
-Nimbus records no platform events. Sidecars' logs are not served.
+the stream answers the container's own output: the last `--tail` lines,
+as JSON or with `--format text`. `--follow` keeps streaming new lines
+until you stop it, and `--container` can name a sidecar. `--type system`
+is refused by name, because Nimbus records no platform events.
 
 **`az resource show` without `--api-version` works for virtual networks
 (and their subnets), storage accounts, key vaults and AKS clusters.**

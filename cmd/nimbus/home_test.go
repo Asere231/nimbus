@@ -90,7 +90,27 @@ func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	work := t.TempDir()
+	// Not t.TempDir: on Windows a directory that is some process's working
+	// directory cannot be deleted, and a killed server -- or a docker CLI
+	// child it started there -- can still hold it when cleanup runs. CI's
+	// Windows leg failed exactly that way ("The process cannot access the
+	// file because it is being used by another process"), so removal is
+	// retried for a while and then only logged: the directory is under the
+	// OS temp directory either way.
+	work, err := os.MkdirTemp("", "nimbus-relhome-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for i := 0; i < 50; i++ {
+			if err = os.RemoveAll(work); err == nil {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Logf("could not remove %s: %v", work, err)
+	})
 	ui := freePort(t)
 	args := []string{"start", "--home", "home3", "--persist", "--clouds", "aws",
 		"--ui-port", fmt.Sprint(ui), "--aws-port", fmt.Sprint(freePort(t)),

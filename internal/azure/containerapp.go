@@ -130,6 +130,17 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	// TestSpecDefaultsDoNotInventNestedObjects exists to catch -- it
 	// caught exactly this -- and a client would then see configuration it
 	// never wrote and plan it away.
+	// An app's environment has two names: managedEnvironmentId, which
+	// azurerm sends and the 2025-07-01 spec marks "Deprecated", and
+	// environmentId, which `az containerapp create` sends -- and which
+	// `az containerapp logs show` parses, failing with `KeyError: 'name'`
+	// when it is absent (containerapp/_validators.py,
+	// _ping_containerapp_if_need). Each is filled from the other when only
+	// one was sent; one the client did send is kept as sent. Returning
+	// both is Nimbus's choice: Microsoft's example responses were not
+	// checked.
+	mirrorEnvironmentID(props)
+
 	domain := s.appDomain(props)
 	if cfg, ok := props["configuration"].(map[string]any); ok {
 		if ingress, ok := cfg["ingress"].(map[string]any); ok {
@@ -160,6 +171,18 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	props["outboundIpAddresses"] = []any{"127.0.0.1"}
 	setDefault(props, "workloadProfileName", "Consumption")
 	return nil
+}
+
+// mirrorEnvironmentID fills whichever of an app's two environment fields
+// is missing from the other.
+func mirrorEnvironmentID(props map[string]any) {
+	managed, current := str(props["managedEnvironmentId"]), str(props["environmentId"])
+	switch {
+	case managed == "" && current != "":
+		props["managedEnvironmentId"] = current
+	case current == "" && managed != "":
+		props["environmentId"] = managed
+	}
 }
 
 // containerAppImage is the image of the FIRST container in the template,

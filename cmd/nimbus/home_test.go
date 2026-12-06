@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -111,40 +112,27 @@ func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
 		}
 		t.Logf("could not remove %s: %v", work, err)
 	})
-	ui := freePort(t)
-	args := []string{"start", "--home", "home3", "--persist", "--clouds", "aws",
-		"--ui-port", fmt.Sprint(ui), "--aws-port", fmt.Sprint(freePort(t)),
-		"--aws-tls-port", fmt.Sprint(freePort(t)), "--azure-port", fmt.Sprint(freePort(t)),
-		"--azure-http-port", fmt.Sprint(freePort(t)), "--gcp-port", fmt.Sprint(freePort(t))}
-	cmd := exec.Command(bin, args...)
-	cmd.Dir = work
-	var log strings.Builder
-	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-
+	// freePort closes its probe before the binary binds the port, and in
+	// that gap something else can take it: CI's macOS leg, running other
+	// packages' tests at the same time, failed once (run 47606371480) with
+	// the server's own "port :49181 is busy: ... address already in use"
+	// in its log, after polling a process that had exited at startup for
+	// the whole minute. The binary keeps every listener it binds (main.go),
+	// so the gap is the test's. A start that exits saying a port is busy is
+	// tried again on fresh ports; any other exit fails at once.
 	var info struct {
 		DataDir string `json:"dataDir"`
 	}
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/info", ui))
+	for attempt := 1; ; attempt++ {
+		busy, err := startRelativeHome(t, bin, work, &info)
 		if err == nil {
-			err = json.NewDecoder(resp.Body).Decode(&info)
-			resp.Body.Close()
-			if err == nil {
-				break
-			}
+			break
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the server never answered /api/info: %v\n%s", err, log.String())
+		if busy && attempt < 5 {
+			t.Logf("attempt %d: %v -- trying again on fresh ports", attempt, err)
+			continue
 		}
-		time.Sleep(200 * time.Millisecond)
+		t.Fatal(err)
 	}
 	// The working directory as the OS reports it: on macOS t.TempDir is
 	// under /var, which is a symlink to /private/var, and Abs does not
@@ -157,5 +145,75 @@ func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
 		if w, err := filepath.EvalSymlinks(want); err == nil && real != w {
 			t.Errorf("data directory %q is not %q", info.DataDir, want)
 		}
+	}
+}
+
+// lockedLog is the server's output, written by exec's copying goroutines
+// while the test may read it.
+type lockedLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// startRelativeHome starts the binary in work with --home home3 on fresh
+// ports and waits for /api/info to answer into info. The process is left
+// running for the test and stopped at cleanup. busy reports that it exited
+// because one of its ports was taken.
+func startRelativeHome(t *testing.T, bin, work string, info any) (busy bool, err error) {
+	t.Helper()
+	ui := freePort(t)
+	args := []string{"start", "--home", "home3", "--persist", "--clouds", "aws",
+		"--ui-port", fmt.Sprint(ui), "--aws-port", fmt.Sprint(freePort(t)),
+		"--aws-tls-port", fmt.Sprint(freePort(t)), "--azure-port", fmt.Sprint(freePort(t)),
+		"--azure-http-port", fmt.Sprint(freePort(t)), "--gcp-port", fmt.Sprint(freePort(t))}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = work
+	log := &lockedLog{}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		return false, err
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/info", ui))
+		if err == nil {
+			err = json.NewDecoder(resp.Body).Decode(info)
+			resp.Body.Close()
+			if err == nil {
+				return false, nil
+			}
+		}
+		select {
+		case <-exited:
+			out := log.String()
+			return strings.Contains(out, "is busy"), fmt.Errorf("the server exited before answering /api/info:\n%s", out)
+		default:
+		}
+		if time.Now().After(deadline) {
+			return false, fmt.Errorf("the server never answered /api/info: %v\n%s", err, log.String())
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }

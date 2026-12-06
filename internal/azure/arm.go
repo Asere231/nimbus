@@ -445,7 +445,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 			running = "Creating"
 		}
 		s.setProvisioningState(t.ID, running)
-		go s.provision(h, t, deepCopy(body), op)
+		s.provisions.Add(1)
+		go func(body map[string]any) {
+			defer s.provisions.Done()
+			s.provision(h, t, body, op)
+		}(deepCopy(body))
 
 		if res, err := s.store.Get(t.ID); err == nil {
 			raw = res.Body
@@ -525,8 +529,16 @@ func (s *Server) provision(h Hook, t target, body map[string]any, op *operation)
 	})
 }
 
-// waitForProvisions is a stub: it does not wait yet.
-func (s *Server) waitForProvisions() {}
+// waitForProvisions waits for every resource's background provisioning to
+// finish.
+//
+// It exists for tests. Provisioning's last act is a save, and Store.Update
+// makes the new provisioningState visible BEFORE it writes state.json -- so
+// a test that polls for Failed or Succeeded can see it while that write is
+// still to come, and then return with the write landing in its deleted temp
+// directory. Waiting for the goroutine itself is the only signal that covers
+// the write. The AWS side's waitForEKSStarts is the same shape.
+func (s *Server) waitForProvisions() { s.provisions.Wait() }
 
 func (s *Server) failProvision(t target, op *operation, aerr *armError) {
 	// The state and the reason go in ONE write, which is not tidiness.

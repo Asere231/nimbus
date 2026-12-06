@@ -108,6 +108,12 @@ type Server struct {
 	streamStop     chan struct{}
 	streamsStopped bool
 
+	// provisions counts background Provision hooks still running. Nothing
+	// in production waits on it -- a real provision may take minutes -- it
+	// exists so a test can wait for one to finish, including the save that
+	// follows its last state change. See waitForProvisions.
+	provisions sync.WaitGroup
+
 	cfg           Config
 	store         *core.Store
 	bus           *core.Bus

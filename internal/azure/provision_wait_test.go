@@ -1,9 +1,11 @@
 package azure
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
@@ -18,9 +20,21 @@ import (
 // when the wait is asked; a wait that does not cover provisioning returns
 // at once and fails here.
 func TestWaitingForProvisionsWaitsForTheBackgroundProvision(t *testing.T) {
-	s, store := fqdnServer(t, "")
-	f := s.apps.Docker().(*docker.Fake)
+	// fqdnServer's 100 ms ClusterTimeout would cancel the held run by its
+	// own deadline, so this server allows a minute.
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: time.Minute}, store, bus)
+	f := docker.NewFake()
+	f.Images["nginx:alpine"] = true
 	f.BlockRun = make(chan struct{})
+	// Once released, the run fails at once, so provisioning ends in Failed
+	// rather than waiting on a readiness probe the Fake can never satisfy.
+	f.FailRun = errors.New("the held start was released")
+	s.useDocker(f)
 	sput(t, s, "/subscriptions/"+DefaultSubscriptionID+"/resourceGroups/rg-us", map[string]any{"location": "eastus"})
 	sput(t, s, fqdnEnvPath("rg-us", "cae"), map[string]any{"location": "eastus"})
 	sput(t, s, fqdnAppPath("rg-us", "web"), fqdnAppBody(fqdnEnvPath("rg-us", "cae")))

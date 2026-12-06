@@ -187,6 +187,18 @@ func (f *Fake) Stop(ctx context.Context, name string) error {
 	return nil // already gone is not an error, as with the real client
 }
 
+// SetState sets a container's Running flag and Status directly, for a state
+// no verb produces here. Docker reports a container in a restart loop as
+// Status "restarting" with Running TRUE (measured on Docker Desktop
+// 4.98.0), which is the case a test needs this for.
+func (f *Fake) SetState(name string, running bool, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.containers[name]; ok {
+		c.Running, c.Status = running, status
+	}
+}
+
 // Start runs a stopped container again, keeping it the same container.
 func (f *Fake) Start(ctx context.Context, name string) error {
 	f.mu.Lock()

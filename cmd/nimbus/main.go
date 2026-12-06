@@ -97,8 +97,21 @@ Usage:
 `)
 }
 
-// resolveHome is a stub until the fix: it returns the home unchanged.
-func resolveHome(home string) (string, error) { return home, nil }
+// resolveHome makes the home directory absolute, once, before anything
+// derives a path from it.
+//
+// Docker reads a relative `-v` source as a NAMED VOLUME, so with
+// `--home home3` every container was refused: `create
+// home3/certs/nimbus-ca.pem: ... includes invalid characters for a local
+// volume name ... use absolute path` (measured 2026-12-05 for an EC2
+// instance and a Lambda). The CA mount, the data directory and the Lambda
+// code under it, the k3s webhook files and the registry token certificate
+// all come from this one value, so fixing it here fixes every one.
+//
+// filepath.Abs only joins the working directory and cleans the result; it
+// does NOT follow symlinks, so the home is the path the user named. A clean
+// absolute home comes back as it was.
+func resolveHome(home string) (string, error) { return filepath.Abs(home) }
 
 func defaultHome() string {
 	if h := os.Getenv("NIMBUS_HOME"); h != "" {
@@ -172,6 +185,11 @@ func start(args []string) {
 		"who an unmapped caller is: a role or user name, or empty for the account root, "+
 			"which is allowed everything. A name that does not exist is allowed nothing")
 	_ = fs.Parse(args)
+	if abs, err := resolveHome(*home); err != nil {
+		log.Fatalf("resolving --home %q: %v", *home, err)
+	} else {
+		*home = abs
+	}
 
 	running, err := parseClouds(*clouds)
 	if err != nil {

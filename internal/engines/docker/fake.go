@@ -36,6 +36,13 @@ type Fake struct {
 	Unavailable bool
 	// FailRun, when set, makes Run return this error.
 	FailRun error
+	// FailRunCreated, when set, makes Run record the container as CREATED
+	// and then return this error -- what the real daemon does when the
+	// container is made but its process cannot be executed. Measured with
+	// an image that has no shell: `docker run` failed and left the
+	// container in `docker ps -a` as `created`. FailRun leaves nothing, so
+	// it cannot show a caller forgetting to remove one.
+	FailRunCreated error
 	// FailBuild, when set, makes Build return this error -- so a test can
 	// put a deploy in the state where the image could not be built, which
 	// is a real outcome (a bad generated Dockerfile, a missing base
@@ -146,6 +153,13 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 		return "", fmt.Errorf("docker: container %s already exists", opts.Name)
 	}
 	f.Runs = append(f.Runs, opts)
+	if f.FailRunCreated != nil {
+		f.containers[opts.Name] = &Container{
+			ID: fmt.Sprintf("fake%08x", len(f.containers)+1), Name: opts.Name, Image: opts.Image,
+			Status: "created", Labels: opts.Labels,
+		}
+		return "", f.FailRunCreated
+	}
 	ports := map[string]string{}
 	for host, container := range opts.Ports {
 		ports[container+"/tcp"] = host

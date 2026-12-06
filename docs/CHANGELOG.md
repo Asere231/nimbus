@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**An AKS cluster interrupted by a restart no longer stays `Creating`.**
+With `--persist`, stopping Nimbus just after a cluster's create, before
+its container existed, left it `Creating` for good. After the restart it
+now reads `Failed`, with `ProvisioningInterrupted` and a message saying
+to delete the cluster and create it again.
+
 **Two flaky tests are fixed.** The container app FQDN restart test now
 waits for the app's background provisioning, whose last save used to land
 after the test had finished. The relative `--home` test picks fresh ports

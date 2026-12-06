@@ -14,10 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **71 entries under Shipped** (each saying what it
+three subsections: **72 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
-**3 under Intake** -- one bounded piece of work, the Azure container
-lease, and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
+**2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
@@ -1643,6 +1642,32 @@ this file is worth re-measuring before it is believed, including ours.
   log. After: 30/30 with and without `-race`, and the held port passes in
   1.2 s. Leaves out: the other tests that use `freePort` or a 100 ms
   `ClusterTimeout` were not audited for the same races.
+- **A restart fails an AKS cluster interrupted before its container
+  existed (2026-12-06).** Recorded on 2026-12-05 as seen once: `Creating`
+  for more than nine minutes after a `--persist` restart. Measured with az
+  2.90.0 against a `--persist` scratch server: a managed cluster PUT with
+  `az rest`, a SIGTERM at a chosen delay, a restart, and `az aks show`
+  every 10 s. A SIGTERM the instant the create answered left it `Creating`
+  at every read for almost seven minutes, past the 5-minute cluster
+  timeout, with no container at any point (2 of 2). SIGTERMs at 0.15,
+  0.2, 0.25, 0.3 and 6 s (the last on a three-node cluster, agents
+  joining) all came back `Succeeded`, because the container already
+  existed or the old process's `docker run` finished it. The cause: with
+  `--persist`, `Shutdown` returns before anything else, so a provisioning
+  goroutine is abandoned where it stands, and `reattach` revisits only
+  clusters `k3s.Reattach` finds a container for. Now `reattach` fails any
+  cluster still `Creating` after its adoption loop, with
+  `ProvisioningInterrupted` and a message saying to delete and create
+  again, in one write -- Bryan's choice over resuming the creation. After,
+  same script: `Failed` with that error at the first read; a plain re-PUT
+  then reached `Succeeded` in about six seconds; the 0.3 s timing was
+  unchanged; no container was left. Leaves out: the first sighting's
+  shape, `Creating` with the container Up, did NOT reproduce at any timing
+  tried, so its cause is unknown; a cluster interrupted before its agents
+  started may read `Succeeded` with fewer nodes than asked (not measured);
+  VMs, container apps, function apps and registries are reattached the
+  same way and probably share the bug (not measured; Bryan scoped this to
+  AKS).
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -2562,19 +2587,6 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Intake
 
-- **An AKS cluster being created when Nimbus restarts can stay `Creating`
-  after the restart.** Seen once, on 2026-12-05, with az 2.90.0. A
-  deployment that was creating the AKS cluster `aksr` was caught by a
-  `--persist` SIGTERM. After the restart, `az aks show -g rgd -n aksr
-  --query provisioningState -o tsv` answered `Creating` at every read from
-  16:49:59 to 16:57:57 UTC, which is more than 9 minutes and past the
-  5-minute cluster timeout. Its container `nimbus-aks-aksr-6f418535` was
-  Up throughout. A goroutine dump showed no `reattach` still running, only
-  the k3s watchers, so the restart had finished without moving the
-  cluster's state. A second attempt with the same steps did NOT reproduce
-  it: the cluster came back `Succeeded`. That points at timing, probably
-  the container being started while the old process shut down. Not
-  investigated further and not fixed.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

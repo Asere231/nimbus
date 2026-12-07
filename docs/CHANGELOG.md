@@ -20,8 +20,12 @@ could stay `Creating` for good, even with their container running.
 path in lower case, and Nimbus used to echo it, so `az resource show`
 read `Microsoft.Network/trafficmanagerprofiles`. A type Nimbus has a hook
 for now answers in its registered casing,
-`Microsoft.Network/trafficManagerProfiles`, as real Azure does. The id
-still keeps the casing it was created with.
+`Microsoft.Network/trafficManagerProfiles`, as real Azure does. A
+profile created from now on gets that casing in its id too, so `az
+network traffic-manager profile create` returns
+`.../trafficManagerProfiles/...`. An id is stable once created: a profile
+made before this keeps its lower-case id until it is deleted and created
+again.
 
 **Two flaky tests are fixed.** The container app FQDN restart test now
 waits for the app's background provisioning, whose last save used to land

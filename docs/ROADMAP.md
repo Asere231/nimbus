@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **74 entries under Shipped** (each saying what it
+three subsections: **75 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1721,10 +1721,32 @@ this file is worth re-measuring before it is believed, including ours.
   (management groups already had a fixed type), so only it changes. After,
   same script: `Microsoft.Network/trafficManagerProfiles` and
   `.../trafficManagerProfiles/externalEndpoints` in all three commands.
-  Leaves out: the `id` keeps the path's lower-case segment, where
-  Microsoft's examples answer `trafficManagerProfiles` (Intake); a type
-  with no hook is answered as sent; a resource stored before the fix
-  keeps its old type until it is written again.
+  Leaves out: the `id` kept the path's lower-case segment (fixed in the
+  next entry); a type with no hook is answered as sent; a resource stored
+  before the fix keeps its old type until it is written again.
+- **A new resource's id takes its hooked type's casing (2026-12-06).** The
+  residual gap the type fix left: a profile az creates through
+  `trafficmanagerprofiles` kept that segment in its id, where Microsoft's
+  trafficmanager 2022-04-01 examples (re-read at `8e8e976d`) answer
+  `trafficManagerProfiles` in all 8 ids. Measured first: the store keys
+  every id lower-cased (`core/store.go` `key()`), so `Get`, `Delete`, the
+  cascade and the visualizer's parent links never depended on the casing,
+  and only the returned id string differed; azurerm 4.x already addresses
+  `trafficManagerProfiles`, so a Terraform apply's ids were camel-case and
+  its plan clean (exit 0). Now, at CREATE only, the id's own
+  `providers/{namespace}/{type}` pair -- and the ParentID's -- take the
+  hook's casing (Bryan's option A: an id is stable once created). After,
+  with az 2.90.0: a new profile and endpoint answer `trafficManagerProfiles`;
+  `az resource show --ids` finds the profile by the returned id and by the
+  lower-case spelling; `az resource delete --ids` removes it and its
+  endpoint; a profile created on the old binary still reads its
+  lower-case id after a `--persist` restart onto the new one. Terraform: a
+  plan of the old binary's state on the new binary and a fresh apply's
+  plan both reported no changes (exit 0). Leaves out: an id created before
+  the fix keeps its casing for good (delete and create again changes it);
+  an extension resource's SCOPE is another resource's id and is left as
+  sent; the child segment of an id (azurerm's `ExternalEndpoints`, az's
+  `externalEndpoints`) is as sent; types with no hook.
 - **`az containerapp logs show` reads a running app's console, and `az
   resource show` resolves four more types (2026-12-05).** Measured with az
   2.90.0 before: `logs show` stopped at `Could not find a replica for this
@@ -2690,11 +2712,6 @@ this file is worth re-measuring before it is believed, including ours.
     changing a running cluster's authentication mode (`UpdateClusterConfig`),
     access entry types other than STANDARD, and the access policies other
     than ClusterAdmin, Admin, Edit and View (EKS access entries).
-  - **ARM ids**: an id keeps the casing of the path that created it, so
-    a Traffic Manager profile az creates has `.../trafficmanagerprofiles/...`
-    in its id, where Microsoft's examples answer `trafficManagerProfiles`.
-    Ids are store keys and Terraform state, so this needs its own job (A
-    hooked type answers with its registered casing).
   - **Policy evaluation**: a role's trust policy when it is assumed, and a
     Lambda's own resource policy -- both stored, neither evaluated
     (Resource policies ARE evaluated, under Known limits).

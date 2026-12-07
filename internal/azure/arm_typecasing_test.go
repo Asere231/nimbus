@@ -14,9 +14,8 @@ import "testing"
 // `Microsoft.Network/trafficmanagerprofiles`.
 //
 // Only the top-level type (namespace and first type segment) is corrected,
-// and only for a hooked type: Bryan's scope (option B). The id keeps the
-// path's casing -- a separate finding, deliberately left for its own job --
-// and a type no hook knows is answered as sent.
+// and only for a hooked type: Bryan's scope (option B). A type no hook
+// knows is answered as sent. The id is TestAnIDTakesItsHookedTypeCasingAtCreate's.
 func TestATypeAnswersWithItsRegisteredCasingWhateverThePathSent(t *testing.T) {
 	srv, _ := newTestServer(t)
 	rg := sub + "/resourceGroups/rg-tmcase"
@@ -58,11 +57,6 @@ func TestATypeAnswersWithItsRegisteredCasingWhateverThePathSent(t *testing.T) {
 		_, got := do(t, srv, "GET", c.path, nil)
 		if typ := str(got["type"]); typ != c.wantType {
 			t.Errorf("%s: a GET answers type %q, want %q", c.name, typ, c.wantType)
-		}
-		// The id keeps the casing the path was created with (Bryan: a
-		// separate finding, not this job's).
-		if id := str(got["id"]); id != c.path {
-			t.Errorf("%s: the id is %q, want it unchanged as %q", c.name, id, c.path)
 		}
 	}
 }

@@ -147,6 +147,36 @@ func (s *Server) canonicalType(typ string) string {
 	return top
 }
 
+// canonicalID gives the id's OWN `providers/{namespace}/{type}` pair -- the
+// last one, which names the resource's type -- the casing its hook was
+// registered under, and leaves everything else as sent: names, child
+// segments, unhooked types, and the SCOPE of an extension resource, which
+// is another resource's id. It is canonicalType applied to an id.
+//
+// Called only on CREATE: an id is stable once a resource exists, so one
+// stored before this keeps its casing (Bryan's option A). Microsoft's
+// trafficmanager 2022-04-01 examples (azure-rest-api-specs at 8e8e976d) hold
+// 8 ids, all `trafficManagerProfiles`, while az's azure-mgmt-trafficmanager
+// 1.0.0 creates through `trafficmanagerprofiles`. The store's key is
+// lower-cased, so a lookup by either spelling finds the resource whatever
+// this returns.
+func (s *Server) canonicalID(id string) string {
+	seg := strings.Split(id, "/")
+	i := len(seg) - 3
+	for ; i >= 0 && !strings.EqualFold(seg[i], "providers"); i-- {
+	}
+	if i < 0 {
+		return id
+	}
+	top, ok := s.hookTypes[strings.ToLower(seg[i+1]+"/"+seg[i+2])]
+	if !ok {
+		return id
+	}
+	parts := strings.SplitN(top, "/", 2)
+	seg[i+1], seg[i+2] = parts[0], parts[1]
+	return strings.Join(seg, "/")
+}
+
 // handleARM is the generic Resource Manager implementation. It accepts any
 // resource type (the "accepted" tier) and defers to hooks for richer ones.
 func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
@@ -364,6 +394,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		if name, ok := existing["name"].(string); ok && name != "" {
 			t.Name = name
 		}
+	} else {
+		// A new resource's provider-type segments take their hook's
+		// casing, as real ARM answers them; see canonicalID.
+		t.ID = s.canonicalID(t.ID)
+		t.ParentID = s.canonicalID(t.ParentID)
 	}
 	// A RESOURCE GROUP's location is immutable, exactly as in real ARM,
 	// and a write that omits it is not a request to remove it.

@@ -69,6 +69,17 @@ func TestAnIDTakesItsHookedTypeCasingAtCreate(t *testing.T) {
 			t.Errorf("%s: the stored resource's ID is %v (%v), want %q", c.name, r, err, c.wantID)
 		}
 	}
+	// An EXTENSION resource on a profile az created through the lower-case
+	// path keeps that scope as sent: the scope is another resource's id, and
+	// only the resource's own type pair is this job's.
+	scope := rg + "/providers/Microsoft.Network/trafficmanagerprofiles/TM-Mixed"
+	diag := scope + "/providers/Microsoft.Insights/diagnosticSettings/d1"
+	if code, put := do(t, srv, "PUT", diag, map[string]any{"properties": map[string]any{}}); code != 200 && code != 201 {
+		t.Fatalf("diagnostic setting PUT = %d: %v", code, put)
+	} else if id := str(put["id"]); id != diag {
+		t.Errorf("an extension resource's scope was rewritten: id %q, want %q", id, diag)
+	}
+
 	// The endpoint's parent is the profile as it is now stored.
 	if r, _ := store.Get(canon + "/TM-Mixed/externalEndpoints/ep1"); r == nil || r.ParentID != canon+"/TM-Mixed" {
 		t.Errorf("the endpoint's ParentID is %v, want %q", r, canon+"/TM-Mixed")

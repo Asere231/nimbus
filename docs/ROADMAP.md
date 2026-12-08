@@ -24,8 +24,13 @@ milestone is not a reason to start on it.
 NovaBank IaC -- 40 resources, `us-a` and `eu-a` -- applied, re-planned
 with no diff, survived a `--persist` restart with the Key Vault, queue and
 function still working, and destroyed to nothing, on macOS against the
-current `main`. See `docs/CHANGELOG.md` for the numbers. The Windows leg
-of that same run is still outstanding.
+current `main`. See `docs/CHANGELOG.md` for the numbers. **The Windows
+leg of that same run passed too, on 2026-12-08**, against the same
+commit: both regions, 40 added and 40 destroyed each, both post-restart
+plans clean, and the Key Vault, queue and function all still working. So
+the contract item holds on both platforms the project is driven from. The
+Terraform code was verified byte-identical to the Mac copy by git blob
+hash before the run, and no Nimbus or IaC change was needed.
 
 **No milestone is current.** The next one starts from Intake, when a
 study design needs something there -- not before.

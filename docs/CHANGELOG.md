@@ -17,6 +17,23 @@ included. No Nimbus code changed. One measurement correction is recorded
 in `CLAUDE.md`: a queue message's text must be base64 for the Functions
 host to decode it.
 
+**And the same run passed on Windows**, against the same commit, on
+Windows 11 Home with Terraform 1.17.1, azurerm 4.81.0, az 2.92.0 and
+Docker Desktop 4.99.0: both regions 40 to add with no warnings, 40 added
+(201 s and 200 s), `plan -detailed-exitcode` 0, a `--persist` restart
+reloading 67 resources with no startup warnings and then 0 again, the Key
+Vault secret read 200 with a sha256 equal to what Terraform wrote, a
+base64 message through `batch-queue` consumed by the function
+(`Executed 'Functions.batch' (Succeeded)`, 58 ms and 55 ms) with no
+lease or listener error after the restart, 40 destroyed (82 s each) and
+nothing left but the subscription -- and in `eu-a`, zero `us-a` or
+`eastus` references in the store. The Terraform code was verified
+byte-identical to the Mac copy by git blob hash first, so the two legs
+measured the same thing. No Nimbus code and no IaC change was needed.
+Two Windows environment facts are recorded in `CLAUDE.md`: `go test
+-race` cannot run there without a C toolchain, and `nimbus env azure`
+emits PowerShell rather than `export` lines.
+
 **An AKS cluster interrupted by a restart no longer stays `Creating`.**
 With `--persist`, stopping Nimbus just after a cluster's create, before
 its container existed, left it `Creating` for good. After the restart it

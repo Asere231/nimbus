@@ -961,6 +961,29 @@ bugs it turned up were none of them Windows-only.
   repo is safe because `.gitattributes` pins LF (gofmt -l reported 0 files on
   that machine); a repo WITHOUT one, such as a copied IaC folder, is not.
 
+- **`go test -race` cannot run on Windows without a C toolchain, so the
+  close-out check list is not fully runnable there.** The race detector
+  needs cgo: on a machine with `CGO_ENABLED=0` and no `gcc` on PATH it
+  fails with `go: -race requires cgo` before a single test binary is
+  built, and forcing `CGO_ENABLED=1` only moves the error to
+  `cgo: C compiler "gcc" not found`. Measured on Windows 11 Home with Go
+  1.27.4 on 2026-12-08. Nothing is lost -- CI's Linux leg is what runs
+  `-race`, and that is where all six of the races in this file were caught
+  -- but a Windows session must not read the failure as a regression, and
+  must not report that check as passing when it never ran. The other four
+  close-out checks (`gofmt -l .`, `go vet ./...`, `go test ./...`,
+  `node --test`) all run normally.
+- **`nimbus env azure` emits PowerShell on Windows, so the documented
+  `eval "$(nimbus env azure)"` is a no-op there.** It detects the platform
+  and prints `$env:ARM_CLIENT_ID = "..."` rather than `export ARM_...=...`,
+  including `$env:AZURE_STORAGE_CONNECTION_STRING` for
+  `--storage-account`. There is no format flag (`nimbus env --help` shows
+  only `[--storage-account NAME]`). Dot-source it from a `.ps1` instead;
+  `eval` in Git Bash sets nothing and every azurerm call then fails for
+  want of credentials, which reads as a provider problem. Note also that
+  neither shell keeps the variables between separate tool invocations, so
+  a driver has to re-source the file for each command.
+
 The three real bugs, none of them Windows-only:
 
 - **A case-insensitive filesystem merged two object keys into one file.** NTFS

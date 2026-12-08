@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **75 entries under Shipped** (each saying what it
+three subsections: **76 entries under Shipped** (each saying what it
 leaves out), **23 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -2334,12 +2334,31 @@ this file is worth re-measuring before it is believed, including ours.
     prompt, no line editing) and `ssh -t` fails, as OpenSSH makes a
     refused PTY it insisted on fatal. No SFTP or `scp`, no port, agent or
     X11 forwarding, no password or certificate login, no environment
-    requests. No chacha20-poly1305 and no post-quantum key exchange, so
-    OpenSSH 10 warns on every connection that the exchange is not
-    post-quantum (the hybrids need `crypto/mlkem`, Go 1.24, above this
-    module's floor). Not port 22, and EC2's `PublicIpAddress` stays
-    empty. Sessions run as the image's own user whichever name logged
+    requests. No chacha20-poly1305. Not port 22, and EC2's
+    `PublicIpAddress` stays empty. Sessions run as the image's own user whichever name logged
     in. GCE project-wide `ssh-keys` are not read.
+
+- **The key exchange is post-quantum (2026-12-08).**
+  `mlkem768x25519-sha256` -- ML-KEM-768 and X25519 together, SHA-256 over
+  both shared secrets -- is offered ahead of `curve25519-sha256`, which
+  stays, so a client without ML-KEM connects exactly as before. The module
+  floor moved to **Go 1.24** for `crypto/mlkem`; the main module is still
+  stdlib-only and CI's `oldest supported Go` job now tests 1.24 and
+  asserts the toolchain it was handed. Strict key exchange, rekeying,
+  publickey-only auth and the ed25519 host key are unchanged.
+  - **Proven** with OpenSSH_10.3p1 against a live EC2 instance: the
+    client's default negotiates `mlkem768x25519-sha256` and runs a
+    command (exit 0); `-o KexAlgorithms=curve25519-sha256` still connects;
+    the hybrid works under `aes128-ctr`+`hmac-sha2-256`, so strict KEX
+    still resets the sequence numbers; a 3 MiB transfer rekeyed seven
+    times over the hybrid; and `nimbus ssh` runs a command over it. The
+    OpenSSH 10 warning that the exchange is not post-quantum is gone --
+    zero occurrences in a `-vvv` log where it used to appear on every
+    connection.
+  - **What it leaves out.** `sntrup761x25519-sha512`, the other hybrid
+    OpenSSH offers: NTRU Prime is not in the standard library and the
+    module takes no cryptographic dependencies. ML-KEM-1024 is in
+    `crypto/mlkem` and no client here asks for it.
 
 - **Shutting down without `--persist` removes every instance container
   (2026-12-04).** No cloud's `Shutdown` called `vms.Shutdown`, so a

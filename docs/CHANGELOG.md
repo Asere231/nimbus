@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+**The SSH key exchange is post-quantum.** `internal/sshd` offers
+`mlkem768x25519-sha256` -- ML-KEM-768 and X25519 together, with
+`K = SHA-256(K_ML-KEM || K_X25519)` -- ahead of `curve25519-sha256`, which
+stays offered, so a client without ML-KEM connects exactly as before. The
+module's `go` directive moved to **1.24** for `crypto/mlkem`, which is
+what the hybrid needed and the reason this was deferred; the main module is
+still stdlib-only, and CI's `oldest supported Go` job now tests 1.24 and
+fails if setup-go hands it a different toolchain, which that job's own
+comment had asked for and nothing checked.
+
+Measured with OpenSSH_10.3p1 against a live EC2 instance: the client's
+default negotiates `mlkem768x25519-sha256` and runs a command (exit 0);
+`-o KexAlgorithms=curve25519-sha256` still connects; the hybrid works under
+`aes128-ctr` + `hmac-sha2-256`, so strict key exchange still resets the
+sequence numbers; a 3 MiB transfer rekeyed **seven** times over the hybrid;
+and `nimbus ssh` runs a command over it. OpenSSH 10's warning that the
+exchange is not post-quantum is gone -- zero occurrences in a `-vvv` log
+where it appeared on every connection before.
+
+Two things about the hybrid are not guessable from the classic exchange,
+and both are now protocol facts in `CLAUDE.md`. **K is written as a STRING,
+not an mpint**, and the wrong choice works about half the time -- the two
+encodings agree whenever the high bit of the hash's first byte is clear, so
+with the mpint form injected 4 of 12 real-client handshakes succeeded. An
+intermittent handshake failure is worse than one that never works, so the
+encoding is chosen per algorithm and a test pins it on a secret chosen to
+have that bit set. And **both halves travel in one concatenated string**
+with no length field between them, split at the primitives' fixed widths.
+All of ML-KEM-only, X25519-only, swapped halves and a one-byte-early split
+were injected; each failed both a unit test and the real client.
+
+One thing came with the floor bump and is **not** a fix: Go 1.24's vet
+flags a non-constant format string, and it found
+`notFound(fmt.Sprintf(...))` in `internal/gcp`. The first conclusion -- a
+percent sign in the path coming back as `%!e(MISSING)` -- was wrong,
+because `sprintf` there returns its format verbatim when it has no args.
+Measured both ways, `/nosuchapi/v1/100%` came back intact under either
+spelling. The call was collapsed to one format to satisfy vet, and the
+test written to guard it was deleted after it passed with the bug injected.
+
 **The full NovaBank IaC still tells the truth, re-measured end to end.**
 All 40 resources in both `us-a` and `eu-a`, on macOS on Apple Silicon with
 azurerm 4.81.0 and Terraform 1.16.4, against this commit: 40 to add, 40

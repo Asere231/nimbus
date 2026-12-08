@@ -445,7 +445,15 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		// 404 with the path named, so the activity feed reads as the to-do
 		// list for the next checkpoint -- the same way AWS's InvalidAction
 		// does.
-		e := notFound(fmt.Sprintf("Nimbus does not emulate %s %s yet", r.Method, r.URL.Path))
+		// One format rather than two. This was fmt.Sprintf into notFound,
+		// which Go 1.24's vet flags as a non-constant format string -- and
+		// vet is right about the SHAPE and wrong about the behaviour here,
+		// because `sprintf` below returns its format verbatim when there
+		// are no args. Measured both ways against this handler: a path of
+		// `/nosuchapi/v1/100%` came back intact under either spelling. So
+		// this is a simplification that satisfies vet, not a bug fix --
+		// worth saying, because the obvious assumption is the opposite.
+		e := notFound("Nimbus does not emulate %s %s yet", r.Method, r.URL.Path)
 		writeError(w, e)
 		return "unrecognised API " + parts[0]
 	}

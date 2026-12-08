@@ -10,23 +10,34 @@ import (
 	"slices"
 )
 
-// Key exchange: curve25519-sha256 (RFC 8731) with an ed25519 host key
-// (RFC 8709), and the two OpenSSH extensions a current client depends on.
+// Key exchange: mlkem768x25519-sha256 and curve25519-sha256 (RFC 8731),
+// with an ed25519 host key (RFC 8709), and the two OpenSSH extensions a
+// current client depends on.
 //
 // Measured against OpenSSH 10.3: the client's KEXINIT offers, in order,
 // mlkem768x25519-sha256, sntrup761x25519-sha512, curve25519-sha256 and
 // more, then the pseudo-algorithms ext-info-c and
-// kex-strict-c-v00@openssh.com. The post-quantum hybrids need primitives
-// the standard library does not have in every supported Go, so the client
-// falls through to curve25519-sha256, which it supports everywhere.
+// kex-strict-c-v00@openssh.com. The client's order decides, so offering the
+// hybrid is enough for a current client to use it; sntrup761x25519-sha512
+// is deliberately not offered, because NTRU Prime is not in the standard
+// library and the module takes no cryptographic dependencies. See kexpq.go
+// for the hybrid itself.
 
 var (
-	serverKex = []string{
+	// serverKexAlgos is the key exchange algorithms, in preference order.
+	// It is what negotiate() chooses from, which is why the strict-KEX
+	// marker below is NOT in it: that is a signal, not an algorithm, and a
+	// client must never be able to settle on it. negotiate() used to keep
+	// them apart by slicing this list to its first two entries, which was
+	// correct only for as long as there were exactly two.
+	serverKexAlgos = []string{
+		kexMLKEM768X25519,
 		"curve25519-sha256", "curve25519-sha256@libssh.org",
-		// Not an algorithm: offering it is how a server agrees to strict
-		// key exchange.
-		"kex-strict-s-v00@openssh.com",
 	}
+	// serverKex is what goes on the wire: the algorithms, plus the
+	// pseudo-algorithm whose presence is how a server agrees to strict key
+	// exchange.
+	serverKex      = append(append([]string{}, serverKexAlgos...), strictKexServer)
 	serverHostKeys = []string{"ssh-ed25519"}
 	serverCiphers  = []string{
 		"aes128-gcm@openssh.com", "aes256-gcm@openssh.com", "aes128-ctr", "aes256-ctr",
@@ -50,6 +61,7 @@ var (
 const (
 	extInfoClient    = "ext-info-c"
 	strictKexClient  = "kex-strict-c-v00@openssh.com"
+	strictKexServer  = "kex-strict-s-v00@openssh.com"
 	maxKexPacketWait = 16
 )
 
@@ -124,7 +136,7 @@ func negotiate(c *kexInit) (*negotiated, error) {
 			*dst, err = choose(client, server)
 		}
 	}
-	pick(&n.kex, c.kex, serverKex[:2])
+	pick(&n.kex, c.kex, serverKexAlgos)
 	var hk, cin, cout string
 	pick(&hk, c.hostKey, serverHostKeys)
 	pick(&n.cipherIn, c.cipherC2S, serverCiphers)
@@ -194,23 +206,41 @@ func (c *conn) keyExchange(client *kexInit, serverInit []byte) error {
 	}
 	r := &reader{b: p[1:]}
 	qc := r.bytes()
-	if !r.ok() || len(qc) != 32 {
-		return errors.New("ssh: bad curve25519 public key")
+	if !r.ok() {
+		return errors.New("ssh: truncated KEX_ECDH_INIT")
 	}
-	clientPub, err := ecdh.X25519().NewPublicKey(qc)
-	if err != nil {
-		return err
+
+	// qc and qs are hashed as they travelled, whichever algorithm this is,
+	// and k is the secret ALREADY WIRE-ENCODED -- an mpint for the classic
+	// exchange and a string for the hybrid, which is the one difference
+	// between them that no amount of care elsewhere would survive. See
+	// kexpq.go.
+	var qs, k []byte
+	if n.kex == kexMLKEM768X25519 {
+		sReply, secret, err := hybridReply(qc)
+		if err != nil {
+			return err
+		}
+		qs, k = sReply, (&builder{}).bytes(secret).b
+	} else {
+		if len(qc) != x25519KeySize {
+			return errors.New("ssh: bad curve25519 public key")
+		}
+		clientPub, err := ecdh.X25519().NewPublicKey(qc)
+		if err != nil {
+			return err
+		}
+		priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return err
+		}
+		// ECDH rejects the all-zero shared secret RFC 8731 forbids.
+		secret, err := priv.ECDH(clientPub)
+		if err != nil {
+			return err
+		}
+		qs, k = priv.PublicKey().Bytes(), (&builder{}).mpint(secret).b
 	}
-	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	// ECDH rejects the all-zero shared secret RFC 8731 forbids.
-	secret, err := priv.ECDH(clientPub)
-	if err != nil {
-		return err
-	}
-	qs := priv.PublicKey().Bytes()
 
 	hostPub := c.srv.cfg.HostKey.Public().(ed25519.PublicKey)
 	hostBlob := (&builder{}).str("ssh-ed25519").bytes(hostPub).b
@@ -224,7 +254,6 @@ func (c *conn) keyExchange(client *kexInit, serverInit []byte) error {
 	hashBytes(hostBlob)
 	hashBytes(qc)
 	hashBytes(qs)
-	k := (&builder{}).mpint(secret).b
 	h.Write(k)
 	exchangeHash := h.Sum(nil)
 

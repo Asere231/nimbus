@@ -10,7 +10,8 @@
 // What it speaks, and why that is enough: measured against OpenSSH 10.3,
 // whose defaults all fall within it.
 //
-//   - key exchange curve25519-sha256 (and the @libssh.org alias), with
+//   - key exchange mlkem768x25519-sha256 (post-quantum hybrid, see
+//     kexpq.go) and curve25519-sha256 (and the @libssh.org alias), with
 //     strict key exchange (kex-strict-s-v00@openssh.com, the Terrapin fix)
 //     and EXT_INFO's server-sig-algs; rekeying when the client asks;
 //   - host key ssh-ed25519;

@@ -344,11 +344,22 @@ func TestStrictKeyExchangeIsNegotiated(t *testing.T) {
 	if !strings.Contains(r.stderr, "will use strict KEX ordering") {
 		t.Errorf("the client did not use strict KEX; stderr:\n%s", r.stderr)
 	}
-	// And it negotiated what was planned.
-	for _, want := range []string{"kex: algorithm: curve25519-sha256", "kex: host key algorithm: ssh-ed25519"} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("stderr has no %q", want)
+	// And it negotiated what was planned. Which KEX a current client picks
+	// is its own choice -- since the hybrid was added it picks that, and
+	// TestARealClientNegotiatesTheHybridKex is what asserts it -- so this
+	// test, whose subject is strict ordering, requires only that the
+	// algorithm be one this server really offers.
+	if !strings.Contains(r.stderr, "kex: host key algorithm: ssh-ed25519") {
+		t.Errorf("stderr has no %q", "kex: host key algorithm: ssh-ed25519")
+	}
+	negotiated := false
+	for _, algo := range serverKexAlgos {
+		if strings.Contains(r.stderr, "kex: algorithm: "+algo) {
+			negotiated = true
 		}
+	}
+	if !negotiated {
+		t.Errorf("the client negotiated no algorithm from %v; stderr:\n%s", serverKexAlgos, r.stderr)
 	}
 
 	// Strict mode restarts the sequence numbers at NEWKEYS. Under GCM --

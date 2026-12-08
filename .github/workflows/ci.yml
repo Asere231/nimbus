@@ -76,6 +76,12 @@ jobs:
       # the two legs that have OpenSSH they are asked for BY NAME. Not
       # Windows: its ssh.exe is a different port of OpenSSH, and the
       # by-name check would be a claim about it nobody has measured.
+      #
+      # The last three names are about the HELPER rather than the server:
+      # that each run is given a known_hosts of its own instead of being
+      # pointed at the null device. That was a Windows bug -- ssh.exe
+      # writes a real file called NUL -- fixed by deleting the platform
+      # fork, so the assertion belongs on the legs that never had it.
       - name: SSH tests ran against the real client
         if: matrix.os != 'windows-latest'
         run: |

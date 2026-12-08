@@ -20,6 +20,13 @@ leaves out), **23 Known limits** (deliberate, each with its reason) and
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
+**Terraform tells the truth, last re-measured 2026-12-08.** The whole
+NovaBank IaC -- 40 resources, `us-a` and `eu-a` -- applied, re-planned
+with no diff, survived a `--persist` restart with the Key Vault, queue and
+function still working, and destroyed to nothing, on macOS against the
+current `main`. See `docs/CHANGELOG.md` for the numbers. The Windows leg
+of that same run is still outstanding.
+
 **No milestone is current.** The next one starts from Intake, when a
 study design needs something there -- not before.
 

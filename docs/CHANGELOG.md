@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**The full NovaBank IaC still tells the truth, re-measured end to end.**
+All 40 resources in both `us-a` and `eu-a`, on macOS on Apple Silicon with
+azurerm 4.81.0 and Terraform 1.16.4, against this commit: 40 to add, 40
+added (261 s and 198 s), `plan -detailed-exitcode` 0, a `--persist`
+restart and then 0 again, the Key Vault secret read 200 with the value
+Terraform wrote, a message through `batch-queue` consumed by the function
+(`Executed 'Functions.batch' (Succeeded)`) with no lease or listener
+errors after the restart, 40 destroyed (82 s each) and nothing left but
+the subscription. The last full run was 2026-12-03, about twenty changes
+ago; nothing regressed, and every provider/type pair in the 40 resources'
+ids came back camel-case, `Microsoft.Network/trafficManagerProfiles`
+included. No Nimbus code changed. One measurement correction is recorded
+in `CLAUDE.md`: a queue message's text must be base64 for the Functions
+host to decode it.
+
 **An AKS cluster interrupted by a restart no longer stays `Creating`.**
 With `--persist`, stopping Nimbus just after a cluster's create, before
 its container existed, left it `Creating` for good. After the restart it

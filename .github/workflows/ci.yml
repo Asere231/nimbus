@@ -28,7 +28,9 @@ env:
   # build on current macOS. The go.mod floor is covered by the minimum-go job.
   GO_VERSION: "stable"
   # The `go` directive in go.mod: the oldest toolchain we claim to support.
-  GO_MIN_VERSION: "1.22"
+  # 1.24 since the post-quantum KEX: `crypto/mlkem` arrived in that release,
+  # and the main module is stdlib-only, so there is no older floor to keep.
+  GO_MIN_VERSION: "1.24"
   # Every Terraform example, applied/planned/destroyed by the terraform job.
   # Add new ones here.
   EXAMPLES: "azure-basic azure-storage aws-basic gcp-basic"
@@ -130,8 +132,11 @@ jobs:
           fi
 
   # The language level in go.mod must keep compiling on the oldest toolchain we
-  # claim to support. Linux only: see the GO_VERSION comment above for why 1.22
-  # cannot run its own test binaries on current macOS.
+  # claim to support. Linux only, now by choice rather than necessity: the
+  # GO_VERSION comment's reason was Go 1.22's Mach-O linker omitting LC_UUID,
+  # and the floor is 1.24, which does not have that. One leg is enough to
+  # catch a language or stdlib feature newer than the floor, which is all this
+  # job is for.
   minimum-go:
     name: oldest supported Go
     runs-on: ubuntu-latest
@@ -141,6 +146,16 @@ jobs:
         with:
           go-version: ${{ env.GO_MIN_VERSION }}
           cache-dependency-path: go.mod
+      # setup-go can hand this job a newer toolchain than it asked for, and
+      # the job would still pass while testing the wrong Go. Print it, and
+      # fail if the major.minor is not GO_MIN_VERSION.
+      - run: |
+          go version
+          got=$(go env GOVERSION | sed 's/^go//' | cut -d. -f1,2)
+          if [ "$got" != "${{ env.GO_MIN_VERSION }}" ]; then
+            echo "this job must test Go ${{ env.GO_MIN_VERSION }}, but the toolchain is $got"
+            exit 1
+          fi
       - run: go build ./...
       - run: go test ./...
 

@@ -1,3 +1,3 @@
 module github.com/Asere231/nimbus
 
-go 1.22
+go 1.24

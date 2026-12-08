@@ -30,7 +30,11 @@ commit: both regions, 40 added and 40 destroyed each, both post-restart
 plans clean, and the Key Vault, queue and function all still working. So
 the contract item holds on both platforms the project is driven from. The
 Terraform code was verified byte-identical to the Mac copy by git blob
-hash before the run, and no Nimbus or IaC change was needed.
+hash before the run, and no Nimbus or IaC change was needed. The one
+defect that leg turned up was in the test suite rather than the server --
+OpenSSH wrote a real file named `NUL` wherever a test asked it to discard
+a host key -- and it is fixed: one code path on all three platforms, with
+three guards behind it.
 
 **No milestone is current.** The next one starts from Intake, when a
 study design needs something there -- not before.

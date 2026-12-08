@@ -984,36 +984,59 @@ bugs it turned up were none of them Windows-only.
   neither shell keeps the variables between separate tool invocations, so
   a driver has to re-source the file for each command.
 
-- **OpenSSH on Windows writes a REAL FILE named `NUL`, so the test suite
-  litters the repo there.** `devNull()` in `internal/sshd/sshd_test.go` and
-  `internal/sshd/sshdtest/sshdtest.go` returns `"NUL"` on Windows and hands
-  it to the client as `UserKnownHostsFile=` and `GlobalKnownHostsFile=` --
-  the Unix `/dev/null` idiom for "do not remember this host". `ssh.exe` does
-  NOT resolve that as the null device: it creates a literal `NUL` file in
-  its working directory, which under `go test` is the package directory.
-  Measured 2026-12-08 on Windows 11 Home with Go 1.27.4: after one
-  `go test ./...` plus the Docker-backed tests, five untracked files existed
-  -- `internal/sshd/NUL` (1485 bytes), `internal/engines/vm/NUL` (1287),
+- **OpenSSH on Windows writes a REAL FILE named `NUL`, so a test must never
+  hand a client a device name where a file path is expected.** `devNull()`
+  in `internal/sshd/sshd_test.go` and `internal/sshd/sshdtest/sshdtest.go`
+  returned `"NUL"` on Windows and handed it to the client as
+  `UserKnownHostsFile=` and `GlobalKnownHostsFile=` -- the Unix `/dev/null`
+  idiom for "do not remember this host". `ssh.exe` does NOT resolve that as
+  the null device: it creates a literal `NUL` file in its working
+  directory, which under `go test` is the package directory. Measured
+  2026-12-08 on Windows 11 Home with Go 1.27.4: after one `go test ./...`
+  plus the Docker-backed tests, five untracked files existed --
+  `internal/sshd/NUL` (1485 bytes), `internal/engines/vm/NUL` (1287),
   `internal/aws/NUL` (990), `internal/azure/NUL` (396), `internal/gcp/NUL`
   (297) -- each holding known_hosts lines such as
   `[127.0.0.1]:64944 ssh-ed25519 AAAA...`. **Go is not the culprit**:
   `os.OpenFile("NUL", ...)` from the same directory opens the device and
   leaves no file behind, verified directly rather than assumed. Two
-  consequences, and the second is the one that can bite: the working tree is
-  dirty after a test run, which a close-out `git status` can read as real
-  changes; and the host keys really are REMEMBERED between runs, which is
-  the opposite of what the option was set for, so a reused port with a new
-  host key could fail a later run. PowerShell and .NET cannot delete these
-  files -- the name resolves to the device, `Access to the path '\.\NUL' is
-  denied` -- while Git Bash's `rm` can, because MSYS bypasses Win32
-  reserved-name resolution. No fix is recorded here because none was
-  measured: `NUL` has no drop-in Windows spelling that ssh honours, so it
-  needs a decision rather than a guess. Note that they appear only when
-  those tests really EXECUTE: Go caches test results, so a second
-  `go test ./...` over unchanged packages reports `(cached)` and leaves no
-  trace, which is why a session can run the suite twice and see the files
-  once. `go test -count=1 ./internal/sshd/...` brings `internal/sshd/NUL`
-  straight back.
+  consequences, and the second is the one that can bite: the working tree
+  was dirty after a test run, which a close-out `git status` can read as
+  real changes; and the host keys really were REMEMBERED between runs,
+  which is the opposite of what the option was set for, so a reused
+  ephemeral port with a new host key could fail a later run -- the one case
+  `StrictHostKeyChecking=no` does not wave through. PowerShell and .NET
+  cannot delete these files -- the name resolves to the device, `Access to
+  the path '\.\NUL' is denied` -- while Git Bash's `rm` can, because MSYS
+  bypasses Win32 reserved-name resolution. Note also that they appeared
+  only when those tests really EXECUTED: Go caches test results, so a
+  second `go test ./...` over unchanged packages reports `(cached)` and
+  leaves no trace, which is why a session can run the suite twice and see
+  the files once.
+- **Fixed 2026-12-08 by deleting the platform fork, not by spelling the
+  device differently.** `knownHostsFile` gives each run an empty
+  `known_hosts` under `t.TempDir()`, which the framework removes with the
+  rest of the directory, and `devNull()` is gone from both files so nothing
+  can reach for it again. Unix changes from `/dev/null` to a discarded
+  temporary file -- identical isolation, no functional difference -- and
+  **that is the point**: the bug survived because the Windows spelling was
+  a fork only one CI leg ever exercised, so one code path on all three
+  platforms is the fix for the class rather than for this instance. The
+  native `C:\...` path is passed unconverted: a backslash is the client's
+  own escape character in a configuration value, so this was first written
+  through `filepath.ToSlash`, and OpenSSH 10.3 accepts the plain form, so
+  the conversion was doing nothing and was deleted. Three guards in
+  `internal/sshd/knownhosts_test.go`, and the load-bearing assertion is
+  that the file is a REGULAR file: `NUL` and `/dev/null` both `Stat`
+  successfully, as devices (mode `Dcrw-rw-rw-`), so one assertion catches
+  both spellings and has teeth on every leg. Two things that cost a draft
+  each. A test must list directory entries by NAME to ask whether a `NUL`
+  file exists, because `os.Stat("NUL")` succeeds whether or not one does.
+  And the first version of the directory check diffed the package directory
+  before and after, which **passed against the bug**: the two tests above
+  it in the same file had already created the file by the time the "before"
+  snapshot was taken, so the diff was empty. Asserted absolutely now,
+  against the whole set of reserved device names rather than `NUL` alone.
 
 The three real bugs, none of them Windows-only:
 

@@ -455,6 +455,31 @@ for a vault at `{name}.vault.nimbus.localhost:4701`, so an unmodified
 `https://vault.nimbus.localhost:4701` (the vault suffix with our port, which
 the SDK's match requires). azurerm and `az` re-proven unchanged.
 
+**The test suite no longer litters the repository on Windows, and the fix
+was to delete a platform fork rather than to spell a device differently.**
+`devNull()` handed OpenSSH `UserKnownHostsFile=NUL` there -- the Windows
+spelling of the `/dev/null` "remember nothing" idiom -- and `ssh.exe`
+wrote a real file of that name in its working directory, which under
+`go test` is the package directory. So five untracked `NUL` files appeared
+after a run, a close-out `git status` could read them as real changes,
+and the host keys were REMEMBERED between runs: the opposite of the
+isolation the option was set for, and a reused ephemeral port with a new
+host key is the one case `StrictHostKeyChecking=no` does not wave
+through. Each run now gets an empty `known_hosts` under `t.TempDir()` on
+every platform, by one code path, and `devNull()` is deleted from both
+helpers so nothing can call it again -- the bug survived because the
+Windows branch was only ever exercised by one CI leg. Three guards in
+`internal/sshd/knownhosts_test.go`; the load-bearing one asserts a
+REGULAR file, since `NUL` and `/dev/null` both `Stat` successfully as
+devices, so it has teeth on all three legs. Measured on Windows 11 Home
+with Go 1.27.4: `go test -count=1 ./...` passes, twice in a row, with no
+file named after a reserved device anywhere in the tree and a clean
+`git status`. Two notes in `CLAUDE.md`: `os.Stat("NUL")` succeeds whether
+or not such a file exists, so a test has to list directory entries by
+name; and the first version of the directory check diffed before against
+after and PASSED against the bug, because the tests above it in the same
+file had already made the file.
+
 ## 0.29.0 — 2026-12-02
 
 **Milestone 28: the enterprise offline contract.** Four gaps where Nimbus

@@ -984,6 +984,37 @@ bugs it turned up were none of them Windows-only.
   neither shell keeps the variables between separate tool invocations, so
   a driver has to re-source the file for each command.
 
+- **OpenSSH on Windows writes a REAL FILE named `NUL`, so the test suite
+  litters the repo there.** `devNull()` in `internal/sshd/sshd_test.go` and
+  `internal/sshd/sshdtest/sshdtest.go` returns `"NUL"` on Windows and hands
+  it to the client as `UserKnownHostsFile=` and `GlobalKnownHostsFile=` --
+  the Unix `/dev/null` idiom for "do not remember this host". `ssh.exe` does
+  NOT resolve that as the null device: it creates a literal `NUL` file in
+  its working directory, which under `go test` is the package directory.
+  Measured 2026-12-08 on Windows 11 Home with Go 1.27.4: after one
+  `go test ./...` plus the Docker-backed tests, five untracked files existed
+  -- `internal/sshd/NUL` (1485 bytes), `internal/engines/vm/NUL` (1287),
+  `internal/aws/NUL` (990), `internal/azure/NUL` (396), `internal/gcp/NUL`
+  (297) -- each holding known_hosts lines such as
+  `[127.0.0.1]:64944 ssh-ed25519 AAAA...`. **Go is not the culprit**:
+  `os.OpenFile("NUL", ...)` from the same directory opens the device and
+  leaves no file behind, verified directly rather than assumed. Two
+  consequences, and the second is the one that can bite: the working tree is
+  dirty after a test run, which a close-out `git status` can read as real
+  changes; and the host keys really are REMEMBERED between runs, which is
+  the opposite of what the option was set for, so a reused port with a new
+  host key could fail a later run. PowerShell and .NET cannot delete these
+  files -- the name resolves to the device, `Access to the path '\.\NUL' is
+  denied` -- while Git Bash's `rm` can, because MSYS bypasses Win32
+  reserved-name resolution. No fix is recorded here because none was
+  measured: `NUL` has no drop-in Windows spelling that ssh honours, so it
+  needs a decision rather than a guess. Note that they appear only when
+  those tests really EXECUTE: Go caches test results, so a second
+  `go test ./...` over unchanged packages reports `(cached)` and leaves no
+  trace, which is why a session can run the suite twice and see the files
+  once. `go test -count=1 ./internal/sshd/...` brings `internal/sshd/NUL`
+  straight back.
+
 The three real bugs, none of them Windows-only:
 
 - **A case-insensitive filesystem merged two object keys into one file.** NTFS

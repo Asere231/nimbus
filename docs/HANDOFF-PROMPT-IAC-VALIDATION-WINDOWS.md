@@ -113,7 +113,22 @@ next one starts from Intake only when a study design needs something there.
    lacks. After they are applied, the Mac README holds all four result
    tables (Mac Dec 3, Windows Dec 3, Mac Dec 8, Windows Dec 8) and the two
    copies differ only in which machine committed what.
-2. **Post-quantum SSH key exchange.** Deliberately left for last. The
+2. **The stray `NUL` files the test suite leaves on Windows.** A
+   `go test ./...` there leaves five untracked files --
+   `internal/sshd/NUL`, `internal/engines/vm/NUL`, `internal/aws/NUL`,
+   `internal/azure/NUL`, `internal/gcp/NUL` -- because `devNull()` returns
+   `"NUL"` and OpenSSH on Windows writes a real file of that name instead
+   of discarding the output. See `CLAUDE.md` for the measurement. It
+   dirties the tree, so a close-out `git status` can read it as real
+   changes, and it means host keys are REMEMBERED between runs, which is
+   the opposite of the intent. Delete them with Git Bash `rm`; PowerShell
+   and .NET cannot, because the name resolves to the device. The fix needs
+   a decision rather than a guess: there is no drop-in Windows spelling of
+   `NUL` that ssh honours, so the likely answer is a per-test temporary
+   file. Found on 2026-12-08 and deliberately NOT fixed in that session,
+   to keep the validation job narrow.
+
+3. **Post-quantum SSH key exchange.** Deliberately left for last. The
    hybrids need `crypto/mlkem`, which is Go 1.24, and this module's floor
    is `go 1.22` with a CI job pinned to it — so it cannot be built without
    first raising the floor, and raising the floor is its own decision with
@@ -121,7 +136,7 @@ next one starts from Intake only when a study design needs something there.
    `** WARNING: connection is not using a post-quantum key exchange
    algorithm` on every connection; that warning is true and harmless.
    Do not start this without asking Bryan first.
-3. **The residual Intake items**, which `docs/ROADMAP.md` lists: the Azure
+4. **The residual Intake items**, which `docs/ROADMAP.md` lists: the Azure
    container lease item and the list of gaps inside shipped entries.
 
 ## How to re-run the validation (Windows)

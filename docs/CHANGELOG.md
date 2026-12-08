@@ -480,6 +480,17 @@ name; and the first version of the directory check diffed before against
 after and PASSED against the bug, because the tests above it in the same
 file had already made the file.
 
+**CI proves the three guards by name now.** They matched neither the
+`-run` pattern nor the name list of the workflow step that exists for
+exactly this reason -- it re-runs the ssh tests with `-v` and greps
+`--- PASS: <name>`, because a skipped test passes silently and both
+helpers skip themselves where `ssh` is missing. So no leg had PROVABLY
+exercised them, which undercut the point of the fix. Added to both, and
+the step now shows all three passing against OpenSSH_10.2p1 on ubuntu and
+OpenSSH_10.5p1 on macOS; Windows stays excluded from that step as before,
+its `ssh.exe` being a different port of OpenSSH that the by-name claim has
+never been measured against.
+
 ## 0.29.0 — 2026-12-02
 
 **Milestone 28: the enterprise offline contract.** Four gaps where Nimbus

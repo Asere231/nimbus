@@ -118,13 +118,16 @@ func startServer(t *testing.T, user string, authorized ...string) int {
 type result struct {
 	stdout, stderr string
 	code           int
+	// knownHosts is the file the client was told to remember the host key
+	// in, so a test can assert the run was really isolated.
+	knownHosts string
 }
 
-func devNull() string {
-	if runtime.GOOS == "windows" {
-		return "NUL"
-	}
-	return "/dev/null"
+// knownHostsFile gives one run a known_hosts of its own. See
+// sshdtest.knownHostsFile for why this is not the null device.
+func knownHostsFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "known_hosts")
 }
 
 // runSSH runs the real client. extra goes before the destination; command
@@ -133,6 +136,7 @@ func runSSH(t *testing.T, port int, key, user, stdin string, extra []string, com
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	kh := knownHostsFile(t)
 	args := []string{
 		"-F", "none",
 		"-p", fmt.Sprint(port),
@@ -141,8 +145,8 @@ func runSSH(t *testing.T, port int, key, user, stdin string, extra []string, com
 		"-o", "IdentityAgent=none",
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=" + devNull(),
-		"-o", "GlobalKnownHostsFile=" + devNull(),
+		"-o", "UserKnownHostsFile=" + kh,
+		"-o", "GlobalKnownHostsFile=" + kh,
 		"-o", "ConnectTimeout=10",
 	}
 	args = append(args, extra...)
@@ -163,7 +167,7 @@ func runSSH(t *testing.T, port int, key, user, stdin string, extra []string, com
 	if ctx.Err() != nil {
 		t.Fatalf("ssh did not finish in time; stderr:\n%s", errb.String())
 	}
-	return result{out.String(), errb.String(), code}
+	return result{stdout: out.String(), stderr: errb.String(), code: code, knownHosts: kh}
 }
 
 func TestARealClientRunsACommandAndGetsItsOutputAndExitCode(t *testing.T) {

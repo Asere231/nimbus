@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,13 +54,29 @@ func Keygen(t testing.TB, args ...string) (string, string) {
 type Result struct {
 	Stdout, Stderr string
 	Code           int
+	// KnownHosts is the file the client was told to remember the host key
+	// in, so a test can assert the run was really isolated.
+	KnownHosts string
 }
 
-func devNull() string {
-	if runtime.GOOS == "windows" {
-		return "NUL"
-	}
-	return "/dev/null"
+// knownHostsFile gives one run a known_hosts of its own, which the test
+// framework removes with the rest of its temporary directory.
+//
+// NOT the null device: `UserKnownHostsFile=/dev/null` is the usual way to
+// say "remember nothing", and its Windows spelling NUL is not a device to
+// OpenSSH there -- it writes a real file of that name in the working
+// directory, which under `go test` is the package directory. So the suite
+// littered the repository AND remembered every host key it meant to
+// discard. A fresh empty file per run is the same isolation on every
+// platform, by one code path.
+func knownHostsFile(t testing.TB) string {
+	t.Helper()
+	// Native separators, measured rather than assumed: a backslash is the
+	// client's own escape character in a configuration value, so this was
+	// first written through filepath.ToSlash -- and OpenSSH 10.3 on
+	// Windows accepts the plain `C:\...` form, so the conversion was
+	// doing nothing and is gone.
+	return filepath.Join(t.TempDir(), "known_hosts")
 }
 
 // Run runs `ssh -i key -p port user@127.0.0.1 command...` with stdin, as a
@@ -72,6 +87,7 @@ func Run(t testing.TB, port int, key, user, stdin string, command ...string) Res
 	Require(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	kh := knownHostsFile(t)
 	args := []string{
 		"-F", "none",
 		"-p", fmt.Sprint(port),
@@ -80,8 +96,8 @@ func Run(t testing.TB, port int, key, user, stdin string, command ...string) Res
 		"-o", "IdentityAgent=none",
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=" + devNull(),
-		"-o", "GlobalKnownHostsFile=" + devNull(),
+		"-o", "UserKnownHostsFile=" + kh,
+		"-o", "GlobalKnownHostsFile=" + kh,
 		"-o", "ConnectTimeout=10",
 		user + "@127.0.0.1",
 	}
@@ -101,7 +117,7 @@ func Run(t testing.TB, port int, key, user, stdin string, command ...string) Res
 	if ctx.Err() != nil {
 		t.Fatalf("ssh did not finish in time; stderr:\n%s", errb.String())
 	}
-	return Result{out.String(), errb.String(), code}
+	return Result{Stdout: out.String(), Stderr: errb.String(), Code: code, KnownHosts: kh}
 }
 
 // Denied reports whether a run was refused at authentication.

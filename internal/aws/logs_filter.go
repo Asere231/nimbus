@@ -3,7 +3,6 @@ package aws
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -19,8 +18,13 @@ import (
 // the ordinary state of a log group somebody is looking at for the first
 // time. The same trap KQL's unparsed operators had.
 //
-// So the TEXT pattern language is implemented, and the two that are not
-// are refused by name.
+// So the TEXT pattern language is implemented here, and the two
+// STRUCTURED forms -- a JSON pattern in logs_filter_json.go and a
+// space-delimited one in logs_filter_cols.go -- are implemented over
+// the shared condition evaluator in logs_filter_cond.go. Both were
+// refused by name until 2026-12-09, which was the honest answer while
+// nothing could evaluate them; what is still refused, and for reasons
+// of its own, is a `%regex%` and a `$.*` wildcard selector.
 //
 // # The language, for plain text logs
 //
@@ -38,32 +42,51 @@ import (
 // opposite of KQL's `contains` on the Azure side -- the same project
 // answering the same question differently because the two services do.
 
-// logFilter is a parsed filter pattern.
+// logMatcher is a parsed filter pattern: the one thing every form has
+// in common is being asked about one message at a time.
+//
+// `filterLogEvents` calls this once per event, so the whole pattern --
+// its selectors, its columns, its condition tree -- is compiled once
+// when the request arrives and nothing is re-parsed per event except a
+// JSON message itself, which has nowhere earlier to go.
+type logMatcher interface {
+	matches(message string) bool
+}
+
+// logFilter is a parsed TEXT filter pattern: required, optional and
+// excluded terms.
 type logFilter struct {
 	required []string
 	optional []string
 	excluded []string
 }
 
-// parseLogFilter reads a pattern, refusing the two forms Nimbus does not
-// implement rather than letting them match nothing.
-func parseLogFilter(pattern string) (*logFilter, error) {
+// parseLogFilter reads a pattern in whichever of the three forms it is
+// written in.
+//
+// The FIRST CHARACTER decides, which is how CloudWatch itself
+// distinguishes them: `{` is a JSON pattern selecting on the fields of
+// a JSON message, `[` is a space-delimited one naming columns, and
+// anything else is the term language below. An empty pattern matches
+// everything, which is what `aws logs tail` with no filter sends.
+func parseLogFilter(pattern string) (logMatcher, error) {
 	trimmed := strings.TrimSpace(pattern)
 	if trimmed == "" {
 		return &logFilter{}, nil
 	}
-	// A JSON pattern selects on fields inside a JSON message; a
-	// space-delimited one names columns. Both need a parser Nimbus does
-	// not have, and both are silently empty under a substring match.
 	if strings.HasPrefix(trimmed, "{") {
-		return nil, fmt.Errorf("a JSON filter pattern (%s) is not implemented by Nimbus; "+
-			"use terms, ?optional terms or -excluded terms", trimmed)
+		return parseLogJSONPattern(trimmed)
 	}
 	if strings.HasPrefix(trimmed, "[") {
-		return nil, fmt.Errorf("a space-delimited filter pattern (%s) is not implemented by "+
-			"Nimbus; use terms, ?optional terms or -excluded terms", trimmed)
+		return parseLogColumnPattern(trimmed)
 	}
+	return parseLogTerms(trimmed), nil
+}
 
+// parseLogTerms reads the TEXT form: required, optional and excluded
+// terms. It cannot fail -- every token is one of the three -- which is
+// why it is the one form with no error to return.
+func parseLogTerms(trimmed string) *logFilter {
 	f := &logFilter{}
 	for _, token := range splitFilterTerms(trimmed) {
 		switch {
@@ -81,7 +104,7 @@ func parseLogFilter(pattern string) (*logFilter, error) {
 			}
 		}
 	}
-	return f, nil
+	return f
 }
 
 // splitFilterTerms splits on spaces, keeping a quoted term together --

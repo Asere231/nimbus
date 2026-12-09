@@ -58,10 +58,7 @@ func TestAFilterPatternIsATermLanguage(t *testing.T) {
 // required terms that happen to match different lines -- more results,
 // quietly, which is the direction a filter must not fail in.
 func TestAQuotedPhraseIsOneTerm(t *testing.T) {
-	f, err := parseLogFilter(`"connection refused"`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := parseLogTerms(`"connection refused"`)
 	if len(f.required) != 1 || f.required[0] != "connection refused" {
 		t.Fatalf("the pattern parsed to %v", f.required)
 	}
@@ -86,13 +83,19 @@ func TestAFilterPatternIsCaseSensitive(t *testing.T) {
 	}
 }
 
-// The two forms Nimbus does not implement are REFUSED by name. Matching
-// them as a substring returned nothing, which reads as "nothing logged".
+// The space-delimited form is REFUSED by name. Matching it as a
+// substring returned nothing, which reads as "nothing logged".
+//
+// The JSON form used to be here too and is implemented since
+// 2026-12-09, so its case MOVED to logs_filter_json_test.go rather than
+// being deleted -- a refusal list is the one kind of test that rots as
+// the code improves, and left alone this one would now assert that a
+// working feature is refused.
 func TestAnUnimplementedFilterPatternIsRefused(t *testing.T) {
 	s := newLogsTestServer(t)
 	mustLogs(t, s, "CreateLogGroup", `{"logGroupName": "/aws/lambda/fn"}`)
 
-	for _, pattern := range []string{`{ $.level = "ERROR" }`, `[w1=ERROR, w2]`} {
+	for _, pattern := range []string{`[w1=ERROR, w2]`} {
 		if _, err := parseLogFilter(pattern); err == nil {
 			t.Errorf("%q was accepted", pattern)
 		}

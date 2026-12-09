@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 )
 
 // The item operations.
@@ -380,6 +381,52 @@ func (s *Server) scanItems(w http.ResponseWriter, req map[string]any) *apiError 
 	return s.writeItemPage(w, t, ix, req, matched, scanned)
 }
 
+// checkStartKeyForIndex refuses an index read whose ExclusiveStartKey does
+// not carry the index's own key attributes.
+//
+// The resume below goes by the TABLE key, which an index key always contains,
+// so the paging is right either way -- this is strictness, not correctness.
+// What it buys is the refusal: measured with aws-cli 1.40.33 before the
+// guard, a Query naming a global index with a start key of the table's keys
+// alone answered 200 and resumed past the item, telling a client nothing
+// about a token that could not have come from an index page.
+//
+// The guard is safe against Nimbus's own tokens because an index page's
+// LastEvaluatedKey already carries the index's keys beside the table's
+// (writeItemPage, below) -- so every page Nimbus issues satisfies it. A read
+// of the table is not reached at all, since it wants the table's keys and
+// `itemKey` already requires those.
+//
+// The MESSAGE is Nimbus's wording, which is why it says so: the measurement
+// report records AWS's behaviour here as reported rather than verified, so
+// the code that is faithful is the ValidationException -- DynamoDB's only
+// validation code, and every DynamoDB error is 400 -- and not the text.
+func checkStartKeyForIndex(ix *dynamoIndex, start map[string]any) *apiError {
+	if ix == nil {
+		return nil
+	}
+	var missing []string
+	for _, name := range ix.keyNames() {
+		if _, ok := start[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	// Named one by one, with the index, or a client is told only that its
+	// own LastEvaluatedKey was wrong and not which attribute it lacked.
+	// Phrased so one missing attribute and several read the same way: an
+	// earlier version picked between "is" and "are" through a helper, and
+	// an injection that made it always say "are" broke no test -- rightly,
+	// since a test asserting that would be a test about English. The
+	// untested code went rather than being defended.
+	return dynamoBadRequest(
+		"The provided starting key is invalid: a read of index %s needs the index's key "+
+			"attributes in ExclusiveStartKey, and these are missing: %s (Nimbus's wording)",
+		ix.name, strings.Join(missing, ", "))
+}
+
 // writeItemPage applies ExclusiveStartKey, Limit, Select and the projection,
 // which Query and Scan share.
 func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, ix *dynamoIndex,
@@ -388,6 +435,9 @@ func (s *Server) writeItemPage(w http.ResponseWriter, t *dynamoTable, ix *dynamo
 	// Paging is by the key the client was last given, not by an offset: an
 	// item inserted between two pages must not shift the ones after it.
 	if start, ok := req["ExclusiveStartKey"].(map[string]any); ok && len(start) > 0 {
+		if aerr := checkStartKeyForIndex(ix, start); aerr != nil {
+			return aerr
+		}
 		from, aerr := itemKey(t, start)
 		if aerr != nil {
 			return aerr

@@ -172,3 +172,111 @@ func TestATablePagesLastEvaluatedKeyIsOnlyTheTableKeys(t *testing.T) {
 		}
 	}
 }
+
+// An index read's ExclusiveStartKey must carry the index's own keys.
+//
+// Measured with aws-cli 1.40.33 against a scratch server before the guard
+// existed: a table `t` (pk HASH) with a global index `gsi` (gpk HASH), one
+// item {"pk":"a","gpk":"g"}, then a Query with IndexName gsi and
+// ExclusiveStartKey {"pk":{"S":"a"}} answered 200 with Count 0 and
+// ScannedCount 1 -- paging resumed PAST the only item, on a start key that
+// named none of the index's keys, and nothing was refused. `writeItemPage`
+// read the start key through `itemKey(t, start)`, the TABLE's key schema,
+// and never consulted the index it had been handed.
+//
+// This is a STRICTNESS item and not a correctness one: the paging itself was
+// right either way, because an index key always contains the table key and
+// that is what the resume compares. What was missing is the refusal.
+//
+// The compatibility fact that makes the guard safe: Nimbus's own index page
+// already emits both the index's keys and the table's in LastEvaluatedKey
+// (TestAnIndexPagesLastEvaluatedKeyCarriesTheIndexKeys pins it, and
+// pageThrough feeds each one straight back as an ExclusiveStartKey), so the
+// strictness cannot refuse a token Nimbus itself issued.
+func TestAnIndexReadsStartKeyMustCarryTheIndexKeys(t *testing.T) {
+	s := withPagedTable(t)
+	// The TABLE's keys alone -- what the probe sent, and what a client
+	// would send if it had paged the table and then named an index.
+	const tableKeyStart = `, "ExclusiveStartKey": {"pk": {"S": "c1"}, "sk": {"N": "1"}}`
+
+	for _, tc := range []struct{ name, action, read, missing string }{
+		{"Query on a global index", "Query", pagedGSIQuery, "status"},
+		{"Query on a local index", "Query", pagedLSIQuery, "ts"},
+		{"Scan of a global index", "Scan", `"IndexName": "byStatus"`, "status"},
+	} {
+		t.Run("refused: "+tc.name, func(t *testing.T) {
+			rec, doc := dynamo(t, s, tc.action, `{"TableName": "paged"`+tableKeyStart+`, `+tc.read+`}`)
+			if rec.Code != 400 {
+				t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
+			}
+			if typ, _ := doc["__type"].(string); !strings.HasSuffix(typ, "#ValidationException") {
+				t.Errorf("__type %q, want a ValidationException", typ)
+			}
+			msg, _ := doc["message"].(string)
+			// The refusal has to name what is missing and which index
+			// wanted it, or a client is told only that its own
+			// LastEvaluatedKey was wrong.
+			if !strings.Contains(msg, tc.missing) {
+				t.Errorf("message %q does not name the missing key attribute %q", msg, tc.missing)
+			}
+			if !strings.Contains(msg, "byStatus") && !strings.Contains(msg, "byTs") {
+				t.Errorf("message %q does not name the index", msg)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, action, read, start string }{
+		{"Query on a global index", "Query", pagedGSIQuery,
+			`{"pk": {"S": "c1"}, "sk": {"N": "1"}, "status": {"S": "open"}, "ts": {"N": "9"}}`},
+		{"Query on a local index", "Query", pagedLSIQuery,
+			`{"pk": {"S": "c1"}, "sk": {"N": "1"}, "ts": {"N": "9"}}`},
+		// A SCAN of an index is in table order, not index order, so its
+		// last item is sk 5 where a Query's is sk 1. Getting that
+		// backwards is how the first version of this case failed.
+		{"Scan of a global index", "Scan", `"IndexName": "byStatus"`,
+			`{"pk": {"S": "c1"}, "sk": {"N": "5"}, "status": {"S": "open"}, "ts": {"N": "5"}}`},
+	} {
+		t.Run("accepted: "+tc.name, func(t *testing.T) {
+			// Each start key is the LAST item of that read's own order,
+			// so resuming after it is the empty page -- which is what
+			// proves the start key was USED and not merely tolerated.
+			doc := mustDynamo(t, s, tc.action,
+				`{"TableName": "paged", "ExclusiveStartKey": `+tc.start+`, `+tc.read+`}`)
+			if n, _ := doc["Count"].(float64); n != 0 {
+				t.Errorf("Count %v, want 0: resuming after the last item should give nothing", doc["Count"])
+			}
+		})
+	}
+
+	// A start key carrying the index's OWN keys and not the table's is the
+	// case that makes `ix.keyNames()` load-bearing rather than merely
+	// correct. Both readings refuse it with a 400 -- `itemKey` requires
+	// the table's keys too -- so only the MESSAGE separates them, and the
+	// difference matters: measured against a guard asking for the index's
+	// own keys alone, the refusal read "One of the required keys was not
+	// given a value: pk", which names a table attribute without saying
+	// that an index read wanted it. Checking the same set that
+	// writeItemPage EMITS is also what keeps the guard and the
+	// LastEvaluatedKey from drifting apart.
+	rec, doc := dynamo(t, s, "Query", `{"TableName": "paged",
+	 "ExclusiveStartKey": {"status": {"S": "open"}, "ts": {"N": "9"}}, `+pagedGSIQuery+`}`)
+	if rec.Code != 400 {
+		t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
+	}
+	msg, _ := doc["message"].(string)
+	if !strings.Contains(msg, "byStatus") {
+		t.Errorf("message %q does not name the index, so it cannot say why a table key was wanted", msg)
+	}
+	for _, want := range []string{"pk", "sk"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message %q does not name the missing table key %q", msg, want)
+		}
+	}
+
+	// A read of the TABLE is unaffected: it wants the table's keys and
+	// nothing else, which is the case the guard must not reach.
+	tdoc := mustDynamo(t, s, "Query", `{"TableName": "paged"`+tableKeyStart+`, `+pagedTableQuery+`}`)
+	if n, _ := tdoc["Count"].(float64); n != 4 {
+		t.Errorf("a table read with the table's start key gave Count %v, want 4", tdoc["Count"])
+	}
+}

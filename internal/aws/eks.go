@@ -152,6 +152,8 @@ func (s *Server) serveEKS(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.describeEKSCluster(w, parts[1])
 	case len(parts) == 2 && parts[0] == "clusters" && r.Method == http.MethodDelete:
 		aerr = s.deleteEKSCluster(w, parts[1])
+	case len(parts) == 3 && parts[0] == "clusters" && parts[2] == "update-config" && r.Method == http.MethodPost:
+		aerr = s.updateEKSClusterConfig(w, r, parts[1])
 
 	case len(parts) == 3 && parts[0] == "clusters" && parts[2] == "node-groups" && r.Method == http.MethodPost:
 		aerr = s.createNodegroup(w, r, parts[1])

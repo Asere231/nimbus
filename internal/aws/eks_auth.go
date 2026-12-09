@@ -180,21 +180,9 @@ func (s *Server) reviewEKSToken(ctx context.Context, cluster, token string) (tok
 				Extra:  map[string][]string{extraCanonicalArn: {principal}, extraAccessKeyID: {key}},
 			}}, ""
 		}
-		mappings, err := s.awsAuth(ctx, cluster)
-		if err != nil {
-			// A cluster that cannot be READ must not read as a cluster that
-			// mapped nobody. Saying why is the whole difference between a
-			// refusal somebody can act on and the empty-result ambiguity.
-			return refusedReview(principal + " may not reach " + cluster +
-				": its aws-auth ConfigMap could not be read: " + err.Error())
-		}
-		if m, ok := mappings.lookup(principal); ok {
-			return tokenReviewStatus{Authenticated: true, User: tokenReviewUser{
-				Username: expandUsername(m.Username, key, s.cfg.AccountID),
-				UID:      "aws-iam-authenticator:" + key,
-				Groups:   append([]string{}, m.Groups...),
-				Extra:    map[string][]string{extraCanonicalArn: {principal}, extraAccessKeyID: {key}},
-			}}, ""
+		status, note, decided := s.reviewByConfigMap(ctx, cluster, principal, key)
+		if decided {
+			return status, note
 		}
 		return refusedReview(principal + " may not reach " + cluster + ": the cluster is in CONFIG_MAP mode, " +
 			"and the aws-auth ConfigMap maps neither it nor its account")
@@ -202,6 +190,19 @@ func (s *Server) reviewEKSToken(ctx context.Context, cluster, token string) (tok
 
 	_, e := s.findAccessEntry(c, principal)
 	if e == nil {
+		if c.mode() == authModeBoth {
+			// The whole reason the middle state exists: both mechanisms
+			// decide, which is what lets a cluster migrate without an
+			// outage. Access entries are consulted FIRST, because AWS
+			// documents them as taking precedence over the ConfigMap --
+			// so a principal named in both gets its entry's groups.
+			status, note, decided := s.reviewByConfigMap(ctx, cluster, principal, key)
+			if decided {
+				return status, note
+			}
+			return refusedReview(principal + " may not reach " + cluster +
+				": it has no access entry and the aws-auth ConfigMap maps neither it nor its account")
+		}
 		return refusedReview(principal + " has no access entry on " + cluster)
 	}
 	user := tokenReviewUser{
@@ -224,6 +225,34 @@ func (s *Server) principalForKey(key string) string {
 		return c.ID
 	}
 	return s.accountARN()
+}
+
+// reviewByConfigMap decides a principal from the cluster's aws-auth
+// ConfigMap. `decided` is false when the ConfigMap simply does not name
+// it, so the caller can say so in the words of its own mode -- a refusal
+// naming CONFIG_MAP mode would be wrong in API_AND_CONFIG_MAP, where the
+// access entries were consulted too.
+//
+// A read FAILURE is decided here and refused, rather than falling through
+// as "not named": a cluster that cannot be read must not read as a
+// cluster that mapped nobody.
+func (s *Server) reviewByConfigMap(ctx context.Context, cluster, principal, key string) (tokenReviewStatus, string, bool) {
+	mappings, err := s.awsAuth(ctx, cluster)
+	if err != nil {
+		status, note := refusedReview(principal + " may not reach " + cluster +
+			": its aws-auth ConfigMap could not be read: " + err.Error())
+		return status, note, true
+	}
+	m, ok := mappings.lookup(principal)
+	if !ok {
+		return tokenReviewStatus{}, "", false
+	}
+	return tokenReviewStatus{Authenticated: true, User: tokenReviewUser{
+		Username: expandUsername(m.Username, key, s.cfg.AccountID),
+		UID:      "aws-iam-authenticator:" + key,
+		Groups:   append([]string{}, m.Groups...),
+		Extra:    map[string][]string{extraCanonicalArn: {principal}, extraAccessKeyID: {key}},
+	}}, "", true
 }
 
 // expandUsername fills the templates an access entry's username may carry.

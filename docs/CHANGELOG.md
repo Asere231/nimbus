@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+**EKS authentication: a CONFIG_MAP cluster reads its aws-auth ConfigMap,
+and a cluster's authentication mode moves forward.** The 2026-12-09
+enforcement pass did the policy side of EKS access; this is the
+authentication side.
+
+- **A CONFIG_MAP cluster reads `kube-system/aws-auth`.** `mapRoles`,
+  `mapUsers` and `mapAccounts` all decide. Before this, a CONFIG_MAP
+  cluster -- which is what a cluster created with no `accessConfig` is --
+  admitted its creator and nobody else, and said so in the refusal, so
+  the default mode was usable by exactly one principal. The document is
+  YAML in a string field and the main module is stdlib-only, so it is a
+  narrow hand parser over the subset those three fields use, following the
+  `hosts.toml` precedent; anything it cannot read with certainty is
+  refused and named, because a mis-read mapping is an authentication
+  decision made on misunderstood text. Read on every review rather than
+  cached, as aws-iam-authenticator does, so an edit takes effect at once.
+  A 404 means "no mappings" and any other error is refused saying why: a
+  cluster that cannot be read must not read as a cluster that mapped
+  nobody.
+- **The real finding was the test seam.** Nothing in the repo tested the
+  cluster-API path at all -- no TLS stand-in anywhere in `internal/aws`
+  or the k3s engine -- so `serviceAccountAnnotations` is production code
+  covered only by the live CI jobs. Following it as-is would have put an
+  AUTHENTICATION decision in the same place: the `vm.Engine.Reattach`
+  trap, a function that works and a wiring nothing exercises.
+- **`UpdateClusterConfig` moves the authentication mode, one way.**
+  `aws eks update-cluster-config --access-config authenticationMode=X`
+  answered a 404; the mode was validated only at create, so a cluster
+  could never leave the mode it was born in. The Update's shape comes from
+  botocore's own EKS model, and the one-way ordering is derived from two
+  sentences AWS states verbatim rather than invented. The check sits
+  inside `store.Update` with the write, because read-decide-write is the
+  get-then-put this project has a rule about.
+- **`API_AND_CONFIG_MAP` meant nothing before this.** The webhook branched
+  on CONFIG_MAP alone, so the middle mode consulted only access entries --
+  the one thing that mode exists to avoid, since it is how a cluster
+  migrates without an outage. Both decide now, entries first, which AWS
+  states verbatim on exactly one of its three pages on the subject.
+- **Access entry types other than STANDARD became a Known limit rather
+  than a build**, and the measurement report's 0.25 sizing was wrong about
+  it. A Nimbus EKS cluster's nodes are k3s agents that join with
+  `K3S_TOKEN`, so no node ever presents an IAM token and the webhook never
+  reviews one -- an implied node group would be granted to a principal
+  nothing consults, which is the accepted-and-inert shape this pass
+  existed to remove. `FARGATE_LINUX` also depends on Fargate profiles and
+  `HYBRID_LINUX` on hybrid nodes, neither of which Nimbus runs.
+
 **Seven enforcement gaps are closed by BUILDING.** Each was something
 stored or accepted and then read by no decision -- the worst of the three
 states, because the configuration says one thing, the emulator does

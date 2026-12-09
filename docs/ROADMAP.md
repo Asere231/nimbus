@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **76 entries under Shipped** (each saying what it
-leaves out), **31 Known limits** (deliberate, each with its reason) and
+three subsections: **77 entries under Shipped** (each saying what it
+leaves out), **32 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -2030,8 +2030,9 @@ this file is worth re-measuring before it is believed, including ours.
     an entry's groups still adds to it, as AWS documents.
   - **Modes:** a cluster with no `accessConfig` is `CONFIG_MAP`, the EKS API
     default and what the aws provider 5.100.0 sends when the block is left
-    out (measured); there the creator is `system:masters` and nobody else
-    gets in, and the access-entry API refuses with `InvalidRequestException`.
+    out (measured); there the creator is `system:masters`, everyone else
+    comes from the aws-auth ConfigMap (built 2026-12-09, below), and the
+    access-entry API refuses with `InvalidRequestException`.
     In `API`/`API_AND_CONFIG_MAP` the creator gets a visible ClusterAdmin
     entry when `bootstrapClusterCreatorAdminPermissions` is on; the provider
     sends `false` whenever `access_config` is present without it.
@@ -2042,11 +2043,50 @@ this file is worth re-measuring before it is believed, including ours.
     Entries persist with `--persist` and go with their cluster.
   - Proven with aws-cli 1.40.33, kubectl and Terraform (`aws_eks_access_entry`,
     `aws_eks_access_policy_association`, clean plan before and after a
-    restart). Leaves out: aws-auth (on a CONFIG_MAP cluster only the creator
-    gets in, which refuses more than real EKS), Fargate, add-ons, mode
-    changes, non-STANDARD entries and every other access policy, all refused
-    or absent by name. A cluster started before this change still calls the
+    restart). Leaves out: Fargate, add-ons, non-STANDARD entries and
+    AmazonEKSClusterInsightsPolicy, all refused by name. The aws-auth
+    ConfigMap and mode changes were in this list until 2026-12-09 and are
+    built; AdminView and Hybrid were transcribed on 2026-12-08. A cluster started before this change still calls the
     old shared webhook, which refuses with a reason to recreate it.
+
+- **A CONFIG_MAP cluster reads its aws-auth ConfigMap, and a cluster's
+  authentication mode moves forward.** Built 2026-12-09. Classic EKS maps
+  IAM principals into a cluster through `kube-system/aws-auth`, and
+  aws-iam-authenticator reads it on every token review; Nimbus did not
+  read it, so a CONFIG_MAP cluster -- which is what a cluster created with
+  no `accessConfig` is -- admitted its creator and nobody else.
+  - **The ConfigMap:** `mapRoles`, `mapUsers` and `mapAccounts` are all
+    honoured, parsed by a narrow hand parser (stdlib-only, the `hosts.toml`
+    precedent). Read on EVERY review rather than cached, as
+    aws-iam-authenticator does, so an edit takes effect at once. A 404
+    means "no mappings"; any other error is REFUSED saying why, because a
+    cluster that cannot be read must not read as a cluster that mapped
+    nobody. A `mapAccounts` match grants the ARN as the username and no
+    groups, which is all that field says. Usernames go through the same
+    `expandUsername` the access-entry path uses, so `{{SessionName}}`
+    works.
+  - **Mode changes:** `UpdateClusterConfig` answers an `AccessConfigUpdate`
+    with status `Successful` (the shape read from botocore's own EKS
+    model), and the transition is ONE WAY -- CONFIG_MAP ->
+    API_AND_CONFIG_MAP -> API -- derived from two sentences AWS states
+    verbatim rather than invented. The one-way check sits inside
+    `store.Update` with the write, because read-decide-write is the
+    get-then-put this project has a rule about.
+  - **`API_AND_CONFIG_MAP` now means something.** The webhook branched on
+    CONFIG_MAP alone, so the middle mode consulted only access entries --
+    the one thing that mode exists to avoid. Both decide now, entries
+    first, which AWS states verbatim on exactly one page.
+  - Proven live with aws-cli 1.40.33 and kubectl against a real k3s
+    cluster: a role named only in `mapRoles` authenticated as
+    `viewer-from-configmap` in group `view-only`, an unmapped role was
+    refused with a reason naming the ConfigMap, both forward moves
+    answered `Successful`, both backward moves were refused, and the
+    ConfigMap stopped deciding once the cluster reached API. Leaves out:
+    writing the ConfigMap through Nimbus (real EKS has you `kubectl apply`
+    it, which works here because the cluster is real), `DescribeUpdate`
+    and `ListUpdates`, and every other `UpdateClusterConfig` field
+    (logging, VPC config, upgrade policy), refused by name rather than
+    accepted and ignored.
 
 - **GKE in-cluster access follows each member's IAM role (2026-12-04).**
   The token webhook used to answer `system:masters` for every token, so a
@@ -2797,6 +2837,23 @@ this file is worth re-measuring before it is believed, including ours.
   transcribed, because their tables are published. Decided on 2026-12-08.
   Conditional: if AWS publishes the table, it is one entry in
   `eksAccessPolicies` and about a 0.1 job.
+- **Access entry types other than STANDARD are refused when they are
+  created.** `EC2_LINUX`, `EC2_WINDOWS`, `FARGATE_LINUX` and
+  `HYBRID_LINUX` exist so that a node's role gets the bootstrap groups
+  (`system:bootstrappers`, `system:nodes`) automatically, and the
+  measurement report sized this as a table of type -> implied groups.
+  Measured on 2026-12-09, that table could never decide anything: a Nimbus
+  EKS cluster's nodes are k3s agents that join with `K3S_TOKEN`
+  (`internal/engines/k3s/scale.go`), so no node ever presents an IAM token,
+  the token webhook never reviews one, and an implied node group would be
+  granted to a principal nothing uses. That is configuration which reads
+  as working and decides nothing -- the shape the 2026-12-09 enforcement
+  pass existed to remove -- so building it would have been a regression
+  dressed as a feature. `FARGATE_LINUX` additionally depends on Fargate
+  profiles, which Nimbus does not run, and `HYBRID_LINUX` names hybrid
+  nodes it does not run either. The existing refusal already says why.
+  Decided on 2026-12-09. Conditional: if Nimbus ever runs nodes that
+  authenticate as an IAM principal, the table is about a 0.25 job.
 - **A premium account's snapshot cap is not enforced.** Real Azure caps
   snapshots per blob on a premium account -- reported as 100, which was
   NOT verified here -- and `addSnapshot` (`snapshot.go:108`) is unbounded.
@@ -2839,6 +2896,21 @@ AmazonEKSClusterInsightsPolicy, each because the source needed to write a
 correct check does not exist offline. Those seven carried **3.0 - 3.25
 sessions**, so the buildable total is now about **17.25 - 29.5 sessions
 across the 46 sub-items that remain**.
+
+Three more were closed later on 2026-12-09, all EKS authentication:
+reading the aws-auth ConfigMap (11.3, 0.5) and `UpdateClusterConfig`
+(11.4, 0.5) were BUILT, and access entry types other than STANDARD
+(11.5, 0.25) became a Known limit above. Those three carried **1.25
+sessions**, so the buildable total is about **16.0 - 28.25 sessions
+across the 43 sub-items that remain**. Two measurements from that pass
+are worth keeping. 11.5's sizing assumed a table of type -> implied
+groups was buildable, and it was not: a Nimbus EKS node joins with
+`K3S_TOKEN` and never presents an IAM token, so the groups would be
+granted to a principal nothing consults -- the report sized the work
+and not whether the work could decide. And `API_AND_CONFIG_MAP` meant
+NOTHING before 11.4: the webhook branched on CONFIG_MAP alone, so the
+middle mode consulted only access entries, which is the one thing that
+mode exists to avoid.
 
 Three measurements from that pass are worth keeping, because each
 contradicted the report it came from. 11.6's listing already worked -- the
@@ -2903,12 +2975,12 @@ missing.
     it projects).
   - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
     by name today (CloudWatch Logs keeps 10,000 events).
-  - **EKS**: Fargate profiles, add-ons, reading the aws-auth ConfigMap,
-    changing a running cluster's authentication mode (`UpdateClusterConfig`),
-    access entry types other than STANDARD, and AmazonEKSClusterInsightsPolicy,
-    which AWS publishes no permission table for -- a Known limit since
-    2026-12-08 (EKS access entries). AdminView and Hybrid were transcribed
-    on 2026-12-08.
+  - **EKS**: Fargate profiles and add-ons. Reading the aws-auth ConfigMap
+    and `UpdateClusterConfig` were BUILT on 2026-12-09 (A CONFIG_MAP
+    cluster reads its aws-auth ConfigMap). Access entry types other than
+    STANDARD and AmazonEKSClusterInsightsPolicy are Known limits above,
+    each because building it would grant something nothing consults.
+    AdminView and Hybrid were transcribed on 2026-12-08.
   - **Policy evaluation**: nothing outstanding. A role's trust policy on a
     plain `sts:AssumeRole` and a Lambda's own resource policy were both
     built on 2026-12-08; the Intake wording said "both stored, neither

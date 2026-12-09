@@ -424,8 +424,11 @@ func TestUnsupportedUserDelegationFormsAreRefusedByName(t *testing.T) {
 		{"a stored policy", func(tok *sasToken) { tok.identifier = "readers" }, "si"},
 		{"an authorized oid", func(tok *sasToken) { tok.authorizedOID = "x" }, "saoid"},
 		{"an unauthorized oid", func(tok *sasToken) { tok.unauthorizedOID = "x" }, "suoid"},
-		{"signed request headers", func(tok *sasToken) { tok.requestHeaders = "x-ms-foo" }, "srh"},
-		{"signed request query", func(tok *sasToken) { tok.requestQuery = "foo" }, "srq"},
+		// srh and srq were here until 2026-12-08 and are IMPLEMENTED now.
+		// A refusal list is the one kind of test that rots as the code
+		// improves, so they moved to sas_extras_test.go rather than being
+		// deleted -- leaving them would assert that a working feature is
+		// refused.
 		{"an older service version", func(tok *sasToken) { tok.version = "2025-11-05" }, "2025-11-05"},
 		{"a key for another service", func(tok *sasToken) { tok.keyService = "q" }, "sks"},
 	}

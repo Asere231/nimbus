@@ -95,8 +95,84 @@ type sasToken struct {
 	correlationID            string // scid: signed, carries no authority
 	delegatedTenant          string // skdutid
 	delegatedOID             string // sduoid
-	requestHeaders           string // srh
-	requestQuery             string // srq
+	requestHeaders           string // srh: the signed header NAMES, comma-separated
+	requestQuery             string // srq: the signed query-parameter NAMES
+
+	// The "name:value" lines srh and srq really sign, resolved from the
+	// request by resolveSignedExtras. The query parameter carries only the
+	// NAMES -- the values travel inside the signature, read off the
+	// request, which is what makes the signature cover them. The same
+	// shape as a GOOG4 signed-header list, and the reason these cannot be
+	// signed from the token alone.
+	headerLines []string
+	queryLines  []string
+}
+
+// resolveSignedExtras fills the "name:value" lines srh and srq sign, from
+// the request in front of us.
+//
+// Both fields were parsed, carried into the string to sign as their
+// comma-joined NAME list and refused by name -- and the refusal was
+// hiding a layout that could never have verified, because the values are
+// what is signed. Measured against azure-storage-blob 12.31.1, which
+// builds the query parameter as the encoded names and the signed block as
+// `k1:v1\nk2:v2` (_shared/shared_access_signature.py, add_request_headers
+// and add_request_query_params).
+//
+// The name's own spelling from srh is used, not Go's canonical form: the
+// signer hashed the name as it wrote it, and r.Header.Values canonicalises
+// the LOOKUP, so the map is still read correctly.
+//
+// A value is taken VERBATIM -- no trimming, no whitespace collapsing. That
+// is the opposite of GOOG4, where a signer canonicalises before hashing,
+// so copying the Cloud Storage rule here would quietly change the string
+// and fail every real token.
+func (t *sasToken) resolveSignedExtras(r *http.Request) *accessRefusal {
+	lines := func(list, what string, lookup func(string) (string, bool)) ([]string, *accessRefusal) {
+		if list == "" {
+			return nil, nil
+		}
+		out := make([]string, 0, 4)
+		for _, name := range strings.Split(list, ",") {
+			if name == "" {
+				continue
+			}
+			v, ok := lookup(name)
+			if !ok {
+				// The signature would fail anyway -- an absent value
+				// contributes an empty one -- but "the request does not
+				// carry x" is the diagnosis, where a signature mismatch
+				// sends somebody to check their key.
+				return nil, authFailed("This SAS signs the " + what + " " + strconv.Quote(name) +
+					", which this request does not carry.")
+			}
+			out = append(out, name+":"+v)
+		}
+		return out, nil
+	}
+
+	hdrs, refusal := lines(t.requestHeaders, "request header", func(name string) (string, bool) {
+		vs := r.Header.Values(name)
+		if len(vs) == 0 {
+			return "", false
+		}
+		return strings.Join(vs, ","), true
+	})
+	if refusal != nil {
+		return refusal
+	}
+	q := r.URL.Query()
+	params, refusal := lines(t.requestQuery, "request query parameter", func(name string) (string, bool) {
+		if !q.Has(name) {
+			return "", false
+		}
+		return q.Get(name), true
+	})
+	if refusal != nil {
+		return refusal
+	}
+	t.headerLines, t.queryLines = hdrs, params
+	return nil
 }
 
 // sasKind says which of the two schemes a token is. They sign different

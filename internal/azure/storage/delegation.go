@@ -318,8 +318,6 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 		{"suoid", t.unauthorizedOID, "an unauthorized object id"},
 		{"skdutid", t.delegatedTenant, "a delegated user tenant"},
 		{"sduoid", t.delegatedOID, "a delegated user object id"},
-		{"srh", t.requestHeaders, "signed request headers"},
-		{"srq", t.requestQuery, "a signed request query"},
 	} {
 		if f.v != "" {
 			return authFailed("This user delegation SAS carries " + f.what + " (" + f.name +
@@ -338,14 +336,31 @@ func (t *sasToken) userDelegationStringToSign(account, container, blob string) s
 	if t.resource == "b" && blob != "" {
 		res += "/" + blob
 	}
-	return strings.Join([]string{
+	fields := []string{
 		t.perms, t.start, t.expiry, res,
 		t.keyObjectID, t.keyTenantID, t.keyStart, t.keyExpiry, t.keyService, t.keyVersion,
 		t.authorizedOID, t.unauthorizedOID, t.correlationID, t.delegatedTenant, t.delegatedOID,
 		t.ip, t.protocol, t.version, t.resource, t.snapshot, t.encScope,
-		t.requestHeaders, t.requestQuery,
-		t.rscc, t.rscd, t.rsce, t.rscl, t.rsct,
-	}, "\n")
+	}
+	// srh and srq are SLOTS rather than fields, and the two are not
+	// symmetrical -- measured against the SDK, which writes
+	//
+	//	string_to_sign += (self._sts_srh + "\n") if self._sts_srh else "\n"
+	//	string_to_sign += (self._sts_srq + "\n") if self._sts_srq else "\n"
+	//
+	// where _sts_srh is "k:v\n..." (its own trailing newline) and
+	// _sts_srq is "\nk:v..." (a LEADING one). So the header slot is its
+	// lines then a blank line, and the query slot is a blank line then
+	// its lines: a token carrying one of each has 30 fields where an
+	// empty one has 28. With both empty this is the two empty fields the
+	// 28-field layout has always had, which is why every token measured
+	// before srh existed still verifies.
+	fields = append(fields, t.headerLines...)
+	fields = append(fields, "") // the header slot's terminating blank line
+	fields = append(fields, "") // the query slot's LEADING blank line
+	fields = append(fields, t.queryLines...)
+	fields = append(fields, t.rscc, t.rscd, t.rsce, t.rscl, t.rsct)
+	return strings.Join(fields, "\n")
 }
 
 // verifyWithKey checks the signature against one delegation key value.

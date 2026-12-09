@@ -168,6 +168,12 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 	}
 	now := time.Now().UTC()
 	if kind == sasUserDelegation {
+		// The signed extras are resolved BEFORE the signature, because
+		// they are part of what it covers: srh and srq carry only the
+		// NAMES, and the values come off the request in front of us.
+		if ref := tok.resolveSignedExtras(r); ref != nil {
+			return ref
+		}
 		if ref := tok.verifyDelegated(a, container, blob, now); ref != nil {
 			return ref
 		}

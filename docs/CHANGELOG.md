@@ -51,7 +51,7 @@ at for the first time.
   feature is refused -- the third time a refusal list has rotted here.
 
 Measured with aws-cli 1.40.33 against live events including one that is
-not JSON. Twenty injections across the two phases. Two were instructive
+not JSON. Twenty-one injections across the two phases. Two were instructive
 rather than confirming: the container guard in the comparison was dead
 code -- `logTextOf` and `logNumberOf` already reject an array or object,
 because neither has a text or numeric form -- so it was deleted and the

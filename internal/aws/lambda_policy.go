@@ -3,6 +3,7 @@ package aws
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // A function's resource policy and its tags.
@@ -52,10 +53,19 @@ func (s *Server) addFunctionPermission(w http.ResponseWriter, r *http.Request, n
 	if err := readJSON(r, &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
 	}
+	// The RESOURCE is the qualified ARN when the call names a qualifier,
+	// because that is what makes "may invoke the prod alias but not
+	// $LATEST" a policy somebody can write -- real AWS evaluates an alias
+	// against the alias's own ARN, not the version behind it, and the
+	// invoke path already classifies a qualified invoke that way.
+	resource := fn.FunctionArn
+	if q := lambdaQualifier(name, r); q != "" {
+		resource += ":" + q
+	}
 	statement := map[string]any{
 		"Sid": req.StatementId, "Effect": "Allow", "Action": req.Action,
-		"Principal": map[string]any{"Service": req.Principal},
-		"Resource":  fn.FunctionArn,
+		"Principal": principalElement(req.Principal),
+		"Resource":  resource,
 	}
 	if req.SourceArn != "" {
 		statement["Condition"] = map[string]any{
@@ -74,6 +84,47 @@ func (s *Server) addFunctionPermission(w http.ResponseWriter, r *http.Request, n
 	body, _ := json.Marshal(statement)
 	writeJSON(w, 201, map[string]any{"Statement": string(body)})
 	return nil
+}
+
+// principalElement sorts what AddPermission was given into the Principal
+// element's two shapes. Everything used to go under "Service", so a
+// document naming an IAM role misstated the principal's KIND -- and
+// `rawPrincipal` puts a Service principal in the "definite NO against an
+// IAM caller" bucket deliberately, so nothing the document said could ever
+// match a caller. The policy round-tripped perfectly and decided nothing.
+//
+// The rule: an ARN or an account id is an AWS principal, and `*` is any
+// principal; anything else is a service namespace
+// (`events.amazonaws.com`). A service principal never contains a colon and
+// is never all digits, which is what makes the three cases separable
+// without a list of AWS's services.
+//
+// Effect stays "Allow" and that is NOT a gap: real AddPermission only ever
+// creates Allow statements too. A Deny comes from an authored policy, and
+// there is no call here that authors one.
+func principalElement(principal string) map[string]any {
+	switch {
+	case principal == "*":
+		return map[string]any{"AWS": "*"}
+	case strings.HasPrefix(principal, "arn:"), isAccountID(principal):
+		return map[string]any{"AWS": principal}
+	default:
+		return map[string]any{"Service": principal}
+	}
+}
+
+// isAccountID reports whether a principal is a bare AWS account id: twelve
+// digits and nothing else.
+func isAccountID(s string) bool {
+	if len(s) != 12 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) removeFunctionPermission(w http.ResponseWriter, name, sid string) *apiError {

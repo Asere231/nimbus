@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -26,21 +27,70 @@ import (
 // bucket policy would grant to everyone. That lives in authz_iam.go.
 
 // resourcePolicies returns the documents attached to whatever a request
-// acts on. Only S3 has one today; Lambda's resource policy is stored for
-// `GetPolicy` to answer and is not yet evaluated.
+// acts on: an S3 bucket's policy and public-access block, or a Lambda
+// function's own policy.
 func (s *Server) resourcePolicies(resource string, p authz.Principal) []policyDocument {
-	name := bucketOfARN(resource)
-	if name == "" {
-		return nil
+	if name := bucketOfARN(resource); name != "" {
+		b, aerr := s.loadBucket(name)
+		if aerr != nil {
+			// A policy on a bucket that does not exist cannot grant
+			// anything, and the handler will answer NoSuchBucket in a
+			// moment. Nothing to add.
+			return nil
+		}
+		return bucketPolicyDocs(b, p)
 	}
-	b, aerr := s.loadBucket(name)
+	if name := functionOfARN(resource); name != "" {
+		return s.functionPolicyDocs(name)
+	}
+	return nil
+}
+
+// functionOfARN is the function NAME in a Lambda function ARN, with any
+// qualifier dropped: `...:function:fn` and `...:function:fn:prod` are the
+// same function, and the qualifier decides which RESOURCE a statement must
+// name rather than which function to load.
+func functionOfARN(resource string) string {
+	const marker = ":function:"
+	i := strings.Index(resource, marker)
+	if !strings.HasPrefix(resource, "arn:aws:lambda:") || i < 0 {
+		return ""
+	}
+	rest := resource[i+len(marker):]
+	if j := strings.Index(rest, ":"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
+}
+
+// functionPolicyDocs is a function's own resource policy, which decides
+// who may invoke it. Evaluated since 2026-12-08; before that it was stored
+// for `GetPolicy` to answer and read by nothing.
+//
+// There is one account here, so nothing this policy GRANTS is exercisable
+// by a second account the way it would be in AWS. What it does decide is
+// the cross-alias case -- a grant naming `function:fn:prod` does not reach
+// `$LATEST` -- which is the whole reason an alias is nameable in a policy.
+func (s *Server) functionPolicyDocs(name string) []policyDocument {
+	fn, aerr := s.loadFunction(name)
 	if aerr != nil {
-		// A policy on a bucket that does not exist cannot grant
-		// anything, and the handler will answer NoSuchBucket in a
-		// moment. Nothing to add.
+		// No function means no policy; the handler answers
+		// ResourceNotFoundException in a moment.
 		return nil
 	}
-	return bucketPolicyDocs(b, p)
+	if fn.NimbusPolicy == nil {
+		return nil
+	}
+	body, err := json.Marshal(fn.NimbusPolicy)
+	if err != nil {
+		return nil
+	}
+	return []policyDocument{{
+		Source:   "the resource policy on " + fn.FunctionArn,
+		Document: string(body),
+		Kind:     resourcePolicy,
+		Attached: fn.FunctionArn,
+	}}
 }
 
 // bucketPolicyDocs is the same thing for a bucket already in hand, which

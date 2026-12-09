@@ -110,10 +110,16 @@ triage beside it.
 What is NOT in it, and why. **`gcloud auth login` is out of reach and
 always will be**: it needs a browser and a round trip to real Google.
 `gcloud auth activate-service-account --key-file` is the offline path, and
-it is what the example uses. **Scopes are recorded and not enforced** — a
-token carries the scopes it was minted with and the metadata server
-reports them, but nothing narrows a request by them. Enforcing would mean
-a table mapping every API to the scopes it requires, which would drift the
+it is what the example uses. **Scopes DECIDE since 2026-12-08**, under
+`--enforce-iam`: a token carries the scopes it was minted with, the
+metadata server reports them, and a request outside them is refused
+naming the scope set. Additive, as OAuth is -- any scope that permits the
+permission is enough, an unknown scope grants nothing and an empty set
+grants nothing, which is what a real GCE instance with no scopes can do.
+The table is keyed on Google's own scope list with each scope's published
+description beside it, because that page states no scope-to-permission
+rule, so the derivation is ours and has to stay auditable. What a fuller
+table would still drift the
 way this project's other hand-maintained tables have, and every real
 client asks for `cloud-platform` anyway, so it would mostly be a no-op
 that looked like a feature. **Impersonation (`generateAccessToken`) and
@@ -710,8 +716,12 @@ this file is worth re-measuring before it is believed, including ours.
   published. **A LEASE is deliberately not persisted**: it says somebody
   is holding a delivery, and after a restart nobody is, which is the case
   real Pub/Sub redelivers. The delivery COUNT does carry over, being a
-  property of the message rather than of whoever held it. There is no
-  ordering guarantee, no dead-letter topic, no `seek` and no snapshots;
+  property of the message rather than of whoever held it. A dead-letter policy
+  DECIDES since 2026-12-08: after `maxDeliveryAttempts` attempts the
+  message is forwarded to the dead-letter topic and leaves the
+  subscription, and a dead-letter topic that does not exist keeps the
+  message rather than dropping it. There is no ordering guarantee, no
+  `seek` and no snapshots;
   an `oidcToken` on a push subscription is recorded and never minted or
   verified. Push only reaches endpoints on this machine, by design.
 - **An AKS cluster's node resource group dies with its cluster** — this
@@ -766,9 +776,15 @@ this file is worth re-measuring before it is believed, including ours.
   real signed URL against Nimbus therefore takes replacing the HOST and
   nothing else.
 
+  `x-goog-signedheaders` beyond `host` works since 2026-12-08: the
+  canonical header block is built from the request's own headers, with
+  `host` still reconstructed, so a URL signed over `content-type;host`
+  verifies only when the request carries what was signed. A signed header
+  the request lacks is refused by name.
+
   What is NOT implemented: a signed URL for a PUT, DELETE or resumable
   upload, refused by name rather than ignoring the verb it was signed
-  for; `x-goog-signedheaders` beyond `host`; and the V2 signing scheme.
+  for; and the V2 signing scheme.
 
   Worth knowing why this one CAN be verified where S3's cannot: an S3
   presigned URL is HMAC'd with a secret Nimbus does not hold, so only its
@@ -1893,8 +1909,15 @@ this file is worth re-measuring before it is believed, including ours.
   another principal or a longer window cannot verify. A user delegation SAS
   is checked in the 28-field layout of sv 2026-04-06+, against the key's
   window and its own, and under `--enforce-iam` against the `skoid`
-  principal's RBAC (mint needs `generateUserDelegationKey/action`; use needs
-  the blob DataAction at the container). The Storage Blob roles are the
+  principal's RBAC. Since 2026-12-08 `srh` and `srq` DECIDE: the query
+  parameter carries the signed NAMES and the signature covers `name:value`
+  lines read off the request, so the string grows past 28 fields -- the
+  header slot being its lines then a blank line and the query slot a blank
+  line then its lines, which is the SDK's own asymmetry. A signed header
+  the request lacks is refused by name, and the value is taken verbatim,
+  unlike GOOG4's. The RBAC check: mint needs
+  `generateUserDelegationKey/action`, use needs the blob DataAction at the
+  container. The Storage Blob roles are the
   published definitions, and Storage Blob Delegator is added. Proven with
   four real-client tokens per form as fixtures, the storage SDK harness's
   SAS check (clean, and after a `--persist` restart with tokens minted
@@ -1999,9 +2022,11 @@ this file is worth re-measuring before it is believed, including ours.
     name) and its `kubernetesGroups`. No entry means `Unauthorized`.
   - **What:** k3s runs `Node,RBAC,Webhook`, and the webhook grants what the
     entry's associated access policies allow, transcribed row for row from
-    AWS's published tables for AmazonEKSClusterAdminPolicy, AdminPolicy,
-    EditPolicy and ViewPolicy, at `cluster` or `namespace` scope (with `*`
-    in namespace names). It never answers an explicit deny, so RBAC bound to
+    AWS's published tables -- ClusterAdmin, Admin, Edit and View, and since
+    2026-12-08 AdminView (which reads everything, Secrets included) and
+    Hybrid (`list` on `nodes`) -- at `cluster` or `namespace` scope (with
+    `*` in namespace names). AmazonEKSClusterInsightsPolicy is refused
+    when it is associated, because AWS publishes no table for it. It never answers an explicit deny, so RBAC bound to
     an entry's groups still adds to it, as AWS documents.
   - **Modes:** a cluster with no `accessConfig` is `CONFIG_MAP`, the EKS API
     default and what the aws provider 5.100.0 sends when the block is left
@@ -2542,11 +2567,15 @@ this file is worth re-measuring before it is believed, including ours.
   GCS bucket's — which reaches its objects. Azure `dataActions` are
   enforced on Key Vault's data plane.
 
+  A role's trust policy decides a plain `sts:AssumeRole` since 2026-12-08
+  (it already decided the web-identity and instance-credential paths), and
+  a Lambda's own resource policy decides who may invoke it, per qualifier
+  -- so a grant on `function:fn:prod` does not reach `$LATEST`.
+
   What is still NOT evaluated: permission boundaries, SCPs, session
   policies, Azure deny assignments (Terraform cannot create one — only
   Blueprints and managed applications can, so there is nothing to drive
-  them with), a role's trust policy when it is assumed, a Lambda's
-  resource policy (stored so `GetPolicy` can answer), S3 ACLs, and
+  them with), S3 ACLs, and
   cross-account combination — AWS requires BOTH sides to allow across
   accounts, and Nimbus has one account, so an allow from either side is
   enough here. An account-level `Principal` (`...:root`) refuses rather

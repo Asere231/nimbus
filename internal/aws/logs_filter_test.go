@@ -83,29 +83,61 @@ func TestAFilterPatternIsCaseSensitive(t *testing.T) {
 	}
 }
 
-// The space-delimited form is REFUSED by name. Matching it as a
-// substring returned nothing, which reads as "nothing logged".
+// All THREE filter-pattern forms are implemented, so what used to be
+// here -- a list of the two that were refused -- is a test of what
+// works instead.
 //
-// The JSON form used to be here too and is implemented since
-// 2026-12-09, so its case MOVED to logs_filter_json_test.go rather than
-// being deleted -- a refusal list is the one kind of test that rots as
-// the code improves, and left alone this one would now assert that a
-// working feature is refused.
-func TestAnUnimplementedFilterPatternIsRefused(t *testing.T) {
+// The list was `{ $.level = "ERROR" }` and `[w1=ERROR, w2]`, both
+// refused by name because matching them as a substring returned
+// nothing, which reads as "nothing has been logged yet". Both were
+// built on 2026-12-09. A refusal list is the one kind of test that
+// rots as the code improves -- this is the third time in this
+// repository -- so it was MOVED rather than deleted: left alone it
+// would now assert that a working feature is refused.
+//
+// What is still refused has reasons of its own rather than being
+// unbuilt, so it is asserted here too: a `%regex%` because Go's RE2
+// accepts expressions CloudWatch does not, and a `$.*` wildcard
+// selector because of quotas nothing here would enforce.
+func TestEveryFilterPatternFormIsAnswered(t *testing.T) {
 	s := newLogsTestServer(t)
 	mustLogs(t, s, "CreateLogGroup", `{"logGroupName": "/aws/lambda/fn"}`)
 
-	for _, pattern := range []string{`[w1=ERROR, w2]`} {
-		if _, err := parseLogFilter(pattern); err == nil {
-			t.Errorf("%q was accepted", pattern)
-		}
+	ask := func(pattern string) (int, string) {
+		t.Helper()
 		rec, doc := logs(t, s, "FilterLogEvents",
 			`{"logGroupName":"/aws/lambda/fn","filterPattern":`+quoteJSON(pattern)+`}`)
-		if rec.Code != 400 {
-			t.Errorf("%q was accepted over the wire with %d", pattern, rec.Code)
+		return rec.Code, str(doc["message"])
+	}
+
+	// One of each form, over the wire.
+	for _, pattern := range []string{
+		`ERROR`,
+		`{ $.level = "ERROR" }`,
+		`[w1=ERROR, w2]`,
+	} {
+		if _, err := parseLogFilter(pattern); err != nil {
+			t.Errorf("%q was refused: %v", pattern, err)
 		}
-		if !strings.Contains(str(doc["message"]), "not implemented by Nimbus") {
-			t.Errorf("the refusal for %q does not say so: %v", pattern, doc["message"])
+		if code, msg := ask(pattern); code != 200 {
+			t.Errorf("%q answered %d over the wire: %s", pattern, code, msg)
+		}
+	}
+
+	// And what is refused is refused for its own reason, which the
+	// message names.
+	for _, tc := range []struct{ pattern, says string }{
+		{`{ $.level = %ERR.*% }`, "regular expression"},
+		{`[w1 = %ERR.*%, w2]`, "regular expression"},
+		{`{ $.* = "ERROR" }`, "wildcard"},
+	} {
+		code, msg := ask(tc.pattern)
+		if code != 400 {
+			t.Errorf("%q answered %d over the wire, want 400", tc.pattern, code)
+			continue
+		}
+		if !strings.Contains(msg, tc.says) {
+			t.Errorf("the refusal for %q does not name it: %s", tc.pattern, msg)
 		}
 	}
 }

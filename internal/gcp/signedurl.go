@@ -150,7 +150,10 @@ func (s *Server) verifySignedURL(r *http.Request, bucket, object string) *apiErr
 		return aerr
 	}
 
-	canonical := canonicalFor(r.Method, bucket, object, p)
+	canonical, aerr := canonicalFor(r, bucket, object, p)
+	if aerr != nil {
+		return aerr
+	}
 	sts := strings.Join([]string{
 		goog4Algorithm,
 		p.date,
@@ -254,7 +257,7 @@ func looksSignedDownload(r *http.Request) bool {
 // bucket is what makes the signature checkable, and it costs nothing in
 // strictness: the bucket and object still come from the path the request
 // addresses, so a URL signed for one object cannot be used on another.
-func canonicalFor(method, bucket, object string, p *signedURLParams) string {
+func canonicalFor(r *http.Request, bucket, object string, p *signedURLParams) (string, *apiError) {
 	names := make([]string, 0, len(p.raw))
 	for name := range p.raw {
 		names = append(names, name)
@@ -271,16 +274,85 @@ func canonicalFor(method, bucket, object string, p *signedURLParams) string {
 	if headers == "" {
 		headers = "host"
 	}
-	host := bucket + ".storage.googleapis.com"
+	block, aerr := canonicalHeaderBlock(r, bucket, headers)
+	if aerr != nil {
+		return "", aerr
+	}
 	return strings.Join([]string{
-		method,
+		r.Method,
 		"/" + object,
 		strings.Join(pairs, "&"),
-		"host:" + host,
+		block,
 		"",
 		headers,
 		"UNSIGNED-PAYLOAD",
-	}, "\n")
+	}, "\n"), nil
+}
+
+// canonicalHeaderBlock is the canonical header lines for the signed-header
+// LIST, one "name:value" per line in the list's own order.
+//
+// `x-goog-signedheaders` was parsed and echoed into the list while this
+// block was always the single `host:` line, so a URL signed over anything
+// more had a list of several names above a block of one and could never
+// verify -- a confusing REFUSAL rather than a permissive hole, which is
+// why it is worth fixing with the same care: the caller is told the
+// signature did not match, which points at their key or their bytes
+// rather than at the header Nimbus left out of the string it hashed.
+//
+// `host` is RECONSTRUCTED as Google's virtual-hosted name, for the reason
+// canonicalFor gives above; every other header is read off the request,
+// which is what makes the signature actually cover it.
+func canonicalHeaderBlock(r *http.Request, bucket, signedHeaders string) (string, *apiError) {
+	lines := make([]string, 0, 4)
+	for _, name := range strings.Split(signedHeaders, ";") {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" {
+			continue
+		}
+		if name == "host" {
+			lines = append(lines, "host:"+bucket+".storage.googleapis.com")
+			continue
+		}
+		// Content-Length never reaches r.Header: net/http moves it to
+		// r.ContentLength. Reading the map would report it absent for a
+		// request that plainly carries one.
+		if name == "content-length" {
+			if r.ContentLength < 0 {
+				return "", forbidden("the signed URL covers content-length, " +
+					"which this request does not carry")
+			}
+			lines = append(lines, "content-length:"+strconv.FormatInt(r.ContentLength, 10))
+			continue
+		}
+		values := r.Header.Values(name)
+		if len(values) == 0 {
+			// The signature would fail anyway -- an absent header
+			// contributes an empty value -- but "the request does not
+			// carry x" is the diagnosis, where a signature mismatch
+			// sends somebody to check their key.
+			return "", forbidden("the signed URL covers the header %q, "+
+				"which this request does not carry", name)
+		}
+		lines = append(lines, name+":"+canonicalHeaderValue(values))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// canonicalHeaderValue is GOOG4's rule for a header's value: each value
+// trimmed and its internal whitespace collapsed to single spaces, several
+// values for one name joined with a comma.
+//
+// The collapsing is not cosmetic. A signer canonicalises before it hashes,
+// so a request whose header is padded or doubly-spaced must be reduced the
+// same way or the two strings differ by whitespace nobody can see in a
+// signature mismatch.
+func canonicalHeaderValue(values []string) string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		out = append(out, strings.Join(strings.Fields(v), " "))
+	}
+	return strings.Join(out, ",")
 }
 
 // goog4Escape percent-encodes the way the signer does: everything but the

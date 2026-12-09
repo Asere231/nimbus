@@ -36,6 +36,24 @@ import (
 func signGOOG4(t *testing.T, kf keyFile, bucket, object, method string,
 	issued time.Time, expires int, extra url.Values) url.Values {
 	t.Helper()
+	return signGOOG4WithHeaders(t, kf, bucket, object, method, issued, expires, extra,
+		[]string{"host:" + bucket + ".storage.googleapis.com"})
+}
+
+// signGOOG4WithHeaders is signGOOG4 over an arbitrary signed-header set.
+// `hdrs` is the canonical header BLOCK, one "name:value" per line in the
+// order the signer sorted them, and the signed-header LIST is derived
+// from it -- which is what a real signer does, and what makes a URL
+// signed over more than `host` expressible here at all.
+func signGOOG4WithHeaders(t *testing.T, kf keyFile, bucket, object, method string,
+	issued time.Time, expires int, extra url.Values, hdrs []string) url.Values {
+	t.Helper()
+
+	names := make([]string, 0, len(hdrs))
+	for _, line := range hdrs {
+		names = append(names, line[:strings.Index(line, ":")])
+	}
+	signedHeaders := strings.Join(names, ";")
 
 	q := url.Values{}
 	q.Set("x-goog-algorithm", goog4Algorithm)
@@ -43,27 +61,27 @@ func signGOOG4(t *testing.T, kf keyFile, bucket, object, method string,
 	q.Set("x-goog-credential", kf.ClientEmail+"/"+scope)
 	q.Set("x-goog-date", issued.UTC().Format("20060102T150405Z"))
 	q.Set("x-goog-expires", fmt.Sprint(expires))
-	q.Set("x-goog-signedheaders", "host")
+	q.Set("x-goog-signedheaders", signedHeaders)
 	for name, values := range extra {
 		q[name] = values
 	}
 
-	names := make([]string, 0, len(q))
+	qnames := make([]string, 0, len(q))
 	for name := range q {
-		names = append(names, name)
+		qnames = append(qnames, name)
 	}
-	sort.Strings(names)
-	pairs := make([]string, 0, len(names))
-	for _, name := range names {
+	sort.Strings(qnames)
+	pairs := make([]string, 0, len(qnames))
+	for _, name := range qnames {
 		pairs = append(pairs, goog4Escape(name)+"="+goog4Escape(q.Get(name)))
 	}
 	canonical := strings.Join([]string{
 		method,
 		"/" + object,
 		strings.Join(pairs, "&"),
-		"host:" + bucket + ".storage.googleapis.com",
+		strings.Join(hdrs, "\n"),
 		"",
-		"host",
+		signedHeaders,
 		"UNSIGNED-PAYLOAD",
 	}, "\n")
 	sts := strings.Join([]string{

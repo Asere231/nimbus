@@ -409,6 +409,28 @@ func (s *Server) authorize(r *http.Request, parts []string) (*apiError, string) 
 			"denied: unmapped request " + r.Method + " " + r.URL.Path
 	}
 
+	// The SCOPE is checked before the bindings, because it is a property
+	// of the credential rather than of the identity: a token minted for
+	// `devstorage.read_only` may not write, whatever roles the account
+	// behind it holds. Checking it second would refuse with a message
+	// about a permission the role plainly grants, which sends somebody
+	// hunting through the policy for a binding that is already there.
+	//
+	// Only a token Nimbus MINTED carries a scope. The examples configure
+	// the google provider with `access_token = "nimbus"`, a literal that
+	// resolves through the unrestricted default above and never reaches
+	// here -- a scope is a property of an OAuth token, not of every
+	// credential.
+	if scopes, minted := s.scopesOfToken(bearerToken(r)); minted && !scopePermits(scopes, permission) {
+		held := strings.Join(scopes, " ")
+		if held == "" {
+			held = "(none)"
+		}
+		return permissionDenied(p, permission,
+				fmt.Sprintf("the access token's scopes do not cover it: %s", held)),
+			"denied: " + permission + " outside the token's scope -- " + held
+	}
+
 	d := authz.Evaluate(authz.Request{
 		Principal: p,
 		Action:    permission,

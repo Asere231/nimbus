@@ -325,3 +325,26 @@ func roleNameFromARN(arn string) string {
 	}
 	return arn
 }
+
+// callerMayAssume asks the role's own trust policy whether an ordinary IAM
+// caller may assume it -- the plain `sts:AssumeRole` case.
+//
+// The third principal kind to reach this document, beside a web identity
+// and an AWS service, and the only one that is an IAM principal: so it
+// goes through `rawPrincipal.matches`, the default branch, where the
+// others need `matchesFederated` and `matchesService`. Nothing else
+// differs, which is why this is four lines rather than a second evaluator.
+func (s *Server) callerMayAssume(r *http.Request, p authz.Principal, role iamRole) authz.Decision {
+	rules := s.policies.rules([]policyDocument{{
+		Source:   "the trust policy of " + role.Arn,
+		Document: role.AssumeRolePolicyDocument,
+		Kind:     resourcePolicy,
+		Attached: role.Arn,
+	}})
+	return authz.Evaluate(authz.Request{
+		Principal: p,
+		Action:    "sts:AssumeRole",
+		Resource:  role.Arn,
+		Context:   s.conditionContext(r, p),
+	}, rules)
+}

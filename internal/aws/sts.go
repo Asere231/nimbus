@@ -28,7 +28,7 @@ func (s *Server) serveSTS(w http.ResponseWriter, r *http.Request) string {
 	case "GetCallerIdentity":
 		s.getCallerIdentity(w, r)
 	case "AssumeRole":
-		s.assumeRole(w, p)
+		s.assumeRole(w, r, p)
 	case "AssumeRoleWithWebIdentity":
 		s.assumeRoleWithWebIdentity(w, r, p)
 	default:
@@ -98,7 +98,15 @@ type assumeRoleResponse struct {
 // never checks a signature. They are well-formed so that a client which
 // parses or stores them is happy, and derived from the role so that two
 // calls for the same role agree.
-func (s *Server) assumeRole(w http.ResponseWriter, p params) {
+//
+// What IS checked is the role's own trust policy, since 2026-12-08. The
+// web-identity path and the instance-credentials path have consulted it
+// since they were written; this one did not, so any caller could assume
+// any role -- and the caller's identity policy, which the generic
+// authorization path does check, is the wrong question: holding sts:* says
+// nothing about whether a particular role is willing to be assumed. That
+// asymmetry is the whole of what a trust policy is.
+func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	roleARN := p.str("RoleArn")
 	if roleARN == "" {
 		writeError(w, "sts", errorf(400, "ValidationError",
@@ -113,6 +121,59 @@ func (s *Server) assumeRole(w http.ResponseWriter, p params) {
 	if i := strings.LastIndex(roleARN, "/"); i >= 0 {
 		name = roleARN[i+1:]
 	}
+
+	// The role may legitimately not be there. With the flag off this call
+	// has always issued credentials for any ARN at all -- nothing is
+	// verified, so there was nothing to look up -- and the examples and
+	// TestAssumeRole rely on it. A role is addressed by ARN here and by
+	// RoleName everywhere else in IAM, so the name is read off the ARN
+	// rather than a second lookup path being invented.
+	var role iamRole
+	found := s.loadIAM("role", name, &role) == nil
+
+	// Gated on --enforce-iam, unlike the two sibling paths, and the
+	// difference is the principal rather than a change of heart. There the
+	// principal is an OIDC provider or an AWS service, neither of which
+	// has an "unmapped caller is root" fallback to land in, so the trust
+	// policy is the only authorization there is and it decides always.
+	// Here the caller is an ordinary IAM principal, and `resolveCaller`
+	// does NOT consult the flag -- an access key that names a role
+	// resolves to that role either way. So an unconditional check would
+	// refuse a call that works today with the flag off, which is what
+	// TestWithEnforcementOffNothingIsRefused exists to prevent.
+	if s.cfg.EnforceIAM {
+		c := s.resolveCaller(r, "sts")
+		switch {
+		case !found && !c.Principal.Unrestricted:
+			// No role means no trust policy, and the trust policy is the
+			// whole authorization for this call -- so there is nothing
+			// that could allow it. Refused rather than handed credentials
+			// for a role that is not there. What real STS answers when the
+			// role is missing cannot be checked offline, so the message
+			// says what Nimbus found rather than claiming AWS's wording.
+			w.Header().Set(deniedReasonHeader, "no such role")
+			writeError(w, "sts", errorf(403, "AccessDenied",
+				"%s is not authorized to perform sts:AssumeRole on %s: "+
+					"no role named %q exists in this account, so no trust policy allows it",
+				describePrincipal(c.Principal), roleARN, name))
+			return
+		case found:
+			if d := s.callerMayAssume(r, c.Principal, role); !d.Allowed {
+				w.Header().Set(deniedReasonHeader, d.Reason)
+				writeError(w, "sts", errorf(403, "AccessDenied",
+					"%s is not authorized to perform sts:AssumeRole on %s: %s",
+					describePrincipal(c.Principal), role.Arn, d.Reason))
+				return
+			}
+		}
+	}
+
+	// The name IAM stored, when there is one, so the response agrees with
+	// the resource rather than with the request's spelling.
+	if found {
+		name = role.RoleName
+	}
+
 	duration := time.Duration(p.intOr("DurationSeconds", 3600)) * time.Second
 
 	doc := assumeRoleResponse{Xmlns: namespaceFor("sts")}

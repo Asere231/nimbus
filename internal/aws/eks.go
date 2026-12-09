@@ -190,6 +190,32 @@ func (s *Server) loadEKSCluster(name string) (*eksCluster, *apiError) {
 	return &c, nil
 }
 
+// setEKSClusterFields changes named fields of a cluster under the store's
+// lock, leaving every other field as it is.
+//
+// The three outcome writes -- provisioning failed, provisioning succeeded,
+// and the delete -- used to load the cluster, set two or three fields and
+// hand the WHOLE struct back to saveEKSCluster. That is the get-then-put
+// this project has a rule about, and it was latent only for as long as
+// nothing else wrote a cluster body: UpdateClusterConfig (2026-12-09) was
+// the first thing that did, and the provisioner restored the old
+// authentication mode after the call had answered Successful. Caught by
+// CI's -race leg, whose slowdown widens the window.
+//
+// saveEKSCluster is still right for the CREATE, which writes the whole
+// resource because it is making it. Everything after that changes fields.
+func (s *Server) setEKSClusterFields(id string, fields map[string]any) {
+	// A failure here is not actionable: the caller is a background
+	// goroutine recording an outcome, and the store's own error path has
+	// already said what went wrong.
+	_ = s.store.Update(id, func(body map[string]any) error {
+		for k, v := range fields {
+			body[k] = v
+		}
+		return nil
+	})
+}
+
 func (s *Server) saveEKSCluster(c *eksCluster) *apiError {
 	body, err := json.Marshal(c)
 	if err != nil {
@@ -292,15 +318,15 @@ func (s *Server) provisionEKSCluster(name string) {
 	defer cancel()
 
 	fail := func(reason string) {
-		c, aerr := s.loadEKSCluster(name)
-		if aerr != nil {
-			return
-		}
-		c.Status = "FAILED"
-		c.Health = map[string]any{"issues": []any{map[string]any{
-			"code": "ConfigurationConflict", "message": reason,
-		}}}
-		_ = s.saveEKSCluster(c)
+		// One Update, so the state and its reason are visible together --
+		// the same rule Azure's failProvision needed, where a poller could
+		// read Failed with no error recorded.
+		s.setEKSClusterFields(s.eksClusterARN(name), map[string]any{
+			"status": "FAILED",
+			"health": map[string]any{"issues": []any{map[string]any{
+				"code": "ConfigurationConflict", "message": reason,
+			}}},
+		})
 	}
 
 	c, aerr := s.loadEKSCluster(name)
@@ -345,10 +371,11 @@ func (s *Server) provisionEKSCluster(name string) {
 		})
 	}
 
-	c.Status = "ACTIVE"
-	c.Endpoint = fmt.Sprintf("https://127.0.0.1:%d", cl.Port)
-	c.CertificateAuthority = eksCertificate{Data: base64.StdEncoding.EncodeToString(cl.CA)}
-	_ = s.saveEKSCluster(c)
+	s.setEKSClusterFields(c.Arn, map[string]any{
+		"status":               "ACTIVE",
+		"endpoint":             fmt.Sprintf("https://127.0.0.1:%d", cl.Port),
+		"certificateAuthority": map[string]any{"data": base64.StdEncoding.EncodeToString(cl.CA)},
+	})
 }
 
 func (s *Server) describeEKSCluster(w http.ResponseWriter, name string) *apiError {
@@ -376,8 +403,8 @@ func (s *Server) deleteEKSCluster(w http.ResponseWriter, name string) *apiError 
 	}
 	// The container goes in the background; the API answers now with the
 	// cluster in DELETING, which is what the provider polls on.
-	c.Status = "DELETING"
-	_ = s.saveEKSCluster(c)
+	s.setEKSClusterFields(c.Arn, map[string]any{"status": "DELETING"})
+	c.Status = "DELETING" // the body this call answers with
 	go func(arn, name string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()

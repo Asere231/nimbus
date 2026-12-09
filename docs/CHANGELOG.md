@@ -40,6 +40,17 @@ authentication side.
   the one thing that mode exists to avoid, since it is how a cluster
   migrates without an outage. Both decide now, entries first, which AWS
   states verbatim on exactly one of its three pages on the subject.
+- **A latent lost update on an EKS cluster, found by CI's `-race` leg.**
+  The provisioner's failure and success writes and the delete's DELETING
+  write each loaded the cluster, set two or three fields and handed the
+  whole struct back -- the get-then-put this project has a rule about. It
+  was harmless until `UpdateClusterConfig` gave it something to clobber:
+  the call answered `Successful` and the provisioner restored the old
+  mode. All three now change fields through `store.Update`;
+  `saveEKSCluster` is left to the create, which writes the whole resource
+  because it is making it. The substitution identified the site and the
+  negative control made it trustworthy -- the obvious suspect, the write
+  that holds a struct across a container start, turned out not to be it.
 - **Access entry types other than STANDARD became a Known limit rather
   than a build**, and the measurement report's 0.25 sizing was wrong about
   it. A Nimbus EKS cluster's nodes are k3s agents that join with

@@ -419,6 +419,7 @@ func (s *Server) pull(w http.ResponseWriter, sub string, req map[string]any) *ap
 		deadline = int(n)
 	}
 	leased := s.messages.pull(s.subscriptionName(sub), max, time.Duration(deadline)*time.Second)
+	leased = s.deadLetter(s.subscriptionName(sub), body, leased)
 
 	received := make([]any, 0, len(leased))
 	for _, q := range leased {
@@ -432,6 +433,101 @@ func (s *Server) pull(w http.ResponseWriter, sub string, req map[string]any) *ap
 	// checking it, which is the lesson DynamoDB's UnprocessedItems taught.
 	writeJSON(w, http.StatusOK, map[string]any{"receivedMessages": received})
 	return nil
+}
+
+// deadLetter forwards whatever has used up its delivery attempts and
+// returns the rest, so a message past the limit is never delivered again.
+//
+// `deadLetterPolicy` round-tripped through the resource body from the day
+// subscriptions existed and no delivery consulted it, so a subscription
+// configured to give up after three attempts retried for ever and its
+// dead-letter topic stayed empty -- the configuration saying one thing
+// while the emulator did another, with nothing erroring.
+//
+// Google's wording is that after maxDeliveryAttempts attempts the message
+// is FORWARDED to the dead-letter topic. So the count is attempts already
+// made, the forward is an ordinary publish, and the message LEAVES this
+// subscription: one that was both dead-lettered and still pending would
+// be delivered twice over.
+//
+// Done at pull time rather than in messageStore.pull, which knows about
+// queues and not about subscriptions or topics -- the same separation that
+// keeps the engines free of any cloud's vocabulary.
+func (s *Server) deadLetter(subName string, body map[string]any, leased []*queued) []*queued {
+	// A nil policy needs no branch of its own, and an injection proved it:
+	// reading maxDeliveryAttempts out of a nil map yields the zero value,
+	// so the limit check below already returns everything. The guard that
+	// was here first was deleted rather than propped up with an
+	// assertion -- the same answer the az CA-bundle newline and the
+	// traffic-split zero-share guard got. It also covers the provider's
+	// explicit JSON null, since a failed type assertion lands here too.
+	policy, _ := body["deadLetterPolicy"].(map[string]any)
+	maxAttempts := 0
+	if n, ok := policy["maxDeliveryAttempts"].(float64); ok {
+		maxAttempts = int(n)
+	}
+	target := str(policy["deadLetterTopic"])
+	if maxAttempts <= 0 || target == "" {
+		// No policy at all, or one that names no topic or no limit:
+		// nothing is ever given up on, which is what every subscription
+		// in every example here relies on. A policy that cannot say when
+		// to give up is ignored rather than given a default, because
+		// inventing a limit is how messages disappear.
+		return leased
+	}
+
+	kept := make([]*queued, 0, len(leased))
+	for _, q := range leased {
+		if q.deliveries <= maxAttempts {
+			kept = append(kept, q)
+			continue
+		}
+		if !s.forwardToDeadLetter(subName, target, q) {
+			// Nowhere to forward it to. Dropping the message is the one
+			// outcome a dead-letter policy exists to PREVENT, so it stays
+			// on the subscription where it can still be seen.
+			kept = append(kept, q)
+			continue
+		}
+		s.messages.ack(subName, []string{q.ackID})
+	}
+	return kept
+}
+
+// forwardToDeadLetter publishes a message to the dead-letter topic,
+// reporting whether it got there.
+//
+// The topic has to EXIST: a publish to a name nothing created would
+// silently drop the message, which is the opposite of the point. The
+// failure is published to the bus rather than swallowed, because an
+// unreachable dead-letter topic is a configuration error somebody needs
+// to see and no client is asking a question it could be the answer to.
+func (s *Server) forwardToDeadLetter(subName, target string, q *queued) bool {
+	if _, err := s.store.Get(target); err != nil {
+		s.bus.Publish(core.Event{
+			Kind:   "request",
+			Action: "call",
+			Cloud:  "gcp",
+			Status: 404,
+			Note: "dead-letter topic " + target + " does not exist, so a message from " +
+				subName + " that used up its delivery attempts was kept rather than dropped",
+		})
+		return false
+	}
+	subs := s.subscriptionsOf(target)
+	for _, dst := range subs {
+		if dst.name == subName {
+			// A subscription whose dead-letter topic feeds itself would
+			// loop for ever, resetting the attempt count each time round.
+			continue
+		}
+		if endpoint := pushEndpoint(dst.body); endpoint != "" {
+			go s.deliverPush(dst.name, endpoint, q.msg)
+			continue
+		}
+		s.messages.publish(dst.name, q.msg)
+	}
+	return true
 }
 
 func (s *Server) modifyPushConfig(w http.ResponseWriter, sub string, req map[string]any) *apiError {

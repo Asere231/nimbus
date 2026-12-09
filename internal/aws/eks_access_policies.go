@@ -21,8 +21,10 @@ import (
 // read 2026-12-03). The page says they are "similar to" Kubernetes'
 // user-facing cluster roles; they are not identical to them, which is why
 // they are transcribed rather than delegated to `view`, `edit` and `admin`.
-// Only these four are evaluated; any other policy ARN is refused by name
-// when it is associated, rather than stored and quietly granting nothing.
+// Only the policies in this table are evaluated; any other ARN is refused
+// by name when it is associated, rather than stored and quietly granting
+// nothing. A count in prose here would drift, so there is none -- the
+// table is the list.
 
 // k8sRule is one row of a policy table: a PolicyRule in Kubernetes terms.
 // An empty string in Groups is the core API group, which the page shows as
@@ -116,6 +118,36 @@ var eksAccessPolicies = map[string]eksAccessPolicy{
 		appsRead, hpaRead, batchRead, slicesRead, extRead, netRead, pdbRead, coreRead, coreStatusRead,
 		namespacesRead,
 	}},
+
+	// Added 2026-12-08 from the same page. Both tables are ONE row, which
+	// is what makes them cheap to transcribe and easy to get wrong by
+	// assuming they must be longer.
+	//
+	// AdminView reads EVERYTHING, Kubernetes Secrets included -- the page
+	// says so in those words, and that is the whole difference from View,
+	// whose table carefully omits secrets. A wildcard here is the page's
+	// own `*`, not a Nimbus approximation.
+	eksPolicyPrefix + "AmazonEKSAdminViewPolicy": {Name: "AmazonEKSAdminViewPolicy", Rules: []k8sRule{
+		{Groups: []string{"*"}, Resources: []string{"*"}, Verbs: readVerbs},
+	}},
+	// Hybrid is `list` on `nodes` and nothing else: narrower than anything
+	// else in this table, and the narrowness is the point -- it exists so
+	// EKS can see a hybrid cluster's nodes. The page notes it is
+	// "designated for AWS service-linked roles only and cannot be used
+	// with customer-managed roles"; Nimbus has no service-linked roles, so
+	// that restriction is recorded here rather than enforced, and the
+	// policy is listed and associable as the other four are.
+	eksPolicyPrefix + "AmazonEKSHybridPolicy": {Name: "AmazonEKSHybridPolicy", Rules: []k8sRule{
+		{Groups: []string{"*"}, Resources: []string{"nodes"}, Verbs: []string{"list"}},
+	}},
+
+	// NOT here: AmazonEKSClusterInsightsPolicy. The page names it, gives
+	// its ARN and describes it in PROSE -- "Node Access", "DaemonSet
+	// Access" -- and publishes no permission table for it, so there is
+	// nothing to transcribe. Deriving apiGroups and verbs from two bullet
+	// points would be a guess dressed as a transcription, and an access
+	// policy that grants the wrong set is worse than one that is refused
+	// by name, which is what an unknown ARN already gets.
 }
 
 // eksPolicyARNs is the policies Nimbus evaluates, sorted, for listing and

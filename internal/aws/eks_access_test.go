@@ -297,7 +297,12 @@ func TestAnAssociationNimbusCannotEvaluateIsRefused(t *testing.T) {
 	path := "/clusters/c1/access-entries/" + url.PathEscape(roleARN("viewer")) + "/access-policies"
 
 	for name, body := range map[string]string{
-		"an access policy Nimbus does not evaluate": `{"policyArn":"arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy","accessScope":{"type":"cluster"}}`,
+		// AmazonEKSClusterInsightsPolicy was AmazonEKSAdminViewPolicy here
+		// until 2026-12-08, when AdminView's table was transcribed and it
+		// became evaluable. Insights is the honest example now: AWS names
+		// it and publishes NO permission table for it, so Nimbus cannot
+		// say what it grants.
+		"an access policy Nimbus does not evaluate": `{"policyArn":"arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterInsightsPolicy","accessScope":{"type":"cluster"}}`,
 		"a namespace scope with no namespaces":      `{"policyArn":"` + policyView + `","accessScope":{"type":"namespace"}}`,
 		"a scope type that does not exist":          `{"policyArn":"` + policyView + `","accessScope":{"type":"everything"}}`,
 	} {
@@ -911,7 +916,7 @@ func TestARoleWithoutPermissionCannotCreateAnEntry(t *testing.T) {
 }
 
 // The policies Nimbus evaluates, listed by the API that lists them.
-func TestListAccessPoliciesNamesTheFourItEvaluates(t *testing.T) {
+func TestListAccessPoliciesNamesWhatItEvaluates(t *testing.T) {
 	s := newEKSTestServer(t)
 	_, doc := eksAs(t, s, "nimbus", http.MethodGet, "/access-policies", "")
 	list, _ := doc["accessPolicies"].([]any)
@@ -924,8 +929,19 @@ func TestListAccessPoliciesNamesTheFourItEvaluates(t *testing.T) {
 			t.Errorf("%s is missing from %v", want, list)
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("listed %d policies; only the four that are evaluated may be offered", len(got))
+	// The listing is exactly what Nimbus can EVALUATE, and that is
+	// asserted against the table rather than against a count: a count
+	// drifts the moment a policy is transcribed, which is what happened
+	// on 2026-12-08 when AdminView and Hybrid were added.
+	if len(got) != len(eksAccessPolicies) {
+		t.Errorf("listed %d policies, but %d are evaluated: the listing is how a client "+
+			"discovers the ARNs, so offering one that is refused on association, or "+
+			"hiding one that works, are both wrong", len(got), len(eksAccessPolicies))
+	}
+	for arn := range eksAccessPolicies {
+		if !got[arn] {
+			t.Errorf("%s is evaluated but not listed", arn)
+		}
 	}
 }
 

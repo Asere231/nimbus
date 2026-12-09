@@ -37,7 +37,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		// blob, and Azure ignores the lease unless an id is sent (see
 		// snapshotBlob).
 		if comp != "lease" && comp != "snapshot" {
-			if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, b) {
+			if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, blobLease{c: c, b: b}) {
 				return "blob: write without the lease"
 			}
 		}
@@ -107,7 +107,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 				notFoundBlob(w)
 				return ""
 			}
-			return h.leaseOp(w, r, a, c, b)
+			return h.leaseOp(w, r, a, blobLease{c: c, b: b})
 		case "":
 			if r.Header.Get(copySourceHeader) != "" {
 				return h.copyBlob(w, r, a, c, blobName)

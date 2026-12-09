@@ -291,7 +291,7 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	// A leased blob cannot be deleted without its lease id either. Checked
 	// before the delete rather than after, or the refusal would arrive with
 	// the blob already gone.
-	if !checkLeaseForWrite(w, r, b) {
+	if !checkLeaseForWrite(w, r, blobLease{c: c, b: b}) {
 		return "blob: delete without the lease"
 	}
 	switch mode {

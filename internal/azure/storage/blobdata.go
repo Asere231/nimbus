@@ -92,6 +92,10 @@ type Container struct {
 	PublicAccess string // "", "blob" or "container"
 	ETag         string
 	Modified     time.Time
+	// Lease is the container's own lease, or nil. A container is leased
+	// independently of the blobs inside it -- a container lock does not
+	// freeze its blobs -- so this is nothing to do with Blob.Lease.
+	Lease *Lease
 
 	mu    sync.RWMutex
 	blobs map[string]*Blob
@@ -370,4 +374,17 @@ func (c *Container) SetLease(name string, l *Lease) {
 	if b, ok := c.blobs[name]; ok {
 		b.Lease = l
 	}
+}
+
+// SetOwnLease writes the CONTAINER's own lease, under the same lock and for
+// the same reason: a lease is the one field here whose whole purpose is to
+// be contended.
+//
+// Unlike a blob's, a container's writes mutate the container in place rather
+// than building a fresh one, so there is no PutBlob-style carry needed to
+// stop a holder's own write releasing its own lock.
+func (c *Container) SetOwnLease(l *Lease) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Lease = l
 }

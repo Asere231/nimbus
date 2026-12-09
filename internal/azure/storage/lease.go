@@ -128,6 +128,64 @@ func setLeaseHeaders(w http.ResponseWriter, l *Lease, now time.Time) {
 	}
 }
 
+// leased is the half of a lease that differs between the two resources
+// that can carry one.
+//
+// A CONTAINER can be leased exactly as a blob can, and the five actions are
+// the same five: `leaseOp` is written once against this interface rather
+// than copied, because a second copy of acquire/renew/change/release/break
+// is five more places for the statuses and the refusals to drift. What the
+// interface carries is only what genuinely differs:
+//
+//   - where the lease lives, and how a write to it is saved
+//   - the ETag and Last-Modified a lease response echoes
+//   - which error code a refused WRITE carries, which is a different code
+//     per resource: `LeaseIdMismatchWithContainerOperation` against
+//     `LeaseIdMismatchWithBlobOperation`, both real codes in
+//     azure-storage-blob 12.31.1's StorageErrorCode enum
+//
+// The lease-OPERATION refusals (`LeaseAlreadyPresent`,
+// `LeaseNotPresentWithLeaseOperation`, `LeaseIdMismatchWithLeaseOperation`)
+// are shared, because they are about the operation rather than the thing
+// leased.
+type leased interface {
+	// currentLease is the lease in force, or nil.
+	currentLease() *Lease
+	// storeLease writes it back. Separate from reading it because a blob's
+	// goes through its container's lock -- see Container.SetLease.
+	storeLease(*Lease)
+	// version is the ETag and Last-Modified to echo. A lease operation
+	// does NOT change either: a client holding an ETag from before the
+	// lease would otherwise find its If-Match failing because somebody
+	// took a lock.
+	version() (string, time.Time)
+	// mismatchCode is the code for a WRITE presenting the wrong id.
+	mismatchCode() string
+}
+
+// blobLease adapts a blob. The container comes along because the write goes
+// through it.
+type blobLease struct {
+	c *Container
+	b *Blob
+}
+
+func (x blobLease) currentLease() *Lease { return x.b.Lease }
+func (x blobLease) storeLease(l *Lease) {
+	x.b.Lease = l
+	x.c.SetLease(x.b.Name, l)
+}
+func (x blobLease) version() (string, time.Time) { return x.b.ETag, x.b.Modified }
+func (x blobLease) mismatchCode() string         { return "LeaseIdMismatchWithBlobOperation" }
+
+// containerLeased adapts a container.
+type containerLeased struct{ c *Container }
+
+func (x containerLeased) currentLease() *Lease         { return x.c.Lease }
+func (x containerLeased) storeLease(l *Lease)          { x.c.SetOwnLease(l) }
+func (x containerLeased) version() (string, time.Time) { return x.c.ETag, x.c.Modified }
+func (x containerLeased) mismatchCode() string         { return "LeaseIdMismatchWithContainerOperation" }
+
 // checkLeaseForWrite refuses a write to a leased blob that does not present
 // the lease id. This is the half of the feature that makes a lease a lock:
 // without it, a holder's exclusive access is a claim nothing honours.
@@ -135,20 +193,21 @@ func setLeaseHeaders(w http.ResponseWriter, l *Lease, now time.Time) {
 // An EXPIRED lease blocks nothing, which is what lets a dead holder's lock be
 // taken over -- the state is computed rather than swept, so an expired lease
 // simply stops being held the moment anyone looks.
-func checkLeaseForWrite(w http.ResponseWriter, r *http.Request, b *Blob) bool {
+func checkLeaseForWrite(w http.ResponseWriter, r *http.Request, x leased) bool {
 	now := time.Now().UTC()
-	if !b.Lease.held(now) {
+	l := x.currentLease()
+	if !l.held(now) {
 		return true
 	}
 	id := r.Header.Get("x-ms-lease-id")
 	if id == "" {
 		WriteError(w, http.StatusPreconditionFailed, "LeaseIdMissing",
-			"There is currently a lease on the blob and no lease ID was specified in the request.")
+			"There is currently a lease on the resource and no lease ID was specified in the request.")
 		return false
 	}
-	if id != b.Lease.ID {
-		WriteError(w, http.StatusPreconditionFailed, "LeaseIdMismatchWithBlobOperation",
-			"The lease ID specified did not match the lease ID for the blob.")
+	if id != l.ID {
+		WriteError(w, http.StatusPreconditionFailed, x.mismatchCode(),
+			"The lease ID specified did not match the lease ID for the resource.")
 		return false
 	}
 	return true
@@ -163,17 +222,17 @@ func checkLeaseForWrite(w http.ResponseWriter, r *http.Request, b *Blob) bool {
 // status, so getting one wrong fails an operation that worked -- the
 // confusion this project has hit four times with creates answering 201 where
 // 202 was wanted.
-func (h *Handler) leaseOp(w http.ResponseWriter, r *http.Request, a *Account, c *Container, b *Blob) string {
+func (h *Handler) leaseOp(w http.ResponseWriter, r *http.Request, a *Account, x leased) string {
 	now := time.Now().UTC()
 	action := r.Header.Get("x-ms-lease-action")
 	id := r.Header.Get("x-ms-lease-id")
 
-	// A lease does NOT modify the blob, so this deliberately does not go
-	// through PutBlob, which regenerates the ETag and Last-Modified. A
+	// A lease does NOT modify what it locks, so this deliberately does not
+	// go through PutBlob, which regenerates the ETag and Last-Modified. A
 	// client holding an ETag from before the lease would otherwise find
 	// its If-Match failing because somebody took a lock.
-	save := func() {
-		c.SetLease(b.Name, b.Lease)
+	save := func(l *Lease) {
+		x.storeLease(l)
 		h.persist(a)
 	}
 
@@ -188,72 +247,73 @@ func (h *Handler) leaseOp(w http.ResponseWriter, r *http.Request, a *Account, c 
 				// expire ten times sooner than its own code believes.
 				WriteError(w, 400, "InvalidHeaderValue",
 					"The value for one of the HTTP headers is not in the correct format.")
-				return "blob: bad lease duration " + v
+				return "lease: bad lease duration " + v
 			}
 			duration = n
 		}
-		if b.Lease.held(now) {
+		if cur := x.currentLease(); cur.held(now) {
 			// The refusal IS the feature. A proposed id matching the
 			// current holder's is idempotent, as Azure allows, so a
 			// retried acquire does not fail its own earlier success.
-			if proposed := r.Header.Get("x-ms-proposed-lease-id"); proposed == "" || proposed != b.Lease.ID {
+			if proposed := r.Header.Get("x-ms-proposed-lease-id"); proposed == "" || proposed != cur.ID {
 				WriteError(w, http.StatusConflict, "LeaseAlreadyPresent",
 					"There is already a lease present.")
-				return "blob: lease already present"
+				return "lease: already present"
 			}
 		}
 		newID := r.Header.Get("x-ms-proposed-lease-id")
 		if newID == "" {
 			newID = newLeaseID()
 		}
-		b.Lease = &Lease{ID: newID, Duration: duration, Acquired: now}
-		save()
+		save(&Lease{ID: newID, Duration: duration, Acquired: now})
 		w.Header().Set("x-ms-lease-id", newID)
-		writeLeaseResponse(w, b, now, 201)
+		writeLeaseResponse(w, x, 201)
 		return ""
 
 	case "renew":
-		if !h.requireLease(w, b, id, now) {
-			return "blob: renew without the lease"
+		if !h.requireLease(w, x, id, now) {
+			return "lease: renew without the lease"
 		}
 		// Only the term moves: the id survives a renew, which is what
 		// lets a holder keep a lock across an arbitrary number of them.
-		b.Lease.Acquired = now
-		save()
-		w.Header().Set("x-ms-lease-id", b.Lease.ID)
-		writeLeaseResponse(w, b, now, 200)
+		renewed := *x.currentLease()
+		renewed.Acquired = now
+		save(&renewed)
+		w.Header().Set("x-ms-lease-id", renewed.ID)
+		writeLeaseResponse(w, x, 200)
 		return ""
 
 	case "change":
-		if !h.requireLease(w, b, id, now) {
-			return "blob: change without the lease"
+		if !h.requireLease(w, x, id, now) {
+			return "lease: change without the lease"
 		}
 		proposed := r.Header.Get("x-ms-proposed-lease-id")
 		if proposed == "" {
 			WriteError(w, 400, "MissingRequiredHeader",
 				"An HTTP header that's mandatory for this request is not specified.")
-			return "blob: change without a proposed id"
+			return "lease: change without a proposed id"
 		}
-		b.Lease.ID = proposed
-		save()
+		changed := *x.currentLease()
+		changed.ID = proposed
+		save(&changed)
 		w.Header().Set("x-ms-lease-id", proposed)
-		writeLeaseResponse(w, b, now, 200)
+		writeLeaseResponse(w, x, 200)
 		return ""
 
 	case "release":
-		if !h.requireLease(w, b, id, now) {
-			return "blob: release without the lease"
+		if !h.requireLease(w, x, id, now) {
+			return "lease: release without the lease"
 		}
-		b.Lease = nil
-		save()
-		writeLeaseResponse(w, b, now, 200)
+		save(nil)
+		writeLeaseResponse(w, x, 200)
 		return ""
 
 	case "break":
-		if !b.Lease.held(now) {
+		cur := x.currentLease()
+		if !cur.held(now) {
 			WriteError(w, http.StatusConflict, "LeaseNotPresentWithLeaseOperation",
-				"There is currently no lease on the blob.")
-			return "blob: break with no lease"
+				"There is currently no lease on the resource.")
+			return "lease: break with no lease"
 		}
 		// A break needs NO lease id -- that is the point of it, and the
 		// reason it is a separate action rather than a release somebody
@@ -266,29 +326,31 @@ func (h *Handler) leaseOp(w http.ResponseWriter, r *http.Request, a *Account, c 
 		}
 		remaining := 0
 		if period == 0 {
-			b.Lease = nil
+			save(nil)
 		} else {
-			b.Lease.BreakAt = now.Add(time.Duration(period) * time.Second)
+			breaking := *cur
+			breaking.BreakAt = now.Add(time.Duration(period) * time.Second)
 			remaining = period
+			save(&breaking)
 		}
-		save()
 		w.Header().Set("x-ms-lease-time", strconv.Itoa(remaining))
-		writeLeaseResponse(w, b, now, 202)
+		writeLeaseResponse(w, x, 202)
 		return ""
 	}
 
 	WriteError(w, 400, "InvalidHeaderValue",
 		"The value for one of the HTTP headers is not in the correct format.")
-	return "blob: unknown lease action " + action
+	return "lease: unknown action " + action
 }
 
 // requireLease refuses an operation whose lease id is absent or wrong, with
 // the code Azure uses for each -- a client distinguishes "I lost the lease"
 // from "I never sent one", and they are different bugs at the caller.
-func (h *Handler) requireLease(w http.ResponseWriter, b *Blob, id string, now time.Time) bool {
-	if !b.Lease.held(now) {
+func (h *Handler) requireLease(w http.ResponseWriter, x leased, id string, now time.Time) bool {
+	l := x.currentLease()
+	if !l.held(now) {
 		WriteError(w, http.StatusConflict, "LeaseNotPresentWithLeaseOperation",
-			"There is currently no lease on the blob.")
+			"There is currently no lease on the resource.")
 		return false
 	}
 	if id == "" {
@@ -296,17 +358,18 @@ func (h *Handler) requireLease(w http.ResponseWriter, b *Blob, id string, now ti
 			"An HTTP header that's mandatory for this request is not specified.")
 		return false
 	}
-	if id != b.Lease.ID {
+	if id != l.ID {
 		WriteError(w, http.StatusConflict, "LeaseIdMismatchWithLeaseOperation",
-			"The lease ID specified did not match the lease ID for the blob.")
+			"The lease ID specified did not match the lease ID for the resource.")
 		return false
 	}
 	return true
 }
 
-func writeLeaseResponse(w http.ResponseWriter, b *Blob, now time.Time, status int) {
-	w.Header().Set("ETag", b.ETag)
-	w.Header().Set("Last-Modified", httpTime(b.Modified))
+func writeLeaseResponse(w http.ResponseWriter, x leased, status int) {
+	etag, modified := x.version()
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Last-Modified", httpTime(modified))
 	setCommonHeaders(w)
 	w.WriteHeader(status)
 }

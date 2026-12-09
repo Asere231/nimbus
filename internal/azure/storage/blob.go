@@ -217,7 +217,46 @@ func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q map[string
 // --- container level -------------------------------------------------------
 
 func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account, name, comp string) string {
+	// A lease is only a lock if a write without it is refused, so the check
+	// is here, in front of every container write, rather than inside each
+	// of them -- the same argument that put the blob version in front of
+	// blobOp's write comps. The three writes are the three Azure documents
+	// as honouring a container lease: Delete Container, Set Container
+	// Metadata and Set Container ACL.
+	//
+	// `comp=lease` is exempt because its own id handling is stricter: a
+	// renew or release with the wrong id is a conflict rather than a
+	// precondition failure, and a break needs no id at all. A CREATE is
+	// exempt because a container that does not exist cannot be leased, and
+	// one that does answers 409 before anything else. READS are exempt
+	// because a lease blocks writers and says nothing about readers -- for
+	// a container that includes List Blobs, which is what a client is most
+	// likely to be doing while somebody holds the lock.
+	if comp != "lease" && !(r.Method == http.MethodPut && comp == "") {
+		isWrite := r.Method == http.MethodDelete ||
+			(r.Method == http.MethodPut && (comp == "metadata" || comp == "acl"))
+		if isWrite {
+			if c := a.Container(name); c != nil && !checkLeaseForWrite(w, r, containerLeased{c: c}) {
+				return "container: write without the lease"
+			}
+		}
+	}
+
 	switch {
+	case comp == "lease":
+		// Routed first because a lease is about the container rather
+		// than its contents: the container must exist, but nothing in
+		// it is written. PUT is the only method Azure defines for it.
+		if r.Method != http.MethodPut {
+			break
+		}
+		c := a.Container(name)
+		if c == nil {
+			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")
+			return ""
+		}
+		return h.leaseOp(w, r, a, containerLeased{c: c})
+
 	case r.Method == http.MethodPut && comp == "":
 		meta := metadataFrom(r.Header)
 		access := r.Header.Get("x-ms-blob-public-access")
@@ -263,8 +302,12 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 			}
 			w.Header().Set("ETag", c.ETag)
 			w.Header().Set("Last-Modified", httpTime(c.Modified))
-			w.Header().Set("x-ms-lease-status", "unlocked")
-			w.Header().Set("x-ms-lease-state", "available")
+			// DERIVED now. These two were hard-coded to unlocked and
+			// available, which was true for as long as a container
+			// could not be leased: a container reporting itself
+			// unlocked while holding a lease would make a second host
+			// instance try to take it.
+			setLeaseHeaders(w, c.Lease, time.Now().UTC())
 			w.Header().Set("x-ms-has-immutability-policy", "false")
 			w.Header().Set("x-ms-has-legal-hold", "false")
 			setCommonHeaders(w)

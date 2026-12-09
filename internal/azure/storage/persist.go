@@ -65,6 +65,11 @@ type persistedContainer struct {
 	// there are none, so a data directory written before they existed
 	// loads unchanged.
 	Policies []AccessPolicy `json:"signedIdentifiers,omitempty"`
+	// Lease is the container's own lease, and it IS persisted, for the
+	// reason a blob's is -- see loadedLease. Omitted when there is none,
+	// so a data directory written before container leases existed loads
+	// byte-for-byte as it did.
+	Lease *Lease `json:"lease,omitempty"`
 }
 
 type persistedBlob struct {
@@ -145,6 +150,7 @@ func (s *Store) save(a *Account) {
 		f.Contain = append(f.Contain, persistedContainer{
 			Name: c.Name, Metadata: c.Metadata, Access: c.PublicAccess,
 			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
+			Lease: c.Lease,
 		})
 		entries := []*Blob{}
 		for _, b := range c.Blobs("") {
@@ -276,6 +282,11 @@ func (s *Store) load() error {
 				Name: pc.Name, Metadata: pc.Metadata, PublicAccess: pc.Access,
 				ETag: pc.ETag, Modified: pc.Modified, blobs: map[string]*Blob{},
 				policies: pc.Policies,
+				// On PROBATION, exactly as a blob's is: a container
+				// that outlived the process may still have a live
+				// holder renewing, and one whose holder died must be
+				// reclaimable. See loadedLease.
+				Lease: loadedLease(pc.Lease),
 			}
 		}
 		for _, pb := range f.Blobs {

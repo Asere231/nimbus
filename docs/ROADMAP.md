@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **76 entries under Shipped** (each saying what it
-leaves out), **23 Known limits** (deliberate, each with its reason) and
+leaves out), **29 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -2698,39 +2698,110 @@ this file is worth re-measuring before it is believed, including ours.
   "nothing happened", which is the ambiguity this project refuses
   elsewhere. Console logs (the default) are served, followed and for
   sidecars too.
+- **Key Vault refuses the HSM-backed key types, and there is no honest
+  alternative.** `RSA-HSM`, `EC-HSM`, `OCT` and `OCT-HSM` are refused by
+  name at `keys.go:225-229`, with the reason in the refusal itself: a key
+  that claimed to be HSM-backed and was not would misrepresent where its
+  private half lives, which is the one thing this service is about.
+  Nimbus has no hardware module and emulating one would be emulating the
+  claim rather than the thing. Decided on 2026-12-08 rather than left in
+  Intake; nothing is waiting to be built.
+- **P-256K (secp256k1) is refused because the standard library has no
+  such curve.** `keystore.go:293-295` says so. This is the stdlib-only
+  ground rule, not effort -- the same blocker that closed `registry:2`'s
+  bcrypt htpasswd route in 0.25.0, by deciding. Writing the curve by hand
+  is possible and would be this project's first hand-rolled cryptographic
+  primitive, for a curve no client here uses, so it is a cost out of all
+  proportion to the gap. Decided on 2026-12-08.
+- **Cloud Storage signs GOOG4 only; V2 signing is refused.**
+  `signedurl.go:115-118` refuses another algorithm by name. V2 is
+  deprecated and **no client here emits it**: `gcloud storage sign-url`
+  produces GOOG4, and it was the oracle that settled the GOOG4
+  string-to-sign byte for byte. Building a second layout with no client
+  to check it against is exactly what the older SAS layouts are refused
+  for, one cloud over. The AWS side is the contrast that makes the rule
+  rather than an inconsistency: S3 handles both SigV2 and SigV4 because
+  aws-cli v1 and v2 really emit both. Decided on 2026-12-08.
+- **SAS layouts older than the ones a real client signs are refused, and
+  the blocker is an oracle rather than effort.** Service versions before
+  2015-04-05 (`sas.go:218-220`) and user-delegation versions before
+  2026-04-06 (`delegation.go:282-285`) each sign fewer fields, and every
+  layout Nimbus does implement was settled by reproducing a real client's
+  token byte for byte. No client here produces an older one, so there is
+  nothing to check a guess against -- and a signature layout that is
+  nearly right fails as an authentication error explaining nothing, which
+  is the worst shape a guess can take here. One entry for both because
+  they share one version ladder: evidence for either would likely cover
+  the other. Decided on 2026-12-08. If a client that emits one ever turns
+  up, its token is the oracle and each layout is about a 0.25 job.
+- **Azure's numeric rotation-policy minimums are not enforced.**
+  `rotation.go:37-39` records the reason: the numbers cannot be measured
+  offline, and a guessed minimum would refuse configurations real Azure
+  takes -- failing in the direction a user cannot work around, unlike
+  accepting one Azure would refuse. Decided on 2026-12-08 as a limit
+  rather than pending work. Conditional: if the real numbers surface, the
+  validation slots into `validatePolicy` and is about a 0.25 job.
+- **A premium account's snapshot cap is not enforced.** Real Azure caps
+  snapshots per blob on a premium account -- reported as 100, which was
+  NOT verified here -- and `addSnapshot` (`snapshot.go:108`) is unbounded.
+  Same blocker as the rotation minimums, and the unverified number is the
+  point: neither the exact cap nor the error code it refuses with can be
+  obtained offline, and a limit transcribed from memory is the drift this
+  file warns about everywhere else. Decided on 2026-12-08. Conditional:
+  with evidence it is one counter and a refusal, about a 0.25 job.
 
 ### Intake
+
+Every sub-item here was measured on 2026-12-08; the sizing is outside this
+repo, at `~/workspace/nimbus-triage/intake-measurement-report.md`, which
+counted **60 sub-items at 21.5 - 34 sessions** if every one were built.
+**Seven of the 60 are now closed by DECIDING** rather than coding, on
+2026-12-08, and each sits under Known limits above with its reasoning so it
+is not re-litigated -- the 0.25.0 precedent: HSM key types, P-256K, V2
+signing (each already sized at **0, decide** in the report, so they never
+counted towards the total) and the four blocked on evidence rather than
+effort -- Azure's numeric rotation minimums (0.25), the premium snapshot
+cap (0.25), the pre-2015-04-05 service SAS layouts (0.5 for the set) and
+the pre-2026-04-06 user-delegation layouts (0.25). Those four carried
+**1.25 sessions** between them, so the buildable total is now about
+**20.25 - 32.75 sessions across the 53 sub-items that remain**. None of the
+seven was entangled in a shared-work credit, so the credits are unchanged.
+The behaviour did not change with the decision: every refusal and every
+unenforced limit is exactly what it was.
 
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
-  - **Key Vault**: key IMPORT, HSM key types, P-256K, key and secret
-    backup, `storage`/`rng`, and non-`Self` issuers (Key Vault emulates
-    secrets, keys and certificates). These stay here: rotation policies
-    were built on 2026-12-03 and moved to Shipped, and none of these came
-    with them. Of rotation itself: Notify actions, rotation of secrets and
-    certificates, and Azure's numeric policy minimums.
+  - **Key Vault**: key IMPORT, key and secret backup, `storage`/`rng`,
+    and non-`Self` issuers (Key Vault emulates secrets, keys and
+    certificates). These stay here: rotation policies were built on
+    2026-12-03 and moved to Shipped, and none of these came with them. Of
+    rotation itself: Notify actions, and rotation of secrets and
+    certificates. HSM key types, P-256K and the numeric policy minimums
+    were decided on 2026-12-08 and are Known limits.
   - **Blob storage**: page-blob tiers and sequence-number conditions (All
     three blob types work). Snapshots were built on 2026-12-03 and moved to
-    Shipped; of them, soft delete, versioning, tags, tiers, premium limits
-    and `If-*` conditions on Snapshot Blob stay here (blob operations
-    honour `If-*` since 2026-12-05, except `x-ms-if-tags`, source and
-    sequence-number conditions), and of Copy Blob, asynchronous and
-    cross-account copy and every From-URL operation.
-  - **SAS**: `sr=d`, service versions before 2015-04-05, and service SAS
-    for queue, table or file (A SAS is enforced in full). User delegation
-    SAS and stored access policies were built on 2026-12-03 and moved to
-    Shipped; of them, user delegation versions before 2026-04-06 and the
+    Shipped; of them, soft delete, versioning, tags, tiers and `If-*`
+    conditions on Snapshot Blob stay here (blob operations honour `If-*`
+    since 2026-12-05, except `x-ms-if-tags`, source and sequence-number
+    conditions), and of Copy Blob, asynchronous and cross-account copy and
+    every From-URL operation. The premium snapshot cap was decided on
+    2026-12-08 and is a Known limit.
+  - **SAS**: `sr=d` and service SAS for queue, table or file (A SAS is
+    enforced in full). User delegation SAS and stored access policies were
+    built on 2026-12-03 and moved to Shipped; of them, the
     `saoid`/`suoid`/`skdutid`/`sduoid`/`srh`/`srq` fields are refused by
-    name.
+    name. The older service and user-delegation layouts were decided on
+    2026-12-08 and are one Known limit.
   - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
     `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
   - **Pub/Sub**: ordering, dead-letter topics, `seek`, snapshots, and
     minting the push `oidcToken` (Pub/Sub messages SURVIVE a restart).
   - **Cloud Storage**: lifecycle rules round-trip and expire nothing,
     customer-managed keys, signed URLs for PUT/DELETE/resumable uploads,
-    `x-goog-signedheaders` beyond `host`, and V2 signing (GCS object
-    versioning; S3 lifecycle).
+    and `x-goog-signedheaders` beyond `host` (GCS object versioning; S3
+    lifecycle). V2 signing was decided on 2026-12-08 and is a Known
+    limit.
   - **GCP OAuth**: scope enforcement, `generateAccessToken`
     impersonation, workload identity federation (OAuth works).
   - **Lambda**: `Event` invocations run immediately with no retry or

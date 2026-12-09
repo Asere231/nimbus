@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+**Seven Intake sub-items are closed by DECIDING rather than coding**, and
+the reasoning is in `docs/ROADMAP.md` under Known limits so it is not
+re-litigated -- the 0.25.0 precedent. Nothing changed in the code: every
+refusal and every unenforced limit is exactly what it was. Three were
+blocked by a project rule or by physics -- HSM key types (there is no
+hardware module, and a key claiming one would misrepresent where its
+private half lives), P-256K (the standard library has no secp256k1, the
+same blocker that closed `registry:2`'s bcrypt route) and Cloud Storage V2
+signing (deprecated, and no client here emits it -- `gcloud storage
+sign-url` produces GOOG4, which was the oracle that settled GOOG4). Four
+are blocked on EVIDENCE rather than effort, and stay conditional: Azure's
+numeric rotation-policy minimums and a premium account's snapshot cap
+cannot be measured offline, and the pre-2015-04-05 service SAS and
+pre-2026-04-06 user-delegation layouts have no client that emits one, so
+there is nothing to check a guess against. Those four carried 1.25 of the
+60 sub-items' measured 21.5 - 34 sessions, so the buildable total is now
+about 20.25 - 32.75 across the 53 that remain; the other three were already
+sized at zero. Known limits went from 23 entries to 29 -- the two SAS
+layouts share one version ladder and one oracle, so they are one entry
+rather than two saying the same thing.
+
 **The SSH key exchange is post-quantum.** `internal/sshd` offers
 `mlkem768x25519-sha256` -- ML-KEM-768 and X25519 together, with
 `K = SHA-256(K_ML-KEM || K_X25519)` -- ahead of `curve25519-sha256`, which

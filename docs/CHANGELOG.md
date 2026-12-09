@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+**CloudWatch Logs filter patterns: all three forms.** A JSON pattern
+(`{ $.level = "ERROR" }`) and a space-delimited one
+(`[ip, ..., status_code = 4*, bytes]`) were refused by name, and before
+that compared literally against each message as a substring -- which
+matched nothing and came back EMPTY, indistinguishable from "nothing has
+been logged yet", the ordinary state of a log group somebody is looking
+at for the first time.
+
+- **One condition evaluator, two forms.** The two structured forms differ
+  in exactly one thing -- where the left-hand side of a comparison comes
+  from -- so the operators, the precedence, the wildcards and what an
+  absent operand means are written once in `logs_filter_cond.go`. The
+  space-delimited commit does not touch that file, which was the test of
+  whether the split was right.
+- **Precedence is AWS's own, and stated outright**: "() > && > ||". A flat
+  list of terms folded left to right -- the bug the DynamoDB condition
+  parser was rewritten for -- computes `(A || B) && C` where AWS computes
+  `A || (B && C)`, which is not a missing feature but silently wrong rows.
+  AWS's own examples rule the fold out: two differ ONLY in the
+  parentheses, and the unparenthesised one is documented as matching while
+  the parenthesised one is not.
+- **A selector that does not resolve is ABSENT**, and absent matches
+  nothing -- not even `!=`, because AWS gives `NOT EXISTS` for asking
+  about absence. `=` compares NUMERICALLY when both sides are numbers,
+  since AWS documents `{ $.number[0] = 1e+3 }` as matching the number
+  1000 and `1e+3` is not the text `1000`; a QUOTED number is text, or a
+  pattern about a string field would silently become an arithmetic one.
+  Ordering against a non-number is false rather than an error. A message
+  that is not JSON does not match and does not error: one plain-text line
+  cannot fail a whole query.
+- **A bracketed or double-quoted run is ONE field**, which AWS states and
+  which is what makes an Apache line seven fields rather than thirteen.
+  Three rules AWS does NOT state are Nimbus's, each chosen so every
+  documented example works: a line needs at least as many fields as the
+  pattern names rather than exactly as many (AWS's own `[w1=ERROR, w2]`
+  names two against a seven-field line); the bracket and quote delimiters
+  are stripped from a field; and `&&` binds tighter than `||` here too.
+- **`%regex%` and `$.*` wildcard selectors are refused by name**, each
+  for a reason of its own rather than being unbuilt, and both are Known
+  limits in `docs/ROADMAP.md`. Go's RE2 accepts a strict superset of
+  CloudWatch's dialect -- which forbids `(` and `)` outright -- so
+  building the regex on `regexp` would make a pattern work here and fail
+  against real AWS. `IS NOT` and `EXISTS` are refused because AWS itself
+  does not support them, which the refusal says.
+- **The refusal test is gone, replaced by a test of what works.** Both
+  forms it listed now work, so left alone it would assert that a working
+  feature is refused -- the third time a refusal list has rotted here.
+
+Measured with aws-cli 1.40.33 against live events including one that is
+not JSON. Twenty injections across the two phases. Two were instructive
+rather than confirming: the container guard in the comparison was dead
+code -- `logTextOf` and `logNumberOf` already reject an array or object,
+because neither has a text or numeric form -- so it was deleted and the
+reasoning kept in its place; and one "no teeth" result was a bad
+injection rather than a weak test, because changing only `parseOr` left
+`parseAnd` consuming `&&` first and precedence survived.
+
 **EKS authentication: a CONFIG_MAP cluster reads its aws-auth ConfigMap,
 and a cluster's authentication mode moves forward.** The 2026-12-09
 enforcement pass did the policy side of EKS access; this is the

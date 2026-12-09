@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **77 entries under Shipped** (each saying what it
-leaves out), **32 Known limits** (deliberate, each with its reason) and
+leaves out), **33 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -991,11 +991,17 @@ this file is worth re-measuring before it is believed, including ours.
   same kind were answering differently, which was an inconsistency rather
   than a decision. `filterPattern` now implements the
   TEXT language — required terms, `?optional`, `-excluded`, quoted phrases,
-  case-sensitively as CloudWatch is — and the two forms it does not, a JSON
-  pattern (`{ $.level = "ERROR" }`) and a space-delimited one (`[w1, w2]`),
-  are REFUSED by name. They used to be compared literally against each
-  message, which matched nothing and came back empty — indistinguishable
-  from "nothing has been logged yet". A retention policy is applied by a
+  case-sensitively as CloudWatch is — and since 2026-12-09 **all three
+  forms**: a JSON pattern (`{ $.level = "ERROR" }`) selecting on the fields
+  of a JSON message, and a space-delimited one
+  (`[ip, ..., status_code = 4*, bytes]`) naming a line's columns
+  positionally. Both were refused by name until then, and before that
+  compared literally against each message, which matched nothing and came
+  back empty — indistinguishable from "nothing has been logged yet". The
+  two structured forms share ONE condition evaluator, because they differ
+  in exactly one thing: where the left-hand side of a comparison comes
+  from. What they still refuse is a `%regex%` and a `$.*` wildcard
+  selector, under Known limits below with the reasoning. A retention policy is applied by a
   sweeper, though CloudWatch's smallest retention is a DAY, so nothing
   expires in a session you are watching; the sweep takes a time, so a test
   pins the behaviour rather than leaving it hypothetical.
@@ -2863,6 +2869,28 @@ this file is worth re-measuring before it is believed, including ours.
   file warns about everywhere else. Decided on 2026-12-08. Conditional:
   with evidence it is one counter and a refusal, about a 0.25 job.
 
+- **A filter pattern's `%regex%` and `$.*` wildcard selector are refused
+  by name.** Both halves of CloudWatch's structured filter patterns are
+  implemented (Shipped above); these two constructs inside them are not.
+  The regex is refused because **Go's RE2 accepts a strict SUPERSET of
+  CloudWatch's dialect**: AWS states "The `(` and `)` operators are not
+  supported. You cannot use parentheses to define a subpattern", which
+  RE2 allows — so handing the expression to `regexp` would make
+  `%a(b|c)%` work against Nimbus and fail against real CloudWatch, the
+  one direction an emulator teaching cloud engineering must not fail in.
+  There is no honest middle: implementing RE2's language under
+  CloudWatch's syntax is a different language with the same spelling. AWS
+  also **caps a filter pattern at two regexes** (and a log group at five
+  regex-carrying patterns, for metric and subscription filters), which
+  nothing here would enforce. A `$.*` or `[*]` wildcard SELECTOR is
+  refused for the neighbouring reason: AWS allows one per selector and
+  three per compound expression, quotas nothing here tracks, and it is
+  not what a pattern naming a field needs. `*` as a wildcard inside a
+  string VALUE is implemented and covers the ordinary cases. Both
+  refusals name themselves, so neither is a silent gap. Decided on
+  2026-12-09. Conditional: with a CloudWatch-dialect checker in front of
+  it the regex becomes buildable, at about a 0.5 job.
+
 ### Intake
 
 Every sub-item here was measured on 2026-12-08; the sizing is outside this
@@ -2911,6 +2939,22 @@ and not whether the work could decide. And `API_AND_CONFIG_MAP` meant
 NOTHING before 11.4: the webhook branched on CONFIG_MAP alone, so the
 middle mode consulted only access entries, which is the one thing that
 mode exists to avoid.
+
+Two more were closed on 2026-12-09, both CloudWatch Logs filter
+patterns: JSON (10.1, 0.5) and space-delimited (10.2, 0.25 - 0.5) were
+BUILT. They carried **0.75 - 1.0 sessions**, so the buildable total is
+about **15.25 - 27.25 sessions across the 41 sub-items that remain**.
+The measurement worth keeping is that the report was right about why
+they were one job -- the second reuses the first's comparison evaluator,
+and `logs_filter_cond.go` was not touched by the second commit -- and
+that AWS's page settled the semantics the report did not mention. It
+STATES the precedence (`() > && > ||`), and two of its own examples
+differing only in parentheses rule out a left-to-right fold. What it
+does NOT state is the space-delimited field-count rule, so "a line must
+have at least as many fields as the pattern names" is Nimbus's choice:
+AWS's own `[w1=ERROR, w2]` names two columns against a seven-field
+line, which is the only evidence available and rules out an exact
+count.
 
 Three measurements from that pass are worth keeping, because each
 contradicted the report it came from. 11.6's listing already worked -- the
@@ -2973,8 +3017,11 @@ missing.
     without the index's keys, where AWS is reported to refuse it; Nimbus
     resumes by the table key (A DynamoDB secondary index answers with what
     it projects).
-  - **CloudWatch Logs**: JSON and space-delimited filter patterns, refused
-    by name today (CloudWatch Logs keeps 10,000 events).
+  - **CloudWatch Logs**: nothing outstanding. JSON and space-delimited
+    filter patterns were BUILT on 2026-12-09 (CloudWatch Logs keeps
+    10,000 events); a `%regex%` and a `$.*` wildcard selector inside one
+    are Known limits above, each for a reason of its own rather than
+    being unbuilt.
   - **EKS**: Fargate profiles and add-ons. Reading the aws-auth ConfigMap
     and `UpdateClusterConfig` were BUILT on 2026-12-09 (A CONFIG_MAP
     cluster reads its aws-auth ConfigMap). Access entry types other than

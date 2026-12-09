@@ -157,6 +157,13 @@ type Server struct {
 	// k3s runs the EKS clusters. The same engine Azure's AKS uses, which
 	// knows about neither -- see internal/engines/k3s.
 	k3s *k3s.Engine
+
+	// awsAuthReader reads a cluster's aws-auth ConfigMap. Unexported and
+	// nil in production, where awsAuth() calls readAWSAuth; a test sets
+	// it to stand in for the cluster's API server, because the token
+	// webhook's CONFIG_MAP decision is otherwise only reachable with a
+	// real k3s running. See eks_awsauth.go.
+	awsAuthReader func(context.Context, string) (awsAuthMappings, error)
 	// vms runs the EC2 instances, on the engine every cloud's instances
 	// use. vmMu is held across check-and-act on one: a boot or a stop that
 	// overtakes a terminate leaves a container running after a destroy

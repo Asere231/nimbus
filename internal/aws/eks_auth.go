@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -115,7 +116,7 @@ func (s *Server) serveEKSWebhook(w http.ResponseWriter, r *http.Request) string 
 	switch what {
 	case "token-review":
 		return s.answerTokenReview(w, r, func(req *tokenReview) (tokenReviewStatus, string) {
-			return s.reviewEKSToken(cluster, req.Spec.Token)
+			return s.reviewEKSToken(r.Context(), cluster, req.Spec.Token)
 		})
 	case "authorize":
 		return s.serveEKSAuthorize(w, r, cluster)
@@ -153,7 +154,7 @@ func refusedReview(reason string) (tokenReviewStatus, string) {
 }
 
 // reviewEKSToken decides who a token is, for one cluster.
-func (s *Server) reviewEKSToken(cluster, token string) (tokenReviewStatus, string) {
+func (s *Server) reviewEKSToken(ctx context.Context, cluster, token string) (tokenReviewStatus, string) {
 	c, aerr := s.loadEKSCluster(cluster)
 	if aerr != nil {
 		return refusedReview("there is no EKS cluster " + cluster)
@@ -166,9 +167,12 @@ func (s *Server) reviewEKSToken(cluster, token string) (tokenReviewStatus, strin
 
 	if c.mode() == authModeConfigMap {
 		// Classic EKS: the creator is mapped to system:masters invisibly,
-		// and everyone else through the aws-auth ConfigMap -- which Nimbus
-		// does not read, so on a CONFIG_MAP cluster the creator is the
-		// only way in. That refuses more than real EKS would, not less.
+		// and everyone else through the aws-auth ConfigMap, which is read
+		// out of the cluster on every review -- see eks_awsauth.go.
+		//
+		// The creator is checked FIRST, because its mapping is not in the
+		// ConfigMap at all: it is implicit, and it is what makes a cluster
+		// reachable before anybody has applied one.
 		if c.bootstrapsCreator() && principal == c.CreatorArn {
 			return tokenReviewStatus{Authenticated: true, User: tokenReviewUser{
 				Username: principal, UID: "aws-iam-authenticator:" + key,
@@ -176,8 +180,24 @@ func (s *Server) reviewEKSToken(cluster, token string) (tokenReviewStatus, strin
 				Extra:  map[string][]string{extraCanonicalArn: {principal}, extraAccessKeyID: {key}},
 			}}, ""
 		}
+		mappings, err := s.awsAuth(ctx, cluster)
+		if err != nil {
+			// A cluster that cannot be READ must not read as a cluster that
+			// mapped nobody. Saying why is the whole difference between a
+			// refusal somebody can act on and the empty-result ambiguity.
+			return refusedReview(principal + " may not reach " + cluster +
+				": its aws-auth ConfigMap could not be read: " + err.Error())
+		}
+		if m, ok := mappings.lookup(principal); ok {
+			return tokenReviewStatus{Authenticated: true, User: tokenReviewUser{
+				Username: expandUsername(m.Username, key, s.cfg.AccountID),
+				UID:      "aws-iam-authenticator:" + key,
+				Groups:   append([]string{}, m.Groups...),
+				Extra:    map[string][]string{extraCanonicalArn: {principal}, extraAccessKeyID: {key}},
+			}}, ""
+		}
 		return refusedReview(principal + " may not reach " + cluster + ": the cluster is in CONFIG_MAP mode, " +
-			"where only its creator is admitted, because Nimbus does not read the aws-auth ConfigMap")
+			"and the aws-auth ConfigMap maps neither it nor its account")
 	}
 
 	_, e := s.findAccessEntry(c, principal)

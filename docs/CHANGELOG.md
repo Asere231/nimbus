@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+**Seven enforcement gaps are closed by BUILDING.** Each was something
+stored or accepted and then read by no decision -- the worst of the three
+states, because the configuration says one thing, the emulator does
+another and nothing errors.
+
+- **A role's trust policy decides a plain `sts:AssumeRole`.** It was
+  already evaluated on the web-identity and instance-credential paths, so
+  what was missing was the third; the Intake note saying it was "stored,
+  never evaluated" was wrong. Gated on `--enforce-iam`, unlike its two
+  siblings, because `resolveCaller` does not consult the flag -- a key
+  naming a role resolves to that role either way, and
+  `TestWithEnforcementOffNothingIsRefused` is a named test for that
+  contract. Assuming a role that does not EXIST is refused under
+  enforcement too; it used to hand out credentials.
+- **A Lambda function's resource policy decides who may invoke it.**
+  `AddPermission` stored EVERY principal under `"Service"`, so a document
+  naming an IAM role misstated the principal's KIND and nothing it said
+  could ever match -- feeding it to the evaluator would have been inert
+  code. The principal is classified now (an ARN or a 12-digit account id
+  is `AWS`, `*` is any principal, anything else is a service namespace),
+  and the statement's `Resource` is the QUALIFIED ARN when AddPermission
+  names a qualifier, which is what makes "may invoke prod but not
+  `$LATEST`" writable. `Effect` stays `Allow`: real AddPermission only
+  creates Allow statements too.
+- **A token's OAuth scope decides on GCP.** Additive, as OAuth is: the
+  question is whether ANY scope in the set permits the permission, an
+  unknown scope grants nothing and an empty set grants nothing -- which is
+  what a real GCE instance with no scopes can do. Measured through a
+  recording listener, gcloud 592.0.0 asks for SIX scopes at once, four of
+  them outside the table, so a rule of "every scope must be mapped" would
+  have refused gcloud's own token. The table quotes each scope's published
+  description beside it, because Google's scope list states no
+  scope-to-permission rule and the derivation has to stay auditable.
+- **A SAS's signed request headers and query decide.** `srh`/`srq` were
+  refused by name, and the refusal was hiding a layout that could never
+  have verified: the query parameter carries only the NAMES while the
+  signature covers `name:value` lines read off the request, where Nimbus
+  signed the comma-joined name list. Settled by an oracle --
+  azure-storage-blob 12.31.1 signing offline with a key the test chose --
+  which also settled that the value is taken VERBATIM, the opposite of
+  GOOG4.
+- **A GCS signed URL may be signed over more than its host.** The
+  signed-header list was echoed while the canonical header block was
+  always the one `host:` line, so a correctly signed URL could never
+  verify. A confusing refusal rather than a permissive gap, and fixed with
+  the same care.
+- **A Pub/Sub dead-letter policy decides when to give up.** After
+  `maxDeliveryAttempts` attempts the message is forwarded to the
+  dead-letter topic and LEAVES the subscription. A dead-letter topic that
+  does not exist keeps the message, because dropping it is the one outcome
+  the policy exists to prevent.
+- **Two more EKS access policies.** AmazonEKSAdminViewPolicy (which reads
+  everything, Secrets included) and AmazonEKSHybridPolicy (`list` on
+  `nodes` and nothing else), transcribed from AWS's published tables.
+
+Two of the seven are closed partly by DECIDING, and both are new Known
+limits: a user delegation SAS's `saoid`/`suoid`/`skdutid`/`sduoid`, and
+AmazonEKSClusterInsightsPolicy -- in each case because the source needed
+to write a correct check does not exist offline, and a check written
+anyway would be a guess. Known limits go from 29 to 31, and Intake's
+buildable total from about 20.25 - 32.75 sessions across 53 sub-items to
+about 17.25 - 29.5 across 46.
+
 **Seven Intake sub-items are closed by DECIDING rather than coding**, and
 the reasoning is in `docs/ROADMAP.md` under Known limits so it is not
 re-litigated -- the 0.25.0 precedent. Nothing changed in the code: every

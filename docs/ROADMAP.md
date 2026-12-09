@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **76 entries under Shipped** (each saying what it
-leaves out), **29 Known limits** (deliberate, each with its reason) and
+leaves out), **31 Known limits** (deliberate, each with its reason) and
 **2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -2741,6 +2741,33 @@ this file is worth re-measuring before it is believed, including ours.
   accepting one Azure would refuse. Decided on 2026-12-08 as a limit
   rather than pending work. Conditional: if the real numbers surface, the
   validation slots into `validatePolicy` and is about a 0.25 job.
+- **A user delegation SAS's four identity fields are refused by name.**
+  `saoid` (an authorized object id), `suoid` (an unauthorized one),
+  `skdutid` (a delegated user tenant) and `sduoid` (a delegated user object
+  id) are parsed, signed and refused rather than ignored, because each
+  would change WHO may use the token. They cannot be enforced here, and the
+  reason is the mechanism rather than the effort: a SAS bearer presents no
+  identity at all, so there is nobody to compare an object id against;
+  Nimbus has no POSIX ACLs and no directory identities for them to name;
+  and no offline source states what a correct server-side check would be,
+  so a check written here would be a guess with a signature over it.
+  Refusing is the honest answer and the one direction that cannot
+  over-grant. `srh` and `srq` were in this list until 2026-12-08 and are
+  built, because the SDK's own source states exactly what they sign --
+  which is the difference. Decided on 2026-12-08. Conditional: if Microsoft
+  documents the check, each is small, but the identity model has to exist
+  first.
+- **AmazonEKSClusterInsightsPolicy is refused when it is associated.** AWS
+  names it, gives its ARN and describes it in PROSE -- "Node Access",
+  "DaemonSet Access" -- and publishes no permission table for it, where the
+  other six have one. Deriving apiGroups, resources and verbs from two
+  bullet points would be a guess dressed as a transcription, and an access
+  policy that grants the wrong set is worse than one refused by name, which
+  is what an unknown ARN already gets. AmazonEKSAdminViewPolicy and
+  AmazonEKSHybridPolicy were in this gap until 2026-12-08 and are
+  transcribed, because their tables are published. Decided on 2026-12-08.
+  Conditional: if AWS publishes the table, it is one entry in
+  `eksAccessPolicies` and about a 0.1 job.
 - **A premium account's snapshot cap is not enforced.** Real Azure caps
   snapshots per blob on a premium account -- reported as 100, which was
   NOT verified here -- and `addSnapshot` (`snapshot.go:108`) is unbounded.
@@ -2763,11 +2790,41 @@ counted towards the total) and the four blocked on evidence rather than
 effort -- Azure's numeric rotation minimums (0.25), the premium snapshot
 cap (0.25), the pre-2015-04-05 service SAS layouts (0.5 for the set) and
 the pre-2026-04-06 user-delegation layouts (0.25). Those four carried
-**1.25 sessions** between them, so the buildable total is now about
-**20.25 - 32.75 sessions across the 53 sub-items that remain**. None of the
-seven was entangled in a shared-work credit, so the credits are unchanged.
-The behaviour did not change with the decision: every refusal and every
-unenforced limit is exactly what it was.
+**1.25 sessions** between them. None of the seven was entangled in a
+shared-work credit, so the credits are unchanged, and the behaviour did
+not change with the decision: every refusal and every unenforced limit is
+exactly what it was.
+
+**Seven more were closed on 2026-12-09**, by BUILDING this time -- the
+enforcement gaps, every one of them something that was stored or accepted
+and then read by no decision, which is the worst state of the three
+because the configuration says one thing, the emulator does another and
+nothing errors: a role's trust policy on a plain `sts:AssumeRole` (12.1,
+0.25), a Lambda's own resource policy (12.2, 0.5), a token's OAuth scope
+on GCP (7.1, 0.5), a SAS's `srh`/`srq` (part of 3.5, 0.5 - 0.75),
+`x-goog-signedheaders` beyond `host` (6.4, 0.25), a Pub/Sub dead-letter
+policy (5.2, 0.5) and two more EKS access policies (part of 11.6, 0.5).
+Two of those seven are closed PARTLY by deciding, and both decisions are
+Known limits above: 3.5's four identity fields and
+AmazonEKSClusterInsightsPolicy, each because the source needed to write a
+correct check does not exist offline. Those seven carried **3.0 - 3.25
+sessions**, so the buildable total is now about **17.25 - 29.5 sessions
+across the 46 sub-items that remain**.
+
+Three measurements from that pass are worth keeping, because each
+contradicted the report it came from. 11.6's listing already worked -- the
+report had probed a path that does not exist -- so only the transcriptions
+were left. 6.4 was a confusing REFUSAL rather than a permissive gap: the
+signed-header list was echoed while the canonical block was not built, so
+a correctly signed URL could never verify. And 3.5's layout was WRONG for
+`srh`/`srq` rather than merely unenforced -- the query parameter carries
+the NAMES and the signature covers the VALUES, where Nimbus signed the
+comma-joined name list, so a real token would have failed whatever the
+request looked like. The Intake wording for 12.1 was wrong too, and is
+corrected in place below: it said the trust policy was "stored, never
+evaluated", when it was already evaluated on the web-identity and
+instance-credential paths and only the plain `AssumeRole` path was
+missing.
 
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
@@ -2789,21 +2846,24 @@ unenforced limit is exactly what it was.
     2026-12-08 and is a Known limit.
   - **SAS**: `sr=d` and service SAS for queue, table or file (A SAS is
     enforced in full). User delegation SAS and stored access policies were
-    built on 2026-12-03 and moved to Shipped; of them, the
-    `saoid`/`suoid`/`skdutid`/`sduoid`/`srh`/`srq` fields are refused by
-    name. The older service and user-delegation layouts were decided on
-    2026-12-08 and are one Known limit.
+    built on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
+    2026-12-08, and of the rest the `saoid`/`suoid`/`skdutid`/`sduoid`
+    fields are refused by name and are a Known limit. The older service and
+    user-delegation layouts were decided on 2026-12-08 and are one Known
+    limit.
   - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
     `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
-  - **Pub/Sub**: ordering, dead-letter topics, `seek`, snapshots, and
-    minting the push `oidcToken` (Pub/Sub messages SURVIVE a restart).
+  - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push
+    `oidcToken` (Pub/Sub messages SURVIVE a restart; a dead-letter policy
+    DECIDES since 2026-12-08).
   - **Cloud Storage**: lifecycle rules round-trip and expire nothing,
-    customer-managed keys, signed URLs for PUT/DELETE/resumable uploads,
-    and `x-goog-signedheaders` beyond `host` (GCS object versioning; S3
-    lifecycle). V2 signing was decided on 2026-12-08 and is a Known
-    limit.
-  - **GCP OAuth**: scope enforcement, `generateAccessToken`
-    impersonation, workload identity federation (OAuth works).
+    customer-managed keys, and signed URLs for PUT/DELETE/resumable
+    uploads (GCS object versioning; S3 lifecycle). `x-goog-signedheaders`
+    beyond `host` was built on 2026-12-08. V2 signing was decided on
+    2026-12-08 and is a Known limit.
+  - **GCP OAuth**: `generateAccessToken` impersonation and workload
+    identity federation (OAuth works; a token's SCOPE decides since
+    2026-12-08).
   - **Lambda**: `Event` invocations run immediately with no retry or
     DLQ; an event source mapping has no filter criteria, no on-failure
     destination, no bisect-on-error and no parallelisation factor (Lambda;
@@ -2816,11 +2876,16 @@ unenforced limit is exactly what it was.
     by name today (CloudWatch Logs keeps 10,000 events).
   - **EKS**: Fargate profiles, add-ons, reading the aws-auth ConfigMap,
     changing a running cluster's authentication mode (`UpdateClusterConfig`),
-    access entry types other than STANDARD, and the access policies other
-    than ClusterAdmin, Admin, Edit and View (EKS access entries).
-  - **Policy evaluation**: a role's trust policy when it is assumed, and a
-    Lambda's own resource policy -- both stored, neither evaluated
-    (Resource policies ARE evaluated, under Known limits).
+    access entry types other than STANDARD, and AmazonEKSClusterInsightsPolicy,
+    which AWS publishes no permission table for -- a Known limit since
+    2026-12-08 (EKS access entries). AdminView and Hybrid were transcribed
+    on 2026-12-08.
+  - **Policy evaluation**: nothing outstanding. A role's trust policy on a
+    plain `sts:AssumeRole` and a Lambda's own resource policy were both
+    built on 2026-12-08; the Intake wording said "both stored, neither
+    evaluated", which was WRONG about the trust policy -- it was already
+    evaluated on the web-identity and instance-credential paths, and what
+    was missing was the third.
 - **Azure container leases are not implemented.** Blob leases are, since
   Milestone 28, because the Functions host's timer needs one; `PUT
   /{container}?restype=container&comp=lease` falls through to

@@ -87,7 +87,7 @@ func (h *Handler) serveSecrets(w http.ResponseWriter, r *http.Request, v *Vault,
 		}
 		sec.RecoveryID = h.baseURI(v) + "deletedsecrets/" + sec.Name
 		h.store.Save(v)
-		writeJSON(w, 200, h.deletedBundleJSON(v, sec))
+		writeJSON(w, 200, h.deletedBundleJSON(v, sec, true))
 		return "deleted secret " + sec.Name
 	}
 	return methodNotAllowed(w, r)
@@ -205,7 +205,7 @@ func (h *Handler) serveDeletedSecrets(w http.ResponseWriter, r *http.Request, v 
 		}
 		items := []any{}
 		for _, sec := range v.ListDeleted() {
-			items = append(items, h.deletedBundleJSON(v, sec))
+			items = append(items, h.deletedBundleJSON(v, sec, false))
 		}
 		writeJSON(w, 200, map[string]any{"value": items, "nextLink": nil})
 		return ""
@@ -230,7 +230,7 @@ func (h *Handler) serveDeletedSecrets(w http.ResponseWriter, r *http.Request, v 
 		if sec == nil {
 			return h.deletedSecretNotFound(w, name)
 		}
-		writeJSON(w, 200, h.deletedBundleJSON(v, sec))
+		writeJSON(w, 200, h.deletedBundleJSON(v, sec, true))
 		return ""
 	case http.MethodDelete: // purge
 		if !v.PurgeSecret(name) {
@@ -255,10 +255,37 @@ func (h *Handler) secretID(v *Vault, name, version string) string {
 // responses that deliberately omit it.
 func (h *Handler) secretBundleJSON(v *Vault, sec *Secret, ver *SecretVersion, withValue bool) map[string]any {
 	out := h.secretItemJSON(v, sec, ver)
+	h.addSecretKID(out, v, sec, ver)
 	if withValue {
 		out["value"] = ver.Value
 	}
 	return out
+}
+
+// addSecretKID puts the certificate's KEY id on a secret BUNDLE, and only on
+// a bundle.
+//
+// The split is the SDK's, not a judgement call. azure-keyvault-secrets inside
+// az 2.90.0, _generated_models.py, read 2026-12-09: SecretBundle declares
+// kid and DeletedSecretBundle inherits it, while SecretItem declares only id,
+// attributes, tags, content_type and managed -- and DeletedSecretItem
+// inherits that, so neither LIST shape has the field. Its documented meaning,
+// verbatim: "If this is a secret backing a KV certificate, then this field
+// specifies the corresponding key backing the KV certificate."
+//
+// So it points at a different object from the one being read, and it is
+// decided per VERSION exactly as `managed` is -- a version no certificate
+// names carries none, so the field cannot be decided from the secret's name.
+// This lives in its own function because the bundle builders start from the
+// ITEM builder: adding kid there would put it on both list paths, where the
+// SDK says it does not belong.
+func (h *Handler) addSecretKID(out map[string]any, v *Vault, sec *Secret, ver *SecretVersion) {
+	if sec == nil || ver == nil {
+		return
+	}
+	if kv := v.CertificateKeyForSecret(sec.Name, ver.Version); kv != "" {
+		out["kid"] = h.keyID(v, sec.Name, kv)
+	}
 }
 
 func (h *Handler) secretItemJSON(v *Vault, sec *Secret, ver *SecretVersion) map[string]any {
@@ -293,10 +320,19 @@ func (h *Handler) secretItemJSON(v *Vault, sec *Secret, ver *SecretVersion) map[
 	return out
 }
 
-func (h *Handler) deletedBundleJSON(v *Vault, sec *Secret) map[string]any {
+// deletedBundleJSON serves both the single deleted read and the deleted
+// LIST, which are different SDK models: DeletedSecretBundle extends
+// SecretBundle and so carries kid, while DeletedSecretItem extends SecretItem
+// and does not. asBundle says which is being built -- the same shape
+// secretBundleJSON's withValue already has, and for the same reason, that one
+// builder feeds responses the SDK declares differently.
+func (h *Handler) deletedBundleJSON(v *Vault, sec *Secret, asBundle bool) map[string]any {
 	out := map[string]any{}
 	if ver := sec.Latest(); ver != nil {
 		out = h.secretItemJSON(v, sec, ver)
+		if asBundle {
+			h.addSecretKID(out, v, sec, ver)
+		}
 	} else {
 		out["id"] = h.secretID(v, sec.Name, "")
 	}

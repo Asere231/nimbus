@@ -146,6 +146,33 @@ func (v *Vault) BacksCertificateSecret(name, secretVersion string) bool {
 	return false
 }
 
+// CertificateKeyForSecret returns the KEY version of the certificate that
+// this secret version backs, or "" if it backs none.
+//
+// It is the companion of BacksCertificateSecret and decided the same way,
+// per VERSION from CertVersion.SecretVersion, so it needs no state of its own
+// and a store written before it existed reads correctly. The pairing is what
+// the SecretBundle's kid field means, quoted from azure-keyvault-secrets
+// (az 2.90.0, _generated_models.py, read 2026-12-09): "If this is a secret
+// backing a KV certificate, then this field specifies the corresponding key
+// backing the KV certificate." So the answer is the certificate's KEY, which
+// is a different object from the secret being read.
+func (v *Vault) CertificateKeyForSecret(name, secretVersion string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, c := range []*Certificate{v.Certs[strings.ToLower(name)], v.DeletedCerts[strings.ToLower(name)]} {
+		if c == nil {
+			continue
+		}
+		for _, cv := range c.Versions {
+			if cv.SecretVersion == secretVersion {
+				return cv.KeyVersion
+			}
+		}
+	}
+	return ""
+}
+
 func (v *Vault) DeletedCertificate(name string) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()

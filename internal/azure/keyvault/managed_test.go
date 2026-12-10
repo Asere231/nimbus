@@ -103,19 +103,28 @@ func TestACertificatesKeyIsManaged(t *testing.T) {
 	}
 }
 
-// The rule is per version. A plain create on a certificate's name adds a
-// version no certificate names (whether real Key Vault allows that create
-// at all was not checked; Nimbus does), and that version is not managed,
+// The rule is per version. A version no certificate names is not managed,
 // while the certificate's own version still is.
+//
+// The parenthesis that used to be here -- "whether real Key Vault allows that
+// create at all was not checked; Nimbus does" -- has been settled: the
+// standalone create is refused now, because the secret half of the same
+// anomaly shadowed the certificate's PKCS#12 bundle. See
+// TestACertificatesNameIsHeldAgainstAKeyOrSecret. The per-version property is
+// unchanged, so the unmanaged version is arranged through the store, the only
+// route that can still make one.
 func TestOnlyTheVersionsACertificateNamesAreManaged(t *testing.T) {
-	srv, _ := newTestVault(t)
+	srv, h := newTestVault(t)
 	mustCreateCert(t, srv, "cert1", selfSignedPolicy("CN=cert1"))
 	_, cert, _ := call(t, srv, "GET", "/certificates/cert1?api-version=7.4", "")
 	certKid, _ := cert["kid"].(string)
 
-	plain := mustCreateKey(t, srv, "cert1", `{"kty":"RSA","key_size":2048}`)
-	if managedOf(t, plain) {
-		t.Error("a plain version created under a certificate's name reads managed: true")
+	if _, err := h.store.Vault("kv-nimbus").CreateKey(
+		"cert1", "RSA", "", 2048, []string{"sign"}, nil, Attributes{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, latest, _ := call(t, srv, "GET", "/keys/cert1?api-version=7.4", ""); managedOf(t, latest) {
+		t.Error("the latest, plain version reads managed: true")
 	}
 	if _, v, _ := call(t, srv, "GET", "/keys/cert1/"+lastSegment(certKid)+"?api-version=7.4", ""); !managedOf(t, v) {
 		t.Error("the certificate's own key version stopped reading managed: true")

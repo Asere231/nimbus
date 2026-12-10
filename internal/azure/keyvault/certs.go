@@ -359,6 +359,63 @@ func (h *Handler) certOperationJSON(v *Vault, c *Certificate) map[string]any {
 	return out
 }
 
+// certificateHoldsName refuses a standalone key or secret whose name a
+// certificate already holds, and reports whether it refused.
+//
+// A certificate is three objects under one name: creating it also creates an
+// addressable key and secret with that name, which Key Vault manages. So such
+// a write is not a new object -- it adds an UNMANAGED version to a managed
+// one, and the certificate's own secret then disappears behind it. Measured
+// with az 2.90.0 on 2026-12-09, before this guard: `az keyvault secret set -n
+// cert1 --value hijacked` answered 200 and `az keyvault secret show -n cert1`
+// then returned "hijacked" with a null contentType, where the PKCS#12 bundle
+// had been -- and that unversioned read is how a client loads a certificate's
+// private key. The certificate, its kid and sid, and `certificate download`
+// were all still intact, which is why this is a narrow guard rather than a
+// change to how certificates are stored.
+//
+// BOTH THE REFUSAL AND THE STATUS ARE NIMBUS'S CHOICES, and nothing here is
+// Azure's documented behaviour. Checked 2026-12-09: about-certificates and
+// general/about-keys-secrets-certificates state that "an addressable key and
+// secret are also created with the same name" and that an object-name "must
+// be unique within a key vault" -- not qualified by object type -- but
+// neither says such a create is refused. general/common-error-codes lists ten
+// codes with no HTTP statuses at all and nothing about managed objects or
+// name conflicts; its ConflictError is about concurrent operations on one
+// item, so it does not fit. 409 Conflict is used because the key and secret
+// create paths ALREADY answer 409 Conflict for the neighbouring case of a
+// name held by a soft-deleted object, which makes this consistent with
+// Nimbus's own vocabulary instead of newly invented. Refusing is the safe
+// direction too: should real Azure permit this, Nimbus refuses something that
+// works there, where the opposite would be works-locally-fails-in-production.
+//
+// The check belongs in the HANDLERS and not in the store, because the store
+// is what a certificate legitimately uses to make its OWN key and secret
+// (v.CreateKey and v.SetSecret, called directly), and because a refusal is a
+// client-facing answer with a status and a code, which a store method has no
+// way to express.
+//
+// It would ALSO be harmless in the store as the code stands today, and the
+// reason is worth knowing rather than relying on: createCertificate calls
+// AddCertificate LAST, after the key and the secret, so during a
+// certificate's own creation v.Certificate(name) is still nil and a
+// store-level guard would never fire. That was measured by injecting one --
+// every test stayed green. It is a property of the ORDER, not of the design,
+// so a reorder would turn a store-level guard into a certificate that cannot
+// be created; injecting both together panics on the nil version, which
+// TestTheGuardDoesNotBlockACertificatesOwnKeyAndSecret catches.
+func (h *Handler) certificateHoldsName(w http.ResponseWriter, v *Vault, kind, name string) bool {
+	c := v.Certificate(name)
+	if c == nil {
+		return false
+	}
+	WriteError(w, 409, "Conflict",
+		"The name %s is held by a certificate in this vault, whose own %s is managed by it; "+
+			"a standalone %s cannot be created under that name. Use a different name, or "+
+			"delete and purge the certificate first.", name, kind, kind)
+	return true
+}
+
 func (h *Handler) certNotFound(w http.ResponseWriter, v *Vault, name string) string {
 	if v.DeletedCertificate(name) != nil {
 		WriteError(w, 404, "CertificateNotFound",

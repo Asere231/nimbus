@@ -122,6 +122,9 @@ func (h *Handler) setSecret(w http.ResponseWriter, r *http.Request, v *Vault, na
 			"Secret %s is currently in a deleted but recoverable state; recover or purge it first.", name)
 		return "name held by a deleted secret: " + name
 	}
+	if h.certificateHoldsName(w, v, "secret", name) {
+		return "name held by a certificate: " + name
+	}
 
 	attrs := Attributes{}
 	if req.Attributes != nil {

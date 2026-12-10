@@ -183,6 +183,9 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, v *Vault, na
 			"Key %s is currently in a deleted but recoverable state; recover or purge it first.", name)
 		return "name held by a deleted key: " + name
 	}
+	if h.certificateHoldsName(w, v, "key", name) {
+		return "name held by a certificate: " + name
+	}
 
 	kty, curve, size, ref := normaliseKeyType(req.Kty, req.Curve, req.KeySize)
 	if ref != "" {

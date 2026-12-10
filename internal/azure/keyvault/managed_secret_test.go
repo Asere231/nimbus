@@ -113,23 +113,25 @@ func TestACertificatesSecretIsManaged(t *testing.T) {
 	}
 }
 
-// Per version. A plain set on a certificate's name adds a version no
-// certificate names -- Nimbus allows that set; whether real Key Vault does
-// was not checked -- and that version is not managed, while the
+// Per version. A version no certificate names is not managed, while the
 // certificate's own version still is.
+//
+// This used to be arranged with a plain PUT on the certificate's name, under
+// a comment saying "Nimbus allows that set; whether real Key Vault does was
+// not checked". It has been checked since: the set SHADOWED the certificate,
+// so `secret show` returned the plain value where the PKCS#12 bundle had
+// been, and that route is refused now -- see
+// TestACertificatesNameIsHeldAgainstAKeyOrSecret. The property here is
+// unchanged and still worth pinning, so the unmanaged version is arranged
+// through the store, which is the only thing that can make one now and is
+// also how a certificate makes its own.
 func TestOnlyTheSecretVersionsACertificateNamesAreManaged(t *testing.T) {
-	srv, _ := newTestVault(t)
+	srv, h := newTestVault(t)
 	mustCreateCert(t, srv, "cert1", selfSignedPolicy("CN=cert1"))
 	_, cert, _ := call(t, srv, "GET", "/certificates/cert1?api-version=7.4", "")
 	sid, _ := cert["sid"].(string)
 
-	code, plain, _ := call(t, srv, "PUT", "/secrets/cert1?api-version=7.4", `{"value":"overwrite"}`)
-	if code != 200 {
-		t.Fatalf("set secret = %d %v", code, plain)
-	}
-	if managedOf(t, plain) {
-		t.Error("a plain version set under a certificate's name reads managed: true")
-	}
+	h.store.Vault("kv-nimbus").SetSecret("cert1", "overwrite", "", nil, Attributes{})
 	if _, latest, _ := call(t, srv, "GET", "/secrets/cert1?api-version=7.4", ""); managedOf(t, latest) {
 		t.Error("the latest, plain version reads managed: true")
 	}

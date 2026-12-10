@@ -48,6 +48,45 @@ var compositeCollections = map[string]string{
 	"serviceAccounts/keys": "serviceAccountKeys",
 }
 
+// resourceVerbs name the trailing path segments that are VERBS on the
+// resource before them rather than a nested collection, keyed by
+// "{collection}/{segment}".
+//
+// Compute puts an instance's lifecycle verbs at the end of the path --
+// `instances/{name}/stop` -- where Pub/Sub and GKE use a colon. The
+// alternating walk below reads pairs, so a trailing verb became a
+// collection with NO name, and the method rule then made it `create`:
+// every instance verb asked for `compute.<verb>.create`, a name no role
+// grants. Measured live with --enforce-iam on 2026-12-10, a caller
+// holding `roles/compute.viewer` was refused `start` with "nothing grants
+// compute.start.create on the project". It survived because
+// `roles/compute.admin` is `compute.*`, which matches the malformed name
+// too, so the one bundled role anybody would use for this passed.
+//
+// It is a TABLE and not a rule for the same reason compositeCollections
+// is: `/instances/{i}/disks` has exactly the same shape and `disks`
+// genuinely is a collection, so nothing in the path distinguishes them,
+// and guessing which segments are plural is the mistake this file already
+// records -- a Cloud Run service named `s` came out as `run.s.list`.
+//
+// The names are sourced, not derived. Each verb's own REST reference page
+// carries an "IAM Permissions" section naming the permission it requires
+// (`compute.instances.stop` on
+// docs.cloud.google.com/compute/docs/reference/rest/v1/instances/stop,
+// `compute.instances.setLabels` on the setLabels page), and all seven
+// appear individually in the Compute Admin role block at
+// docs.cloud.google.com/iam/docs/roles-permissions/compute. Both read
+// 2026-12-10.
+var resourceVerbs = map[string]bool{
+	"instances/stop":           true,
+	"instances/start":          true,
+	"instances/reset":          true,
+	"instances/setMetadata":    true,
+	"instances/setLabels":      true,
+	"instances/setTags":        true,
+	"instances/setMachineType": true,
+}
+
 // storageCollections expands Cloud Storage's abbreviated path segments.
 var storageCollections = map[string]string{
 	"b": "buckets",
@@ -144,6 +183,21 @@ func shapeOf(r *http.Request, parts []string) (collection, name, verb string) {
 
 	// What is left alternates collection, name, collection, name...
 	rest := trimmed[i:]
+
+	// ...unless the last segment is a VERB on the resource before it, in
+	// which case it is not part of the alternation at all. Taken off
+	// first, so the walk below stays one rule: without this the verb
+	// becomes a nameless collection and the resource becomes "the
+	// project", which is wrong twice -- a binding scoped to one instance
+	// could never match, and a refusal named the wrong thing.
+	pathVerb := ""
+	if n := len(rest); n >= 3 && n%2 == 1 && resourceVerbs[rest[n-3]+"/"+rest[n-1]] {
+		pathVerb = rest[n-1]
+		rest = rest[:n-1]
+	}
+	if colonVerb == "" {
+		colonVerb = pathVerb
+	}
 	// Whether a resource was NAMED, tracked apart from the name itself:
 	// an object's name is composed with its bucket's below, and the
 	// composed value is non-empty even for a collection-level call. The

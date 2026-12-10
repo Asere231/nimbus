@@ -56,6 +56,29 @@ func TestThePermissionARequestNeedsIsDerivedFromItsPath(t *testing.T) {
 		{"POST", "/v1/projects/p/locations/l/clusters/c/nodePools/np:setSize",
 			"container.nodePools.setSize"},
 
+		// The instance verbs are trailing path SEGMENTS, not colon verbs,
+		// and a trailing verb is NOT a collection: the alternating walk
+		// read it as one, so every verb asked for `compute.<verb>.create`
+		// -- a name no role grants. Sourced names, each from the verb's
+		// own REST reference page's "IAM Permissions" section and from the
+		// Compute Admin role block, read 2026-12-10:
+		// docs.cloud.google.com/compute/docs/reference/rest/v1/instances/<verb>
+		// and docs.cloud.google.com/iam/docs/roles-permissions/compute.
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/stop",
+			"compute.instances.stop"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/start",
+			"compute.instances.start"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/reset",
+			"compute.instances.reset"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/setMetadata",
+			"compute.instances.setMetadata"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/setLabels",
+			"compute.instances.setLabels"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/setTags",
+			"compute.instances.setTags"},
+		{"POST", "/compute/v1/projects/p/zones/z/instances/web/setMachineType",
+			"compute.instances.setMachineType"},
+
 		{"POST", "/v2/projects/p/locations/l/services", "run.services.create"},
 		{"GET", "/v2/projects/p/locations/l/services/s", "run.services.get"},
 	}

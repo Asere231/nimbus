@@ -83,6 +83,12 @@ func (s *Server) serveInstances(w http.ResponseWriter, r *http.Request, scope st
 		return s.listInstances(w, scope)
 	case verb == "setMetadata" && r.Method == http.MethodPost:
 		return s.setInstanceMetadata(w, r, scope, name)
+	case verb == "setLabels" && r.Method == http.MethodPost:
+		return s.setInstanceLabels(w, r, scope, name)
+	case verb == "setTags" && r.Method == http.MethodPost:
+		return s.setInstanceTags(w, r, scope, name)
+	case verb == "setMachineType" && r.Method == http.MethodPost:
+		return s.setInstanceMachineType(w, r, scope, name)
 	case verb != "" && r.Method == http.MethodPost:
 		return s.instanceVerb(w, scope, name, verb)
 	case r.Method == http.MethodGet:
@@ -242,9 +248,22 @@ func (s *Server) fillInstance(body map[string]any, scope, zone, name, link strin
 	}
 	meta["kind"] = "compute#metadata"
 	meta["fingerprint"] = fingerprintOf(link + "/metadata")
-	if tags, ok := body["tags"].(map[string]any); ok {
-		tags["fingerprint"] = fingerprintOf(link + "/tags")
+	// Tags ALWAYS exist, even with none set. gcloud reads
+	// `instance.tags.items` off the GET before it sends a setTags, so an
+	// absent object is not a missing field -- measured with gcloud 592.0.0
+	// on 2026-12-10, `compute instances add-tags` crashed client-side with
+	// `AttributeError: 'NoneType' object has no attribute 'items'` and no
+	// request ever reached the server. Google's Instance resource declares
+	// `tags` with `items` and a `fingerprint`.
+	tags, _ := body["tags"].(map[string]any)
+	if tags == nil {
+		tags = map[string]any{"items": []any{}}
+		body["tags"] = tags
 	}
+	if tags["items"] == nil {
+		tags["items"] = []any{}
+	}
+	tags["fingerprint"] = tagsFingerprint(link, tags["items"])
 	body["labelFingerprint"] = fingerprintOf(link + "/labels")
 	body["fingerprint"] = fingerprintOf(link)
 }
@@ -586,6 +605,164 @@ func sameFingerprint(sent, current string) bool {
 func metadataFingerprint(link string, items []any) string {
 	raw, _ := json.Marshal(items)
 	return fingerprintOf(link + "/metadata/" + string(raw))
+}
+
+// tagsFingerprint and labelsFingerprint are derived from the CONTENT, as
+// the metadata one is, so each changes when what it covers changes. The
+// initial value a create writes is derived from the content too, which for
+// an instance with none is the empty list -- so two instances with no tags
+// share a tag fingerprint, which costs nothing, because a fingerprint is
+// only ever compared against the same instance's own.
+func tagsFingerprint(link string, items any) string {
+	raw, _ := json.Marshal(items)
+	return fingerprintOf(link + "/tags/" + string(raw))
+}
+
+func labelsFingerprint(link string, labels any) string {
+	raw, _ := json.Marshal(labels)
+	return fingerprintOf(link + "/labels/" + string(raw))
+}
+
+// setInstanceLabels is `POST .../instances/{name}/setLabels`.
+//
+// Measured with gcloud 592.0.0 on 2026-12-10: `compute instances add-labels
+// web --labels=env=dev` GETs the instance, reads `labelFingerprint` off it
+// and POSTs `{"labelFingerprint": "oHMWIW6kFvY=", "labels": {"env":
+// "dev"}}` -- so even an "add" sends the whole set, because the call
+// REPLACES it. Google's reference gives the body as `labels` plus
+// `labelFingerprint`, the fingerprint being "used to prevent conflicts":
+// "Provide the latest fingerprint value when making a request to add or
+// change labels."
+//
+// The page states no error for a stale or missing one, so the 412
+// conditionNotMet below is Nimbus's choice -- and it is the same answer
+// setMetadata already gives, whose fingerprint Google DOES document that
+// way, so it is consistent with this package's own vocabulary rather than
+// freshly invented. The check and the write are one store.Update, so two
+// concurrent calls cannot both pass the check.
+func (s *Server) setInstanceLabels(w http.ResponseWriter, r *http.Request, scope, name string) string {
+	var req struct {
+		LabelFingerprint string            `json:"labelFingerprint"`
+		Labels           map[string]string `json:"labels"`
+	}
+	return s.instanceWrite(w, r, scope, name, "setLabels", &req, func(body map[string]any) *apiError {
+		if !sameFingerprint(req.LabelFingerprint, str(body["labelFingerprint"])) {
+			return preconditionFailed("Supplied fingerprint does not match current label fingerprint.")
+		}
+		labels := map[string]any{}
+		for k, v := range req.Labels {
+			labels[k] = v
+		}
+		body["labels"] = labels
+		body["labelFingerprint"] = labelsFingerprint(s.instanceLink(scope, name), labels)
+		return nil
+	})
+}
+
+// setInstanceTags is `POST .../instances/{name}/setTags`.
+//
+// gcloud sends `{"fingerprint": "...", "items": ["webserver"]}` -- the
+// fingerprint from the instance's own `tags` object, not the instance-level
+// one. Google: the tags fingerprint is "used for optimistic locking", and
+// "You must always provide an up-to-date fingerprint hash in order to
+// update or change tags." Replaced, not merged, like labels and metadata.
+//
+// The order the client sent is kept, because a tag list is what a firewall
+// rule matches on and a client that reads its own tags back in a different
+// order sees a change nobody made.
+func (s *Server) setInstanceTags(w http.ResponseWriter, r *http.Request, scope, name string) string {
+	var req struct {
+		Fingerprint string   `json:"fingerprint"`
+		Items       []string `json:"items"`
+	}
+	return s.instanceWrite(w, r, scope, name, "setTags", &req, func(body map[string]any) *apiError {
+		tags, _ := body["tags"].(map[string]any)
+		if tags == nil {
+			tags = map[string]any{}
+			body["tags"] = tags
+		}
+		if !sameFingerprint(req.Fingerprint, str(tags["fingerprint"])) {
+			return preconditionFailed("Supplied fingerprint does not match current tags fingerprint.")
+		}
+		items := make([]any, 0, len(req.Items))
+		for _, it := range req.Items {
+			items = append(items, it)
+		}
+		tags["items"] = items
+		tags["fingerprint"] = tagsFingerprint(s.instanceLink(scope, name), items)
+		return nil
+	})
+}
+
+// setInstanceMachineType is `POST .../instances/{name}/setMachineType`.
+//
+// The one verb of the three that carries NO fingerprint: gcloud sends only
+// `{"machineType": "<full URL>"}`. It is also the only one with a state
+// precondition. Google's reference describes the call as changing "the
+// machine type for a stopped instance", so a RUNNING one is refused --
+// nothing on that page gives an error or a status for the running case, so
+// the 400 and its wording are Nimbus's. Refusing is the safe direction: an
+// emulator that accepted it would let a script work here and fail against
+// real GCE, which is the one way round this project must not be wrong.
+//
+// The machine type is COSMETIC here. Nimbus models no CPU or memory limits,
+// so changing it changes what the API reports and nothing about the running
+// container; it is not a resize. The URL is echoed back verbatim, because a
+// client compares what it reads against what it sent.
+func (s *Server) setInstanceMachineType(w http.ResponseWriter, r *http.Request, scope, name string) string {
+	var req struct {
+		MachineType string `json:"machineType"`
+	}
+	return s.instanceWrite(w, r, scope, name, "setMachineType", &req, func(body map[string]any) *apiError {
+		if st := str(body["status"]); st != "TERMINATED" {
+			return badRequest("Instance %s must be stopped before its machine type can be "+
+				"changed; it is %s. (Nimbus's wording: Google documents the call as changing "+
+				"the machine type for a stopped instance and gives no error for a running one.)",
+				name, st)
+		}
+		if req.MachineType == "" {
+			return badRequest("No machineType was supplied.")
+		}
+		body["machineType"] = req.MachineType
+		return nil
+	})
+}
+
+// instanceWrite is the shape setMetadata already had: look the instance up,
+// read the body, then make the check and the change inside ONE
+// store.Update, so the fingerprint cannot be checked against a value
+// another call is in the middle of replacing -- the lost update this
+// project has a rule about. Answers a DONE operation, as every Compute
+// write here does except the create, which has a container to start.
+func (s *Server) instanceWrite(w http.ResponseWriter, r *http.Request, scope, name, verb string,
+	req any, apply func(map[string]any) *apiError) string {
+
+	link := s.instanceLink(scope, name)
+	if _, err := s.store.Get(link); err != nil {
+		writeError(w, notFound("The resource '%s' was not found", link))
+		return "no such instance"
+	}
+	if err := readJSON(r, req); err != nil {
+		writeError(w, badRequest("reading the %s request: %v", verb, err))
+		return "bad " + verb
+	}
+	var refused *apiError
+	err := s.store.Update(link, func(body map[string]any) error {
+		if refused = apply(body); refused != nil {
+			return errors.New("refused")
+		}
+		return nil
+	})
+	if refused != nil {
+		writeError(w, refused)
+		return "instance " + name + " " + verb + " refused"
+	}
+	if err != nil {
+		writeError(w, internalError(err))
+		return "instance " + name + " " + verb + " failed"
+	}
+	writeJSON(w, http.StatusOK, s.newOperation(scope, verb, link))
+	return "instance " + name + " " + verb
 }
 
 func (s *Server) applyInstanceVerb(link, verb, opLink string) {

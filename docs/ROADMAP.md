@@ -14,9 +14,10 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **77 entries under Shipped** (each saying what it
+three subsections: **79 entries under Shipped** (each saying what it
 leaves out), **33 Known limits** (deliberate, each with its reason) and
-**2 under Intake** -- the Azure container lease and one list of the residual gaps inside shipped entries. **Intake is built only when a study design needs one of
+**1 under Intake** -- one list of the residual gaps inside shipped
+entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
@@ -960,9 +961,18 @@ this file is worth re-measuring before it is believed, including ours.
   given. Proven with the AWS CLI: both refusals exit 255 naming
   `ALL_PROJECTED_ATTRIBUTES`; pages 5 4, 3 2, 1 with the four-key
   `LastEvaluatedKey`; the CLI's own `--page-size 2` paging gives the same
-  order; and the old shape still resumes at 3 2. Still left out: an
-  `ExclusiveStartKey` that lacks the index keys is accepted rather than
-  refused.
+  order; and the old shape still resumes at 3 2. **An index read's
+  `ExclusiveStartKey` must carry the index's keys since 2026-12-09**, where
+  before it was accepted: measured with aws-cli 1.40.33, a Query naming a
+  global index with the table's key alone answered 200 with Count 0 and
+  ScannedCount 1, resuming past the only item on a token no index page
+  could have produced. Strictness rather than correctness -- the resume
+  goes by the table key, which an index key always contains -- and safe
+  against Nimbus's own tokens, because an index page's `LastEvaluatedKey`
+  already carries the index's keys and the guard checks the same set that
+  emits them. The refusal's TEXT is Nimbus's wording and says so, because
+  AWS's exact behaviour here is reported rather than verified; what is
+  faithful is the `ValidationException` and the 400.
 
   **Condition expressions have real precedence, parentheses, `NOT`,
   `size()` and nested attribute paths.** The old parser held a FLAT list
@@ -1877,9 +1887,11 @@ this file is worth re-measuring before it is believed, including ours.
   `az keyvault key list` hides managed keys unless `--include-managed` is
   passed (azure-cli 2.90.0 `keyvault/custom.py` `list_keys`), so a
   certificate's key no longer appears in a plain listing, as in Azure.
-  Imported, restored and rotated certificate keys do not arise: key import
-  and key backup are refused by name and a certificate's key cannot be
-  rotated on its own, and a rotated plain key stays `false`. Leaves out:
+  Imported and rotated certificate keys do not arise: key import is
+  refused by name and a certificate's key cannot be rotated on its own,
+  and a rotated plain key stays `false`. A RESTORED one does arise since
+  key backup was built on 2026-12-09, and it keeps whatever `managed` its
+  versions carried, because the blob is the persistence form. Leaves out:
   refusing a plain key create on a certificate's name.
 - **A certificate's secret says `"managed": true` (2026-12-05).** No secret
   response carried a `managed` field: measured with az 2.90.0, `az keyvault
@@ -2513,6 +2525,55 @@ this file is worth re-measuring before it is believed, including ours.
     2-minute shutdown budget (a slow build) can still leak. Containers,
     images and deploy roots left by older Nimbus runs, or by test servers,
     are not looked for.
+- **A container can be leased (2026-12-09).** Before this, `az storage
+  container lease acquire` answered `Unsupported container operation.
+  ErrorCode:InvalidUri` while `az storage blob lease acquire` on a blob in
+  that same container returned a lease id -- the control that proves the
+  refusal was the container path and not the signature or the endpoint.
+  The five actions have ONE implementation, not two copies: `leaseOp` and
+  the write guard take a `leased` interface carrying only what differs,
+  which is where the lease lives, how it is saved, the ETag to echo, and
+  which code a refused write uses -- `LeaseIdMismatchWithContainerOperation`
+  rather than the blob's, both real codes in azure-storage-blob 12.31.1's
+  `StorageErrorCode`. The write guard covers Delete Container, Set
+  Container Metadata and Set Container ACL, and deliberately not the
+  reads (which include List Blobs) nor the blobs inside, because Azure
+  leases a container and its blobs separately. Get Container Properties
+  had its lease headers HARD-CODED to unlocked/available, true only while
+  a container could not be leased; they are derived now. The lease is
+  persisted and comes back on probation, as a blob's is. Verified with az:
+  acquire returns an id, delete without it is `LeaseIdMissing`, renew then
+  delete with it succeeds, and the blob path is unchanged. Leaves out
+  `LeaseIsBreakingAndCannotBeAcquired` and the other finer lease-state
+  refusals, which the blob lease does not model either.
+- **A key and a secret can be backed up and restored (2026-12-09).** Both
+  were 501, and restore was worse than unimplemented: `POST /keys/restore`
+  and `/secrets/restore` answered 405, and `DataActionFor` classified
+  `POST /keys/restore` as `keys/create` -- there was no restore case in the
+  keys branch at all, where secrets had one, so a role that could create
+  keys could restore one. The wire shape comes from the SDK rather than the
+  docs: azure-keyvault inside az 2.90.0 declares both ends with the wire
+  key `value` and `"type": "base64"`, and its `serialize_base64` is
+  base64url WITHOUT padding (Go's `RawURLEncoding`); its deserializer
+  re-pads, so padding is tolerated inbound. The semantics come from `az
+  keyvault key restore --help`, which states them: all versions, the same
+  name, identifiers preserved, a name that is not available rejected, the
+  identifier rebuilt from the target vault. A soft-DELETED name counts as
+  taken, because it can be recovered. The blob IS the persistence form, so
+  "all versions with their identifiers" falls out of reusing what
+  `--persist` writes. It is sealed with AES-256-GCM under a secret from
+  `core.SigningKey.Derive` -- SHA-256 over `SignRS256(label)`, which must
+  involve the private half because JWKS serves the public one. So **a
+  backup cannot be restored into a different Nimbus**, and that is not a
+  convenience choice: sealing is required to keep the private half
+  unreadable, there is no secret shared between two installs, and the only
+  per-install secret is the signing key, so non-portability falls out of
+  the only correct design -- and it reproduces Azure's own subscription
+  boundary. The refusal says so. Verified with az: both backups write the
+  sealed blob, both restores work, the conflict refusal reads through
+  verbatim, and a signature made BEFORE the backup verifies against the
+  restored key. Leaves out certificate backup, and a restore cannot merge
+  into an existing name because real Key Vault rejects that too.
 
 ### Known limits
 
@@ -2956,6 +3017,29 @@ AWS's own `[w1=ERROR, w2]` names two columns against a seven-field
 line, which is the only evidence available and rules out an exact
 count.
 
+Three more were closed on 2026-12-09, in one job because each was small
+on its own: the DynamoDB index `ExclusiveStartKey` guard (9.1, 0.25),
+container leases (13.1, 0.5) and key and secret backup (1.4 / 1.5, 0.5
+together) were all BUILT. They carried **1.25 sessions**, so the
+buildable total is about **14.0 - 26.0 sessions across the 38 sub-items
+that remain**.
+
+Three things from that pass are worth keeping. The report sized 1.4 and
+1.5 as one design serving both, and that held -- the blob is the
+PERSISTENCE form, so "all versions with their identifiers" came from
+reusing what `--persist` already writes rather than being implemented
+twice, and the second type was a copy. The report said nothing about
+`POST /keys/restore` being classified as `keys/create`, which it was:
+there was no restore case in the keys branch of `DataActionFor` at all,
+where secrets had one, so a role that could create keys could restore
+one -- a latent authorization gap activated by the feature that made the
+path reachable, which is a shape this file already records twice. And
+the container lease's five actions did NOT need a second copy: the blob
+lease's mechanism is type-agnostic, so one `leased` interface carrying
+only what differs (where the lease lives, how it is saved, the ETag, and
+the per-resource write code) serves both -- which the report predicted
+in the words "same shape as the blob lease".
+
 Three measurements from that pass are worth keeping, because each
 contradicted the report it came from. 11.6's listing already worked -- the
 report had probed a path that does not exist -- so only the transcriptions
@@ -2974,9 +3058,10 @@ missing.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
-  - **Key Vault**: key IMPORT, key and secret backup, `storage`/`rng`,
-    and non-`Self` issuers (Key Vault emulates secrets, keys and
-    certificates). These stay here: rotation policies were built on
+  - **Key Vault**: key IMPORT, `storage`/`rng`, and non-`Self` issuers
+    (Key Vault emulates secrets, keys and certificates). Key and secret
+    BACKUP were built on 2026-12-09 and have an entry of their own under
+    Shipped. The rest stay here: rotation policies were built on
     2026-12-03 and moved to Shipped, and none of these came with them. Of
     rotation itself: Notify actions, and rotation of secrets and
     certificates. HSM key types, P-256K and the numeric policy minimums
@@ -3013,10 +3098,9 @@ missing.
     DLQ; an event source mapping has no filter criteria, no on-failure
     destination, no bisect-on-error and no parallelisation factor (Lambda;
     DynamoDB streams).
-  - **DynamoDB indexes**: an index read's `ExclusiveStartKey` is accepted
-    without the index's keys, where AWS is reported to refuse it; Nimbus
-    resumes by the table key (A DynamoDB secondary index answers with what
-    it projects).
+  - **DynamoDB indexes**: nothing outstanding. An index read's
+    `ExclusiveStartKey` must carry the index's keys since 2026-12-09 (A
+    DynamoDB secondary index answers with what it projects).
   - **CloudWatch Logs**: nothing outstanding. JSON and space-delimited
     filter patterns were BUILT on 2026-12-09 (CloudWatch Logs keeps
     10,000 events); a `%regex%` and a `$.*` wildcard selector inside one
@@ -3034,8 +3118,3 @@ missing.
     evaluated", which was WRONG about the trust policy -- it was already
     evaluated on the web-identity and instance-credential paths, and what
     was missing was the third.
-- **Azure container leases are not implemented.** Blob leases are, since
-  Milestone 28, because the Functions host's timer needs one; `PUT
-  /{container}?restype=container&comp=lease` falls through to
-  "Unsupported container operation." No client measured here leases a
-  container. Same shape as the blob lease when one does.

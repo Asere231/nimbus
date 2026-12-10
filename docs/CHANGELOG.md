@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+**Three small gaps: a DynamoDB index's start key, container leases, Key
+Vault backup.** Three Intake items in one job, independent of each other
+and each small on its own.
+
+- **An index read's `ExclusiveStartKey` must carry the index's keys.**
+  Measured with aws-cli 1.40.33 before the guard: a Query naming a global
+  index with the table's key alone answered 200 with `Count: 0` and
+  `ScannedCount: 1`, resuming past the only item on a token no index page
+  could have produced. Strictness rather than correctness -- the resume
+  goes by the table key, which an index key always contains -- and safe
+  against Nimbus's own tokens, because an index page's `LastEvaluatedKey`
+  already carries both and the guard checks the same set that emits them.
+  The refusal's text is Nimbus's wording and says so.
+- **A container can be leased.** `az storage container lease acquire`
+  answered `Unsupported container operation` while a blob lease in that
+  same container worked. The five actions have ONE implementation: the
+  blob lease's mechanism is type-agnostic, so a `leased` interface
+  carrying only what differs serves both. The write guard covers Delete
+  Container, Set Container Metadata and Set Container ACL, and
+  deliberately not the reads nor the blobs inside, because Azure leases a
+  container and its blobs separately. Get Container Properties had its
+  lease headers hard-coded to unlocked/available; they are derived now.
+- **A key and a secret can be backed up and restored.** Both were 501 and
+  restore answered 405 with no route; `POST /keys/restore` was also
+  classified as `keys/create`, so a role that could create keys could
+  restore one. The wire shape is from the SDK (`value`, unpadded
+  base64url) and the semantics from `az keyvault key restore --help`. The
+  blob is the persistence form, sealed with AES-256-GCM under a secret
+  from the new `core.SigningKey.Derive`, so **a backup cannot be restored
+  into a different Nimbus** -- which is not a convenience choice but what
+  falls out of keeping the private half unreadable, and it reproduces
+  Azure's own subscription boundary.
+
+Verified with the real clients: aws-cli 1.40.33 for the first, az 2.90.0
+for the other two -- including a signature made BEFORE a backup verifying
+against the restored key, which is the proof the private half
+round-tripped.
+
+Fourteen injections. Three reported no teeth and each was diagnosed
+rather than papered over: one had not compiled, one revealed that the
+`backupDoc` kind check was decorative until a mislabelled blob could be
+built to test it, and one showed that asking for the index's own keys
+alone refuses the same requests with a worse message. One found a defect
+in a test of my own -- the backup blob's DER assertion missed the key
+entirely, because `encoding/json` writes a `[]byte` as base64, so an
+unsealed blob contains no raw DER. And the DER assertion exists at all
+because `TestNoResponseEverCarriesPrivateKeyMaterial` searches for JWK
+member NAMES at any depth, so a `{"value": "<base64>"}` body passes it
+however much it leaks: demonstrated by injection.
+
 **CloudWatch Logs filter patterns: all three forms.** A JSON pattern
 (`{ $.level = "ERROR" }`) and a space-delimited one
 (`[ip, ..., status_code = 4*, bytes]`) were refused by name, and before

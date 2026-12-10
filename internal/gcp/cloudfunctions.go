@@ -455,6 +455,15 @@ func (s *Server) provisionFunction(location, name, opName string) {
 		s.failFunction(id, opName, err.Error())
 		return
 	}
+	// The deploy really finished, so RECORD it on the resource. A Cloud
+	// Function's state is ACTIVE from the create onwards and the operation
+	// lives in memory, so without this there is nothing a restart can read
+	// to tell a finished deploy from an interrupted one -- see
+	// restart_interrupted_run.go, which is the only reader.
+	_ = s.store.Update(id, func(b map[string]any) error {
+		b[functionDeployedField] = true
+		return nil
+	})
 	if finished, aerr := s.loadFunction(location, name); aerr == nil {
 		s.lros.finish(opName, functionTypeURL, finished)
 	} else {

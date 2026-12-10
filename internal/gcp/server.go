@@ -576,6 +576,6 @@ func (s *Server) reattach(ctx context.Context) {
 	// Each engine's adoption decides what the resources it found are
 	// settled to -- see restart_interrupted.go.
 	s.settleInstances(s.vms.Reattach(ctx, mine))
-	s.services.Reattach(ctx, mine)
-	s.functions.Reattach(ctx, mine)
+	s.settleServices(s.services.Reattach(ctx, mine))
+	s.settleFunctions(s.functions.Reattach(ctx, mine))
 }

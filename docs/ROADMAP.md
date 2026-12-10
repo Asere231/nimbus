@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **83 entries under Shipped** (each saying what it
-leaves out), **34 Known limits** (deliberate, each with its reason) and
+three subsections: **84 entries under Shipped** (each saying what it
+leaves out), **35 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -499,6 +499,51 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **A restart settles what it interrupted, and an instance keeps its
+  metadata port (2026-12-10).** Four restart and lifecycle gaps, three of
+  them recorded as "Leaves out" lines on earlier work and one found while
+  measuring them. **Starting a failed instance again** was worse than the
+  guess recorded for it: `applyInstanceChange` returned early when the
+  engine had no container and only Terminate had a branch there, so the
+  transient state the handler had already written stayed -- measured with
+  aws-cli 1.40.33, `start-instances` answered 200 "pending" and was still
+  `pending` 110 minutes later, and `stop-instances` stuck on "stopping"
+  the same way, which the report did not mention. A start now boots it
+  again (real EC2 says `terminated` and refuses a start; Nimbus keeps it
+  `stopped`, so a stopped instance that would not start is a third state
+  matching neither), a stop lands on `stopped`, and a successful boot
+  clears the `stateReason` a previous failure left. **Starting a failed
+  function again** was already correct and closes by measurement: the
+  invoke refuses with `ResourceConflictException` naming the docker error,
+  twice over, with the state left `Failed`, which is what real Lambda does
+  too. **A metadata listener after a `--persist` restart** was dead and
+  silent: the address is baked into the container's environment at start,
+  so only the old port is any use, and `reattach.go`'s comment said that
+  port "would be a different one" -- true only because nothing recorded
+  it, where SSH has recorded `nimbusSSHPort` since Milestone 11.
+  Measured: before a restart the host listened on *:51551 and a request
+  from inside the container returned the role name; after it nothing
+  listened there and the same request answered "Network is unreachable",
+  while the instance read `running`. `vm.MetadataConfig` records the port
+  and the listener comes back on it, in all three clouds, since the bug is
+  in the shared engine -- and a stop/start had the same fault by a third
+  route. **A start in flight when Nimbus stops** leaked nothing in the
+  ordinary case, because the shutdown sweeps function containers by label
+  rather than from the registry; what it left was the resource itself,
+  stuck `Pending` for ever, and the invoke path then bypassed its own
+  Pending gate (reattach adopts the container, so `lambda.Get` is not
+  nil) and answered `ServiceException ... EOF` after four retries.
+  `restart_interrupted.go` applies Azure's settle rule to AWS -- a
+  container that is up means the work finished, stopped or restarting
+  means it failed, none at all means it was interrupted -- and the funcs
+  engine joins run and vm in waiting for starts in flight, for the
+  `docker run` window the label sweep cannot cover. Leaves out: GCP
+  settles nothing either, below; `stopping` and `shutting-down` across a
+  restart (only `pending` is settled, which is the state a create or a
+  start leaves and the one that was measured); and the `docker run` window
+  itself is pinned by a test rather than by a live measurement, being too
+  narrow to hit on purpose.
 
 - **A persisted store written before Milestone 18 may hold a stale file.**
   `fsname.Encode` is the identity for ordinary lowercase keys, so existing
@@ -1647,8 +1692,13 @@ this file is worth re-measuring before it is believed, including ours.
   kept the failed and the clean container, the restart answered
   `get-function-configuration` as before, `f-ok` invoked, and deleting all
   three left none. A function whose `docker run` itself failed never had a
-  container, before or after. Leaves out: a start still in flight when
-  Nimbus stops; starting a failed function again.
+  container, before or after. Both were closed on 2026-12-10: a start still
+  in flight when Nimbus stops (the sweep is by label, so the container was
+  already removed; the engine now waits for the `docker run` window the
+  sweep cannot cover), and starting a failed function again, which was
+  measured to be correct already -- the invoke refuses with
+  `ResourceConflictException` naming the reason, twice over, and real
+  Lambda does not retry a Failed function on invoke either.
 - **`az containerapp logs show --follow` streams, and sidecars' logs are
   served (2026-12-06).** Measured with az 2.90.0 before: `--follow --tail
   1` printed one line and exited 0, and requests sent to the app at +3, +5
@@ -1855,9 +1905,10 @@ this file is worth re-measuring before it is believed, including ours.
   and Azure VMs as well, since they share the engine. After: the same
   script left no Nimbus container at any point, and the clean Lambda and
   instance were unchanged. Leaves out: a failed Lambda's container when
-  Nimbus stops without a delete (Intake), and starting a failed instance
-  again (read from `applyInstanceChange`, not measured: `StartInstances`
-  finds no registered container and does nothing).
+  Nimbus stops without a delete (Intake). Starting a failed instance
+  again was closed on 2026-12-10, and the unmeasured guess recorded here
+  understated it: a start did not merely do nothing, it left `pending` --
+  measured at 110 minutes -- and a stop left `stopping` the same way.
 - **A container app reports `environmentId` as well as
   `managedEnvironmentId` (2026-12-05).** `az containerapp logs show` failed
   with `KeyError: 'name'` for every app, internal ingress included:
@@ -2527,9 +2578,9 @@ this file is worth re-measuring before it is believed, including ours.
     unrestricted, as every Azure principal here is; no
     `AssociateIamInstanceProfile`; IMDSv2's token is not enforced; Azure's
     non-identity IMDS paths and the App Service identity endpoint are not
-    served; and after a `--persist` restart an instance's metadata
-    listener is not restored until it next starts (`reattach.go`), so
-    neither is its credential path.
+    served. The `--persist` restart gap recorded here was closed on
+    2026-12-10: the port is recorded and the listener comes back on it,
+    so the credential path survives a restart.
 
 - **A Lambda handler calls AWS as its execution role (2026-12-04).** The
   runtime is given `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
@@ -2757,6 +2808,18 @@ this file is worth re-measuring before it is believed, including ours.
   into an existing name because real Key Vault rejects that too.
 
 ### Known limits
+
+- **GCP settles nothing a restart interrupted (found 2026-12-10, NOT
+  fixed).** The same shape AWS had until 2026-12-10 and Azure until
+  2026-12-06: `internal/gcp/server.go`'s reattach adopts every engine's
+  containers and settles no resource, so an instance, a Cloud Run service
+  or a Cloud Function whose creation a `--persist` restart interrupted
+  keeps whatever transient state it had, for ever. Read from the code
+  while measuring the AWS half, not measured against gcloud -- which is
+  why it is recorded rather than fixed. `settleAdopted`/`failInterrupted`
+  (Azure) and `restart_interrupted.go` (AWS) are the two precedents, so
+  the work is a third application of a settled rule rather than a
+  decision.
 
 - **Two more paths derive a permission no role grants (found 2026-12-10,
   NOT fixed).** The same shape the GCE instance verbs had, in two places

@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### A restart settles what it interrupted, and keeps a metadata port
+
+Four restart and lifecycle gaps, three recorded as "Leaves out" lines on
+earlier work and one found while measuring them.
+
+**An instance with no container left a lying state.**
+`applyInstanceChange` returned early when the engine had nothing
+registered — a launch that failed, or a restart that found no container —
+and only Terminate had a branch there. The handler has already written
+the transient state the action moves to, so `start-instances` answered
+200 "pending" and was still `pending` 110 minutes later, and
+`stop-instances` stuck on "stopping". A start now boots it again; a stop
+lands on `stopped`; a boot that succeeds clears the `stateReason` a
+previous failure left.
+
+**A metadata listener did not survive a restart, silently.** The address
+is baked into the container's environment when it starts, so only the
+port it was already told about is any use. `reattach.go` said that port
+"would be a different one" — true only because nothing recorded it, where
+SSH has recorded `nimbusSSHPort` since Milestone 11. Now recorded, and
+the listener comes back on it, in all three clouds; a stop/start had the
+same fault by a third route. If the port has been taken there is no
+listener, which is the honest state that comment described.
+
+**A restart left a Lambda `Pending` for ever**, and worse than stuck:
+reattach adopts the container, so the invoke path's own Pending gate was
+bypassed and `aws lambda invoke` answered `ServiceException ... EOF`
+after four retries. `restart_interrupted.go` applies Azure's settle rule
+to AWS — up means it finished, stopped or restarting means it failed,
+none at all means it was interrupted.
+
+**The funcs engine waits for starts in flight**, as run and vm have since
+2026-12-05 and 2026-12-04. Not a leak in the ordinary case, because the
+shutdown sweeps by label; the window it closes is `docker run` itself.
+
+**Closed by measurement:** starting a failed function again was already
+correct — the invoke refuses with `ResourceConflictException` naming the
+reason, which is what real Lambda does too.
+
+**Found and not fixed:** GCP settles nothing a restart interrupted, the
+same shape, now a Known limit.
+
+
 ### GCE instance verbs ask for the permission Google publishes
 
 Every GCE instance verb derived a permission no role grants. `shapeOf`

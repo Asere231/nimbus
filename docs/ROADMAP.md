@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **80 entries under Shipped** (each saying what it
+three subsections: **81 entries under Shipped** (each saying what it
 leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -2185,12 +2185,58 @@ this file is worth re-measuring before it is believed, including ours.
     refused in `default`; a member with no container role and a made-up
     `ya29.` token get `Unauthorized`; a removed binding answered
     `Unauthorized` within about five seconds.
-  - Leaves out: the basic `roles/viewer`/`roles/editor`, which are
-    approximations and grant far more in-cluster than Google's (viewer
-    reads secrets); Google Groups as RBAC subjects; IAM deny policies;
+  - The basic `roles/viewer` no longer reads a cluster's secrets
+    (2026-12-09, see below); the basic `roles/editor` DOES hold them in
+    Google's own rows, so it is unchanged. Leaves out: Google Groups as
+    RBAC subjects; IAM deny policies;
     Autopilot, workload identity and private clusters. A cluster started
     before this change keeps the shared webhook, `system:masters` for
     every token, until it is recreated.
+
+- **The basic `roles/viewer` no longer reads a cluster's secrets, and the
+  container role audit is a checked table (2026-12-09/10).** In-cluster the
+  GKE webhook turns a Kubernetes request into
+  `container.<resource>.<action>` and asks IAM, so `roles/viewer`'s
+  unexcluded `*.get`/`*.list` was not a spare `get` -- it was read access to
+  every Secret in every cluster in the project.
+  `roles/container.viewer` has carried `Excluded: ["container.secrets.*"]`
+  since 2026-12-05; the BASIC viewer now does too. Measured from Google's
+  per-permission rows at
+  `docs.cloud.google.com/iam/docs/roles-permissions/container`: the five
+  `container.secrets.*` permissions list Owner (Legacy) and Editor (Legacy)
+  and NOT Viewer (Legacy), while Viewer (Legacy) IS listed for
+  `container.clusters.list`, `container.configMaps.get`,
+  `container.serviceAccounts.get`/`.list`, `container.limitRanges.get`/
+  `.list`, `container.componentStatuses.get`,
+  `container.managedCertificates.get`/`.list`, `container.pods.get`/`.list`
+  -- which is what makes the exclusion provably not too wide. **Only viewer
+  was narrowed, and that is a finding**: the work was briefed as two
+  over-grants, and Editor (Legacy) genuinely holds all five secrets
+  permissions, so excluding them there would have been an under-grant
+  invented to fix a claim the measurement contradicts. A per-ROLE block
+  earlier on the same page lists a bare "Editor" for
+  `container.pods.exec`, but that is the PREDEFINED Kubernetes Engine
+  Editor (`roles/container.editor`), a different role. Proven live on a
+  two-node k3s cluster with kubectl 1.34: a caller holding only the basic
+  `roles/viewer` listed configmaps and was refused secrets naming
+  `container.secrets.list`, while a caller holding the basic `roles/editor`
+  listed secrets on the same cluster at the same instant. The audit's
+  record is now a TABLE carrying role, permission, Google's verdict,
+  Nimbus's, and the source with its read date, with guards that the
+  catalogue matches it, that every divergence carries a reason, and that
+  the set of divergences is exactly the declared one. Leaves out, each
+  named rather than implied: **nothing detects Google revising a role**,
+  and nothing in-repo can -- a test may not reach the network, so
+  re-reading the URL and updating the table is the only drift check there
+  is. About 315k of that page's 1,521,684 characters were read verbatim
+  (offsets 0-120k, 300k-340k, 700k-740k, 900k-1,040k, 1,100k-1,140k,
+  1,185k-1,240k), so `container.pods.attach`, `.evict`, `.getStatus` and
+  `.initialize` stay unaudited, as does every other service's page. One
+  divergence is declared and NOT fixed: Google lists Viewer (Legacy) for
+  `container.pods.getLogs` and Nimbus's `*.get`/`*.list` do not match
+  `.getLogs`, so a basic viewer cannot read pod logs where Google says it
+  can -- an UNDER-grant, the opposite of this job's subject, reported for
+  a future one.
 
 - **AKS in-cluster access follows each principal's Azure RBAC data actions
   (2026-12-05).** Every AKS credential used to be k3s's own admin

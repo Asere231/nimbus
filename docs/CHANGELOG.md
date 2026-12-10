@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### GCP basic roles: the viewer in-cluster over-grant, and a checked audit table
+
+In-cluster the GKE webhook turns a Kubernetes request into
+`container.<resource>.<action>`, so the basic `roles/viewer`'s unexcluded
+`*.get`/`*.list` was read access to every Secret in every cluster in the
+project. It now carries `Excluded: ["container.secrets.*"]`, the same
+exclusion `roles/container.viewer` has had since 2026-12-05.
+
+**Only viewer was narrowed, and that is a finding.** The work was briefed
+as two over-grants; Google's own per-permission rows list all five
+`container.secrets.*` permissions under Owner (Legacy) and Editor
+(Legacy), so narrowing editor would have been an under-grant invented to
+fix a claim the measurement contradicts. A bare "Editor" in a per-ROLE
+block on the same page is the predefined Kubernetes Engine Editor, a
+different role.
+
+Proven live on a two-node k3s cluster: a caller holding only the basic
+`roles/viewer` listed configmaps and was refused secrets naming
+`container.secrets.list`, while a basic `roles/editor` caller listed
+secrets on the same cluster at the same instant.
+
+The audit's record is now a table carrying Google's verdict, Nimbus's,
+and the source with its read date, guarded three ways: the catalogue must
+match, every divergence must carry a reason, and the divergence set must
+be exactly the declared one. **The drift gap cannot be closed in-repo** —
+a test may not reach the network — so re-reading the URL and updating the
+table is the only check there is, and the coverage (about 315k of
+1,521,684 characters, with the offsets listed) is recorded rather than
+implied.
+
+One divergence is declared and not fixed: Google lists Viewer (Legacy)
+for `container.pods.getLogs`, which Nimbus's `*.get`/`*.list` do not
+match — an under-grant, the opposite of this job's subject, reported for
+a future one.
+
+
 ### Key Vault: key_ops defaults, a certificate's name, and the secret kid
 
 Three correctness items reported by earlier jobs and left unfixed as out

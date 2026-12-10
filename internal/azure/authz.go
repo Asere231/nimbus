@@ -331,6 +331,25 @@ func (s *Server) authorize(r *http.Request) (*armError, string) {
 	}
 
 	p := s.resolvePrincipal(r)
+
+	// Reading ONE subscription follows the same rule as listing them.
+	// This exemption named only the plural until 2026-12-10, so a
+	// principal whose assignment is BELOW the subscription was refused
+	// the very subscription the listing had just shown it -- measured
+	// with az 2.90.0, `az rest` listed it and was then Forbidden reading
+	// it. What settles the direction is that the LISTING already returns
+	// the whole subscription object, so refusing the read protects
+	// nothing and only makes two calls disagree about one subscription.
+	//
+	// Visibility is a READ rule, so only GET and HEAD take this path; a
+	// write still goes through the action. And a caller with no
+	// assignment anywhere is not visible to it, so an empty listing and
+	// a refused read still agree.
+	if t.Kind == "subscription" && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		!p.Unrestricted && subscriptionVisible(t.ID, s.assignmentScopes(p.ID)) {
+		return nil, ""
+	}
+
 	// An unrestricted principal is allowed before the request is even
 	// classified. Whether an action is mapped is a question about POLICY,
 	// and this identity has none -- the lesson AWS's root paid for.

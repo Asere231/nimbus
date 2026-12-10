@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"sort"
@@ -290,6 +291,20 @@ func (e *Engine) Resume(ctx context.Context, i *Instance) error {
 	}
 	if err := e.docker.Start(ctx, i.Container); err != nil {
 		return err
+	}
+	// The boot script is baked into container env at `docker run` and a
+	// container's environment cannot be changed, so the bootstrap skips it
+	// on any boot after the first (it leaves a marker) and the CURRENT
+	// script is run here instead. Without this, a changed script never ran
+	// and the original re-ran in its place -- see boot.go.
+	//
+	// A failure is logged and stepped over, not fatal, for the same reason
+	// the bootstrap has no `set -e`: a machine whose boot script failed is
+	// still a running machine, and real EC2 does not terminate one either.
+	if i.UserData != "" {
+		if out, err := e.docker.Exec(ctx, i.Container, rebootCommand(i.UserData)...); err != nil {
+			log.Printf("nimbus: running %s's boot script on restart: %v: %s", i.Name, err, out)
+		}
 	}
 	return e.serveSSH(i)
 }

@@ -179,3 +179,95 @@ func TestARealInstanceAnswersSSH(t *testing.T) {
 		t.Errorf("a line-mode shell = %d %q %q", r.Code, r.Stdout, r.Stderr)
 	}
 }
+
+// A restart runs the CURRENT boot script, exactly once, and not the old one.
+//
+// This is the one guard in the change that NO Fake can give. The marker
+// that stops the baked script re-running lives in the bootstrap's own
+// shell, and the Fake never executes a shell -- measured, removing the
+// marker guard left every unit test in this package and in internal/gcp
+// green. So the behaviour is asserted against a real container, where the
+// script really runs and the console really records it.
+//
+// Three things are checked, and the third is the one the whole change
+// exists for: the new script runs, it runs ONCE, and the old script does
+// not run a second time.
+func TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce(t *testing.T) {
+	if os.Getenv("NIMBUS_DOCKER_TESTS") != "1" {
+		t.Skip("set NIMBUS_DOCKER_TESTS=1 to run tests that need a real Docker daemon")
+	}
+	ctx := context.Background()
+	d := docker.NewCLI()
+	if err := d.Available(ctx); err != nil {
+		t.Skipf("docker not available: %v", err)
+	}
+
+	const image = "alpine:3.20"
+	if present, err := d.ImagePresent(ctx, image); err != nil {
+		t.Fatal(err)
+	} else if !present {
+		if err := d.Pull(ctx, image); err != nil {
+			t.Skipf("cannot pull %s (offline?): %v", image, err)
+		}
+	}
+
+	e := New(Config{NamePrefix: "nimbus-vmtest"}, d)
+	i := &Instance{
+		ResourceID: "i-real-reboot-test",
+		Name:       "reboot",
+		Image:      image,
+		UserData:   "echo SCRIPT-ONE\n",
+	}
+	t.Cleanup(func() { _ = e.Delete(context.Background(), i) })
+
+	waitFor := func(what string) string {
+		t.Helper()
+		for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); {
+			out, err := e.Logs(ctx, i, time.Time{})
+			if err == nil && strings.Contains(string(out), what) {
+				return string(out)
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+		out, _ := e.Logs(ctx, i, time.Time{})
+		t.Fatalf("never saw %q on the console:\n%s", what, out)
+		return ""
+	}
+
+	if err := e.Start(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("SCRIPT-ONE")
+
+	// The instance is stopped, its script changed, and it is started
+	// again -- which is what `gcloud compute instances add-metadata` plus
+	// a stop/start does.
+	if err := e.Stop(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+	i.UserData = "echo SCRIPT-TWO\n"
+	if err := e.Resume(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+	console := waitFor("SCRIPT-TWO")
+
+	// The OLD script must not have run again. It ran once on the first
+	// boot, so the count is what distinguishes "it is still in the log"
+	// from "it ran twice".
+	if n := strings.Count(console, "SCRIPT-ONE"); n != 1 {
+		t.Errorf("the old boot script appears %d times, want 1 (the first boot only):\n%s", n, console)
+	}
+	if n := strings.Count(console, "SCRIPT-TWO"); n != 1 {
+		t.Errorf("the new boot script ran %d times, want exactly 1:\n%s", n, console)
+	}
+
+	// And it landed in the log file as well as on the console, because
+	// that file is what `nimbus ssh NAME -- cat` reads.
+	out, err := e.Exec(ctx, i, "cat", BootLogPath)
+	if err != nil {
+		t.Fatalf("reading %s: %v", BootLogPath, err)
+	}
+	if !strings.Contains(string(out), "SCRIPT-TWO") {
+		t.Errorf("%s does not hold the new script's output:\n%s", BootLogPath, out)
+	}
+}

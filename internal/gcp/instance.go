@@ -64,6 +64,70 @@ const TypeInstance = "compute.googleapis.com/Instance"
 // what it is, so images.go can usually derive it.
 const instanceImageKey = "nimbus-image"
 
+// Metadata size limits, from Google's own page
+// (docs.cloud.google.com/compute/docs/metadata/setting-custom-metadata,
+// read 2026-12-10), verbatim: "Compute Engine enforces a combined total
+// limit of 512 KB for all metadata entries"; "Each metadata `key` has a
+// maximum limit of 128 bytes"; "Each metadata `value` has a maximum limit
+// of 256 KB." A startup script counts towards the total -- the page says
+// contents provided directly "might also be stored as custom metadata and
+// count toward these size limitations".
+//
+// KB there is 1024 bytes: these are power-of-two limits, which is what
+// every other size in the Compute API means by KB.
+//
+// The page gives NO error code and NO message for exceeding one -- it says
+// only that for SSH keys "you won't be able to add more SSH keys" -- so the
+// 400 and the wording are NIMBUS'S CHOICE, and the refusal says so rather
+// than presenting an invented message as Google's. Enforcing is the safe
+// direction anyway: accepting a 1 MB value would let a configuration work
+// here and be refused by real GCE, which is the one way round this
+// emulator must not be wrong.
+const (
+	maxMetadataKey   = 128
+	maxMetadataValue = 256 * 1024
+	maxMetadataTotal = 512 * 1024
+)
+
+// checkMetadataLimits measures the items a client sent. The total counts
+// keys AND values, because Google's limit is on "all metadata entries"
+// rather than on their values alone.
+func checkMetadataLimits(items []any) *apiError {
+	total := 0
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		key, value := str(m["key"]), str(m["value"])
+		if len(key) > maxMetadataKey {
+			return badRequest("Metadata key %q is %d bytes, over the %d byte (128 bytes) "+
+				"limit Google documents for a metadata key. (Nimbus's wording and status: "+
+				"the limit is Google's, the refusal is Nimbus's, as no page gives one.)",
+				truncateKey(key), len(key), maxMetadataKey)
+		}
+		if len(value) > maxMetadataValue {
+			return badRequest("The value for metadata key %q is %d bytes, over the %d byte "+
+				"(256 KB) limit Google documents for a metadata value. (Nimbus's wording and "+
+				"status: the limit is Google's, the refusal is Nimbus's, as no page gives one.)",
+				truncateKey(key), len(value), maxMetadataValue)
+		}
+		total += len(key) + len(value)
+	}
+	if total > maxMetadataTotal {
+		return badRequest("The metadata is %d bytes in all, over the %d byte (512 KB) combined "+
+			"total Google documents for all metadata entries. (Nimbus's wording and status: the "+
+			"limit is Google's, the refusal is Nimbus's, as no page gives one.)",
+			total, maxMetadataTotal)
+	}
+	return nil
+}
+
+// truncateKey keeps a refusal readable when the key is the oversize thing.
+func truncateKey(key string) string {
+	if len(key) > 40 {
+		return key[:40] + "..."
+	}
+	return key
+}
+
 // serveInstances routes everything under a zone's instances collection.
 //
 // rest is what follows the zone: instances / [name] / [verb].
@@ -122,6 +186,17 @@ func (s *Server) insertInstance(w http.ResponseWriter, r *http.Request, scope st
 	if s.store.Exists(link) {
 		writeError(w, alreadyExists("instances/"+name, s.cfg.ProjectID))
 		return "instance exists"
+	}
+	// The size limits apply to a CREATE as well, or an instance could be
+	// created over the limit and never refused -- setMetadata alone would
+	// police changes to metadata while the original went unchecked.
+	if meta, ok := body["metadata"].(map[string]any); ok {
+		if items, ok := meta["items"].([]any); ok {
+			if err := checkMetadataLimits(items); err != nil {
+				writeError(w, err)
+				return "instance " + name + ": over the metadata limit"
+			}
+		}
 	}
 
 	zone := strings.TrimPrefix(scope, "zones/")
@@ -544,6 +619,10 @@ func (s *Server) setInstanceMetadata(w http.ResponseWriter, r *http.Request, sco
 	if items == nil {
 		items = []any{}
 	}
+	if err := checkMetadataLimits(items); err != nil {
+		writeError(w, err)
+		return "instance " + name + " setMetadata: over the metadata limit"
+	}
 	var refused *apiError
 	err := s.store.Update(link, func(body map[string]any) error {
 		meta, _ := body["metadata"].(map[string]any)
@@ -783,19 +862,88 @@ func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 			log.Printf("nimbus: stopping instance: %v", err)
 		}
 		s.setInstanceStatus(link, "TERMINATED", "")
-	case "start":
-		if err := s.vms.Resume(ctx, m); err != nil {
-			log.Printf("nimbus: starting instance: %v", err)
+	case "start", "reset":
+		s.bootAgain(ctx, link, verb, m)
+	}
+}
+
+// bootAgain is `start` and `reset`: a boot AFTER the first, which has to
+// read the instance's CURRENT metadata rather than the spec the create
+// registered.
+//
+// Two things used to be missed, both measured on 2026-12-10 and both
+// silent. A changed `startup-script` never ran: it is baked into container
+// env at `docker run`, a container's environment cannot be changed, and
+// Resume is `docker start` of the same container -- so the ORIGINAL script
+// re-ran while the metadata server, which reads the store on every
+// request, answered the new one. And a changed `nimbus-image` never took
+// effect at all, not even across a stop/start, because Resume does not
+// look at the image.
+//
+// Google's Linux startup-script page puts `startup-script` in an
+// order-of-execution table as running "First during each boot after the
+// initial boot", so the first of those is a fidelity fix. The second is
+// NIMBUS'S CHOICE -- `nimbus-image` is Nimbus's own metadata key and no
+// Google page describes it -- and "takes effect at the next boot" is the
+// lifecycle chosen, because that is when a machine would pick up a new
+// boot disk.
+//
+// The container is REPLACED only when the image changed, never merely
+// because the script did. A replacement necessarily starts from a fresh
+// filesystem, which is the whole point when the image is different and
+// would be data loss otherwise: Resume is deliberately not Start, so that
+// an ordinary stop/start keeps the instance's disk. The script is applied
+// by exec instead, so a boot that only changed the script keeps everything
+// the instance had written.
+func (s *Server) bootAgain(ctx context.Context, link, verb string, m *vm.Instance) {
+	res, err := s.store.Get(link)
+	if err != nil {
+		return
+	}
+	var body map[string]any
+	if json.Unmarshal(res.Body, &body) != nil {
+		return
+	}
+	script := metadataValue(body, "startup-script")
+	wanted := metadataValue(body, instanceImageKey)
+	if wanted == "" {
+		wanted = dockerImageFor(sourceImageOf(body))
+	}
+
+	if wanted != m.Image {
+		// A different image is a different machine: the old container
+		// cannot be started into it, so it goes and a fresh one takes its
+		// place, under the same resource id and name.
+		fresh := *m
+		fresh.Image = wanted
+		fresh.UserData = script
+		fresh.Container = ""
+		if err := s.vms.Delete(ctx, m); err != nil {
+			log.Printf("nimbus: replacing instance container: %v", err)
+		}
+		if err := s.vms.Start(ctx, &fresh); err != nil {
+			log.Printf("nimbus: %sing instance on its new image: %v", verb, err)
 			s.setInstanceStatus(link, "TERMINATED", "")
 			return
 		}
-		s.setInstanceStatus(link, "RUNNING", m.Container)
-	case "reset":
-		if err := s.vms.Restart(ctx, m); err != nil {
-			log.Printf("nimbus: resetting instance: %v", err)
-		}
-		s.setInstanceStatus(link, "RUNNING", m.Container)
+		// A fresh container gets a fresh SSH port, and `nimbus ssh` is a
+		// separate process that reads it from the store.
+		s.sshRecord(link, fresh.SSHPort)
+		s.setInstanceStatus(link, "RUNNING", fresh.Container)
+		return
 	}
+
+	m.UserData = script
+	boot := s.vms.Resume
+	if verb == "reset" {
+		boot = s.vms.Restart
+	}
+	if err := boot(ctx, m); err != nil {
+		log.Printf("nimbus: %sing instance: %v", verb, err)
+		s.setInstanceStatus(link, "TERMINATED", "")
+		return
+	}
+	s.setInstanceStatus(link, "RUNNING", m.Container)
 }
 
 // internalIPFor derives an address from the instance's link, so it is the

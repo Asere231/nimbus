@@ -364,6 +364,27 @@ func (s *Server) instanceProfileFor(p params) (*instanceProfileRef, *apiError) {
 func (s *Server) bootInstance(i *instance, keys []string) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
+	s.bootInstanceLocked(i, keys)
+}
+
+// retryBoot boots an instance the engine has no container for, which is
+// what a start means for one whose launch failed or whose container a
+// restart did not find. Called with vmMu held, from applyInstanceChange.
+//
+// The keys come off the stored instance rather than from the key pair
+// again: nimbusPublicKeys is what SSH authorizes, and it records the keys
+// as they were at launch -- so a key pair deleted since does not silently
+// change who may log in to a machine that is only being switched on.
+func (s *Server) retryBoot(id string) {
+	i, err := load(s, id, &instance{})
+	if err != nil || i.InstanceID == "" {
+		return
+	}
+	s.bootInstanceLocked(i, i.PublicKeys)
+}
+
+// bootInstanceLocked is bootInstance's body, with vmMu already held.
+func (s *Server) bootInstanceLocked(i *instance, keys []string) {
 	if !s.store.Exists(i.InstanceID) {
 		return // terminated before it finished booting
 	}
@@ -406,11 +427,13 @@ func (s *Server) bootInstance(i *instance, keys []string) {
 		})
 		return
 	}
-	// One Update for both, so a reader never sees a running instance with
-	// no container recorded.
+	// One Update for all three, so a reader never sees a running instance
+	// with no container recorded -- or one still reporting why it once
+	// failed to start, which a client reads on every refresh.
 	_ = s.store.Update(i.InstanceID, func(body map[string]any) error {
 		body["instanceState"] = map[string]any{"code": stateCode(stateRunning), "name": stateRunning}
 		body["nimbusContainer"] = m.Container
+		delete(body, "stateReason")
 		return nil
 	})
 }
@@ -554,9 +577,25 @@ func (s *Server) applyInstanceChange(id, action string) {
 
 	m := s.vms.Get(id)
 	if m == nil {
-		// Nothing is running for it. Terminate still has to finish, so the
-		// resource reaches its final state.
-		if action == "TerminateInstances" {
+		// Nothing is registered for it: its launch failed, or a restart
+		// found no container to adopt. The handler has ALREADY written the
+		// transient state this action moves to, so returning without
+		// settling it leaves `pending` on a machine nothing is bringing up
+		// -- measured 2026-12-10, `pending` 110 minutes after a start and
+		// `stopping` for ever after a stop. Terminate was the one case
+		// handled. See ec2_failed_retry_test.go.
+		switch action {
+		case "StartInstances":
+			// Boot it again rather than refuse. Real EC2 reports a failed
+			// launch as terminated and refuses to start it; Nimbus keeps
+			// it stopped, so a stopped instance that would not start is a
+			// third state matching neither. retryBoot reaches stopped with
+			// the reason again if it fails again.
+			s.retryBoot(id)
+		case "StopInstances":
+			// Already off. The point is that `stopping` does not stay.
+			s.setInstanceState(id, stateStopped)
+		case "TerminateInstances":
 			s.retireInstance(id)
 		}
 		return

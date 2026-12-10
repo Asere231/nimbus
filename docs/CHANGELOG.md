@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+### A subscription reads as it lists, and a management group holds subscriptions
+
+The two "Leaves out" items on "a limited service principal can `az login`
+under `--enforce-iam`".
+
+**Reading ONE subscription follows the same rule as listing them.** The
+exemption that stopped `GET /subscriptions` being judged at scope `/`
+named only the LISTING, so a single read stayed judged by
+`Microsoft.Resources/subscriptions/read` at the subscription's own scope
+— and a principal whose only assignment is BELOW the subscription was
+refused the very subscription the listing had just shown it. Measured
+with az 2.90.0: `az rest` listed `00000000-...` and was then Forbidden
+reading it, with the resource group itself answering 200 as the control.
+What settles the direction is that the listing already returns the whole
+subscription object, so it discloses every byte the single read would:
+refusing the read protects nothing and only makes two calls disagree.
+One function decides both now. It stays a read rule — a delete is still
+refused — and a caller with no assignment anywhere is still refused, so
+an empty listing and a refused read agree.
+
+**A management group holds subscriptions, and an assignment there reaches
+them.** Management groups have existed since Milestone 25 and nothing
+recorded their membership, so the scope above a subscription governed
+only the group object. `az account management-group subscription add`
+and `remove` now work — their exact path, read off `--debug`, is
+`PUT|DELETE /providers/Microsoft.Management/managementGroups/{g}
+/subscriptions/{sub}?api-version=2021-04-01` — and `show --expand` lists
+the members as `properties.children`, only on the expand, as real ARM
+gates it. A subscription has one parent, so joining a group leaves
+whichever group held it before. An assignment at a group now stands at
+each member subscription and therefore at everything under one, the same
+scope inheritance a subscription has over its resource groups: measured,
+a management-group Reader lists the subscription, reads it and reads a
+resource group inside it, is refused a write, and loses all of it the
+moment the membership is removed. Groups stay flat, which is the
+existing stated choice.
+
+Routing the new path opened a gap the same change closes: an action
+Nimbus cannot name is refused rather than allowed, so the membership call
+answered 403 to everybody, Owners included, until it was mapped. The
+three action strings are verbatim from Microsoft's RBAC reference; the
+scope is a stated divergence, since the management-groups guide puts the
+write at the child subscription and a group write at both the target and
+current parent — three scopes for one call, where Nimbus checks the
+subscription alone.
+
 ### A restart settles what it interrupted, and keeps a metadata port
 
 Four restart and lifecycle gaps, three recorded as "Leaves out" lines on

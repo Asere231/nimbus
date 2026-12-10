@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **84 entries under Shipped** (each saying what it
+three subsections: **86 entries under Shipped** (each saying what it
 leaves out), **35 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -1167,7 +1167,10 @@ this file is worth re-measuring before it is believed, including ours.
   them. The four listings stay apart, since a deployment's scope is part
   of its identity. **Management groups are FLAT**: real ARM nests them
   under a tenant root group, and Nimbus keeps one level because a
-  nesting nothing consults would be a claim it cannot honour. Its
+  nesting nothing consults would be a claim it cannot honour. They DO
+  hold subscriptions since 2026-12-10, and an assignment at one reaches
+  them -- see the Shipped entry on management-group membership; what
+  stays unmodelled is a group inside a group. Its
   `create` answers **200**, not 201 -- `az` refuses a 201 outright while
   quoting a correct body back, the fourth time that confusion has come
   up here.
@@ -1529,10 +1532,94 @@ this file is worth re-measuring before it is believed, including ours.
   - no role anywhere: `az login` exit 1 with `No subscriptions found`, and
     `--allow-no-subscriptions` logs in at tenant level (exit 0).
 
-  Leaves out: reading ONE subscription (`GET /subscriptions/{id}`) is
-  still decided by its own action, so a group-only principal is refused
-  it. Management-group membership is not modelled, so an assignment at a
-  management group does not make a subscription visible.
+  Both of this entry's "leaves out" items are closed, by the two entries
+  below.
+- **Reading ONE subscription follows the same rule as listing them
+  (2026-12-10).** The exemption above named only the LISTING -- `t.Kind`
+  is "subscriptions" for the collection and "subscription" for one -- so
+  a single read stayed judged by `Microsoft.Resources/subscriptions/read`
+  at the subscription's own scope, and a principal whose only assignment
+  is BELOW the subscription was refused the very subscription the listing
+  had just shown it. Measured with az 2.90.0, authenticated, for a
+  service principal holding Reader at one resource group: `az rest GET
+  /subscriptions` listed `00000000-...` and `az rest GET
+  /subscriptions/00000000-...` answered `ERROR: Forbidden
+  (AuthorizationFailed) ... 'Microsoft.Resources/subscriptions/read' over
+  scope '/subscriptions/00000000-...'`, with the resource group itself
+  answering 200 as the control.
+
+  What settles the direction is not consistency for its own sake: the
+  LISTING already returns the whole subscription object -- id,
+  displayName, state, tenantId, subscriptionPolicies and
+  authorizationSource, read off that same run -- so it discloses every
+  byte the single read would. Refusing the read protects nothing; it only
+  makes two calls disagree about one subscription.
+
+  One function decides both now. It stays a READ rule, so a write still
+  goes through the action and a DELETE is refused; a caller with no
+  assignment anywhere is not visible to it, so an empty listing and a
+  refused read agree; and an assignment in another subscription reads
+  neither. Proven live: the group-only principal lists AND reads the
+  subscription through `az rest` while a delete of it is still Forbidden,
+  and a principal with no assignment gets an empty listing and 403.
+- **A management group holds subscriptions, and an assignment there
+  reaches them (2026-12-10).** Management groups have existed since
+  Milestone 25, and nothing recorded their MEMBERSHIP -- so the scope
+  above a subscription governed only the group object itself. Measured
+  with az 2.90.0: `az account management-group subscription add` sends
+  `PUT /providers/Microsoft.Management/managementGroups/{g}/subscriptions
+  /{sub}?api-version=2021-04-01` (and `remove` the same path with
+  DELETE), which answered 404; the group's read carried displayName,
+  provisioningState and tenantId with no `children` and no `details`; and
+  a principal holding Reader AT the group saw `subscriptions listed: []`,
+  403 on the subscription, 403 on a resource group inside it, and 200 on
+  the group itself.
+
+  Membership is recorded on the group in a top-level
+  `nimbusSubscriptions` field, for the reason `nimbusContainer` and
+  `nimbusSSHPort` are top-level. A subscription has exactly ONE parent,
+  so joining a group leaves whichever group held it before -- otherwise
+  it would be reachable from two groups and an assignment at either would
+  govern it. `children` appears only on `$expand=children`, which is what
+  real ARM gates it on.
+
+  **Groups stay FLAT**, which is the existing stated choice unchanged:
+  one level, each holding subscriptions. A nesting nothing consults would
+  be a claim the emulator cannot honour.
+
+  The reach is the same scope-inheritance shape a subscription has over
+  its resource groups: an assignment at a group stands at each member
+  subscription and so at everything under one, for the visibility rule
+  and the permission check alike, read from the store per request.
+
+  Routing the new path opened a gap the same change closes: an action
+  Nimbus cannot name is REFUSED rather than allowed, so until the mapping
+  existed the membership call answered 403 "Nimbus cannot yet work out
+  which permission ... needs" to everybody, Owners included. The three
+  action strings are verbatim from Microsoft's RBAC reference
+  (`role-based-access-control/permissions/management-and-governance`,
+  Microsoft.Management table, read 2026-12-10):
+  `.../subscriptions/read` "Lists subscription under the given management
+  group", `.../write` "Associates existing subscription with the
+  management group", `.../delete` "De-associates subscription from the
+  management group". **The SCOPE is a stated divergence**: neither page
+  gives a scope for these strings alone, and the management-groups guide
+  says a MOVE needs permission "at each of the following layers", putting
+  `.../subscriptions/write` at the child subscription with
+  `.../managementgroups/write` at BOTH the target and current parent
+  group -- three scopes for one call, where `armAction` returns one. So
+  Nimbus checks the subscription, the layer that page assigns to this
+  exact string, and not the two group layers, which errs toward allowing.
+
+  Proven live through az: add, remove and `show --expand` all work; a
+  management-group Reader lists the subscription, reads it, reads a
+  resource group inside it, is refused a write and is refused the
+  membership delete by name; and once the membership is removed the
+  listing is empty and the subscription read is 403 while the group still
+  answers 200.
+
+  Leaves out: nesting, as above. Real Azure also evaluates a move at the
+  two group layers, which Nimbus does not.
 - **A `.default` scope's audience is the resource it names (2026-12-05).**
   The token endpoint trimmed `.default` and kept the slash before it, so
   EVERY `.default` audience gained one. Measured against the

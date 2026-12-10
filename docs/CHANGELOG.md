@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### GCE instance verbs ask for the permission Google publishes
+
+Every GCE instance verb derived a permission no role grants. `shapeOf`
+walks a Google path as alternating collection/name pairs, so a trailing
+verb became a collection with no name and the method rule made it
+`create` — `compute.stop.create`, `compute.setMetadata.create`, and so on
+for all seven. The resource was wrong the same way and for the same
+reason: a verb reported "the project" rather than the instance, so a
+binding scoped to one instance could never match and refusals named the
+wrong thing.
+
+**It was masked by exactly one wildcard.** `roles/compute.admin` is
+`compute.*`, which matches the malformed name too, so the only bundled
+role anybody would use for this passed and nothing failed.
+
+Not fixable by shape — `/instances/{i}/disks` is identical and `disks`
+really is a collection — so `resourceVerbs` joins `compositeCollections`
+as a table. The names are sourced from each verb's own REST reference
+page and from the Compute Admin role block, because the malformed names
+are exactly what guessing produces.
+
+`roles/compute.instanceAdmin.v1` is now bundled, as an approximation
+derived from Google's verbatim description, and is what makes the fix
+provable: without a narrower role, only `compute.*` could work an
+instance. It is declared as granting IAM, sourced — Google's list for it
+names `compute.instances.setIamPolicy`.
+
+`roleReaches` in the role guard no longer counts a *read* as reach. It
+demanded `compute.subnetworks.setIamPolicy` from a role whose networking
+access is read-only, so the test written to prevent over-grants was
+requiring one.
+
+**Found and not fixed:** `operations/{op}/wait` and Cloud Storage's
+`b/{bucket}/iam` share the shape; their correct names were not fetched,
+and widening the table without them would be the same guess again.
+
+
 ### GCE instance verbs, and a boot that reads current metadata
 
 `setLabels`, `setTags` and `setMachineType` answer, an instance always

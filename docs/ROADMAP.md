@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **82 entries under Shipped** (each saying what it
-leaves out), **33 Known limits** (deliberate, each with its reason) and
+three subsections: **83 entries under Shipped** (each saying what it
+leaves out), **34 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -473,27 +473,7 @@ moved to Known limits in Milestone 28.
 
 ## Later
 
-- **Every GCE instance verb derives a permission no role grants (found
-  2026-12-10, NOT fixed).** `permissionFor` reads a trailing instance verb
-  as a COLLECTION, so `POST .../instances/web/stop` asks for
-  `compute.stop.create` and `.../setMetadata` for
-  `compute.setMetadata.create` -- names no catalogue entry lists. Measured
-  live with `--enforce-iam`: a caller holding `roles/compute.viewer` was
-  refused `POST .../instances/web/start` with "nothing grants
-  compute.start.create on the project", and the same shape applies to
-  `stop`, `reset`, `setMetadata` and the three verbs added that day.
-  **Masked by one wildcard**: `roles/compute.admin` is `compute.*`, which
-  matches the malformed name, so the only bundled role anyone would use
-  for this passes and nobody noticed. Any narrower role cannot stop, start,
-  reset or change the metadata of an instance it should control. A second,
-  separate problem surfaced in the same measurement: **`roles/compute
-  .instanceAdmin.v1` is not bundled** -- the role real configurations use
-  for exactly this -- so it is refused with "Nimbus does not bundle the
-  role". Out of scope for the job that found it, which was building the
-  verbs; the correct table entries were written and deliberately not
-  committed, because a test asserting the right names would have to wait
-  for the runtime fix. Fixing it is a change to `permissionFor` plus a
-  decision about bundling that role.
+
 
 
 Everything not built into a milestone, in three subsections, because that
@@ -2217,6 +2197,51 @@ this file is worth re-measuring before it is believed, including ours.
     before this change keeps the shared webhook, `system:masters` for
     every token, until it is recreated.
 
+- **GCE instance verbs derive the permission Google publishes, and
+  Compute Instance Admin (v1) is bundled (2026-12-10).** Every instance
+  verb asked for a permission no role grants: `shapeOf` walks a Google
+  path as scope segments followed by strictly alternating collection/name
+  pairs, so a trailing verb became a collection with no name and the
+  method rule made it `create` -- `compute.stop.create`,
+  `compute.setMetadata.create`, and so on for all seven. Measured live
+  with `--enforce-iam`, a caller holding `roles/compute.viewer` was
+  refused `start` with "nothing grants compute.start.create on the
+  project". **Masked by exactly one wildcard**: `roles/compute.admin` is
+  `compute.*`, which matches the malformed name too, so the only bundled
+  role anybody would use for this passed and nothing ever failed. The
+  RESOURCE was wrong in the same way and for the same reason -- a verb
+  reported "the project" rather than the instance, so a binding scoped to
+  one instance could never match and every refusal named the wrong thing.
+  **Not fixable by shape**: `/instances/{i}/disks` has the identical shape
+  and `disks` genuinely is a collection, so `resourceVerbs` joins
+  `compositeCollections` as a table, for the reason that file already
+  gives -- there is no rule, and guessing which segments are plural is how
+  a Cloud Run service named `s` once came out as `run.s.list`. The names
+  are sourced from each verb's own REST reference page ("IAM Permissions")
+  and from the Compute Admin role block, both read 2026-12-10, because the
+  malformed names are exactly what guessing produces.
+  `roles/compute.instanceAdmin.v1` is bundled in the same change, as an
+  approximation derived from Google's verbatim description, and is what
+  makes the fix provable at all -- without a narrower role, only
+  `compute.*` could work an instance. It is declared as granting IAM,
+  sourced: Google's list for it names `compute.instances.setIamPolicy`.
+  `roleReaches` in the guard no longer counts a READ as reach, which was a
+  real defect rather than an accommodation: it demanded
+  `compute.subnetworks.setIamPolicy` from a role whose networking access
+  is read-only, so the test written to prevent over-grants was requiring
+  one. Proven live: the v1 caller stopped, started, reset and labelled the
+  instance, while the viewer caller read it and was refused naming
+  `compute.instances.stop`, "on web" rather than "on the project".
+  Leaves out, measured and deliberately not fixed: `operations/{op}/wait`
+  still derives `compute.wait.create` and Cloud Storage's `b/{bucket}/iam`
+  still derives `storage.iam.list`/`storage.iam.create`, both the same
+  shape -- their correct names were not fetched, and widening the table
+  without them would be the guess that produced `compute.stop.create`.
+  `roles/compute.instanceAdmin` (beta) is considered and left out: how it
+  differs from v1 could not be verified. And the description's last
+  sentence is not modelled -- Nimbus has no notion of "granted at an
+  instance level means no create".
+
 - **GCE instance verbs, and a boot that reads the instance's current
   metadata (2026-12-10).** `setLabels`, `setTags` and `setMachineType`
   answer, an instance always carries `tags`, a changed `startup-script` or
@@ -2732,6 +2757,22 @@ this file is worth re-measuring before it is believed, including ours.
   into an existing name because real Key Vault rejects that too.
 
 ### Known limits
+
+- **Two more paths derive a permission no role grants (found 2026-12-10,
+  NOT fixed).** The same shape the GCE instance verbs had, in two places
+  the instance-verb table does not cover: `POST
+  .../zones/{z}/operations/{op}/wait` derives `compute.wait.create`, and
+  Cloud Storage's `GET`/`PUT .../b/{bucket}/iam` derives
+  `storage.iam.list`/`storage.iam.create`, with
+  `.../b/{bucket}/iam/testPermissions` deriving `storage.iam.get` on a
+  resource named `testPermissions`. Observed directly from
+  `permissionFor`, not inferred. Left unfixed deliberately: the correct
+  names were not fetched, and widening the table without them would be
+  the guess that produced `compute.stop.create` in the first place --
+  Cloud Storage's are presumably the `storage.buckets.getIamPolicy` /
+  `setIamPolicy` / `testIamPermissions` family and that is a guess, which
+  is the point. `resourceVerbs` is general, so the follow-up is to fetch
+  the names and add the entries, not to rework anything.
 
 - **`az resource show --ids` cannot read a management group, and the
   fault is the client.** Measured with az 2.90.0 on 2026-12-06: `az

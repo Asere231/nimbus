@@ -106,6 +106,9 @@ type Engine struct {
 
 	mu    sync.Mutex
 	funcs map[string]*Function
+	// closing and starting are the shutdown gate; see shutdown.go.
+	closing  bool
+	starting int
 	// reserved holds the host ports promised to a Start still in flight;
 	// see allocPort.
 	reserved map[int]bool
@@ -190,6 +193,10 @@ func (e *Engine) LayersDir(resourceID string) string {
 // caller writes the code, because only it knows where the zip came from.
 // Start runs the container and waits until it answers.
 func (e *Engine) Start(ctx context.Context, fn *Function) error {
+	if !e.beginStart() {
+		return errShuttingDown(fn)
+	}
+	defer e.endStart()
 	if err := e.docker.Available(ctx); err != nil {
 		return fmt.Errorf("%w\n\nNimbus runs functions as containers, so Docker must be "+
 			"running. Start Docker Desktop (or your runtime) and try again.", err)
@@ -245,11 +252,25 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 	fn.Started = time.Now()
 
 	if err := e.waitReady(ctx, fn); err != nil {
+		// A container whose start FAILED is kept on purpose, because the
+		// error tells you to read `docker logs` on it, and the delete
+		// removes it (RemoveFor). A shutdown is the exception: nobody will
+		// ever read it, and nothing would be left to remove it.
+		if e.isClosing() {
+			e.discard(fn)
+		}
 		return err
 	}
 	e.mu.Lock()
 	e.funcs[fn.ResourceID] = fn
 	e.mu.Unlock()
+	// Shutdown began while this start was in docker run, and may already
+	// have stopped waiting for it: remove what was just started rather
+	// than leave a container nothing will ever clean up.
+	if e.isClosing() {
+		e.discard(fn)
+		return errShuttingDown(fn)
+	}
 	return nil
 }
 
@@ -281,6 +302,13 @@ func (e *Engine) waitReady(ctx context.Context, fn *Function) error {
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", fn.Port, readyPath)
 	var last error
 	for time.Now().Before(deadline) {
+		// A function that shutdown is about to throw away need not become
+		// ready first: without this a container still short of ready held
+		// the shutdown for the whole start timeout -- the same thing the
+		// run engine's probe needed.
+		if e.isClosing() {
+			return errShuttingDown(fn)
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return err

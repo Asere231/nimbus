@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
 // The GCE metadata server, as far as a container can reach it.
@@ -292,4 +294,36 @@ func (s *Server) serveMetadataServiceAccounts(w http.ResponseWriter, r *http.Req
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Keeping an instance's metadata port across a restart.
+//
+// The address is baked into the container's environment when the container
+// starts (GCE_METADATA_HOST), so the only listener that is any use to a
+// container that already exists is one on the port it was already told
+// about. Recorded the way nimbusSSHPort is; see vm.MetadataConfig and
+// internal/engines/vm/reattach.go.
+func (s *Server) metadataConfig() *vm.MetadataConfig {
+	return &vm.MetadataConfig{
+		Handler: func(link string) http.Handler { return s.instanceMetadata(link) },
+		Port:    s.metadataPort,
+		Record:  s.recordMetadataPort,
+	}
+}
+
+func (s *Server) metadataPort(link string) int {
+	var f struct {
+		Port int `json:"nimbusMetadataPort"`
+	}
+	if r, err := s.store.Get(link); err == nil {
+		_ = json.Unmarshal(r.Body, &f)
+	}
+	return f.Port
+}
+
+func (s *Server) recordMetadataPort(link string, port int) {
+	_ = s.store.Update(link, func(body map[string]any) error {
+		body["nimbusMetadataPort"] = port
+		return nil
+	})
 }

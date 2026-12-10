@@ -36,6 +36,11 @@ type Found struct {
 	Container  string
 	Port       int
 	Running    bool
+	// Status is Docker's word for the container's state. A container in a
+	// restart loop reads "restarting" with Running still true (measured on
+	// Docker Desktop 4.98.0), so a caller asking "is it up" needs both --
+	// the same pair vm.Found carries.
+	Status string
 }
 
 // Reattach adopts every function this engine's containers describe.
@@ -74,7 +79,7 @@ func (e *Engine) Reattach(ctx context.Context, keep func(resourceID string) bool
 		e.Put(fn)
 		found = append(found, Found{
 			ResourceID: id, Name: fn.Name, Container: c.Name,
-			Port: fn.Port, Running: c.Running,
+			Port: fn.Port, Running: c.Running, Status: c.Status,
 		})
 	}
 	return found

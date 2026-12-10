@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
 // The instance metadata service, as far as a container can reach it.
@@ -173,4 +175,42 @@ func sorted(in []string) []string {
 		}
 	}
 	return out
+}
+
+// Keeping an instance's metadata port across a restart.
+//
+// The address is baked into the container's environment when the container
+// starts (AWS_EC2_METADATA_SERVICE_ENDPOINT), so the only listener that is
+// any use to a container that already exists is one on the port it was
+// already told about. Recorded the way nimbusSSHPort is, and for the same
+// reason; see vm.MetadataConfig and internal/engines/vm/reattach.go.
+func (s *Server) metadataConfig() *vm.MetadataConfig {
+	return &vm.MetadataConfig{
+		Handler: func(id string) http.Handler { return s.instanceMetadata(id) },
+		Port:    s.metadataPort,
+		Record:  s.recordMetadataPort,
+	}
+}
+
+// storedMetadata is the part of a stored instance the metadata port reads.
+// Typed rather than read out of a map, so a port written as an int and
+// read back as a float64 is the same number.
+type storedMetadata struct {
+	Port int `json:"nimbusMetadataPort"`
+}
+
+func (s *Server) metadataPort(id string) int {
+	var f storedMetadata
+	r, err := s.store.Get(id)
+	if err != nil || json.Unmarshal(r.Body, &f) != nil {
+		return 0
+	}
+	return f.Port
+}
+
+func (s *Server) recordMetadataPort(id string, port int) {
+	_ = s.store.Update(id, func(body map[string]any) error {
+		body["nimbusMetadataPort"] = port
+		return nil
+	})
 }

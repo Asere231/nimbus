@@ -60,6 +60,28 @@ type Config struct {
 	KeepRunning bool
 	// SSH, when set, serves SSH for every instance; see ssh.go.
 	SSH *SSHConfig
+	// Metadata, when set, is what lets an instance keep its metadata
+	// listener across a restart or a stop: the handler and the port both
+	// belong to the cloud, and reattach builds its own Instance, so it has
+	// nowhere else to get them.
+	Metadata *MetadataConfig
+}
+
+// MetadataConfig is how a cloud lends the engine what it needs to serve an
+// instance's metadata again. The same shape as SSHConfig, and for the same
+// reason -- except that the port here is not merely convenient: the
+// address is baked into the container's environment when the container
+// starts, so a listener anywhere else is no use to it.
+type MetadataConfig struct {
+	// Handler returns this instance's metadata handler, or nil. Asked per
+	// instance, because metadata is per instance: it answers "which
+	// machine am I".
+	Handler func(resourceID string) http.Handler
+	// Port returns the port this instance's metadata served on before, or
+	// 0.
+	Port func(resourceID string) int
+	// Record is told the port once metadata is listening.
+	Record func(resourceID string, port int)
 }
 
 func (c Config) withDefaults() Config {
@@ -222,7 +244,7 @@ func (e *Engine) Start(ctx context.Context, i *Instance) error {
 		env[envSSHKeys] = base64.StdEncoding.EncodeToString([]byte(keys))
 	}
 
-	if err := e.serveMetadata(i); err != nil {
+	if err := e.serveMetadata(i, true); err != nil {
 		return err
 	}
 	if i.MetadataPort > 0 && i.MetadataEnv != nil {
@@ -286,7 +308,7 @@ func (e *Engine) Resume(ctx context.Context, i *Instance) error {
 	if i.Container == "" {
 		return fmt.Errorf("instance %s has no container to start", i.Name)
 	}
-	if err := e.serveMetadata(i); err != nil {
+	if err := e.serveMetadata(i, false); err != nil {
 		return err
 	}
 	if err := e.docker.Start(ctx, i.Container); err != nil {
@@ -392,13 +414,38 @@ func (e *Engine) Shutdown(ctx context.Context) {
 // It listens on every interface, not loopback, because the client is inside
 // a container and reaches the host through the bridge gateway -- the same
 // reason Nimbus itself binds ":port".
-func (e *Engine) serveMetadata(i *Instance) error {
+// allowAnotherPort says whether any free port will do. It is true for a
+// FRESH start, whose container is told where to look afterwards and from
+// whatever this opens, and false for a container that already exists --
+// an adopted one, or one being switched back on -- whose environment was
+// fixed when it first started. For those, a different port is no use at
+// all: better no listener, and the honest state that metadata is
+// unreachable, than one nothing can reach and a recorded port that moved.
+func (e *Engine) serveMetadata(i *Instance, allowAnotherPort bool) error {
 	if i.Metadata == nil || i.metadata != nil {
 		return nil
 	}
-	ln, err := net.Listen("tcp", ":0")
-	if err != nil {
-		return fmt.Errorf("serving metadata for instance %s: %w", i.Name, err)
+	// The port the container was told about: the recorded one, else the
+	// one this instance last had.
+	want := i.MetadataPort
+	if c := e.cfg.Metadata; c != nil && c.Port != nil {
+		if p := c.Port(i.ResourceID); p > 0 {
+			want = p
+		}
+	}
+	var ln net.Listener
+	var err error
+	if want > 0 {
+		ln, err = net.Listen("tcp", ":"+strconv.Itoa(want))
+	}
+	if ln == nil && allowAnotherPort {
+		ln, err = net.Listen("tcp", ":0")
+	}
+	if ln == nil {
+		if allowAnotherPort && err != nil {
+			return fmt.Errorf("serving metadata for instance %s: %w", i.Name, err)
+		}
+		return nil
 	}
 	i.listener = ln
 	i.MetadataPort = ln.Addr().(*net.TCPAddr).Port
@@ -413,6 +460,9 @@ func (e *Engine) serveMetadata(i *Instance) error {
 	// package nor the instance. The same shape as every other background
 	// goroutine racing the delete that tears its subject down.
 	go func() { _ = srv.Serve(ln) }()
+	if c := e.cfg.Metadata; c != nil && c.Record != nil {
+		c.Record(i.ResourceID, i.MetadataPort)
+	}
 	return nil
 }
 

@@ -576,6 +576,10 @@ func lambdaTime() string {
 // goes with the rest. Shutdown returns before this on --persist, which is
 // what lets a restart adopt it instead.
 func (s *Server) shutdownLambdas(ctx context.Context) {
+	// The door first, then the sweep: a start still inside `docker run`
+	// creates its container AFTER RemoveOwned has looked, and the docker
+	// CLI child outlives this process. See funcs/shutdown.go.
+	s.lambda.CloseForShutdown(ctx)
 	for _, fn := range s.lambda.All() {
 		s.lambda.Stop(ctx, fn)
 	}

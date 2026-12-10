@@ -254,6 +254,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
 		SSH:          s.sshConfig(cfg.SSHHostKey),
+		Metadata:     s.metadataConfig(),
 	}, docker.NewCLI())
 
 	s.objects.load()

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
 // A VM's instance metadata service, as far as its managed identity goes.
@@ -151,4 +153,37 @@ func chooseVMIdentity(id string, body map[string]any, q map[string][]string) (vm
 
 func imdsError(w http.ResponseWriter, status int, code, description string) {
 	writeJSON(w, status, map[string]any{"error": code, "error_description": description})
+}
+
+// Keeping a VM's metadata port across a restart.
+//
+// The address is baked into the container's environment when the container
+// starts (AZURE_POD_IDENTITY_AUTHORITY_HOST, which msal and
+// azure-identity both read in place of 169.254.169.254), so the only
+// listener that is any use to a container that already exists is one on
+// the port it was already told about. Recorded the way nimbusSSHPort is;
+// see vm.MetadataConfig and internal/engines/vm/reattach.go.
+func (s *Server) metadataConfig() *vm.MetadataConfig {
+	return &vm.MetadataConfig{
+		Handler: func(id string) http.Handler { return s.vmMetadata(id) },
+		Port:    s.metadataPort,
+		Record:  s.recordMetadataPort,
+	}
+}
+
+func (s *Server) metadataPort(id string) int {
+	var f struct {
+		Port int `json:"nimbusMetadataPort"`
+	}
+	if r, err := s.store.Get(id); err == nil {
+		_ = json.Unmarshal(r.Body, &f)
+	}
+	return f.Port
+}
+
+func (s *Server) recordMetadataPort(id string, port int) {
+	_ = s.store.Update(id, func(body map[string]any) error {
+		body["nimbusMetadataPort"] = port
+		return nil
+	})
 }

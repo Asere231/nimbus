@@ -217,6 +217,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
 		SSH:          s.sshConfig(cfg.SSHHostKey),
+		Metadata:     s.metadataConfig(),
 	}, docker.NewCLI())
 	s.signing = cfg.SigningKey
 	k3sCfg := k3s.Config{
@@ -368,8 +369,11 @@ func (s *Server) reattach(ctx context.Context) {
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
-	s.vms.Reattach(ctx, mine)
-	s.lambda.Reattach(ctx, mine)
+	// Settled from what the adoption found, because a --persist restart
+	// abandons whatever goroutine was bringing a resource up and nothing
+	// records how far it got. See restart_interrupted.go.
+	s.settleInstances(s.vms.Reattach(ctx, mine))
+	s.settleFunctions(s.lambda.Reattach(ctx, mine))
 	s.reattachLogGroups()
 	// AFTER the index is rebuilt, because a group's events are only
 	// restored for a group that still exists -- see logStore.load.

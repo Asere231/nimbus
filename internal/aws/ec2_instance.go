@@ -173,6 +173,11 @@ type instance struct {
 	// the engine once it listens; see ec2_ssh.go. JSON only.
 	SSHPort int    `xml:"-" json:"nimbusSSHPort,omitempty"`
 	SSHUser string `xml:"-" json:"nimbusSSHUser,omitempty"`
+	// MetadataPort is where this instance's own IMDS listens, written by
+	// the engine once it listens (ec2_imds.go). Recorded because the
+	// address is baked into the container's environment at start, so after
+	// a restart only this port is any use to it. JSON only.
+	MetadataPort int `xml:"-" json:"nimbusMetadataPort,omitempty"`
 }
 
 func (i *instance) id() string      { return i.InstanceID }

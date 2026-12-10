@@ -262,6 +262,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		KeepRunning:  cfg.KeepClusters,
 		StartTimeout: cfg.ClusterTimeout,
 		SSH:          s.sshConfig(cfg.SSHHostKey),
+		Metadata:     s.metadataConfig(),
 	}, s.docker)
 	// Container Apps, on the engine Cloud Run uses. Its port base sits
 	// above GCP's so two clouds' service containers never race for one.

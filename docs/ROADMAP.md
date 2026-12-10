@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **79 entries under Shipped** (each saying what it
+three subsections: **80 entries under Shipped** (each saying what it
 leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -1881,9 +1881,10 @@ this file is worth re-measuring before it is believed, including ours.
   (`CertVersion.KeyVersion`); every other version, a plain key's included,
   is `false`. It is derived, not stored, so a store written before the fix
   reads correctly after a restart with no migration. The rule is per
-  version, so a plain `key create` on a certificate's name -- which Nimbus
-  allows and real Key Vault may not, unchecked -- adds a version that reads
-  `false` while the certificate's own version stays `true`. Visible in az:
+  version, so a version no certificate names reads `false` while the
+  certificate's own version stays `true`. The standalone `key create` that
+  used to arrange that is REFUSED since 2026-12-09 (see the entry below), so
+  such a version now comes only from the store. Visible in az:
   `az keyvault key list` hides managed keys unless `--include-managed` is
   passed (azure-cli 2.90.0 `keyvault/custom.py` `list_keys`), so a
   certificate's key no longer appears in a plain listing, as in Azure.
@@ -1891,8 +1892,7 @@ this file is worth re-measuring before it is believed, including ours.
   refused by name and a certificate's key cannot be rotated on its own,
   and a rotated plain key stays `false`. A RESTORED one does arise since
   key backup was built on 2026-12-09, and it keeps whatever `managed` its
-  versions carried, because the blob is the persistence form. Leaves out:
-  refusing a plain key create on a certificate's name.
+  versions carried, because the blob is the persistence form.
 - **A certificate's secret says `"managed": true` (2026-12-05).** No secret
   response carried a `managed` field: measured with az 2.90.0, `az keyvault
   secret show -n cert1 --query managed` printed nothing, and `secret list`
@@ -1908,11 +1908,54 @@ this file is worth re-measuring before it is believed, including ours.
   `cert1: True`, and `show-deleted`/`list-deleted` say `true` for the
   deleted certificate's secret. Derived, not stored, so a store written
   before the fix reads the same after a restart with no migration. Per
-  version: a plain `secret set` on a certificate's name -- which Nimbus
-  allows and real Key Vault may not, unchecked -- adds a version reading
-  `false`, and when it is the latest, the unversioned and deleted reads say
-  `false` too, while the certificate's own version stays `true`. Leaves
-  out: refusing that plain set.
+  version: a version no certificate names reads `false` while the
+  certificate's own stays `true`. The standalone `secret set` that used to
+  arrange that is REFUSED since 2026-12-09, because it did not merely add a
+  version -- it SHADOWED the certificate, and the unversioned read then
+  answered the plain value where the PKCS#12 bundle had been (see the entry
+  below). A bundle also carries the certificate's `kid` now.
+- **Three Key Vault correctness fixes (2026-12-09).** All three were
+  reported by earlier jobs and left unfixed as out of scope, and two of the
+  three premises did not survive measurement. **A key created with no
+  `key_ops` now gets its type's capabilities** -- RSA all six, EC sign and
+  verify. `az keyvault key create` without `--ops` sends no `key_ops` and
+  Nimbus stored none, and azure-keyvault-keys computes
+  `frozenset(key.key_ops or [])` (`crypto/_providers/local_provider.py`,
+  read 2026-12-09), so an ABSENT list is an empty set that permits nothing.
+  Measured with az 2.90.0 and a control: `sign` succeeded, because it needs
+  the private half and goes to the server, while `verify` failed in the
+  client with `AzureError: This key does not allow the
+  "KeyOperation.verify" operation`; the same key created `--ops sign verify`
+  verified. So the symptom hides in the locally-performed operations and
+  sign looks healthy -- an earlier handoff recorded it as "refuses
+  sign/verify", and only half was true. **No Microsoft page states a
+  default**, checked 2026-12-09, so WHICH operations is Nimbus's choice and
+  the code says so; the set is what the key type can perform, shared with
+  `crypto.go` so advertised and performable cannot drift, with a test that
+  drives every advertised operation against the real endpoints. An explicit
+  `key_ops` is never widened and an explicitly EMPTY one is honoured, since
+  absent and `[]` are different statements. **A certificate now holds its
+  name** against a standalone key or secret, 409 `Conflict`. The harm was
+  worse than a collision: `az keyvault secret set -n cert1` answered 200 and
+  `secret show -n cert1` then returned the plain value with a null
+  contentType, where the PKCS#12 bundle had been -- and that unversioned
+  read is how a client loads a certificate's private key. Bounded, which is
+  what kept the guard narrow: the certificate, its `kid` and `sid`, and
+  `certificate download` were all intact. **Both the refusal and the status
+  are Nimbus's choices** and the code says so: the docs state only that an
+  object-name "must be unique within a key vault", unqualified by type, and
+  `common-error-codes` lists ten codes with NO HTTP statuses and nothing
+  about managed objects; 409 `Conflict` matches what both create paths
+  already answer for a soft-deleted name. **And a secret bundle carries the
+  certificate's `kid`**, which is fully sourced rather than chosen: the SDK
+  declares it on `SecretBundle` and `DeletedSecretBundle` and NOT on
+  `SecretItem` or `DeletedSecretItem`, meaning "the corresponding key
+  backing the KV certificate" -- so it names the certificate's KEY and
+  belongs on bundles only, decided per version like `managed`. Leaves out:
+  `key_ops` is still not ENFORCED server-side, so Nimbus will sign with a
+  verify-only key, which real Azure must refuse -- found while measuring
+  this and reported rather than fixed, since it is pre-existing and
+  separate from what a create stores.
 - **User delegation SAS and stored access policies (2026-12-03).** Set
   Container ACL now stores both halves it carries, as Azure replaces them:
   up to five stored access policies and the `x-ms-blob-public-access` level,

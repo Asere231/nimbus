@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### Key Vault: key_ops defaults, a certificate's name, and the secret kid
+
+Three correctness items reported by earlier jobs and left unfixed as out
+of scope. Two of the three premises did not survive measurement, and
+saying so was most of the work.
+
+**A key created with no `key_ops` gets its type's capabilities** -- RSA
+all six, EC sign and verify. `az keyvault key create` without `--ops`
+sends none and Nimbus stored none, and azure-keyvault-keys computes
+`frozenset(key.key_ops or [])`, so an absent list permits NOTHING.
+Measured with a control: `sign` worked (it needs the private half, so it
+goes to the server) and `verify` failed inside the client; the same key
+with `--ops sign verify` verified. No Microsoft page states a default, so
+the set is Nimbus's choice, labelled as such, derived from what the key
+type can perform and shared with `crypto.go` so advertised and
+performable cannot drift. An explicit `key_ops` is never widened; an
+explicitly empty one is honoured.
+
+**A certificate holds its name** against a standalone key or secret, 409
+`Conflict`. The old behaviour did not merely collide -- it shadowed the
+certificate, so `secret show` returned a plain value where the PKCS#12
+bundle had been, which is how a client loads a certificate's private key.
+Both the refusal and the status are Nimbus's choices and the code says so.
+Two pre-existing tests asserted the old behaviour, each admitting in its
+own comment that it was unchecked; their per-version property is unchanged
+and now arranged through the store.
+
+**A secret bundle carries the certificate's `kid`.** Fully sourced: the
+SDK declares the field on `SecretBundle` and `DeletedSecretBundle` and not
+on either list shape, meaning the key backing the certificate.
+
+Twelve injections, each verified to be in effect by grepping for the
+injected text first. One did not bite, and the comment it was meant to
+defend turned out to be wrong rather than the test weak: a guard in the
+store would not block a certificate's own create, because
+`createCertificate` registers the certificate last. Both comments now say
+what is actually true. One test of mine caught a real mistake while being
+written -- `deletedBundleJSON` serves both the deleted read and the
+deleted list, so `kid` leaked into the list.
+
+Reported and not fixed: `key_ops` is not enforced server-side, so Nimbus
+will sign with a verify-only key.
+
+
 **Three small gaps: a DynamoDB index's start key, container leases, Key
 Vault backup.** Three Intake items in one job, independent of each other
 and each small on its own.

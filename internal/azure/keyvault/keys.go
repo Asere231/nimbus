@@ -37,6 +37,16 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, v *Vault, se
 		h.listKeys(w, v)
 		return ""
 
+	case len(seg) == 1 && strings.EqualFold(seg[0], "restore"): // /keys/restore
+		// COLLECTION-level, because the name is inside the blob: az's
+		// help says the key "is restored ... with the same key name as
+		// it had when it was backed up", so there is no name in the
+		// path to take it from. Routed before the version lookup below,
+		// or "restore" reads as a key called "restore".
+		if r.Method == http.MethodPost {
+			return h.restoreKey(w, r, v)
+		}
+
 	case len(seg) == 2 && strings.EqualFold(seg[1], "create"): // /keys/{name}/create
 		if r.Method != http.MethodPost {
 			return methodNotAllowed(w, r)
@@ -58,9 +68,8 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, v *Vault, se
 		writeJSON(w, 200, map[string]any{"value": items, "nextLink": nil})
 		return ""
 
-	case len(seg) == 2 && strings.EqualFold(seg[1], "backup"):
-		WriteError(w, 501, "NotSupported", "Nimbus does not implement key backup.")
-		return "unimplemented Key Vault operation: key backup"
+	case len(seg) == 2 && strings.EqualFold(seg[1], "backup"): // /keys/{name}/backup
+		return h.backupKey(w, r, v, seg[0])
 
 	case len(seg) == 2 && strings.EqualFold(seg[1], "rotationpolicy"):
 		// Answered about the POLICY, never as a version lookup: falling

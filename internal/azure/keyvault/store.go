@@ -328,3 +328,26 @@ func newVersion() string {
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
 }
+
+// SecretNameTaken is KeyNameTaken for secrets; see it for why a
+// soft-deleted name counts as taken.
+func (v *Vault) SecretNameTaken(name string) (bool, string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	low := strings.ToLower(name)
+	if v.Secrets[low] != nil {
+		return true, "a secret of that name already exists"
+	}
+	if v.Deleted[low] != nil {
+		return true, "a secret of that name is deleted but recoverable; recover or purge it first"
+	}
+	return false, ""
+}
+
+// PutRestoredSecret installs a secret restored from a backup, versions and
+// all. See PutRestoredKey.
+func (v *Vault) PutRestoredSecret(sec *Secret) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.Secrets[strings.ToLower(sec.Name)] = sec
+}

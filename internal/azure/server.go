@@ -211,6 +211,17 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		registries:    newRegistries(),
 		signingKey:    cfg.SigningKey,
 	}
+	// Key Vault BACKUP sealing. Derived from the signing key, which lives
+	// in --home, so a backup taken before a restart opens after one even
+	// without --persist -- and two Nimbus installs necessarily derive
+	// different secrets, which is what makes a sealed backup
+	// non-portable between them. With no signing key the handler keeps
+	// the per-process secret NewHandler gave it, so backup still works.
+	if cfg.SigningKey != nil {
+		if err := s.keyvault.UseSigningKey(cfg.SigningKey); err != nil {
+			log.Printf("nimbus: could not derive the Key Vault backup secret: %v", err)
+		}
+	}
 	// The certificate the registry verifies tokens against, issued once
 	// and read by the container at startup. A failure here switches
 	// registry authentication off rather than leaving a registry

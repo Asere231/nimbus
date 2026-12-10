@@ -27,6 +27,13 @@ func (h *Handler) serveSecrets(w http.ResponseWriter, r *http.Request, v *Vault,
 		h.listSecrets(w, r, v)
 		return ""
 
+	case len(seg) == 1 && strings.EqualFold(seg[0], "restore"): // /secrets/restore
+		// Collection-level; see restoreKey for why the name is not in
+		// the path.
+		if r.Method == http.MethodPost {
+			return h.restoreSecret(w, r, v)
+		}
+
 	case len(seg) == 2 && strings.EqualFold(seg[1], "versions"): // /secrets/{name}/versions
 		if r.Method != http.MethodGet {
 			return methodNotAllowed(w, r)
@@ -42,9 +49,8 @@ func (h *Handler) serveSecrets(w http.ResponseWriter, r *http.Request, v *Vault,
 		writeJSON(w, 200, map[string]any{"value": items, "nextLink": nil})
 		return ""
 
-	case len(seg) == 2 && strings.EqualFold(seg[1], "backup"):
-		WriteError(w, 501, "NotSupported", "Nimbus does not implement secret backup.")
-		return "unimplemented Key Vault operation: backup"
+	case len(seg) == 2 && strings.EqualFold(seg[1], "backup"): // /secrets/{name}/backup
+		return h.backupSecret(w, r, v, seg[0])
 	}
 
 	name := seg[0]

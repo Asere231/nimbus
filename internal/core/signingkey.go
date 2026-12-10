@@ -125,6 +125,34 @@ func (s *SigningKey) SignRS256(data []byte) ([]byte, error) {
 	return rsa.SignPKCS1v15(rand.Reader, s.key, crypto.SHA256, sum[:])
 }
 
+// Derive gives a caller a secret of its own, derived from this key.
+//
+// A caller that needs a per-install secret -- Key Vault's backup sealing is
+// the first -- can have one without the key leaving this package, and
+// without inventing a second thing to persist: the signing key already
+// lives in --home, so a derived secret is stable across restarts even
+// WITHOUT --persist, and two Nimbus installs necessarily derive different
+// ones.
+//
+// It must involve the PRIVATE half, which is the point worth stating:
+// JWKS serves RSAPublicKey(), so a derivation from the public key would be
+// computable by anybody who fetched the key set. RSA PKCS#1 v1.5 is
+// deterministic, so signing a fixed label is a pseudo-random function
+// nobody without the key can evaluate; hashing the signature gives 32
+// bytes -- an AES-256 key -- and reveals nothing about the key, since a
+// signature is public information anyway.
+//
+// The label separates callers, so two of them deriving from one key do not
+// share a secret.
+func (s *SigningKey) Derive(label string) ([]byte, error) {
+	sig, err := s.SignRS256([]byte("nimbus/derive/" + label))
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(sig)
+	return sum[:], nil
+}
+
 // KeyID is the `kid` the JWKS advertises and a token carries.
 //
 // DERIVED from the key, not generated: a kid that changed between reads

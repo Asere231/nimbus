@@ -31,10 +31,18 @@ type Handler struct {
 	// the evaluator knows the reverse. nil means no enforcement, which
 	// is what --enforce-iam being off looks like from here.
 	Authorize func(r *http.Request, vault, action string) *Denial
+	// SealSecret seals key and secret BACKUPS (backup.go). Set from the
+	// process's signing key by UseSigningKey, which is what makes a blob
+	// survive a restart; NewHandler leaves a per-process random one here
+	// so that backup works with no signing key at all, which is a real
+	// configuration -- see newSealSecret.
+	SealSecret []byte
 }
 
 // NewHandler creates the data-plane handler over the given store.
-func NewHandler(store *Store) *Handler { return &Handler{store: store} }
+func NewHandler(store *Store) *Handler {
+	return &Handler{store: store, SealSecret: newSealSecret()}
+}
 
 // Store exposes the underlying store, so the ARM hook can create and purge
 // vaults alongside the control-plane resource.

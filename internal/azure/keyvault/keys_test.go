@@ -52,6 +52,15 @@ func TestNoResponseEverCarriesPrivateKeyMaterial(t *testing.T) {
 		{"DELETE", "/keys/rsa-key?api-version=7.4", ""},
 		{"GET", "/deletedkeys?api-version=7.4", ""},
 		{"GET", "/deletedkeys/rsa-key?api-version=7.4", ""},
+		// A BACKUP is a key-serialising path too, and this test cannot
+		// cover it properly: it searches for the JWK member NAMES at any
+		// depth, and a backup's body is `{"value": "<base64>"}` with no
+		// members at all -- so an unsealed blob would pass here while
+		// plainly handing over the private key. It is probed anyway, so
+		// the path is in the list, and
+		// TestABackupBlobDoesNotCarryReadablePrivateKeyMaterial carries
+		// the assertion this one structurally cannot make.
+		{"POST", "/keys/ec-key/backup?api-version=7.4", ""},
 	}
 	private := []string{"d", "p", "q", "dp", "dq", "qi", "oth"}
 	for _, pr := range probes {

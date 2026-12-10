@@ -112,6 +112,16 @@ func DataActionFor(r *http.Request, path string) string {
 					return prefix + "keys/backup/action"
 				}
 			}
+			// RESTORE is collection-level -- the name is inside the blob
+			// -- so it arrives as a single segment and would otherwise
+			// fall through to keys/create below. Measured before backup
+			// existed: `POST /keys/restore` really was classified as
+			// keys/create, so a role that could create keys could
+			// restore one, which Azure separates. Secrets had a restore
+			// case from the start; keys had none.
+			if len(seg) == 2 && strings.EqualFold(seg[1], "restore") {
+				return prefix + "keys/restore/action"
+			}
 			return prefix + "keys/create"
 		}
 	case "deletedkeys":
@@ -187,7 +197,9 @@ func DataActions() []string {
 		{http.MethodPut, "/secrets/x"},
 		{http.MethodDelete, "/secrets/x"},
 		{http.MethodPost, "/secrets/x/backup"},
-		{http.MethodPost, "/secrets/x/restore"},
+		{http.MethodPost, "/secrets/restore"},
+		{http.MethodPost, "/keys/x/backup"},
+		{http.MethodPost, "/keys/restore"},
 		{http.MethodDelete, "/deletedsecrets/x"},
 		{http.MethodPost, "/deletedsecrets/x/recover"},
 		{http.MethodGet, "/certificates/contacts"},

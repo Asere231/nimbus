@@ -368,3 +368,37 @@ func restoreKey(p persistedKey) *Key {
 	}
 	return k
 }
+
+// KeyNameTaken reports whether a key name is unavailable in this vault, and
+// why -- which is the question a RESTORE asks. az's help: "If the key name
+// is not available in the target Key Vault, the RESTORE operation will be
+// rejected."
+//
+// A soft-DELETED name is taken too, and that is the half worth stating: a
+// deleted key can be recovered, so restoring over its name would leave two
+// different keys answering to one name, with a recover putting back the one
+// nobody expected.
+func (v *Vault) KeyNameTaken(name string) (bool, string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	low := strings.ToLower(name)
+	if v.Keys[low] != nil {
+		return true, "a key of that name already exists"
+	}
+	if v.DeletedKeys[low] != nil {
+		return true, "a key of that name is deleted but recoverable; recover or purge it first"
+	}
+	return false, ""
+}
+
+// PutRestoredKey installs a key restored from a backup, versions and all.
+//
+// A whole KEY rather than a version, because that is what a restore is: az's
+// help says individual versions cannot be restored and the key comes back
+// "in its entirety with the same key name". The caller has already
+// established the name is free.
+func (v *Vault) PutRestoredKey(k *Key) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.Keys[strings.ToLower(k.Name)] = k
+}

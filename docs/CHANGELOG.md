@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### GCE instance verbs, and a boot that reads current metadata
+
+`setLabels`, `setTags` and `setMachineType` answer, an instance always
+carries a `tags` object, a changed `startup-script` or `nimbus-image`
+takes effect at the next boot, and the documented metadata size limits
+are enforced.
+
+Two of the four were worse than the roadmap recorded. **`setTags` was not
+a 404** — gcloud crashed client-side (`AttributeError: 'NoneType' object
+has no attribute 'items'`) and sent nothing, because Nimbus's instance
+body carried no `tags` object for it to read. **A changed
+`startup-script` never ran**: it is baked into container env at `docker
+run`, which cannot be changed, so a stop/start re-ran the *original*
+while the metadata server answered the new one.
+
+The container is replaced only when the image changed, so an ordinary
+stop/start still keeps the instance's filesystem — verified live, a file
+written into an instance survived a reset that changed its script.
+
+Nimbus's choices, labelled as such because no Google page states them:
+412 `conditionNotMet` for a stale label or tag fingerprint; the 400
+refusing `setMachineType` on a running instance; the 400 for the size
+limits (the limits are Google's — 512 KB total, 128 bytes a key, 256 KB a
+value); and `nimbus-image` taking effect at the next boot. The machine
+type is cosmetic: no CPU or memory limits are modelled.
+
+**Found and not fixed:** every GCE instance verb derives a permission no
+role grants (`compute.stop.create` for `stop`, and so on), masked because
+`roles/compute.admin` is `compute.*`. See the ROADMAP for the
+measurement.
+
+
 ### GCP basic roles: the viewer in-cluster over-grant, and a checked audit table
 
 In-cluster the GKE webhook turns a Kubernetes request into

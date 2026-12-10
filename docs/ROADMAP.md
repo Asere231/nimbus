@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **81 entries under Shipped** (each saying what it
+three subsections: **82 entries under Shipped** (each saying what it
 leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -472,6 +472,29 @@ moved to Known limits in Milestone 28.
   **Every item on the Windows list has now been run.**
 
 ## Later
+
+- **Every GCE instance verb derives a permission no role grants (found
+  2026-12-10, NOT fixed).** `permissionFor` reads a trailing instance verb
+  as a COLLECTION, so `POST .../instances/web/stop` asks for
+  `compute.stop.create` and `.../setMetadata` for
+  `compute.setMetadata.create` -- names no catalogue entry lists. Measured
+  live with `--enforce-iam`: a caller holding `roles/compute.viewer` was
+  refused `POST .../instances/web/start` with "nothing grants
+  compute.start.create on the project", and the same shape applies to
+  `stop`, `reset`, `setMetadata` and the three verbs added that day.
+  **Masked by one wildcard**: `roles/compute.admin` is `compute.*`, which
+  matches the malformed name, so the only bundled role anyone would use
+  for this passes and nobody noticed. Any narrower role cannot stop, start,
+  reset or change the metadata of an instance it should control. A second,
+  separate problem surfaced in the same measurement: **`roles/compute
+  .instanceAdmin.v1` is not bundled** -- the role real configurations use
+  for exactly this -- so it is refused with "Nimbus does not bundle the
+  role". Out of scope for the job that found it, which was building the
+  verbs; the correct table entries were written and deliberately not
+  committed, because a test asserting the right names would have to wait
+  for the runtime fix. Fixing it is a change to `permissionFor` plus a
+  decision about bundling that role.
+
 
 Everything not built into a milestone, in three subsections, because that
 is what this section holds -- and for a long time it held them mixed,
@@ -1533,11 +1556,12 @@ this file is worth re-measuring before it is believed, including ours.
   - a freshly generated key set with `add-metadata --metadata-from-file
     ssh-keys=...` logged in over SSH straight away.
 
-  Leaves out: every other instance verb (`setLabels`, `setTags`,
-  `setMachineType` and the rest still 404); a changed `startup-script`
-  is not re-run until the next boot; a changed `nimbus-image` does not
-  replace the running container; no metadata size limit is
-  checked.
+  All four of this entry's "leaves out" items were closed on
+  2026-12-10 (see below), and two of them were recorded WRONGLY here: a
+  changed `startup-script` was not merely "not re-run until the next
+  boot" -- it never ran at all, and the ORIGINAL re-ran in its place --
+  and a changed `nimbus-image` did not take effect at any boot rather
+  than just not replacing a running container.
 - **A relative `--home` works (2026-12-05).** Docker reads a relative `-v`
   source as a NAMED VOLUME, so with `nimbus start --home home3` every
   container Nimbus asked for was refused. Measured with aws-cli 1.40.33 on
@@ -2192,6 +2216,49 @@ this file is worth re-measuring before it is believed, including ours.
     Autopilot, workload identity and private clusters. A cluster started
     before this change keeps the shared webhook, `system:masters` for
     every token, until it is recreated.
+
+- **GCE instance verbs, and a boot that reads the instance's current
+  metadata (2026-12-10).** `setLabels`, `setTags` and `setMachineType`
+  answer, an instance always carries `tags`, a changed `startup-script` or
+  `nimbus-image` takes effect at the next boot, and the documented metadata
+  size limits are enforced. Each was measured with gcloud 592.0.0 and
+  `--log-http` first, and two were worse than this file recorded.
+  **`setTags` was not a 404**: gcloud crashed client-side with
+  `AttributeError: 'NoneType' object has no attribute 'items'` and sent
+  nothing, because it reads `instance.tags.items` off the GET and Nimbus's
+  instance body carried no `tags` object at all -- the fill set a tags
+  fingerprint only if one was already there, so an instance created without
+  tags could never be given any. **A changed `startup-script` never ran**:
+  it is baked into container env at `docker run`, a container's environment
+  cannot be changed, and `Resume` is `docker start` of the same container,
+  so a stop/start re-ran the original while the metadata server (which
+  reads the store on every request) answered the new one. Google's Linux
+  startup-script page puts `startup-script` in an order-of-execution table
+  as running "First during each boot after the initial boot", so the
+  bootstrap now leaves a marker and skips the baked copy on any later boot
+  while the engine execs the current script. The container is **replaced
+  only when the image changed**, because `Resume` is deliberately not
+  `Start` and an ordinary stop/start must keep the instance's filesystem --
+  verified live, a file written into an instance survived a reset that
+  changed its script. Proven with gcloud: `add-labels` then `add-tags`
+  succeeded and `describe` read back `env=dev;team=a | ssh;webserver`;
+  `remove-labels` left `env=dev`, which is the replace semantics through
+  gcloud's own pair; `set-machine-type` was refused while RUNNING and moved
+  e2-micro to e2-small once TERMINATED; a script changed through
+  `add-metadata` ran once at the next boot with the old one not re-running;
+  and `nimbus-image=nginx:alpine` left the running container on debian:12
+  and came up on nginx:alpine. Nimbus's choices, each labelled as such in
+  the code because no Google page states them: 412 `conditionNotMet` for a
+  stale or missing label/tag fingerprint; the 400 and wording refusing
+  `setMachineType` on a running instance; the 400 and wording for the size
+  limits (the limits themselves are Google's -- 512 KB total, 128 bytes a
+  key, 256 KB a value); and `nimbus-image` taking effect at the next boot.
+  Leaves out: the machine type is COSMETIC, since Nimbus models no CPU or
+  memory limits, so `setMachineType` changes what the API reports and
+  nothing about the container; a restart's script output reaches the
+  console only best-effort, through `/proc/1/fd/1`, because an exec's
+  stdout does not go to the container's PID 1; and **every GCE instance
+  verb derives a permission no role grants** -- see the Intake note below.
 
 - **The basic `roles/viewer` no longer reads a cluster's secrets, and the
   container role audit is a checked table (2026-12-09/10).** In-cluster the

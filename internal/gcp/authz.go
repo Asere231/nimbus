@@ -133,8 +133,24 @@ var gcpRoles = map[string]gcpRole{
 			basicRoleExclusions...),
 	},
 
+	// Read-only everywhere, and NOT a cluster's secrets. `*.get`/`*.list`
+	// is what Viewer comes to in practice for an ordinary API, and in the
+	// IN-CLUSTER path it is not harmless: the GKE webhook turns a Kubernetes
+	// request into `container.<resource>.<action>`, so the bare patterns
+	// granted read access to every Secret in every cluster in the project.
+	// Google's own per-permission rows list `container.secrets.get`, `.list`,
+	// `.create`, `.update` and `.delete` under Owner (Legacy) and Editor
+	// (Legacy) and NOT under Viewer (Legacy)
+	// (docs.cloud.google.com/iam/docs/roles-permissions/container, read
+	// 2026-12-09). The same exclusion `roles/container.viewer` already
+	// carries, for the same reason.
+	//
+	// Only VIEWER is narrowed. Editor (Legacy) genuinely holds all five
+	// secrets permissions on that page, so excluding them there would be an
+	// under-grant invented to fix a claim the measurement contradicts.
 	"roles/viewer": {
 		Permissions: []string{"*.get", "*.list", "*.getIamPolicy", "*.testIamPermissions"},
+		Excluded:    []string{"container.secrets.*"},
 	},
 
 	"roles/storage.admin":        {Permissions: []string{"storage.*"}},

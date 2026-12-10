@@ -57,6 +57,30 @@ type assignmentRule struct {
 	dataActions    []string
 	notDataActions []string
 	unsupported    error
+	// reaches are the extra scopes this assignment covers because its
+	// own scope is a MANAGEMENT GROUP holding them: one entry per member
+	// subscription, so everything under one is covered too. Empty for
+	// every other scope, which is the usual case.
+	//
+	// They are filled from the store on each request, beside the
+	// assignment itself, so a subscription that joined or left a group
+	// seconds ago decides now -- the same reason rulesFor does not cache.
+	reaches []string
+}
+
+// covers answers whether this assignment's scope reaches a resource,
+// through its own scope or through the membership of the management group
+// it is made at.
+func (a *assignmentRule) covers(resource string) bool {
+	if scopeCovers(a.scope, resource) {
+		return true
+	}
+	for _, scope := range a.reaches {
+		if scopeCovers(scope, resource) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *assignmentRule) Effect() authz.Effect { return authz.Allow }
@@ -66,7 +90,7 @@ func (a *assignmentRule) Applies(req authz.Request) (bool, error) {
 	// Scope first, so an assignment elsewhere in the tree says nothing
 	// about this request -- including when the role behind it is one
 	// Nimbus cannot read.
-	if !scopeCovers(a.scope, req.Resource) {
+	if !a.covers(req.Resource) {
 		return false, nil
 	}
 	if a.unsupported != nil {
@@ -183,6 +207,51 @@ func armAction(t target, method string) (action, scope string) {
 		return "Microsoft.Resources/subscriptions/resourceGroups/resources/read", t.ID
 	case "subscription":
 		return "Microsoft.Resources/subscriptions/read", t.ID
+	case "mgSubscription":
+		// A subscription's membership of a management group. The three
+		// action strings are verbatim from Microsoft's RBAC reference
+		// (learn.microsoft.com/en-us/azure/role-based-access-control/
+		// permissions/management-and-governance, Microsoft.Management
+		// table, read 2026-12-10):
+		//
+		//	.../subscriptions/read   "Lists subscription under the given management group."
+		//	.../subscriptions/write  "Associates existing subscription with the management group."
+		//	.../subscriptions/delete "De-associates subscription from the management group."
+		//
+		// The SCOPE is where this diverges, deliberately and in one
+		// direction. Neither page gives a scope for these strings on
+		// their own; the management-groups guide (azure/governance/
+		// management-groups/manage, read the same day) says a MOVE
+		// needs permission "at each of the following layers" and puts
+		// `Microsoft.management/managementgroups/subscriptions/write`
+		// at the child subscription, with
+		// `.../managementgroups/write` at BOTH the target and the
+		// current parent group. Three scopes for one call, where this
+		// function returns one -- so Nimbus checks the subscription,
+		// which is the layer that page assigns to this exact string,
+		// and does NOT also require write on either group.
+		//
+		// That errs toward allowing, so something permitted here could
+		// be refused by real Azure. It is stated rather than hidden,
+		// and it is narrow: the layers are only separable for a
+		// principal holding rights on the subscription and not on the
+		// group, and the guide adds that "if the target or the
+		// existing parent management group is the root management
+		// group, the permission requirements don't apply".
+		switch method {
+		case http.MethodPut:
+			return "Microsoft.Management/managementGroups/subscriptions/write",
+				"/subscriptions/" + t.Subscription
+		case http.MethodDelete:
+			return "Microsoft.Management/managementGroups/subscriptions/delete",
+				"/subscriptions/" + t.Subscription
+		case http.MethodGet, http.MethodHead:
+			// A read of the membership is a read OF THE GROUP, which is
+			// what the reference's own description says it lists.
+			return "Microsoft.Management/managementGroups/subscriptions/read",
+				mgID(t.ManagementGroup)
+		}
+		return "", ""
 	case "subscriptions":
 		return "Microsoft.Resources/subscriptions/read", "/"
 	case "subResources":
@@ -222,7 +291,11 @@ func (s *Server) rulesFor(principal string) []authz.Rule {
 		if props == nil || !eq(str(props["principalId"]), principal) {
 			continue
 		}
-		rules = append(rules, compileAssignment(res.Name, props))
+		rule := compileAssignment(res.Name, props)
+		if ar, ok := rule.(*assignmentRule); ok {
+			ar.reaches = s.subscriptionsUnder(ar.scope)
+		}
+		rules = append(rules, rule)
 	}
 	return rules
 }
@@ -240,7 +313,13 @@ func (s *Server) assignmentScopes(principal string) []string {
 		}
 		props, _ := body["properties"].(map[string]any)
 		if props != nil && eq(str(props["principalId"]), principal) {
-			scopes = append(scopes, str(props["scope"]))
+			scope := str(props["scope"])
+			scopes = append(scopes, scope)
+			// An assignment at a management group also stands at every
+			// subscription the group holds, so the subscription is
+			// visible and readable through it. Nothing for any other
+			// scope.
+			scopes = append(scopes, s.subscriptionsUnder(scope)...)
 		}
 	}
 	return scopes

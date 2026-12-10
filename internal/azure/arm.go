@@ -242,6 +242,26 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		s.listByFilter(w, func(res *core.Resource) bool {
 			return eq(res.Type, "Microsoft.Resources/resourceGroups") && eq(res.ParentID, "/subscriptions/"+t.Subscription)
 		})
+	case "mgSubscription":
+		// A subscription's membership of a management group, which az
+		// sends as PUT and DELETE on a path of its own.
+		switch r.Method {
+		case http.MethodPut:
+			s.putManagementGroupSubscription(w, t)
+		case http.MethodDelete:
+			s.deleteManagementGroupSubscription(w, t)
+		case http.MethodGet:
+			if !hasString(s.managementGroupMembers(t.ManagementGroup), t.Subscription) {
+				writeError(w, 404, "ResourceNotFound",
+					"The subscription '%s' is not under management group '%s'.",
+					t.Subscription, t.ManagementGroup)
+				return ""
+			}
+			writeJSON(w, 200, mgSubscriptionJSON(t.ManagementGroup, t.Subscription))
+		default:
+			writeError(w, 405, "MethodNotAllowed",
+				"%s is not allowed on a management group's subscriptions.", r.Method)
+		}
 	case "managementGroups":
 		// `az account management-group list` and `az deployment mg
 		// create` both read this. Management groups are flat here --
@@ -297,6 +317,17 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 		if err != nil {
 			notFound(w, t)
 			return ""
+		}
+		// A management group's $expand=children lists the subscriptions
+		// it holds. Only on the expand, which is what real ARM gates it
+		// on: a field that is always there would be flattened by a
+		// client into configuration nobody wrote.
+		if eq(t.Type, typeManagementGroup) && expandsChildren(r) {
+			var body map[string]any
+			if json.Unmarshal(res.Body, &body) == nil {
+				writeJSON(w, 200, expandManagementGroupChildren(body))
+				return ""
+			}
 		}
 		writeRaw(w, 200, res.Body)
 	case http.MethodHead:

@@ -98,6 +98,19 @@ func parseTarget(path string) (t target, ok bool) {
 			// keeps them flat, which is stated in the roadmap.
 			return t, true
 		}
+		// A subscription's MEMBERSHIP of this group, which is its own
+		// path rather than a resource under it:
+		// .../managementGroups/{mg}/subscriptions/{subscriptionId}.
+		// Measured from az 2.90.0 with --debug, `az account
+		// management-group subscription add` sends exactly that, PUT,
+		// api-version 2021-04-01, and `remove` the same path with
+		// DELETE.
+		if len(seg) == 6 && eq(seg[4], "subscriptions") {
+			t.Kind = "mgSubscription"
+			t.Subscription = seg[5]
+			t.ID = subID + "/subscriptions/" + seg[5]
+			return t, true
+		}
 		rest = seg[4:]
 
 	case eq(seg[0], "providers"):

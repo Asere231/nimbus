@@ -47,14 +47,21 @@ var rolesThatGrantIAM = map[string]bool{
 	"roles/viewer": false,
 
 	// An admin of a service administers that service's IAM too.
-	"roles/storage.admin":           true,
-	"roles/storage.objectAdmin":     true,
-	"roles/compute.admin":           true,
-	"roles/pubsub.admin":            true,
-	"roles/container.admin":         true,
-	"roles/iam.serviceAccountAdmin": true,
-	"roles/run.admin":               true,
-	"roles/cloudfunctions.admin":    true,
+	"roles/storage.admin":       true,
+	"roles/storage.objectAdmin": true,
+	"roles/compute.admin":       true,
+	// Sourced, not accidental: Google's permission list for
+	// roles/compute.instanceAdmin.v1 names `compute.instances.setIamPolicy`
+	// individually (docs.cloud.google.com/compute/docs/access/iam, read
+	// 2026-12-10), so the role really does hand out access on an instance.
+	// This is the case the guard exists for -- a role that grants IAM and
+	// should, declared so a reader knows it was decided.
+	"roles/compute.instanceAdmin.v1": true,
+	"roles/pubsub.admin":             true,
+	"roles/container.admin":          true,
+	"roles/iam.serviceAccountAdmin":  true,
+	"roles/run.admin":                true,
+	"roles/cloudfunctions.admin":     true,
 
 	// And the narrower roles do not. `cloudfunctions.developer` is the one
 	// to watch: it deploys and invokes and does NOT manage access, so
@@ -155,7 +162,15 @@ func roleGrants(role, permission string) bool {
 // restate the question it exists to scope.
 func roleReaches(role, probe string) bool {
 	prefix := probe[:strings.LastIndex(probe, ".")] // e.g. storage.objects
-	for _, verb := range []string{"get", "list", "create", "update", "delete"} {
+	// A WRITE verb only. Reading a resource is not administering it, and a
+	// role can legitimately reach a collection read-only: Compute Instance
+	// Admin (v1) has "Read access to all Compute Engine networking
+	// resources" and does not hand out access there, so counting its `get`
+	// on subnetworks as reach made this guard demand
+	// compute.subnetworks.setIamPolicy from a role Google does not give it
+	// to -- a demand for an over-grant, from the test written to prevent
+	// over-grants. `get` and `list` were in this list until 2026-12-10.
+	for _, verb := range []string{"create", "update", "delete"} {
 		if roleGrants(role, prefix+"."+verb) {
 			return true
 		}
@@ -388,6 +403,15 @@ var googleGrants = map[string][]string{
 	"roles/compute.networkAdmin": {"compute.networks.delete", "compute.subnetworks.delete",
 		"compute.routes.delete", "compute.routers.delete"},
 	"roles/compute.viewer": nil,
+	// Instance Admin (v1): "Full control of Compute Engine instances,
+	// instance groups, disks, snapshots, and images. Read access to all
+	// Compute Engine networking resources." So it deletes an instance and
+	// sets its metadata, and does NOT delete a network, a subnetwork, a
+	// firewall, a route or a router -- which is the read-only half of that
+	// sentence, and the half a wildcard would get wrong. It holds no `iam.*`
+	// permission, so it does not actAs or mint tokens.
+	"roles/compute.instanceAdmin.v1": {"compute.instances.delete",
+		"compute.instances.setMetadata"},
 
 	"roles/container.admin":  {"container.clusters.delete", "container.clusters.getCredentials"},
 	"roles/container.viewer": nil,

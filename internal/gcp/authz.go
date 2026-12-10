@@ -180,6 +180,63 @@ var gcpRoles = map[string]gcpRole{
 	},
 	"roles/compute.viewer": {Permissions: []string{"compute.*.get", "compute.*.list"}},
 
+	// Compute Instance Admin (v1), the role real configurations use to
+	// manage instances -- and the reason this entry exists at all: it was
+	// not bundled, so under --enforce-iam it was refused with "Nimbus does
+	// not bundle the role", and of the compute roles that WERE bundled only
+	// `compute.admin` (which is `compute.*`) could work an instance, so
+	// there was no narrower role to demonstrate an instance permission
+	// with.
+	//
+	// An APPROXIMATION, like the basic roles, and derived from Google's own
+	// description rather than from its permission list, which runs to
+	// several hundred names. Verbatim, from
+	// docs.cloud.google.com/compute/docs/access/iam (read 2026-12-10):
+	//
+	//	"Full control of Compute Engine instances, instance groups, disks,
+	//	snapshots, and images. Read access to all Compute Engine networking
+	//	resources. If you grant a user this role only at an instance level,
+	//	then that user cannot create new instances."
+	//
+	// So: the five families in full, and networking read-only -- a write
+	// pattern on networking would be an over-grant the description does not
+	// support, which is what the guard test pins. The seven instance verbs
+	// were each checked present in that role's real permission list,
+	// individually named rather than covered by a wildcard.
+	//
+	// It DOES grant `compute.instances.setIamPolicy`, which that list also
+	// names, so it is declared in rolesThatGrantIAM -- a sourced decision
+	// rather than a wildcard being loose about the one permission that
+	// hands out every other one.
+	//
+	// The last sentence of the description is NOT modelled: Nimbus
+	// evaluates a binding's scope but has no notion of "granted at an
+	// instance level means no create", so a caller holding this role on
+	// one instance may still create instances here. Stated rather than
+	// quietly diverging.
+	//
+	// `roles/compute.instanceAdmin` (beta) is a different role on the same
+	// page and is deliberately NOT bundled: how it differs from v1 could
+	// not be verified, and a role the catalogue does not hold refuses and
+	// names itself, which is the honest answer.
+	"roles/compute.instanceAdmin.v1": {
+		Permissions: []string{
+			"compute.instances.*", "compute.instanceGroups.*",
+			"compute.instanceGroupManagers.*", "compute.disks.*",
+			"compute.snapshots.*", "compute.images.*",
+			// Read access to all Compute Engine networking resources.
+			"compute.networks.get", "compute.networks.list",
+			"compute.subnetworks.get", "compute.subnetworks.list",
+			"compute.firewalls.get", "compute.firewalls.list",
+			"compute.routes.get", "compute.routes.list",
+			"compute.routers.get", "compute.routers.list",
+			"compute.addresses.get", "compute.addresses.list",
+			// An instance's own reads, which managing one needs.
+			"compute.zones.*", "compute.machineTypes.*", "compute.diskTypes.*",
+			"compute.zoneOperations.*", "compute.globalOperations.*",
+		},
+	},
+
 	"roles/pubsub.admin":     {Permissions: []string{"pubsub.*"}},
 	"roles/pubsub.publisher": {Permissions: []string{"pubsub.topics.publish"}},
 

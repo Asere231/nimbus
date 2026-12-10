@@ -573,7 +573,9 @@ func (s *Server) reattach(ctx context.Context) {
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setGKEStatus(found)
 	}
-	s.vms.Reattach(ctx, mine)
+	// Each engine's adoption decides what the resources it found are
+	// settled to -- see restart_interrupted.go.
+	s.settleInstances(s.vms.Reattach(ctx, mine))
 	s.services.Reattach(ctx, mine)
 	s.functions.Reattach(ctx, mine)
 }

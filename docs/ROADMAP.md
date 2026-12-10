@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **86 entries under Shipped** (each saying what it
-leaves out), **35 Known limits** (deliberate, each with its reason) and
+three subsections: **87 entries under Shipped** (each saying what it
+leaves out), **34 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -500,6 +500,86 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **GCP settles what a restart interrupted, in all three kinds
+  (2026-12-10).** `internal/gcp/server.go`'s reattach adopted every
+  engine's containers and settled no resource -- the shape AWS had until
+  2026-12-10 and Azure until 2026-12-06. Recorded as a Known limit from
+  reading the code while measuring the AWS half; measured against gcloud
+  592.0.0 now, and the three kinds turned out to be three different
+  shapes.
+
+  **A GCE instance** stays `PROVISIONING`. Measured, a create pinned to a
+  non-local image and SIGTERMed during the pull so no container was ever
+  made: `gcloud compute instances describe` answered PROVISIONING
+  immediately after the restart and PROVISIONING sixty seconds later,
+  beside a healthy RUNNING one. A failure settles to **TERMINATED**,
+  because GCE has no status for one and TERMINATED is what a machine that
+  is not running reads as -- and it keeps the instance startable, which
+  is what the retry decision above needs. The reason rides in a
+  `nimbusStateReason` field, written in the same store.Update as the
+  status. PROVISIONING is the only status settled; STAGING and STOPPING
+  are a reset's and a stop's own, and what a restart should do with one
+  of those is unmeasured.
+
+  **A Cloud Run service** stays `reconciling: true` with
+  CONDITION_RECONCILING. Measured with `command: ["sleep"], args:
+  ["3600"]` so the readiness probe can never succeed: the same fifty
+  seconds after the restart, container still running. Run HAS a transient
+  state and `reconciling` is it, since the provisioning goroutine writes
+  `reconciling: false` with SUCCEEDED or FAILED when it finishes. A
+  running container settles it SUCCEEDED even though that probe never
+  succeeded -- the rule working as designed, and what Azure's container
+  apps, on the same engine and the same probe, already do.
+
+  **A Cloud Function has no transient state at all**, which is worse than
+  being stuck in one, and the Known limit's "keeps whatever transient
+  state it had" was wrong about it. `fillFunction` writes
+  `state: "ACTIVE"` at the CREATE, before anything is built, and
+  `provisionFunction` writes nothing to the body on success. Measured, a
+  create SIGTERMed during the build: ACTIVE right after the create with
+  nothing built, ACTIVE again after the restart with its container
+  exited, and a **502** from its own url. A client is told the function
+  is ready and every call fails.
+
+  So the function settle has THREE conditions: ACTIVE, no running
+  container, AND no `nimbusDeployed` marker, which `provisionFunction`
+  writes once `Start` succeeds. The marker IS the transient/settled
+  distinction this kind lacks. Without it the settle would fire on
+  "ACTIVE and nothing running", calling a function that deployed fine and
+  whose container later crashed a FAILED DEPLOYMENT -- rewriting history,
+  and touching a settled state on a runtime condition, which the rule
+  does nowhere else. The create still writes ACTIVE: a DEPLOYING there
+  could stick in Terraform state for ever, since the provider reads the
+  state once while the function is deploying and never looks again. A
+  function deployed by an older Nimbus carries no marker, so it is
+  settled only if its container is also not running -- and then its url
+  really does 502.
+
+  **The live measurement caught a defect the unit tests could not.** A
+  Cloud Run service's container is labelled with its REVISION's resource
+  id, not the service's, because `run.go` starts one container per
+  revision -- so `up[serviceID]` could never be true and a service whose
+  container was plainly running settled CONDITION_FAILED. The test had
+  labelled its container with the service id and so could not fail. The
+  lookup asks about `latestCreatedRevision`, the revision the interrupted
+  deploy was bringing up, since with traffic split across revisions an
+  older one may also be running and that says nothing about this deploy.
+
+  Proven live: an interrupted service settled FAILED with its message
+  while healthy ones kept SUCCEEDED; an interrupted function settled
+  FAILED with `stateMessages`; a function with the marker whose container
+  had been STOPPED BY HAND stayed ACTIVE, which is the history the
+  single-condition version would have rewritten; and a settled instance
+  started again, reaching STAGING.
+
+  Nothing was needed for the start window: both `Found` types already
+  carry Docker's `Status`, and `Shutdown` already waits on the functions,
+  services and vms engines.
+
+  Leaves out: `STAGING` and `STOPPING` across a restart, the GCE twin of
+  AWS's unsettled `stopping`/`shutting-down`, still unmeasured. And
+  `fillFunction` writing ACTIVE at the create is the root cause, left in
+  place deliberately for the Terraform-state reason above.
 - **A restart settles what it interrupted, and an instance keeps its
   metadata port (2026-12-10).** Four restart and lifecycle gaps, three of
   them recorded as "Leaves out" lines on earlier work and one found while
@@ -2895,18 +2975,6 @@ this file is worth re-measuring before it is believed, including ours.
   into an existing name because real Key Vault rejects that too.
 
 ### Known limits
-
-- **GCP settles nothing a restart interrupted (found 2026-12-10, NOT
-  fixed).** The same shape AWS had until 2026-12-10 and Azure until
-  2026-12-06: `internal/gcp/server.go`'s reattach adopts every engine's
-  containers and settles no resource, so an instance, a Cloud Run service
-  or a Cloud Function whose creation a `--persist` restart interrupted
-  keeps whatever transient state it had, for ever. Read from the code
-  while measuring the AWS half, not measured against gcloud -- which is
-  why it is recorded rather than fixed. `settleAdopted`/`failInterrupted`
-  (Azure) and `restart_interrupted.go` (AWS) are the two precedents, so
-  the work is a third application of a settled rule rather than a
-  decision.
 
 - **Two more paths derive a permission no role grants (found 2026-12-10,
   NOT fixed).** The same shape the GCE instance verbs had, in two places

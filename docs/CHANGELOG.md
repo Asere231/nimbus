@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+### GCP settles what a restart interrupted
+
+The third application of the settle rule, after Azure (2026-12-06) and
+AWS (2026-12-10). GCP's reattach adopted every engine's containers and
+settled no resource, so a `--persist` restart that interrupted a create
+left the resource as it was, for ever. Recorded as a Known limit from
+reading the code; measured against gcloud 592.0.0 now, and the three
+kinds turned out to be three different shapes.
+
+**A GCE instance** stays `PROVISIONING` — measured, a create pinned to a
+non-local image and SIGTERMed during the pull read PROVISIONING
+immediately after the restart and sixty seconds later, with no container.
+A failure settles to `TERMINATED`, because GCE has no status for one, and
+that keeps the instance startable, which is what the retry decision needs.
+Only PROVISIONING is settled: `STAGING` and `STOPPING` belong to a reset
+and a stop, and what a restart should do with one of those is unmeasured.
+
+**A Cloud Run service** stays `reconciling: true` with
+`CONDITION_RECONCILING`. Run has a transient state and that is it, since
+the provisioning goroutine records its own finish. A running container
+settles it succeeded even where the readiness probe never did — the rule
+working as designed, and what Azure's container apps on the same engine
+already do.
+
+**A Cloud Function has no transient state at all**, which is worse.
+`fillFunction` writes `state: "ACTIVE"` at the create, before anything is
+built, and nothing is written to the body on success — so an interrupted
+create kept a false SUCCESS: measured, ACTIVE after the restart with its
+container exited and a 502 from its own url. A client was told the
+function was ready while every call failed. Its settle therefore needs a
+third condition — ACTIVE, no running container, and no `nimbusDeployed`
+marker, written once the deploy really finishes. Without the marker the
+settle would call a function that deployed fine and whose container later
+crashed a failed deployment. The create still writes ACTIVE, because a
+`DEPLOYING` there could stick in Terraform state for ever.
+
+The live measurement caught a defect the unit tests could not: a Cloud
+Run service's container is labelled with its *revision's* resource id, so
+asking about the service's own id could never match, and a service whose
+container was plainly running settled failed. The test had labelled its
+container with the service id and so could not fail.
+
+Nothing was needed for the start window — both `Found` types already
+carry Docker's `Status`, and `Shutdown` already waits on all three
+engines.
+
 ### A subscription reads as it lists, and a management group holds subscriptions
 
 The two "Leaves out" items on "a limited service principal can `az login`
@@ -87,8 +133,9 @@ shutdown sweeps by label; the window it closes is `docker run` itself.
 correct — the invoke refuses with `ResourceConflictException` naming the
 reason, which is what real Lambda does too.
 
-**Found and not fixed:** GCP settles nothing a restart interrupted, the
-same shape, now a Known limit.
+**Found and not fixed at the time:** GCP settles nothing a restart
+interrupted, the same shape. Measured and fixed in the same release — see
+"GCP settles what a restart interrupted" above.
 
 
 ### GCE instance verbs ask for the permission Google publishes

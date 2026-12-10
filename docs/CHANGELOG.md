@@ -40,12 +40,15 @@ for the other two -- including a signature made BEFORE a backup verifying
 against the restored key, which is the proof the private half
 round-tripped.
 
-Fourteen injections. Three reported no teeth and each was diagnosed
-rather than papered over: one had not compiled, one revealed that the
-`backupDoc` kind check was decorative until a mislabelled blob could be
-built to test it, and one showed that asking for the index's own keys
-alone refuses the same requests with a worse message. One found a defect
-in a test of my own -- the backup blob's DER assertion missed the key
+Fourteen injections. Five reported no teeth at first and each was
+diagnosed rather than papered over: two were never in effect (one did
+not compile, one did not match its own pattern after gofmt re-aligned
+the line — both caught by grepping for the injected text before running
+the test), two were missing test cases (the `backupDoc` kind check,
+decorative until a mislabelled blob could be sealed to test it; and
+asking for the index's own keys alone, which refuses the same requests
+with a worse message), and one was genuinely untested code, now
+deleted. One injection found a defect in a test of my own -- the backup blob's DER assertion missed the key
 entirely, because `encoding/json` writes a `[]byte` as base64, so an
 unsealed blob contains no raw DER. And the DER assertion exists at all
 because `TestNoResponseEverCarriesPrivateKeyMaterial` searches for JWK

@@ -199,7 +199,18 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, v *Vault, na
 		attrs.NotBefore = unixPtr(req.Attributes.NBF)
 		attrs.Expires = unixPtr(req.Attributes.Exp)
 	}
-	ver, err := v.CreateKey(name, kty, curve, size, req.KeyOps, req.Tags, attrs)
+	// A client that said nothing about key_ops gets the key type's own
+	// capabilities; one that sent an explicit list, EMPTY INCLUDED, is taken
+	// at its word. Absent and `[]` are different statements -- `az keyvault
+	// key create` with no --ops sends nothing, while `--ops` with no values
+	// after it sends an empty list, which means "no operations" -- and
+	// overruling the second would be the unset/zero confusion this project
+	// already has a rule about.
+	ops := req.KeyOps
+	if ops == nil {
+		ops = capableKeyOps(kty)
+	}
+	ver, err := v.CreateKey(name, kty, curve, size, ops, req.Tags, attrs)
 	if err != nil {
 		WriteError(w, 400, "BadParameter", "Could not create the key: %v", err)
 		return "key creation failed: " + err.Error()

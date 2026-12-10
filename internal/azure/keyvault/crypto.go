@@ -36,6 +36,58 @@ import (
 // to a default would produce a signature or ciphertext the client believes is
 // something it is not, which is the worst outcome available here.
 
+// capableKeyOps is what a key of this type can actually DO, and it is the
+// default stored when a client creates a key without naming key_ops.
+//
+// It lives here, beside the operations themselves, because the set Nimbus
+// ADVERTISES and the set it can PERFORM must not drift -- the comment above
+// says a vault that advertises six capabilities and refuses four of them lies
+// about itself, and two separate lists would eventually say different things.
+// A test drives every operation this function names against the real crypto
+// endpoints for both key types, so the two cannot disagree silently.
+//
+// WHY a default is needed at all is settled by a real client rather than by
+// Microsoft's documentation. azure-keyvault-keys (inside az 2.90.0),
+// crypto/_providers/local_provider.py, read 2026-12-09:
+//
+//	self._allowed_ops = frozenset(key.key_ops or [])
+//	if operation not in self._allowed_ops:
+//	    raise AzureError(f'This key does not allow the "{operation}" operation')
+//
+// An ABSENT key_ops becomes an empty set, which permits nothing -- so a key
+// carrying none is unusable for every operation that client performs locally,
+// whatever server it is talking to. Real Azure must therefore return a
+// non-empty set for a key created without one, or `az keyvault key create`
+// followed by `az keyvault key verify` would be broken for everybody.
+// Measured against Nimbus with az 2.90.0 on 2026-12-09: with no --ops, sign
+// succeeded (it needs the private half, so it goes to the server) and verify
+// failed in the client with that exact error, while the same key created with
+// `--ops sign verify` verified. So the symptom hides in the locally-performed
+// operations and sign looks healthy.
+//
+// WHICH operations the default names is NIMBUS'S CHOICE, and nothing here
+// should be read as Azure's documented behaviour. Checked 2026-12-09: the
+// Create Key reference leaves key_ops' Required cell empty and states no
+// default value, about-keys-details says only that operations "can" be
+// restricted with key_ops, and no page gives a per-key-type table of
+// permitted operations. The choice is "everything this key type can perform",
+// which is the only set derivable from something checkable. As
+// CORROBORATION rather than proof, it is also what azurerm's own
+// azurerm_key_vault_key sends for an RSA key -- see createKey's measured
+// body, which names exactly these six.
+func capableKeyOps(kty string) []string {
+	// Spelled as JWK spells them: camelCase wrapKey/unwrapKey, which is also
+	// how JsonWebKeyOperation writes them (the crypto PATHS are lower case).
+	switch strings.ToUpper(kty) {
+	case "RSA", "RSA-HSM":
+		return []string{"encrypt", "decrypt", "sign", "verify", "wrapKey", "unwrapKey"}
+	case "EC", "EC-HSM":
+		// Elliptic curves do not encrypt; that is arithmetic, not a gap.
+		return []string{"sign", "verify"}
+	}
+	return nil
+}
+
 // isCryptoOp reports whether a trailing path segment is one of the verbs.
 func isCryptoOp(op string) bool {
 	switch op {

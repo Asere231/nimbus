@@ -2173,11 +2173,14 @@ this file is worth re-measuring before it is believed, including ours.
   declares it on `SecretBundle` and `DeletedSecretBundle` and NOT on
   `SecretItem` or `DeletedSecretItem`, meaning "the corresponding key
   backing the KV certificate" -- so it names the certificate's KEY and
-  belongs on bundles only, decided per version like `managed`. Leaves out:
-  `key_ops` is still not ENFORCED server-side, so Nimbus will sign with a
-  verify-only key, which real Azure must refuse -- found while measuring
-  this and reported rather than fixed, since it is pre-existing and
-  separate from what a create stores.
+  belongs on bundles only, decided per version like `managed`. Left out
+  at the time and CLOSED on 2026-12-11: `key_ops` was not enforced
+  server-side, so Nimbus signed with a verify-only key (measured with az
+  2.90.0). One guard in `cryptoOp` now refuses any of the six operations
+  outside a key's `key_ops` with 403 `Forbidden` (Nimbus's choice: no
+  Microsoft page states the refusal, and the same function already
+  answers a disabled key that way), naming the operation and the
+  `key_ops` held. An empty or absent `key_ops` permits nothing.
 - **User delegation SAS and stored access policies (2026-12-03).** Set
   Container ACL now stores both halves it carries, as Azure replaces them:
   up to five stored access policies and the `x-ms-blob-public-access` level,

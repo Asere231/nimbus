@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### A Key Vault key does only what its `key_ops` permit
+
+A key's `key_ops` was stored, returned and never checked: a key created
+with `az keyvault key create --ops verify` answered `az keyvault key
+sign` with a signature (az 2.90.0, 2026-12-11). Every crypto operation
+-- sign, verify, encrypt, decrypt, wrapKey and unwrapKey -- now goes
+through one guard and is refused with 403 `Forbidden` when the key's
+`key_ops` does not name it, with a message naming the operation and the
+`key_ops` the key holds. Microsoft documents that `key_ops` restricts
+operations but not what the refusal looks like, so its shape is
+Nimbus's choice, matching the refusal the same endpoint already gives a
+disabled key. A key with an empty or absent `key_ops` permits nothing,
+as the SDK itself assumes. A key persisted before 2026-12-09 without
+`key_ops` is now refused until its operations are set with
+`az keyvault key set-attributes --ops`.
+
 ### The Windows Terraform job waits long enough for Nimbus to start
 
 `terraform examples (windows)` failed once at its "Start Nimbus" step

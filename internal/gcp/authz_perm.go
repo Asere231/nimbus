@@ -87,6 +87,74 @@ var resourceVerbs = map[string]bool{
 	"instances/setMachineType": true,
 }
 
+// namedPermission answers the paths whose permission Google NAMES and the
+// alternating walk cannot derive: an operation (read or waited on), and a
+// bucket's IAM sub-resource. Empty for every other path.
+//
+// The walk gave `compute.wait.create` on "the project" for
+// `.../operations/{op}/wait` -- refused to everybody but a `compute.*`
+// holder under --enforce-iam -- and `compute.operations.get` for a plain
+// operation read, `storage.iam.list`/`create` for `b/{bucket}/iam` and
+// `storage.iam.get` on a resource called "testPermissions" for its test.
+// Measured from permissionFor 2026-12-10 and 2026-12-11. The names are
+// sourced, not derived, each from its method's REST reference page, read
+// 2026-12-11: zoneOperations/wait and /get both require
+// `compute.zoneOperations.get`, the region and global pages
+// `compute.regionOperations.get` and `compute.globalOperations.get` --
+// the SCOPE decides the name, which is why the walk, which skips scope
+// segments, could never produce it; buckets/getIamPolicy and setIamPolicy
+// require `storage.buckets.getIamPolicy`/`setIamPolicy`, and
+// buckets/testIamPermissions says "Permissions are not required", which
+// the `.testIamPermissions` exemption in authz.go already honours.
+//
+// Listing operations is NOT here: its walk gives `compute.operations.list`
+// where Google names `compute.zoneOperations.list`, and that was not in
+// this change's scope.
+func namedPermission(r *http.Request, parts []string) (permission, resource string) {
+	n := len(parts)
+	api := apiFor(parts)
+	// .../{zones|regions}/{x}/operations/{op}[/wait] or .../global/operations/{op}[/wait]
+	for i := 0; i+1 < n; i++ {
+		if parts[i] != "operations" || i == 0 {
+			continue
+		}
+		rest := parts[i+1:]
+		if !(len(rest) == 1 && r.Method == http.MethodGet) &&
+			!(len(rest) == 2 && rest[1] == "wait" && r.Method == http.MethodPost) {
+			continue
+		}
+		scope := ""
+		switch {
+		case parts[i-1] == "global":
+			scope = "global"
+		case i >= 2 && parts[i-2] == "zones":
+			scope = "zone"
+		case i >= 2 && parts[i-2] == "regions":
+			scope = "region"
+		}
+		if scope == "" || api != apiCompute {
+			continue
+		}
+		return "compute." + scope + "Operations.get", rest[0]
+	}
+	// .../b/{bucket}/iam and .../b/{bucket}/iam/testPermissions
+	for i := 0; i+2 < n && api == apiStorage; i++ {
+		if parts[i] != "b" || parts[i+2] != "iam" {
+			continue
+		}
+		bucket, rest := parts[i+1], parts[i+3:]
+		switch {
+		case len(rest) == 0 && r.Method == http.MethodGet:
+			return "storage.buckets.getIamPolicy", bucket
+		case len(rest) == 0 && r.Method == http.MethodPut:
+			return "storage.buckets.setIamPolicy", bucket
+		case len(rest) == 1 && rest[0] == "testPermissions":
+			return "storage.buckets.testIamPermissions", bucket
+		}
+	}
+	return "", ""
+}
+
 // storageCollections expands Cloud Storage's abbreviated path segments.
 var storageCollections = map[string]string{
 	"b": "buckets",
@@ -106,6 +174,10 @@ func permissionFor(r *http.Request, parts []string) (permission, resource string
 	prefix := service
 	if service == apiGKE {
 		prefix = "container"
+	}
+
+	if perm, res := namedPermission(r, parts); perm != "" {
+		return perm, res
 	}
 
 	collection, name, verb := shapeOf(r, parts)

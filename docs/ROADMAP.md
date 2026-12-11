@@ -3612,6 +3612,25 @@ else red is a finding until shown otherwise.
   on the Linux or macOS legs. Four samples are thin, and one green run
   after the change is evidence rather than proof -- the failure was one
   in the four runs examined.
+- **`test (windows-latest)` failed
+  `TestAnUntrustedOrMissingRoleGivesTheHandlerAKeyThatIsRefused` once
+  (UNMEASURED, 2026-12-11).** Run 48814670898, on commit `2ba5522`
+  (a docs commit; the job that preceded it touched nothing under
+  `internal/aws`): `lambda_credentials_test.go:142: probe-missing never
+  left Pending` after 2.69 s, with every other job green. The Windows test
+  job passed in the other 39 of the last 40 runs on main. A plausible
+  mechanism exists but has NOT been reproduced or proven. `waitSettled`
+  (`internal/aws/lambda_test.go`) polls a fixed 200 times at 10 ms, about
+  2-3 s of wall time. A function leaves Pending only once the funcs
+  engine's readiness probe (`internal/engines/funcs/funcs.go` `waitReady`)
+  has failed against the Docker Fake's closed port, and a connect to a
+  closed localhost port on Windows can take about 2 s. The helper is
+  deliberately left alone: a wider budget chosen without a Windows
+  reproduction would be a guessed number, and one that hid a real Pending
+  hang would be worse than the flake. **If it fails again, it is a finding
+  to measure, starting with the `waitSettled` budget against the probe's
+  wall time on the Windows runner, not a flake to rerun past.** One
+  occurrence is a note; two is evidence.
 - **`terraform azure-functions` reported "the host did not record the timer
   invocation" with the line in the log, and the cause was SIGPIPE under
   `pipefail`, not the host (fixed 2026-12-10).** Run 47701731141 (commit

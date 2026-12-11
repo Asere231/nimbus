@@ -106,6 +106,7 @@ func TestAnImageFunctionHonoursItsImageConfig(t *testing.T) {
 	}
 	waitSettled(t, s, "ic")
 	opts := runOptionsOf(t, f, "ic")
+	name := opts.Name
 	if opts.Entrypoint != "/lambda-entrypoint.sh" {
 		t.Errorf("entrypoint = %q, want /lambda-entrypoint.sh", opts.Entrypoint)
 	}
@@ -124,7 +125,10 @@ func TestAnImageFunctionHonoursItsImageConfig(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		opts = runOptionsOf(t, f, "ic")
+		// By NAME from the run history: the restart removes the container
+		// before starting its replacement, so a lookup through the live
+		// containers can find none (CI's -race leg did, 2026-12-11).
+		opts, _ = f.LastRunOptionsFor(name)
 		if reflect.DeepEqual(opts.Args, []string{"app.third"}) {
 			break
 		}

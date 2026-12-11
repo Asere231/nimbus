@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **87 entries under Shipped** (each saying what it
-leaves out), **34 Known limits** (deliberate, each with its reason) and
+three subsections: **88 entries under Shipped** (each saying what it
+leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -500,6 +500,29 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **`az containerapp env create` and `az containerapp create` work
+  (2026-12-11).** Both refused every location: az checks `--location`
+  against `GET /subscriptions/{sub}/providers/Microsoft.App`
+  (containerapp/_utils.py `_ensure_location_allowed`, az 2.90.0) and no
+  resourceType in any namespace carried `locations` ("List of eligible
+  locations: ."). az also finds the type with an exact, case-sensitive
+  `==`, so the lower-case `managedenvironments` would have failed even
+  with locations. Every listed type now carries the subscription's own
+  22-region list (what `az account list-locations` shows), and a hooked
+  type is named in its hook's casing. With that fixed the create ran and
+  az then exited non-zero with `TypeError: 'NoneType' object is not
+  iterable`: az sends every unset field as an explicit null, Nimbus echoed
+  them, and az's output transformer iterates `container["env"]` when the
+  key is present. The container-app hook now drops null-valued members at
+  any depth. After, with az 2.90.0: both commands exit 0, the app answers
+  200 on its FQDN, `-l mars` is refused naming the 22 regions, and the
+  `azure-containerapp` and `azure-basic` Terraform examples apply,
+  re-plan clean and destroy. Leaves out: real ARM lists display names
+  ("East US") where Nimbus lists short names, which az normalises to the
+  same thing; what real ARM returns in place of the nulls is unmeasured
+  (it cannot be the null echo, or az would crash against Azure too);
+  spec-only types keep lower-case names; and `Microsoft.App/jobs` is not
+  modelled, so `az containerapp job create` still fails.
 - **GCP settles what a restart interrupted, in all three kinds
   (2026-12-10).** `internal/gcp/server.go`'s reattach adopted every
   engine's containers and settled no resource -- the shape AWS had until
@@ -2998,20 +3021,6 @@ this file is worth re-measuring before it is believed, including ours.
   into an existing name because real Key Vault rejects that too.
 
 ### Known limits
-
-- **`az containerapp env create` and `az containerapp create` refuse every
-  location (found 2026-12-11, NOT fixed).** Measured with az 2.90.0:
-  `GET /subscriptions/{sub}/providers/Microsoft.App?api-version=2024-11-01`
-  answers resource types `containerapps` and `managedenvironments` with no
-  `locations` field, and az validates `--location` against that list
-  client-side, so `az containerapp env create -g rg -n env1 -l eastus …`
-  fails with `You cannot create a Containerapp environment in location
-  eastus. List of eligible locations: .` and `az containerapp create …
-  --environment env1` with `Location 'eastus' is not currently
-  supported.` before any create is sent. The ARM path works (`az rest`,
-  Terraform), which is how the Log Analytics ingestion measurement of the
-  same day was made; the az path a user would take is closed. Found
-  outside the job that measured it, so recorded rather than fixed.
 
 - **Two more paths derive a permission no role grants (found 2026-12-10,
   NOT fixed).** The same shape the GCE instance verbs had, in two places

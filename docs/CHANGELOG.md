@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### `az containerapp env create` and `az containerapp create` work
+
+Both commands failed before creating anything: az checks the location
+against the Microsoft.App provider listing, which carried no `locations`
+and named types in lower case where az matches `managedEnvironments`
+exactly. Every listed resource type now carries the subscription's
+22-region list, and hooked types use their registered casing. The create
+then succeeded but az exited with a `TypeError`, because Nimbus echoed the
+explicit nulls az sends and az's output formatter iterates one; a
+container app's body now drops null-valued fields. Terraform is
+unaffected.
+
 ### Microsoft's container app log query works against Nimbus
 
 A container app's console lands in Log Analytics -- measured on

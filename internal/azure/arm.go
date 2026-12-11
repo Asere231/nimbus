@@ -752,6 +752,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		writeJSON(w, 200, out)
 		return ""
 	}
+	if s.sitePublishXML(w, t) {
+		return ""
+	}
 	if out, ok := s.webNameAction(t, body); ok {
 		writeJSON(w, 200, out)
 		return ""
@@ -818,6 +821,9 @@ func resourceTypeFilter(filter string) string {
 }
 
 func (s *Server) listCollection(w http.ResponseWriter, t target) {
+	if s.serveWebAppStacks(w, t) {
+		return
+	}
 	// The SCOPE ROOT this collection is asked at, which is not always a
 	// subscription. Composing "/subscriptions/" + t.Subscription for a
 	// management-group or tenant path gives a bare "/subscriptions/" --

@@ -431,6 +431,12 @@ func registerFunctionAppHooks(s *Server) {
 }
 
 func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *armError {
+	plan := s.sitePlan(body)
+	if existing == nil {
+		// Only on create: a kind is fixed with the resource, and an
+		// update without one must not rewrite what the create decided.
+		deriveSiteKind(body, plan)
+	}
 	props, _ := body["properties"].(map[string]any)
 	if props == nil {
 		props = map[string]any{}
@@ -457,6 +463,7 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 			"name": scm, "hostType": "Repository", "sslState": "Disabled",
 		},
 	}
+	s.setSiteSku(body, plan)
 	props["state"] = "Running"
 	props["availabilityState"] = "Normal"
 	// Derived from the id rather than generated, like every other value a

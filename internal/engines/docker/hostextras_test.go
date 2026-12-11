@@ -241,3 +241,25 @@ func TestAnEntrypointGoesBeforeTheImage(t *testing.T) {
 		}
 	}
 }
+
+// A WorkDir becomes -w, before the image.
+func TestAWorkDirGoesBeforeTheImage(t *testing.T) {
+	args := runArgs(RunOptions{Name: "c", Image: "img:1", WorkDir: "/tmp"})
+	w, img := -1, -1
+	for i, a := range args {
+		if a == "-w" && i+1 < len(args) && args[i+1] == "/tmp" {
+			w = i
+		}
+		if a == "img:1" {
+			img = i
+		}
+	}
+	if w < 0 || w > img {
+		t.Fatalf("runArgs = %q, want -w /tmp before the image", args)
+	}
+	for _, a := range runArgs(RunOptions{Name: "c", Image: "img:1"}) {
+		if a == "-w" {
+			t.Error("-w given with no WorkDir")
+		}
+	}
+}

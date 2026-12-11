@@ -550,10 +550,7 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 			Message: "Version " + fn.Version + " of " + fn.FunctionName +
 				" records no image, so Nimbus cannot start it."}
 	}
-	command := []string{fn.Handler}
-	if fn.Handler == "" {
-		command = nil
-	}
+	entrypoint, command, workdir := fn.containerShape()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	running := &funcs.Function{
@@ -561,6 +558,8 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 		Name:       fn.FunctionName + "-" + fn.Version,
 		Image:      fn.NimbusImage,
 		Command:    command,
+		Entrypoint: entrypoint,
+		WorkDir:    workdir,
 		Dir:        s.codeDirFor(fn),
 		Env:        s.lambdaEnv(fn),
 	}

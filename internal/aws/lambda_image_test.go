@@ -2,8 +2,12 @@ package aws
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
 const imageURI = "nimbus-test/handler:1"
@@ -71,4 +75,78 @@ func TestAnImageFunctionWithoutAnImageURIIsRefused(t *testing.T) {
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "ImageUri") {
 		t.Errorf("create = %d %s, want 400 naming ImageUri", rec.Code, rec.Body)
 	}
+}
+
+// ImageConfig overrides the image's ENTRYPOINT, CMD and WORKDIR, and comes
+// back as ImageConfigResponse.ImageConfig.
+//
+// Measured 2026-12-11 with aws-cli 1.40.33: `--image-config
+// Command=app.other,WorkingDirectory=/tmp` was dropped -- the response's
+// ImageConfigResponse was null, the container ran the image's
+// `app.handler` in /var/task. botocore 1.38.34's model describes the three
+// fields as "Configuration values that override the container image
+// Dockerfile settings" and returns them in ImageConfigResponse, which the
+// provider reads back, so dropping them is a plan diff as well.
+func TestAnImageFunctionHonoursItsImageConfig(t *testing.T) {
+	s, f := newLambdaTestServer(t)
+	f.Images[imageURI] = true
+	rec, doc := lambdaCall(t, s, http.MethodPost, "/2015-03-31/functions", `{
+		"FunctionName": "ic", "PackageType": "Image",
+		"Role": "arn:aws:iam::000000000000:role/r",
+		"Code": {"ImageUri": "`+imageURI+`"},
+		"ImageConfig": {"EntryPoint": ["/lambda-entrypoint.sh", "--flag"],
+			"Command": ["app.other"], "WorkingDirectory": "/tmp"}}`)
+	if rec.Code != 201 {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	icr, _ := doc["ImageConfigResponse"].(map[string]any)
+	ic, _ := icr["ImageConfig"].(map[string]any)
+	if ic == nil || ic["WorkingDirectory"] != "/tmp" || len(ic["Command"].([]any)) != 1 {
+		t.Errorf("ImageConfigResponse = %v, want the ImageConfig back", doc["ImageConfigResponse"])
+	}
+	waitSettled(t, s, "ic")
+	opts := runOptionsOf(t, f, "ic")
+	if opts.Entrypoint != "/lambda-entrypoint.sh" {
+		t.Errorf("entrypoint = %q, want /lambda-entrypoint.sh", opts.Entrypoint)
+	}
+	if want := []string{"--flag", "app.other"}; !reflect.DeepEqual(opts.Args, want) {
+		t.Errorf("args = %q, want %q", opts.Args, want)
+	}
+	if opts.WorkDir != "/tmp" {
+		t.Errorf("working directory = %q, want /tmp", opts.WorkDir)
+	}
+
+	// An update replaces it and restarts the container with the new one.
+	rec, doc = lambdaCall(t, s, http.MethodPut, "/2015-03-31/functions/ic/configuration",
+		`{"ImageConfig": {"Command": ["app.third"]}}`)
+	if rec.Code != 200 {
+		t.Fatalf("update = %d %s", rec.Code, rec.Body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		opts = runOptionsOf(t, f, "ic")
+		if reflect.DeepEqual(opts.Args, []string{"app.third"}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after the update the container runs %q, want [app.third]", opts.Args)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if opts.Entrypoint != "" || opts.WorkDir != "" {
+		t.Errorf("the replaced ImageConfig kept entrypoint %q / workdir %q", opts.Entrypoint, opts.WorkDir)
+	}
+}
+
+func runOptionsOf(t *testing.T, f *docker.Fake, fn string) docker.RunOptions {
+	t.Helper()
+	for _, c := range f.Containers() {
+		if strings.Contains(c.Name, "-"+fn+"-") {
+			if opts, ok := f.LastRunOptionsFor(c.Name); ok {
+				return opts
+			}
+		}
+	}
+	t.Fatalf("no container for %s: %v", fn, f.Containers())
+	return docker.RunOptions{}
 }

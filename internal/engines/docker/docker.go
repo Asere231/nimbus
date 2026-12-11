@@ -83,6 +83,8 @@ type RunOptions struct {
 	// Entrypoint replaces the image's ENTRYPOINT (docker --entrypoint),
 	// which also discards the image's CMD. Empty keeps the image's own.
 	Entrypoint string
+	// WorkDir replaces the image's WORKDIR (docker -w). Empty keeps it.
+	WorkDir    string
 	Privileged bool              // k3s needs this
 	Ports      map[string]string // "127.0.0.1:6443" -> "6443"
 	Labels     map[string]string
@@ -436,6 +438,9 @@ func runArgs(opts RunOptions) []string {
 	// image name as the container's own arguments.
 	if opts.Entrypoint != "" {
 		args = append(args, "--entrypoint", opts.Entrypoint)
+	}
+	if opts.WorkDir != "" {
+		args = append(args, "-w", opts.WorkDir)
 	}
 	args = append(args, opts.Image)
 	args = append(args, opts.Args...)

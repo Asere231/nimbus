@@ -142,6 +142,18 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 	if v, ok := req["MemorySize"].(float64); ok {
 		fn.MemorySize = int(v)
 	}
+	// An Image function's ImageConfig is replaced whole, as a PUT of the
+	// configuration replaces it, and the container restarts because the
+	// entrypoint, command and working directory are start-time.
+	if raw, ok := req["ImageConfig"]; ok && fn.isImage() {
+		var ic lambdaImageConfig
+		b, _ := json.Marshal(raw)
+		if err := json.Unmarshal(b, &ic); err != nil {
+			return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: "ImageConfig: " + err.Error()}
+		}
+		fn.ImageConfigResponse = &imageConfigResponse{ImageConfig: &ic}
+		restart = true
+	}
 	if v, ok := req["Handler"].(string); ok && v != fn.Handler {
 		fn.Handler = v
 		restart = true
@@ -229,10 +241,7 @@ func (s *Server) restartFunction(name string) {
 	if running := s.lambda.Get(fn.FunctionArn); running != nil {
 		s.lambda.Stop(ctx, running)
 	}
-	command := []string{fn.Handler}
-	if fn.Handler == "" {
-		command = nil
-	}
+	entrypoint, command, workdir := fn.containerShape()
 	// The layer tree is rebuilt, not reused: the configuration may name a
 	// different set now, and the mount is start-time.
 	layerDir, aerr := s.unpackLayers(fn)
@@ -246,7 +255,7 @@ func (s *Server) restartFunction(name string) {
 	}
 	running := &funcs.Function{
 		ResourceID: fn.FunctionArn, Name: fn.FunctionName, Image: image,
-		Command: command, Dir: s.codeDirFor(fn),
+		Command: command, Entrypoint: entrypoint, WorkDir: workdir, Dir: s.codeDirFor(fn),
 		LayerDir: layerDir, Env: s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {

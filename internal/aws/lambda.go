@@ -81,6 +81,11 @@ type lambdaFunction struct {
 	Architectures    []string       `json:"Architectures"`
 	EphemeralStorage map[string]any `json:"EphemeralStorage,omitempty"`
 	LoggingConfig    map[string]any `json:"LoggingConfig,omitempty"`
+	// ImageConfigResponse is an Image function's ImageConfig as
+	// GetFunctionConfiguration reports it, wrapped one level as botocore's
+	// model has it. The provider reads it back, so dropping it was a plan
+	// diff as well as a container that ignored it.
+	ImageConfigResponse *imageConfigResponse `json:"ImageConfigResponse,omitempty"`
 	// Layers is what GetFunctionConfiguration reports: an object per
 	// layer with its ARN and code size, NOT the bare ARN list the create
 	// accepted. Two shapes for one field, in and out, which is a thing
@@ -295,17 +300,18 @@ func (s *Server) saveFunction(fn *lambdaFunction) *apiError {
 
 func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiError {
 	var req struct {
-		FunctionName  string            `json:"FunctionName"`
-		Runtime       string            `json:"Runtime"`
-		Role          string            `json:"Role"`
-		Handler       string            `json:"Handler"`
-		Description   string            `json:"Description"`
-		Timeout       int               `json:"Timeout"`
-		MemorySize    int               `json:"MemorySize"`
-		Environment   map[string]any    `json:"Environment"`
-		Tags          map[string]string `json:"Tags"`
-		Architectures []string          `json:"Architectures"`
-		PackageType   string            `json:"PackageType"`
+		FunctionName  string             `json:"FunctionName"`
+		Runtime       string             `json:"Runtime"`
+		Role          string             `json:"Role"`
+		Handler       string             `json:"Handler"`
+		Description   string             `json:"Description"`
+		Timeout       int                `json:"Timeout"`
+		MemorySize    int                `json:"MemorySize"`
+		Environment   map[string]any     `json:"Environment"`
+		Tags          map[string]string  `json:"Tags"`
+		Architectures []string           `json:"Architectures"`
+		PackageType   string             `json:"PackageType"`
+		ImageConfig   *lambdaImageConfig `json:"ImageConfig"`
 		// Publish is how `publish = true` really works: the flag rides in
 		// the CREATE body and the provider never POSTs to .../versions.
 		// Measured against aws provider 5.100.0.
@@ -402,6 +408,9 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 	}
 	if len(fn.Architectures) == 0 {
 		fn.Architectures = []string{"x86_64"}
+	}
+	if isImage && req.ImageConfig != nil {
+		fn.ImageConfigResponse = &imageConfigResponse{ImageConfig: req.ImageConfig}
 	}
 	if isImage {
 		// Derived from the image reference, not generated: the provider
@@ -521,16 +530,14 @@ func (s *Server) startFunction(name, image string, code []byte) {
 		fail(aerr.Message)
 		return
 	}
-	// The handler is the image's command for every AWS base image.
-	command := []string{fn.Handler}
-	if fn.Handler == "" {
-		command = nil
-	}
+	entrypoint, command, workdir := fn.containerShape()
 	running := &funcs.Function{
 		ResourceID: fn.FunctionArn,
 		Name:       fn.FunctionName,
 		Image:      image,
 		Command:    command,
+		Entrypoint: entrypoint,
+		WorkDir:    workdir,
 		Dir:        dir,
 		LayerDir:   layerDir,
 		Env:        s.lambdaEnv(fn),
@@ -644,4 +651,50 @@ func (s *Server) codeDirFor(fn *lambdaFunction) string {
 		return ""
 	}
 	return s.lambda.CodeDir(fn.FunctionArn)
+}
+
+// lambdaImageConfig is a container-image function's ImageConfig: botocore's
+// model calls the fields "Configuration values that override the container
+// image Dockerfile settings".
+type lambdaImageConfig struct {
+	EntryPoint       []string `json:"EntryPoint,omitempty"`
+	Command          []string `json:"Command,omitempty"`
+	WorkingDirectory string   `json:"WorkingDirectory,omitempty"`
+}
+
+type imageConfigResponse struct {
+	ImageConfig *lambdaImageConfig `json:"ImageConfig,omitempty"`
+}
+
+// containerShape is what the function's container is started with: the
+// entrypoint and working directory to override (empty keeps the image's),
+// and the arguments after the image.
+//
+// A Zip function's arguments are its handler, which every AWS base image
+// reads as its CMD. An Image function runs the image's own CMD unless its
+// ImageConfig says otherwise. EntryPoint is a LIST while docker's
+// --entrypoint takes one string, so its first element goes there and the
+// rest lead the arguments, followed by Command. Docker's --entrypoint also
+// clears the image's CMD, so an EntryPoint with no Command runs no CMD at
+// all; what real Lambda does in that case is not sourced offline.
+func (fn *lambdaFunction) containerShape() (entrypoint string, command []string, workdir string) {
+	if !fn.isImage() {
+		if fn.Handler == "" {
+			return "", nil, ""
+		}
+		return "", []string{fn.Handler}, ""
+	}
+	if fn.ImageConfigResponse == nil || fn.ImageConfigResponse.ImageConfig == nil {
+		return "", nil, ""
+	}
+	ic := fn.ImageConfigResponse.ImageConfig
+	if len(ic.EntryPoint) > 0 {
+		entrypoint = ic.EntryPoint[0]
+		command = append(command, ic.EntryPoint[1:]...)
+	}
+	command = append(command, ic.Command...)
+	if len(command) == 0 {
+		command = nil
+	}
+	return entrypoint, command, ic.WorkingDirectory
 }

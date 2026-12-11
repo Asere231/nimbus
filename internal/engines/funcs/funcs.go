@@ -81,7 +81,12 @@ type Function struct {
 	// Command is what the image is given: for an AWS base image this is the
 	// handler, "app.handler".
 	Command []string
-	Env     map[string]string
+	// Entrypoint and WorkDir replace the image's ENTRYPOINT and WORKDIR
+	// when set: a container-image function's ImageConfig. Empty keeps the
+	// image's own.
+	Entrypoint string
+	WorkDir    string
+	Env        map[string]string
 	// Dir is the unpacked code, mounted at /var/task.
 	Dir string
 	// LayerDir is the merged layer tree, mounted at /opt when it is set.
@@ -227,11 +232,13 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 	defer func() { e.releasePorts(held) }()
 	port, err := e.runPublished(ctx, &held, func(port int) docker.RunOptions {
 		return docker.RunOptions{
-			Name:  fn.Container,
-			Image: fn.Image,
-			Args:  fn.Command,
-			Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port): "8080"},
-			Env:   fn.Env,
+			Name:       fn.Container,
+			Image:      fn.Image,
+			Args:       fn.Command,
+			Entrypoint: fn.Entrypoint,
+			WorkDir:    fn.WorkDir,
+			Ports:      map[string]string{fmt.Sprintf("127.0.0.1:%d", port): "8080"},
+			Env:        fn.Env,
 			// READ-ONLY, which is what real Lambda does: /var/task is not
 			// writable there and only /tmp is. It is also what stops a handler
 			// leaving root-owned files in the code directory -- Python writes

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### AKS node counts tell the truth
+
+A node pool now reads `Succeeded` only once its nodes have registered,
+instead of as soon as their containers start. Scaling a pool down deletes
+the removed nodes from Kubernetes, so `kubectl get nodes` matches the pool
+instead of listing them `NotReady` for good. This is in the shared k3s
+engine, so GKE and EKS scale-downs behave the same way. A cluster whose
+creation a `--persist` restart interrupted after its server started, but
+before its agents did, now reads `Failed` and names how many nodes it
+found, instead of `Succeeded` with fewer nodes than asked.
+
 ### `az containerapp env create` and `az containerapp create` work
 
 Both commands failed before creating anything: az checks the location

@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **88 entries under Shipped** (each saying what it
+three subsections: **89 entries under Shipped** (each saying what it
 leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -500,6 +500,50 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **AKS node counts tell the truth (2026-12-11).** Measured first with
+  azurerm 4.x against a `--persist` scratch server, sampling the cluster,
+  the agent containers and `kubectl get nodes` about every half second.
+  A CREATE was already honest: a 3-node cluster had all three nodes Ready
+  at +31.4 s, Terraform finished at +31.8 s and `Succeeded` was first read
+  at +32.1 s, because the cluster's Provision waits for every node to
+  register. Three things were not. (1) A pool's Provision started agent
+  containers and returned without waiting: a scale from 3 to 5 nodes
+  finished at +3.8 s with 3 of 5 registered (5 of 5 Ready at +6.3 s), and
+  a second pool of 2 reported "Creation complete after 1s" with neither
+  node there (Ready at +5.1 s). (2) A scale from 5 to 1 removed the agent
+  containers and left `kubectl get nodes` listing five, the four removed
+  ones NotReady from about 40 s and still listed past two minutes: k3s
+  never deletes a Node whose kubelet went away. (3) A SIGTERM after a
+  3-node cluster's server container started and before any agent did
+  read `Succeeded` with ONE node of three after the restart, at +3 s and
+  still at +30 s, because `reattach` set `Succeeded` once the server's API
+  answered. A restart with a settled cluster agreed (pools 1+2, three
+  Ready nodes, two agents, clean plan). Bryan approved three fixes. The
+  shared k3s engine's `ScaleAgents` reads a removed agent's hostname (its
+  node name) with inspect, removes the container, and THEN deletes the
+  Node with kubectl in the server container, since a running kubelet
+  re-registers a Node deleted under it. An AKS pool's Provision waits for
+  its nodes to register, as the create does. And `reattach` compares the
+  adopted nodes (agents plus the server) with the pools' total and marks
+  a short cluster `Failed` with `ProvisioningInterrupted`, naming the
+  counts -- Bryan's choice, as for a cluster interrupted before its
+  container existed. After, same method: scale 3 to 5 finished at +6.5 s
+  with 5 of 5 registered at +5.4 s; scale 5 to 1 ended with
+  `kubectl get nodes` at one node; the second pool took 4 s with its nodes
+  registered; the interrupted 3-node cluster read `Failed` ("found 1 of 3
+  nodes") at +3 s and +30 s while the whole cluster beside it stayed
+  `Succeeded` with a clean plan. Leaves out: Nimbus waits for nodes to
+  REGISTER where Microsoft's scale-cluster page (read 2026-12-11) says AKS
+  waits until nodes are Ready before scheduling pods on them -- Ready came
+  within the same half-second sample at create, and a node that registers
+  and never readies cannot hang the hook; a scale-in deletes the Node
+  without cordoning or draining it, where Microsoft says nodes are
+  "cordoned and drained"; the engine change applies to GKE and EKS
+  scale-downs too, covered by the engine's unit test and not measured
+  live on those clouds; the restart check counts adopted agent
+  CONTAINERS, so a stopped agent container still counts as a node; and
+  Nodes left behind by a scale-down before this change are not cleaned
+  up.
 - **`az containerapp env create` and `az containerapp create` work
   (2026-12-11).** Both refused every location: az checks `--location`
   against `GET /subscriptions/{sub}/providers/Microsoft.App`
@@ -1966,7 +2010,8 @@ this file is worth re-measuring before it is believed, including ours.
   unchanged; no container was left. Leaves out: the first sighting's
   shape, `Creating` with the container Up, did NOT reproduce at any timing
   tried, so its cause is unknown; a cluster interrupted before its agents
-  started may read `Succeeded` with fewer nodes than asked (not measured);
+  started read `Succeeded` with fewer nodes than asked (measured and fixed
+  2026-12-11, see "AKS node counts tell the truth");
   VMs, container apps, function apps and registries are reattached the
   same way and probably share the bug (not measured; Bryan scoped this to
   AKS). They did; see the next entry.
@@ -2000,8 +2045,8 @@ this file is worth re-measuring before it is believed, including ours.
   restart loop came from a stand-in that is not a Functions host, though
   the stuck state came from `reattach`; a VM with no container was not
   caught live (the old process's `docker run` finished it both times) and
-  is covered by the unit test; AKS node pools also have a Provision hook
-  and were not looked at.
+  is covered by the unit test; AKS node pools also have a Provision hook,
+  examined on 2026-12-11 (see "AKS node counts tell the truth").
 - **A hooked type answers with its registered casing (2026-12-06).**
   Recorded on 2026-12-06 as seen once: a Traffic Manager profile's `type`
   came back `Microsoft.Network/trafficmanagerprofiles`. Measured with az

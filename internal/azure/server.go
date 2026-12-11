@@ -742,4 +742,5 @@ func (s *Server) reattach(ctx context.Context) {
 	s.failInterrupted(typeVirtualMachine, "virtual machine", nil)
 	s.failInterrupted(typeContainerApp, "container app", nil)
 	s.failInterrupted(typeFunctionApp, "function app", isFunctionApp)
+	s.failInterrupted(typeFunctionApp, "web app", isContainerSite)
 }

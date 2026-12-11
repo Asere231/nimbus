@@ -1,0 +1,314 @@
+package azure
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/engines/run"
+)
+
+// Running a CONTAINER web app (2026-12-11).
+//
+// A Microsoft.Web/sites that is not a function app and whose
+// linuxFxVersion is `DOCKER|image` runs that image on the function-app run
+// engine (s.funcapps) -- the same hostname routing, reattach and delete a
+// function app already has, with nothing to build. Before this, every
+// engine step was gated on isFunctionApp and such a site answered 404
+// FunctionAppNotFound on its defaultHostName, through az and azurerm
+// alike.
+//
+// Microsoft's "Configure a custom container" page
+// (learn.microsoft.com/azure/app-service/configure-custom-container, read
+// 2026-12-11) decides what runs:
+//
+//   - "By default, App Service assumes your custom container listens on
+//     port 80. If your container listens to a different port, set the
+//     WEBSITES_PORT app setting";
+//   - "the App Service app settings are automatically injected into the
+//     process as environment variables";
+//   - DOCKER_REGISTRY_SERVER_URL, _USERNAME and _PASSWORD are "reserved
+//     variable names" and "none of these ... are exposed to the
+//     application".
+//
+// A CODE-runtime site (PYTHON|3.11, NODE|20-lts, ...) still runs nothing:
+// that needs App Service base images and a build step, and is its own job.
+
+// siteFx is a site's linuxFxVersion as written, case kept: the image
+// reference after `DOCKER|` is case-sensitive in its tag.
+func siteFx(body map[string]any) string {
+	props, _ := body["properties"].(map[string]any)
+	cfg, _ := props["siteConfig"].(map[string]any)
+	return str(cfg["linuxFxVersion"])
+}
+
+// isContainerSite reports whether a site is a container WEB app.
+func isContainerSite(body map[string]any) bool {
+	if isFunctionApp(body) {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(siteFx(body)), "docker|")
+}
+
+// containerSiteImage is the image a container site names, as written.
+func containerSiteImage(body map[string]any) string {
+	fx := siteFx(body)
+	return strings.TrimSpace(fx[len("DOCKER|"):])
+}
+
+// containerSiteEnv is the app settings minus the reserved registry ones.
+func containerSiteEnv(body map[string]any) map[string]string {
+	out := map[string]string{}
+	props, _ := body["properties"].(map[string]any)
+	cfg, _ := props["siteConfig"].(map[string]any)
+	for _, raw := range toList(cfg["appSettings"]) {
+		e, _ := raw.(map[string]any)
+		name := str(e["name"])
+		if name == "" || strings.HasPrefix(strings.ToUpper(name), "DOCKER_REGISTRY_SERVER_") {
+			continue
+		}
+		out[name] = str(e["value"])
+	}
+	return out
+}
+
+// containerSitePort is WEBSITES_PORT, else 80.
+func containerSitePort(env map[string]string) int {
+	for k, v := range env {
+		if strings.EqualFold(k, "WEBSITES_PORT") {
+			if p, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && p > 0 && p < 65536 {
+				return p
+			}
+		}
+	}
+	return 80
+}
+
+// siteStopped reports whether a site was stopped with POST .../stop.
+func siteStopped(body map[string]any) bool {
+	props, _ := body["properties"].(map[string]any)
+	return eq(str(props["state"]), "Stopped")
+}
+
+// containerSiteSpec is everything that decides what a container site runs,
+// so a config write that changes none of it does not restart the
+// container. azurerm's update PUTs the site (which re-runs it) and then
+// PUTs config/appSettings with the same settings; re-running a second
+// time for that would be a restart nobody asked for.
+func containerSiteSpec(body map[string]any) string {
+	b, _ := json.Marshal([]any{containerSiteImage(body), containerSiteEnv(body)})
+	return string(b)
+}
+
+// provisionContainerSite runs a container site's image, unless the site
+// is stopped -- an update must not bring a stopped site back.
+func provisionContainerSite(s *Server, t target, body map[string]any) error {
+	if siteStopped(body) {
+		return nil
+	}
+	env := containerSiteEnv(body)
+	svc := &run.Service{
+		ResourceID:    t.ID,
+		Name:          t.Name,
+		Image:         containerSiteImage(body),
+		ContainerPort: containerSitePort(env),
+		Env:           env,
+		// App Service restarts a container that exits; so does Docker
+		// with this policy, which is what a function app already uses.
+		RestartOnExit: true,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
+	defer cancel()
+	return s.funcapps.Start(ctx, svc)
+}
+
+// stopSiteContainer removes whatever container a site has, registered or
+// not: the engine sweeps by the resource-id label, so a container whose
+// start never reached readiness (and so was never registered) goes too.
+func (s *Server) stopSiteContainer(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
+	defer cancel()
+	svc := s.funcapps.Get(id)
+	if svc == nil {
+		svc = &run.Service{ResourceID: id}
+	}
+	s.funcapps.Stop(ctx, svc)
+	s.funcapps.Forget(id)
+}
+
+// reprovisionSite re-runs a container site in the background, recording the
+// outcome on the site the way a PUT's Provision does.
+func (s *Server) reprovisionSite(siteID string) {
+	res, err := s.store.Get(siteID)
+	if err != nil {
+		return
+	}
+	var body map[string]any
+	if json.Unmarshal(res.Body, &body) != nil || !isContainerSite(body) || siteStopped(body) {
+		return
+	}
+	t, ok := parseTarget(siteID)
+	if !ok {
+		return
+	}
+	h := s.hookFor(typeFunctionApp)
+	op := s.ops.start(siteID)
+	s.setProvisioningState(siteID, "Creating")
+	s.provisions.Add(1)
+	go func() {
+		defer s.provisions.Done()
+		s.provision(h, t, body, op)
+	}()
+}
+
+// foldSiteConfig writes a config child into the site it belongs to.
+//
+// az updates a site through its config CHILDREN rather than the site:
+// measured with az 2.90.0, `az webapp config container set` sends PATCH
+// .../config/web and `az webapp config appsettings set` sends PUT
+// .../config/appsettings. Both were stored as children and answered 200,
+// while the site -- what every later read, and the engine, looks at --
+// kept the old image and settings: the update was silently lost, for
+// function apps as much as web apps. So `web` MERGES into siteConfig and
+// `appsettings` REPLACES siteConfig.appSettings, for every site. An
+// explicit null in a `web` write is skipped rather than clearing the
+// field: az sends whole SiteConfig objects full of nulls for fields it did
+// not mean to touch.
+//
+// Only a CONTAINER site is re-run, and only when what it runs changed.
+// Re-running a function app after an az update is a recorded follow-up.
+func afterSiteConfigPut(s *Server, t target, body map[string]any) {
+	what := strings.ToLower(t.Name)
+	if what != "web" && what != "appsettings" {
+		return
+	}
+	props, _ := body["properties"].(map[string]any)
+	if props == nil {
+		return
+	}
+	var before, after string
+	var container bool
+	_ = s.store.Update(t.ParentID, func(site map[string]any) error {
+		sp, _ := site["properties"].(map[string]any)
+		if sp == nil {
+			sp = map[string]any{}
+			site["properties"] = sp
+		}
+		cfg, _ := sp["siteConfig"].(map[string]any)
+		if cfg == nil {
+			cfg = map[string]any{}
+			sp["siteConfig"] = cfg
+		}
+		before = containerSiteSpec(site)
+		switch what {
+		case "web":
+			for k, v := range props {
+				if v == nil || k == "provisioningState" {
+					continue
+				}
+				cfg[k] = v
+			}
+		case "appsettings":
+			list := []any{}
+			for k, v := range props {
+				if k == "provisioningState" {
+					continue
+				}
+				list = append(list, map[string]any{"name": k, "value": str(v)})
+			}
+			sortNamed(list)
+			cfg["appSettings"] = list
+		}
+		after = containerSiteSpec(site)
+		container = isContainerSite(site)
+		return nil
+	})
+	if container && before != after {
+		s.reprovisionSite(t.ParentID)
+	}
+}
+
+// sortNamed orders {name, value} entries by name, so a dictionary turned
+// into a list reads the same on every write.
+func sortNamed(list []any) {
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0; j-- {
+			a, _ := list[j-1].(map[string]any)
+			b, _ := list[j].(map[string]any)
+			if str(a["name"]) <= str(b["name"]) {
+				break
+			}
+			list[j-1], list[j] = list[j], list[j-1]
+		}
+	}
+}
+
+// siteLifecycleAction answers POST .../sites/{name}/stop, /start and
+// /restart for a container site.
+//
+// They answered 200 and did nothing: measured with az 2.90.0, `az webapp
+// stop` left the site reading Running. On a container site they now act:
+// stop removes the container and records state Stopped, start runs it
+// again, restart re-runs it. Any other site keeps the old answer, because
+// stopping nothing while reporting Stopped would be the same lie turned
+// round.
+func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
+	verb := strings.ToLower(t.Action)
+	if verb != "stop" && verb != "start" && verb != "restart" {
+		return false
+	}
+	if !eq(t.Type, typeFunctionApp+"/"+verb) || t.ID == "" {
+		return false
+	}
+	res, err := s.store.Get(t.ID)
+	if err != nil {
+		return false
+	}
+	var body map[string]any
+	if json.Unmarshal(res.Body, &body) != nil || !isContainerSite(body) {
+		return false
+	}
+	setState := func(state string) {
+		_ = s.store.Update(t.ID, func(site map[string]any) error {
+			sp, _ := site["properties"].(map[string]any)
+			if sp == nil {
+				return errNoChange
+			}
+			sp["state"] = state
+			return nil
+		})
+	}
+	switch verb {
+	case "stop":
+		setState("Stopped")
+		s.stopSiteContainer(t.ID)
+	case "start":
+		setState("Running")
+		s.reprovisionSite(t.ID)
+	case "restart":
+		s.reprovisionSite(t.ID)
+	}
+	s.bus.Publish(core.Event{
+		Kind: "resource", Action: "update", Cloud: "azure",
+		ResourceID: t.ID, ResourceType: typeFunctionApp, Name: res.Name,
+		Note: verb,
+	})
+	writeJSON(w, 200, map[string]any{})
+	return true
+}
+
+// stoppedSiteNamed reports whether a stored site of that name is stopped.
+func (s *Server) stoppedSiteNamed(name string) bool {
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return strings.EqualFold(r.Type, typeFunctionApp) && eq(r.Name, name)
+	}) {
+		var body map[string]any
+		if json.Unmarshal(r.Body, &body) == nil && siteStopped(body) {
+			return true
+		}
+	}
+	return false
+}

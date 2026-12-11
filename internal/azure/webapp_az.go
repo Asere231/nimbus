@@ -16,11 +16,10 @@ import (
 // them: `az webapp list` hid the site, because az sends no `kind` on a
 // create and its list_webapp drops a null one.
 //
-// None of this makes a web app RUN. Nimbus starts nothing for a web app,
-// only for a function app (isFunctionApp), so a web app created through
-// az reaches exactly the state a Terraform-created one already has: the
-// site round-trips and nothing serves it. That is parity with the
-// Terraform path, stated rather than discovered.
+// None of this makes a web app RUN. What runs is decided in webapp_run.go:
+// since 2026-12-11 a CONTAINER site (DOCKER|image) runs, and a
+// code-runtime one still round-trips with nothing serving it, whichever
+// client created it.
 
 // webAppRuntimes is the Linux stack list `az webapp create --runtime` and
 // `az webapp list-runtimes` read.

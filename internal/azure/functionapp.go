@@ -400,6 +400,7 @@ func registerFunctionAppHooks(s *Server) {
 		// because nothing was stored failed the update.
 		PatchCreates: true,
 		BeforePut:    beforeSiteConfigPut,
+		AfterPut:     afterSiteConfigPut,
 	})
 
 	s.registerHook(typeFunctionApp, Hook{
@@ -464,7 +465,12 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 		},
 	}
 	s.setSiteSku(body, plan)
+	// A site stopped with POST .../stop stays stopped through an update,
+	// as App Service keeps it; only POST .../start brings it back.
 	props["state"] = "Running"
+	if existing != nil && siteStopped(existing) {
+		props["state"] = "Stopped"
+	}
 	props["availabilityState"] = "Normal"
 	// Derived from the id rather than generated, like every other value a
 	// client compares between reads.
@@ -493,6 +499,9 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 // serves 404s, which is exactly what real Azure does for a site nobody has
 // deployed to. The zip deploy rebuilds and restarts it.
 func provisionFunctionApp(s *Server, t target, body map[string]any) error {
+	if isContainerSite(body) {
+		return provisionContainerSite(s, t, body)
+	}
 	if !isFunctionApp(body) {
 		return nil
 	}
@@ -681,10 +690,15 @@ func deprovisionFunctionApp(s *Server, t target, body map[string]any) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
 	defer cancel()
 
-	if svc := s.funcapps.Get(t.ID); svc != nil {
-		s.funcapps.Stop(ctx, svc)
-		s.funcapps.Forget(t.ID)
+	// Swept by label even when nothing is registered: a container whose
+	// start never reached readiness is never registered, and a delete that
+	// asked only the registry would leave it running.
+	svc := s.funcapps.Get(t.ID)
+	if svc == nil {
+		svc = &run.Service{ResourceID: t.ID}
 	}
+	s.funcapps.Stop(ctx, svc)
+	s.funcapps.Forget(t.ID)
 	// The image, ALWAYS, by its derived tag.
 	//
 	// The engine removes an image it remembers building, and after a
@@ -709,6 +723,13 @@ func deprovisionFunctionApp(s *Server, t target, body map[string]any) {
 // serveFunctionApp proxies a request through to the app's host.
 func (s *Server) serveFunctionApp(w http.ResponseWriter, r *http.Request, name string) string {
 	svc := s.functionAppByName(name)
+	if svc == nil && s.stoppedSiteNamed(name) {
+		// Real App Service shows its own "stopped" page here; no source
+		// gives its status, so this is 403 in Nimbus's own words.
+		writeError(w, 403, "SiteStopped",
+			"The web app %q is stopped. Start it with `az webapp start` (Nimbus's wording).", name)
+		return "web app " + name + ": stopped"
+	}
 	if svc == nil {
 		writeError(w, 404, "FunctionAppNotFound",
 			"No function app named %q is running. Create one, or check `docker ps` if it "+

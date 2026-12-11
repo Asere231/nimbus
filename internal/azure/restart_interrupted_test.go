@@ -148,3 +148,27 @@ func TestARestartLeavesACreatingWebAppAlone(t *testing.T) {
 		t.Errorf("a web app was changed by the restart:\n was %s\n now %s", body, r.Body)
 	}
 }
+
+// A CONTAINER web app does have a container (since 2026-12-11), so one
+// whose create a restart cut off before that container existed reads
+// Failed, exactly as a function app does -- while the code-runtime site
+// above is still left alone.
+func TestARestartFailsAContainerWebAppCutOffBeforeItsContainer(t *testing.T) {
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg-ri/providers/Microsoft.Web/sites/webc"
+	store.Put(&core.Resource{Cloud: "azure", ID: id, Type: typeFunctionApp, Name: "webc", Body: []byte(
+		`{"kind":"app,linux,container","properties":{"provisioningState":"Creating",
+		"siteConfig":{"linuxFxVersion":"DOCKER|nginx:alpine"}}}`)})
+
+	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
+	s.useDocker(docker.NewFake())
+	s.reattach(context.Background())
+
+	if state, _ := stateOf(t, s, id); state != "Failed" {
+		t.Errorf("a container web app cut off before its container reads %q after a restart, want Failed", state)
+	}
+}

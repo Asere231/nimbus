@@ -755,6 +755,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 	if s.sitePublishXML(w, t) {
 		return ""
 	}
+	if s.siteLifecycleAction(w, t) {
+		return ""
+	}
 	if out, ok := s.webNameAction(t, body); ok {
 		writeJSON(w, 200, out)
 		return ""

@@ -244,7 +244,14 @@ var gcpRoles = map[string]gcpRole{
 			"compute.addresses.get", "compute.addresses.list",
 			// An instance's own reads, which managing one needs.
 			"compute.zones.*", "compute.machineTypes.*", "compute.diskTypes.*",
-			"compute.zoneOperations.*", "compute.globalOperations.*",
+			// Get and list on all three operation scopes, enumerated: the
+			// role block on Google's roles-permissions/compute page (read
+			// 2026-12-11) lists exactly these six. A `.*` granted delete,
+			// and regionOperations were missing, so a regional wait was
+			// refused.
+			"compute.zoneOperations.get", "compute.zoneOperations.list",
+			"compute.regionOperations.get", "compute.regionOperations.list",
+			"compute.globalOperations.get", "compute.globalOperations.list",
 		},
 	},
 

@@ -113,12 +113,26 @@ var resourceVerbs = map[string]bool{
 func namedPermission(r *http.Request, parts []string) (permission, resource string) {
 	n := len(parts)
 	api := apiFor(parts)
-	// .../{zones|regions}/{x}/operations/{op}[/wait] or .../global/operations/{op}[/wait]
-	for i := 0; i+1 < n; i++ {
-		if parts[i] != "operations" || i == 0 {
+	// .../{zones|regions}/{x}/operations/{op}[/wait] or .../global/operations/{op}[/wait],
+	// and the lists: .../operations itself. The aggregated list requires
+	// compute.globalOperations.list (globalOperations/aggregatedList, read
+	// 2026-12-11).
+	for i := 1; i < n; i++ {
+		if parts[i] != "operations" {
 			continue
 		}
 		rest := parts[i+1:]
+		if len(rest) == 0 && r.Method == http.MethodGet && api == apiCompute {
+			switch {
+			case parts[i-1] == "global" || parts[i-1] == "aggregated":
+				return "compute.globalOperations.list", "the project"
+			case i >= 2 && parts[i-2] == "zones":
+				return "compute.zoneOperations.list", "the project"
+			case i >= 2 && parts[i-2] == "regions":
+				return "compute.regionOperations.list", "the project"
+			}
+			continue
+		}
 		if !(len(rest) == 1 && r.Method == http.MethodGet) &&
 			!(len(rest) == 2 && rest[1] == "wait" && r.Method == http.MethodPost) {
 			continue

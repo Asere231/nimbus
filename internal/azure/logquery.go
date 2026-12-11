@@ -37,9 +37,30 @@ import (
 //     which is the ordinary state of a workspace somebody is looking at
 //     for the first time.
 
-// tableContainerAppConsole is where a container app's stdout lands. Azure's
-// own name, so a query copied from a tutorial finds it.
-const tableContainerAppConsole = "ContainerAppConsoleLogs"
+// tableContainerAppConsole is where a container app's stdout lands, under the
+// name Microsoft documents for it: "You can view console logs by querying the
+// `ContainerAppConsoleLogs_CL` table"
+// (learn.microsoft.com/en-us/azure/container-apps/log-monitoring, read
+// 2026-12-11), and every example query on that page starts with it. Until
+// 2026-12-11 Nimbus used `ContainerAppConsoleLogs`, so the documented query
+// found an empty table and was refused naming a column, which said nothing
+// about the table.
+const tableContainerAppConsole = "ContainerAppConsoleLogs_CL"
+
+// tableContainerAppConsoleAlias is the name Nimbus used before, kept as an
+// ALIAS rather than a second table: a query written against it still works,
+// and so do rows a --persist workspace stored under it. It is a shim, not a
+// second truth -- canonicalTable folds it into the documented name.
+const tableContainerAppConsoleAlias = "ContainerAppConsoleLogs"
+
+// canonicalTable folds a table name onto the one Nimbus stores rows under,
+// so a query's table and a row's table are compared through the same rule.
+func canonicalTable(name string) string {
+	if strings.EqualFold(name, tableContainerAppConsoleAlias) {
+		return tableContainerAppConsole
+	}
+	return name
+}
 
 // The columns a row has, in Azure's own spelling. The `_s` suffix is Log
 // Analytics' convention for a string column on a custom table; a real
@@ -70,7 +91,7 @@ var logColumns = []queryColumn{
 // TimeGenerated is always present and always first, because every row has a
 // time whatever else it carries and every tutorial query projects it.
 func columnsForTable(table string, rows []logLine) []queryColumn {
-	if strings.EqualFold(table, tableContainerAppConsole) {
+	if strings.EqualFold(canonicalTable(table), tableContainerAppConsole) {
 		return logColumns
 	}
 	if strings.EqualFold(table, tableAzureActivity) {
@@ -178,7 +199,7 @@ func runKQL(query string, lines []logLine) (queryTable, error) {
 	// the ordinary state of a new one.
 	var rows []logLine
 	for _, l := range lines {
-		if strings.EqualFold(l.Table, table) {
+		if strings.EqualFold(canonicalTable(l.Table), canonicalTable(table)) {
 			rows = append(rows, l)
 		}
 	}

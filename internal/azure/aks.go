@@ -511,6 +511,29 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 // every adopted cluster Succeeded or Failed, so a cluster still Creating is
 // by then exactly one with no container. An explicit "skip the adopted"
 // filter was written first and an injection removing it broke nothing.
+// failShortCluster marks an adopted cluster Failed because fewer nodes came
+// back from a restart than its pools ask for -- most often a restart that
+// interrupted the create after the server started and before the agents
+// did. Failed rather than resumed, Bryan's choice for the interrupted create
+// too: a restart does not resume a creation, and starting agents here would
+// bless a half-built cluster. State and reason in one Update, as
+// failInterrupted's are, so no reader sees one without the other.
+func (s *Server) failShortCluster(id string, have, want int) {
+	_ = s.store.Update(id, func(body map[string]any) error {
+		props, _ := body["properties"].(map[string]any)
+		if props == nil {
+			return errNoChange
+		}
+		props["provisioningState"] = "Failed"
+		props["error"] = map[string]any{
+			"code": "ProvisioningInterrupted",
+			"message": fmt.Sprintf("Nimbus restarted and found %d of %d nodes for this cluster; a restart does not "+
+				"resume a creation or a scale. Delete the cluster and create it again (Nimbus's wording).", have, want),
+		}
+		return nil
+	})
+}
+
 func (s *Server) failInterruptedClusters() {
 	s.failInterrupted(typeManagedCluster, "cluster", nil)
 }

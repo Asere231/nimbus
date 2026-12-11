@@ -701,11 +701,21 @@ func (s *Server) reattach(ctx context.Context) {
 	// them. (Registries and function apps carry labels no other cloud uses.)
 	mine := s.store.OwnedBy("azure")
 	for _, found := range s.k3s.Reattach(ctx, mine) {
-		state := "Failed"
-		if found.Ready {
-			state = "Succeeded"
+		id := found.Cluster.ResourceID
+		if !found.Ready {
+			s.setProvisioningState(id, "Failed")
+			continue
 		}
-		s.setProvisioningState(found.Cluster.ResourceID, state)
+		// An API that answers is not a cluster with its nodes. Measured
+		// 2026-12-11: a SIGTERM after a 3-node cluster's server started
+		// and before any agent did read Succeeded with ONE node of 3 after
+		// the restart, for good. The server is a node too, so the count is
+		// its agents plus one.
+		if have, want := len(found.Cluster.Agents)+1, s.desiredNodeCount(id); have < want {
+			s.failShortCluster(id, have, want)
+			continue
+		}
+		s.setProvisioningState(id, "Succeeded")
 	}
 	// After the loop, which has just set every adopted cluster Succeeded
 	// or Failed: whatever is still Creating had no container to adopt.

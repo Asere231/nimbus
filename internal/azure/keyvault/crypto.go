@@ -97,6 +97,56 @@ func isCryptoOp(op string) bool {
 	return false
 }
 
+// permitsOp reports whether a key version's key_ops allow the operation named
+// by a crypto path segment, and it is checked by cryptoOp for all six
+// operations in one place so none of them can be left unguarded.
+//
+// key_ops DECIDES, which it did not until 2026-12-11: measured with az 2.90.0,
+// a key created with `--ops verify` answered `az keyvault key sign` with a
+// signature, so the field was decorative for everything the server performs.
+// Microsoft says the field restricts operations ("You can restrict any of the
+// cryptographic operations on a per-key basis by using the key_ops property of
+// the JWK object", azure/key-vault/keys/about-keys-details, read 2026-12-11)
+// and does not say what the refusal looks like: the Sign, Encrypt and Decrypt
+// references document only "Other Status Codes: KeyVaultError", and the
+// common-error-codes page lists ten codes with no HTTP statuses and nothing
+// about key operations. So the refusal is NIMBUS'S CHOICE: 403 Forbidden,
+// the refusal this same function already gives a disabled key. It names the
+// operation and the key_ops the key holds, so a client can tell the key's own
+// restriction from a missing role.
+//
+// An EMPTY or ABSENT key_ops permits NOTHING. The two differ at create, where
+// absent gets the type's capabilities (capableKeyOps), but not at use: an
+// explicit [] is persisted with omitempty and reloads as nil after a --persist
+// restart or a backup and restore, and the client's own oracle,
+// `frozenset(key.key_ops or [])`, treats absent as the empty set too. Reading
+// absent as "everything" would give a key deliberately restricted to nothing
+// every operation after a restart. A key created before the defaults existed
+// (2026-12-09) has none stored and is refused until its ops are set with
+// `az keyvault key set-attributes --ops`.
+//
+// The path spells wrapkey and unwrapkey in lower case while key_ops is
+// camelCase, so the comparison ignores case.
+func permitsOp(ops []string, op string) bool {
+	for _, o := range ops {
+		if strings.EqualFold(o, op) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyOpsName spells a crypto path segment as key_ops spells it.
+func keyOpsName(op string) string {
+	switch op {
+	case "wrapkey":
+		return "wrapKey"
+	case "unwrapkey":
+		return "unwrapKey"
+	}
+	return op
+}
+
 // cryptoOp performs one operation with a key.
 func (h *Handler) cryptoOp(w http.ResponseWriter, r *http.Request, v *Vault, name, version, op string) string {
 	k := v.Key(name)
@@ -112,6 +162,11 @@ func (h *Handler) cryptoOp(w http.ResponseWriter, r *http.Request, v *Vault, nam
 	if !ver.Enabled {
 		WriteError(w, 403, "Forbidden", "Key %s is disabled.", name)
 		return "key is disabled: " + name
+	}
+	if !permitsOp(ver.Ops, op) {
+		WriteError(w, 403, "Forbidden", "Operation %q is not permitted on key %s: its key_ops are [%s].",
+			keyOpsName(op), name, strings.Join(ver.Ops, " "))
+		return "key_ops of " + name + " do not permit " + keyOpsName(op)
 	}
 
 	var req struct {

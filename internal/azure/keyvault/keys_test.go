@@ -291,7 +291,11 @@ func TestUnsupportedKeyRequestsAreRefusedByName(t *testing.T) {
 // An algorithm the vault cannot perform is refused, not silently defaulted.
 func TestAnUnsupportedAlgorithmIsRefused(t *testing.T) {
 	srv, _ := newTestVault(t)
-	mustCreateKey(t, srv, "ec-only", `{"kty":"EC","crv":"P-256"}`)
+	// key_ops names encrypt explicitly so the request gets PAST the key_ops
+	// guard (crypto.go permitsOp) and reaches the algorithm check this test is
+	// about: an EC key's default ops are sign and verify, and without this the
+	// refusal would be about key_ops, not about what an elliptic curve can do.
+	mustCreateKey(t, srv, "ec-only", `{"kty":"EC","crv":"P-256","key_ops":["sign","verify","encrypt"]}`)
 	digest := sha256.Sum256([]byte("x"))
 	d := base64.RawURLEncoding.EncodeToString(digest[:])
 

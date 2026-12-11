@@ -633,12 +633,19 @@ jobs:
                  --algorithm RS256 --digest "$D" --signature "$S" --query isValid -o tsv)
           test "$ok" = "true"
 
-          # An EC key cannot encrypt, and the refusal says why rather than no.
+          # ec-key's key_ops are [sign, verify], so encrypt is refused by the
+          # key's own key_ops before the algorithm is looked at, and the
+          # refusal names both. az first tries locally, where its own gate
+          # refuses, then asks the server, whose 403 is what it prints. This
+          # used to expect "do not encrypt" (the EC arithmetic refusal), which
+          # is still pinned by TestAnUnsupportedAlgorithmIsRefused with a key
+          # whose key_ops name encrypt.
           set +e
           out=$(az keyvault key encrypt --vault-name $V --name ec-key \
                   --algorithm RSA-OAEP-256 --value "aGk=" 2>&1)
           set -e
-          echo "$out" | grep -q "do not encrypt"
+          grep -q 'Operation "encrypt" is not permitted on key ec-key' <<<"$out" || {
+            echo "FAIL: encrypt with a sign/verify key was not refused by key_ops"; echo "$out"; exit 1; }
 
       - name: A certificate is three objects under one name
         run: |

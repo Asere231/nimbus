@@ -180,7 +180,7 @@ output "try_it" {
     S=$(az keyvault key sign --vault-name $V --name signing-key --algorithm RS256 --digest "$D" --query signature -o tsv)
     az keyvault key verify --vault-name $V --name signing-key --algorithm RS256 --digest "$D" --signature "$S" --query isValid
 
-    # 3. an EC key cannot encrypt, and the refusal says why rather than just no
+    # 3. ec-key permits only sign and verify, so encrypt is refused by its key_ops
     az keyvault key encrypt --vault-name $V --name ec-key --algorithm RSA-OAEP-256 --value "aGk="
 
     # 4. the certificate, and the three names it lives under

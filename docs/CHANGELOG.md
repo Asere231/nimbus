@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### `az webapp create` works on both paths
+
+- **`--runtime`** is no longer refused client-side: `webAppStacks` lists
+  Python 3.10-3.13, Node 20/22 LTS and .NET 8 for Linux, in the shape az
+  matches. A runtime left out (e.g. `PYTHON:2.7`) is still refused by az
+  before any request.
+- **`--container-image-name`** no longer crashes after creating the site:
+  `publishxml` answers a real publish-profile XML (MSDeploy and FTP, lab
+  credentials), and a site reports its plan's tier as `properties.sku`,
+  which az reads next. `az webapp show` stopped crashing with it.
+- **`az webapp list`** shows sites again: a site created without a `kind`
+  gets one derived from Microsoft's table (`app,linux,container`,
+  `app,linux`, `app`); a kind the client sent is kept.
+
+A web app still does not run: an az-created one reaches the state a
+Terraform-created one already had. Running web apps is its own job
+(ROADMAP, Intake).
+
 ### Small leftovers fixed
 
 - **Listing Compute operations** now needs

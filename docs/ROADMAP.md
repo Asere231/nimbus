@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **98 entries under Shipped** (each saying what it
+three subsections: **99 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **5 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3221,6 +3221,40 @@ this file is worth re-measuring before it is believed, including ours.
   other than a Nimbus container -- an agent joined by hand with the
   cluster's token -- would be deleted as a ghost; a local lab has no
   reason to do that, so it is recorded rather than guarded against.
+- **`az webapp create` reaches the state Terraform reaches, on both
+  paths (2026-12-11).** Measured with az 2.90.0, both paths failed and
+  two more failures were queued behind them. `--runtime PYTHON:3.11` was
+  refused client-side ("Linux Runtime 'PYTHON|3.11' is not supported")
+  because `GET /providers/Microsoft.Web/webAppStacks` answered an empty
+  list; it now lists a small Linux set -- Python 3.10 to 3.13, Node 20
+  and 22 LTS, .NET 8 -- in the shape az's `_StackRuntimeHelper` walks,
+  including the `gitHubActionSettings.isSupported` it reads with no null
+  check. A runtime left out is refused by az itself before any request,
+  which is how real Azure treats one it does not offer (proven with
+  `PYTHON:2.7`). `--container-image-name` created the site and crashed
+  parsing `POST .../publishxml` as XML (`ExpatError`), which also killed
+  `az webapp show`; it now answers a `publishData` document with an
+  MSDeploy and an FTP profile carrying the lab credentials
+  `publishingcredentials` already serves azurerm. Behind that, the same
+  command failed with `KeyError: 'sku'`, because az's
+  `is_flex_functionapp` reads the raw site's `properties.sku`; it is now
+  the plan's tier, the "Current SKU of application based on associated
+  App Service Plan" of Microsoft's Site schema. And `az webapp list`
+  answered `[]` with sites present: az sends no `kind` on create and its
+  `list_webapp` drops a null one, so a missing kind is derived on create
+  from Microsoft's kind table (`app,linux,container`, `app,linux`,
+  `app`) while a client-sent kind is kept. Proven live: both creates exit
+  0, `show`, `list`, `config show` and `list-publishing-profiles` answer,
+  and NovaBank's 40 resources applied, planned clean (exit 0) and
+  destroyed with its five web apps now visible to `az webapp list`.
+  Leaves out: the app does not RUN -- Nimbus starts nothing for a web
+  app, so an az-created one serves 404 exactly as a Terraform-created one
+  does (the running-web-apps job under Intake); `az webapp deploy` posts
+  to Kudu's `/api/publish`, which answers 404 for a web app, and az
+  reports "This API isn't available in this environment yet!"; Nimbus
+  serves no FTP, so the FTP profile's URL is a shape; what real ARM
+  returns for a kind-less create is unmeasured; and the stack list is
+  Linux only.
 
 ### Known limits
 
@@ -3701,16 +3735,16 @@ missing.
   needs a cordon (PATCH `spec.unschedulable`), the node's pods listed, the
   Eviction API, PodDisruptionBudget handling and a timeout. Sized at 0.5 -
   0.75 sessions; the shared k3s engine means GKE and EKS get it too.
-- **`az webapp create` cannot complete, its own job (measured
-  2026-12-11).** Both of its paths fail, with az 2.90.0. With `--runtime
-  PYTHON:3.11`, Nimbus answers `GET /providers/Microsoft.Web/webAppStacks`
-  with `{"value":[]}`, so az refuses client-side: "Linux Runtime
-  'PYTHON|3.11' is not supported". With `--container-image-name
-  nginx:alpine`, the site IS created (PUT 202, then 200), and then `POST
-  .../sites/{name}/publishxml` answers JSON `{}` where az parses a publish
-  profile as XML, and it crashes with `ExpatError: not well-formed
-  (invalid token): line 1, column 0`. Terraform's function and web apps are
-  unaffected; this is the az command family. Sized as one job for both.
+- **Running web apps, its own job (measured 2026-12-11).** Nimbus starts
+  nothing for a `Microsoft.Web/sites` that is not a function app
+  (`isFunctionApp`), so a web app -- created by azurerm or, since
+  2026-12-11, by `az webapp create` -- round-trips and serves 404, and
+  `az webapp deploy` is answered 404 by Kudu's `/api/publish`. Two sizes:
+  the CONTAINER path (`linuxFxVersion: DOCKER|image`) is about 0.5
+  sessions on the run engine, the way container apps run; code runtimes
+  (`PYTHON|3.11`, `NODE|20-lts`, `DOTNETCORE|8.0`) are bigger, needing
+  App Service base images and a build step the way function apps have
+  one. Split out of the `az webapp create` job with Bryan's approval.
 - **Listing Compute operations, its own job (measured 2026-12-11).**
   `GET .../zones/{z}/operations`, `.../regions/{r}/operations`,
   `.../global/operations` and `.../aggregated/operations` answer 404

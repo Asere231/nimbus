@@ -122,6 +122,20 @@ https://{app}.containerapps.nimbus.localhost:4701/
 The suffix carries the port, which real Azure's never does — binding 443
 would need root.
 
+A container app's `command` replaces the image's **CMD** and keeps its
+**ENTRYPOINT**; `args` is appended after it. Real Container Apps differ:
+Microsoft's containers page calls `command` "Equivalent to Docker's
+entrypoint field" (learn.microsoft.com/en-us/azure/container-apps/containers,
+read 2026-12-11), so there it replaces the entrypoint. The two agree for
+`args` alone and for an image whose entrypoint ends in `exec "$@"`, as
+`nginx:alpine`'s does; an image whose entrypoint ignores its arguments
+behaves differently here than in Azure.
+
+A container app's console lands in the Log Analytics workspace its
+environment names, in the table Microsoft documents,
+`ContainerAppConsoleLogs_CL`. `ContainerAppConsoleLogs` is accepted as an
+alias for it, the name Nimbus used before.
+
 ## AWS
 
 Plain HTTP, no certificate. Credentials are accepted on shape alone;
@@ -259,7 +273,12 @@ EKS authenticates through a **token authentication webhook**, the same
 mechanism real EKS uses — `aws eks get-token` builds its bearer token
 entirely client-side, so nothing else could work. The `aws` CLI must be on
 your PATH and its credentials set in the shell running `kubectl`, because
-the kubeconfig shells out to it on every call.
+the kubeconfig shells out to it on every call. Do not keep
+`AWS_ENDPOINT_URL` set in the shell running `kubectl`: `aws eks get-token`
+presigns its token for that endpoint, the cluster's token webhook refuses a
+token not addressed to STS, and `kubectl` reports only
+`error: You must be logged in to the server (Unauthorized)`; use
+`env -u AWS_ENDPOINT_URL kubectl …`.
 
 ## What the identifiers are
 

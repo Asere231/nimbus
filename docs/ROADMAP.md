@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **87 entries under Shipped** (each saying what it
-leaves out), **33 Known limits** (deliberate, each with its reason) and
+leaves out), **34 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -654,7 +654,7 @@ this file is worth re-measuring before it is believed, including ours.
 
   | source | table | mechanism |
   |---|---|---|
-  | container app console | `ContainerAppConsoleLogs` | the environment's `appLogsConfiguration` |
+  | container app console | `ContainerAppConsoleLogs_CL` (alias `ContainerAppConsoleLogs`) | the environment's `appLogsConfiguration` |
   | AKS monitoring add-on | `ContainerLogV2` | `addonProfiles.omsagent`, pod logs through the Kubernetes API |
   | diagnostic settings | `AzureActivity` | ARM control-plane operations within the setting's scope |
   | agent ingestion API | `{Log-Type}_CL` | `POST /api/logs`, signature verified against the workspace's shared keys |
@@ -1554,7 +1554,11 @@ this file is worth re-measuring before it is believed, including ours.
   entrypoint ignores its arguments would differ.
 
   Leaves out: an entrypoint override in the engine, which would also
-  change Cloud Run and sidecars.
+  change Cloud Run and sidecars. Sourced on 2026-12-11: Microsoft's
+  containers page calls `command` "Equivalent to Docker's entrypoint
+  field", so Azure replaces the entrypoint where Nimbus keeps it. The
+  divergence is now stated in `docs/CLIENTS.md` beside the container-app
+  address; the override itself is still not built.
 - **A container app, Cloud Run service or Cloud Function still STARTING
   at shutdown leaves nothing behind (2026-12-05).** The `run` engine
   registers a service only once it answers. Azure's and GCP's `Shutdown`
@@ -1909,8 +1913,14 @@ this file is worth re-measuring before it is believed, including ours.
   its own ports and watches the process: a busy-port exit is retried on
   fresh ports, up to five times, and any other exit fails at once with the
   log. After: 30/30 with and without `-race`, and the held port passes in
-  1.2 s. Leaves out: the other tests that use `freePort` or a 100 ms
-  `ClusterTimeout` were not audited for the same races.
+  1.2 s. The other tests were audited for the same two races on
+  2026-12-11 and none can flake: `freePort`'s only other caller,
+  `vmtest.AddForeign`, records a port for a FOREIGN instance that the test
+  asserts is never bound, so a stolen port changes nothing; of the 24 test
+  files with a short `ClusterTimeout`, the 10 that set `DataDir` without
+  waiting on the provisioning goroutines (65 tests, in azure, gcp and aws)
+  ran four concurrent copies of 20 runs each under `-race` with 0
+  failures and no "directory not empty".
 - **A restart fails an AKS cluster interrupted before its container
   existed (2026-12-06).** Recorded on 2026-12-05 as seen once: `Creating`
   for more than nine minutes after a `--persist` restart. Measured with az
@@ -2988,6 +2998,20 @@ this file is worth re-measuring before it is believed, including ours.
   into an existing name because real Key Vault rejects that too.
 
 ### Known limits
+
+- **`az containerapp env create` and `az containerapp create` refuse every
+  location (found 2026-12-11, NOT fixed).** Measured with az 2.90.0:
+  `GET /subscriptions/{sub}/providers/Microsoft.App?api-version=2024-11-01`
+  answers resource types `containerapps` and `managedenvironments` with no
+  `locations` field, and az validates `--location` against that list
+  client-side, so `az containerapp env create -g rg -n env1 -l eastus …`
+  fails with `You cannot create a Containerapp environment in location
+  eastus. List of eligible locations: .` and `az containerapp create …
+  --environment env1` with `Location 'eastus' is not currently
+  supported.` before any create is sent. The ARM path works (`az rest`,
+  Terraform), which is how the Log Analytics ingestion measurement of the
+  same day was made; the az path a user would take is closed. Found
+  outside the job that measured it, so recorded rather than fixed.
 
 - **Two more paths derive a permission no role grants (found 2026-12-10,
   NOT fixed).** The same shape the GCE instance verbs had, in two places

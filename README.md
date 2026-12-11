@@ -168,7 +168,7 @@ environment names, and can be read back:
 ```bash
 az monitor log-analytics query \
   --workspace "$(terraform output -raw workspace_customer_id)" \
-  --analytics-query "ContainerAppConsoleLogs | where Log_s contains 'GET' | take 10"
+  --analytics-query "ContainerAppConsoleLogs_CL | where Log_s contains 'GET' | take 10"
 ```
 
 ### An Azure Function that really executes

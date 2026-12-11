@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Microsoft's container app log query works against Nimbus
+
+A container app's console lands in Log Analytics -- measured on
+2026-12-11 for an app created with only `environmentId`, the body
+`az containerapp create` sends -- but Nimbus named the table
+`ContainerAppConsoleLogs`, while Microsoft's log-monitoring page and every
+query on it use `ContainerAppConsoleLogs_CL`. The documented query was
+refused naming a column. The table is now `ContainerAppConsoleLogs_CL`, and
+the old name is kept as an alias so existing queries and persisted rows
+still work.
+
+### Two client warnings in CLIENTS.md
+
+`docs/CLIENTS.md` now says that `AWS_ENDPOINT_URL` set in the shell running
+`kubectl` makes every EKS token fail with only `Unauthorized`, and that a
+container app's `command` keeps the image's ENTRYPOINT where Azure, per
+Microsoft's containers page, replaces it.
+
 ### A basic GCP viewer can read pod logs
 
 Basic `roles/viewer` was refused `kubectl logs` on a GKE cluster under

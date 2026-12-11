@@ -104,6 +104,40 @@ func registerContainerAppHooks(s *Server) {
 	})
 }
 
+// dropNulls removes every null-valued member from v, at any depth, in place.
+//
+// `az containerapp create` (az 2.90.0) serialises every model field it does
+// not set as an explicit JSON null -- `"env": null`, `"command": null`,
+// `"scale": null` and a dozen more -- and Nimbus stored and echoed the body
+// as sent. az's own output transformer (containerapp/_transformers.py
+// transform_sensitive_values) then does `if "env" in container: for env in
+// container["env"]`, which is true for a present null, so a create that
+// worked exited non-zero with `TypeError: 'NoneType' object is not
+// iterable`. Measured 2026-12-11. A null here means "not set", so dropping
+// it changes nothing a client set, and the response carries only what was.
+// az works against real Azure, so real ARM cannot echo these nulls; what it
+// returns instead -- the field absent, or an empty value -- is NOT measured,
+// and absent is the choice that invents nothing. The neighbour of "an empty
+// object echoed back is not the same as absent" (vm.go). Scoped to the
+// container-app hook: no general helper existed, and no other type has been
+// measured failing this way.
+func dropNulls(v any) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if e == nil {
+				delete(x, k)
+				continue
+			}
+			dropNulls(e)
+		}
+	case []any:
+		for _, e := range x {
+			dropNulls(e)
+		}
+	}
+}
+
 // beforeContainerAppPut fills everything azurerm reads back.
 //
 // spec.go fills provisioningState, etags, GUIDs and empty arrays, and
@@ -112,6 +146,7 @@ func registerContainerAppHooks(s *Server) {
 // derived from the resource id, never generated, because azurerm compares
 // them between reads.
 func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *armError {
+	dropNulls(body)
 	props, _ := body["properties"].(map[string]any)
 	if props == nil {
 		props = map[string]any{}

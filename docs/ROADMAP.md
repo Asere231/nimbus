@@ -3566,15 +3566,24 @@ else red is a finding until shown otherwise.
   on the Linux or macOS legs. Four samples are thin, and one green run
   after the change is evidence rather than proof -- the failure was one
   in the four runs examined.
-- **`terraform azure-functions` has a timer race in its own assertion,
-  and a rerun is the first fix.** The step polls the function app's
-  container log for `NIMBUS-TIMER-FIRED` -- the handler's own line -- and
-  the moment it appears, greps the same log ONCE for the host's record,
-  `Executed 'Functions.ticker' (Succeeded`. The host writes that line
-  after the handler returns, so the grep can run first: the step then
-  reports "the host did not record the timer invocation" while the log it
-  prints shows the timer fired. Recorded on run 47701731141 (commit
-  `521cb84`, `docs/HANDOFF-PROMPT-FLAKY-TESTS.md`), where the timer fired
-  and `Executing 'Functions.ticker'` was in the log, and the rerun of the
-  job (attempt 2) passed. The fault is the assertion's ordering, not
-  Nimbus; the step in `.github/workflows/ci.yml` is unchanged.
+- **`terraform azure-functions` reported "the host did not record the timer
+  invocation" with the line in the log, and the cause was SIGPIPE under
+  `pipefail`, not the host (fixed 2026-12-10).** Run 47701731141 (commit
+  `521cb84`, attempt 1) failed that check at 21:08:44.93, and the last 60
+  log lines it printed straight after held `Executed 'Functions.ticker'
+  (Succeeded, ... Duration=61ms)` for the firing at 21:08:30 -- the line
+  had been there about 14 s, so the earlier reading here, that the grep
+  ran before the host wrote it, does not fit. The check was `docker logs
+  "$C" 2>&1 | grep -q ...` in a step running `set -euo pipefail`: `grep
+  -q` exits on its first match, `docker logs` still writing then dies of
+  SIGPIPE, and the pipeline reports failure with the match found. This is
+  inferred from that log, not reproduced in CI; the mechanism was
+  reproduced locally with a stand-in `docker` that prints the line early
+  in a 2 MB log (the pipe form missed 20 of 20, a file 0). In an `if` the
+  same SIGPIPE reads as "absent", so the step's "was unable to start"
+  check could silently pass. All six such checks in that step now read
+  the log into a file and grep it, and the ticker and queue `Executed`
+  checks poll for up to 30 s, failing with the last 60 lines as before.
+  After this, a red here is a finding, not a rerun-first flake. The
+  `gcp-functions` job has one check of the same shape that was left as
+  it is.

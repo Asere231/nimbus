@@ -2545,11 +2545,21 @@ this file is worth re-measuring before it is believed, including ours.
   (offsets 0-120k, 300k-340k, 700k-740k, 900k-1,040k, 1,100k-1,140k,
   1,185k-1,240k), so `container.pods.attach`, `.evict`, `.getStatus` and
   `.initialize` stay unaudited, as does every other service's page. One
-  divergence is declared and NOT fixed: Google lists Viewer (Legacy) for
-  `container.pods.getLogs` and Nimbus's `*.get`/`*.list` do not match
-  `.getLogs`, so a basic viewer cannot read pod logs where Google says it
-  can -- an UNDER-grant, the opposite of this job's subject, reported for
-  a future one.
+  divergence was declared and not fixed here: Google lists Viewer
+  (Legacy) for `container.pods.getLogs` and Nimbus's `*.get`/`*.list` did
+  not match `.getLogs`, so a basic viewer could not read pod logs -- an
+  UNDER-grant. **Fixed 2026-12-11**: the whole page was then fetched raw
+  and all 31 `container.*.get<X>` rows read (`.getStatus` included);
+  Viewer (Legacy) is listed on every one except
+  `container.deployments.getScale` and `container.clusters.getCredentials`,
+  so viewer's catalogue ENUMERATES `container.pods.getLogs` rather than
+  widening a pattern that would grant those two, two negative rows pin
+  them, and the declared divergence set is empty. Proven live under
+  `--enforce-iam`: a basic viewer's `kubectl logs` returns the pod's
+  output, while `get secrets` and `exec` are still refused naming
+  `container.secrets.list` and `container.pods.exec`. Viewer's catalogue
+  still does not name the `getStatus`/`getScale` rows Google lists for it,
+  because in-cluster those reads accept plain `get`, which viewer holds.
 
 - **AKS in-cluster access follows each principal's Azure RBAC data actions
   (2026-12-05).** Every AKS credential used to be k3s's own admin

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### A basic GCP viewer can read pod logs
+
+Basic `roles/viewer` was refused `kubectl logs` on a GKE cluster under
+`--enforce-iam`, naming `container.pods.getLogs`, although Google's
+permission row lists Viewer (Legacy) for it: the role's `*.get` and
+`*.list` patterns do not match `.getLogs`. The role now names
+`container.pods.getLogs` explicitly. A wider pattern was rejected because,
+of the 31 `container.*.get<X>` permissions on Google's page (read in full
+2026-12-11), viewer is denied `deployments.getScale` and
+`clusters.getCredentials`, which `container.*.get*` would grant. A viewer
+is still refused secrets and `exec`.
+
 ### A Key Vault key does only what its `key_ops` permit
 
 A key's `key_ops` was stored, returned and never checked: a key created

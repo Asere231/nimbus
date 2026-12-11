@@ -237,7 +237,7 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	case "providers":
 		s.listProviders(w)
 	case "provider", "providerRegister":
-		writeJSON(w, 200, providerJSON(t.Namespace))
+		writeJSON(w, 200, s.providerJSON(t.Namespace))
 	case "resourceGroups":
 		s.listByFilter(w, func(res *core.Resource) bool {
 			return eq(res.Type, "Microsoft.Resources/resourceGroups") && eq(res.ParentID, "/subscriptions/"+t.Subscription)
@@ -999,7 +999,25 @@ var namespaces = []string{
 // neither is left out rather than given a version nobody measured, and az
 // still says "not found" for it. Names are lower-cased keys, which az
 // compares case-insensitively.
-func providerJSON(ns string) map[string]any {
+//
+// Each type also carries LOCATIONS, and a hooked type is named in its
+// hook's casing. Both are for `az containerapp env create` and `az
+// containerapp create`, which check the location against this listing
+// before sending anything (containerapp/_utils.py `_ensure_location_allowed`,
+// az 2.90.0, read 2026-12-11): the type is found with Python's ==, EXACTLY
+// and case-sensitively ("managedEnvironments", "containerApps",
+// "workspaces"), and each listed location is lower-cased with spaces and
+// parentheses removed before comparing. With no locations both commands
+// failed ("List of eligible locations: ."), and with locations but the
+// lower-case `managedenvironments` they would have failed the same way.
+// The locations are the subscription's own list -- what `az account
+// list-locations` shows -- so there is one list of regions; real ARM gives
+// display names ("East US"), which az normalises to the same thing.
+// Nimbus itself still accepts any location on a PUT, so ARM and Terraform
+// are unchanged and only az's client-side check sees the list. Spec-only
+// types have no cased source and stay lower-case; az resource show matches
+// case-insensitively, so it is unaffected.
+func (s *Server) providerJSON(ns string) map[string]any {
 	types := []any{}
 	prefix := strings.ToLower(ns) + "/"
 	versions := map[string]string{}
@@ -1018,10 +1036,19 @@ func providerJSON(ns string) map[string]any {
 		names = append(names, typ)
 	}
 	sort.Strings(names)
+	locs := make([]any, 0, len(locations))
+	for _, l := range locations {
+		locs = append(locs, l)
+	}
 	for _, typ := range names {
+		name := strings.TrimPrefix(typ, prefix)
+		if cased, ok := s.hookTypes[typ]; ok {
+			name = cased[strings.Index(cased, "/")+1:]
+		}
 		types = append(types, map[string]any{
-			"resourceType": strings.TrimPrefix(typ, prefix),
+			"resourceType": name,
 			"apiVersions":  []any{versions[typ]},
+			"locations":    locs,
 		})
 	}
 	return map[string]any{
@@ -1069,7 +1096,7 @@ func (s *Server) listProviders(w http.ResponseWriter) {
 			continue
 		}
 		seen[strings.ToLower(ns)] = true
-		out = append(out, providerJSON(ns))
+		out = append(out, s.providerJSON(ns))
 	}
 	writeJSON(w, 200, map[string]any{"value": out})
 }

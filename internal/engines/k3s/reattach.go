@@ -3,6 +3,7 @@ package k3s
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -77,7 +78,16 @@ func (e *Engine) Reattach(ctx context.Context, keep func(resourceID string) bool
 			}
 		}
 		e.clusters.put(cl)
-		out = append(out, Found{Cluster: cl, Ready: e.waitReady(ctx, cl) == nil, RunningAgents: running})
+		ready := e.waitReady(ctx, cl) == nil
+		// A restart is where a cluster from before 2026-12-11 comes back, so
+		// it is where that version's ghost nodes are removed (ghosts.go).
+		// Best-effort, as in a scale.
+		if ready {
+			if err := e.RemoveGhostNodes(ctx, cl); err != nil {
+				log.Printf("nimbus: cluster %s: removing ghost nodes: %v", cl.Name, err)
+			}
+		}
+		out = append(out, Found{Cluster: cl, Ready: ready, RunningAgents: running})
 	}
 	return out
 }

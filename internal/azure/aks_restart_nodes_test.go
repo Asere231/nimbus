@@ -79,9 +79,25 @@ func TestARestartDoesNotCallAClusterWithMissingAgentsSucceeded(t *testing.T) {
 				}
 			}
 
+			// A pre-2026-12-11 ghost: a node no container stands behind. The
+			// restart is where a cluster from before the fix comes back, so
+			// reattach is where it is removed.
+			f.ExecOutput["kubectl get nodes -o name"] = []byte("node/ghost0001\n")
+			f.ExecAny = true
+
 			s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 2 * time.Second, KeepClusters: true}, store, bus)
 			s.useDocker(f)
 			s.reattach(context.Background())
+
+			ghostGone := false
+			for _, call := range f.Calls {
+				if strings.Contains(call, "kubectl delete node ghost0001") {
+					ghostGone = true
+				}
+			}
+			if !ghostGone {
+				t.Errorf("reattach left the ghost node ghost0001; calls:\n  %s", strings.Join(f.Calls, "\n  "))
+			}
 
 			state, props := stateOf(t, s, id)
 			if state != c.want {

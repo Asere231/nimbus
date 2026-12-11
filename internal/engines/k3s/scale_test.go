@@ -105,3 +105,56 @@ func TestScalingUpDeletesNoNode(t *testing.T) {
 		}
 	}
 }
+
+// A GHOST is a Node no container of the cluster stands behind: what a
+// scale-down left before 2026-12-11, when Nimbus removed the agent
+// container and not its Node. k3s never deletes one, so it stayed
+// NotReady in `kubectl get nodes` for good (measured on AKS, 2026-12-11).
+// Every node of a Nimbus cluster is registered by one of its containers --
+// the server or an agent, running or stopped -- under the container's
+// hostname, so a node whose name matches none of them is a ghost, and a
+// scale removes it (Bryan's choice, 2026-12-11; option A).
+func TestAScaleRemovesGhostNodes(t *testing.T) {
+	e, f, cl := scaleEngine(t, 1)
+	server, _ := f.Inspect(context.Background(), cl.Container)
+	agent, _ := f.Inspect(context.Background(), cl.Agents[0])
+	if server.Hostname == "" || agent.Hostname == "" {
+		t.Fatal("the Fake gives a container no hostname")
+	}
+	f.ExecOutput["kubectl get nodes -o name"] = []byte("node/" + server.Hostname + "\nnode/" +
+		agent.Hostname + "\nnode/ghost0001\n")
+	f.Calls = nil
+
+	if err := e.ScaleAgents(context.Background(), cl, 2); err != nil { // no change in size
+		t.Fatal(err)
+	}
+	var deleted []string
+	for _, call := range f.Calls {
+		if i := strings.Index(call, "kubectl delete node "); i >= 0 {
+			deleted = append(deleted, strings.Fields(call[i+len("kubectl delete node "):])[0])
+		}
+	}
+	if len(deleted) != 1 || deleted[0] != "ghost0001" {
+		t.Errorf("deleted %v, want exactly the ghost [ghost0001]; calls:\n  %s",
+			deleted, strings.Join(f.Calls, "\n  "))
+	}
+}
+
+// A STOPPED agent's node is not a ghost: its container is still there,
+// and a delete or scale removes the container and the node together.
+func TestAStoppedAgentsNodeIsNotAGhost(t *testing.T) {
+	e, f, cl := scaleEngine(t, 1)
+	agent, _ := f.Inspect(context.Background(), cl.Agents[0])
+	server, _ := f.Inspect(context.Background(), cl.Container)
+	f.SetState(cl.Agents[0], false, "exited")
+	f.ExecOutput["kubectl get nodes -o name"] = []byte("node/" + server.Hostname + "\nnode/" + agent.Hostname + "\n")
+	f.Calls = nil
+	if err := e.RemoveGhostNodes(context.Background(), cl); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range f.Calls {
+		if strings.Contains(call, "kubectl delete node") {
+			t.Errorf("deleted a node whose container exists: %s", call)
+		}
+	}
+}

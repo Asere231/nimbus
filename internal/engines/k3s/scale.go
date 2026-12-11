@@ -3,6 +3,7 @@ package k3s
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -39,7 +40,10 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		// re-registers a Node deleted under it. Microsoft's AKS
 		// scale-cluster page (read 2026-12-11) says a scale-in cordons and
 		// drains first; Nimbus does not drain, so pods on the node are
-		// left to Kubernetes' own garbage collection.
+		// left to Kubernetes' own garbage collection -- measured
+		// 2026-12-11, they read Running for about 40 s after the node was
+		// deleted, with readyReplicas still counting them (recorded in
+		// docs/ROADMAP.md as its own job).
 		if node != "" {
 			if _, err := e.docker.Exec(ctx, cl.Container,
 				"kubectl", "delete", "node", node, "--ignore-not-found", "--wait=false"); err != nil {
@@ -75,6 +79,11 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		}
 		cl.Agents = append(cl.Agents, name)
 		e.rememberAgents(cl)
+	}
+	// Best-effort: a ghost left by an older Nimbus is not this scale's
+	// failure, so it is logged rather than returned.
+	if err := e.RemoveGhostNodes(ctx, cl); err != nil {
+		log.Printf("nimbus: cluster %s: removing ghost nodes: %v", cl.Name, err)
 	}
 	return nil
 }

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Five recorded findings fixed
+
+- **GCP permissions for operations and bucket IAM.** Waiting on or reading
+  a Compute operation now needs `compute.zoneOperations.get` (or the
+  region/global form), as Google documents, instead of a
+  `compute.wait.create` no role grants -- so `roles/compute.viewer` can
+  wait on an operation. A bucket's IAM policy needs
+  `storage.buckets.getIamPolicy`/`setIamPolicy` on the bucket, and
+  `testIamPermissions` needs nothing.
+- **A PackageType Image Lambda needs no zip.** `create-function
+  --package-type Image --code ImageUri=...` works, mounts nothing over the
+  image's `/var/task`, and runs the image's own CMD.
+- **A restart finishes an interrupted stop or terminate.** An EC2 instance
+  left `stopping`/`shutting-down`, or a GCE instance left `STOPPING`, by a
+  `--persist` restart is now stopped or removed and reads
+  `stopped`/`terminated`/`TERMINATED`.
+- **A container's `command` replaces the image's ENTRYPOINT**, for
+  container apps, Cloud Run services and sidecars, as both clouds document.
+  `args` alone still keeps the entrypoint.
+- **CI:** a failing `docker logs` now fails the Functions timer-lease
+  check instead of passing it with an empty log.
+
+Container Apps jobs were measured and split out as their own job (see
+ROADMAP, Intake).
+
 ### AKS node counts tell the truth
 
 A node pool now reads `Succeeded` only once its nodes have registered,

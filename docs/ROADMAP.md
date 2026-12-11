@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **89 entries under Shipped** (each saying what it
-leaves out), **33 Known limits** (deliberate, each with its reason) and
-**1 under Intake** -- one list of the residual gaps inside shipped
+three subsections: **93 entries under Shipped** (each saying what it
+leaves out), **32 Known limits** (deliberate, each with its reason) and
+**2 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -566,7 +566,8 @@ this file is worth re-measuring before it is believed, including ours.
   same thing; what real ARM returns in place of the nulls is unmeasured
   (it cannot be the null echo, or az would crash against Azure too);
   spec-only types keep lower-case names; and `Microsoft.App/jobs` is not
-  modelled, so `az containerapp job create` still fails.
+  modelled, so `az containerapp job create` still fails (recorded under
+  Intake as its own job, 2026-12-11).
 - **GCP settles what a restart interrupted, in all three kinds
   (2026-12-10).** `internal/gcp/server.go`'s reattach adopted every
   engine's containers and settled no resource -- the shape AWS had until
@@ -584,9 +585,9 @@ this file is worth re-measuring before it is believed, including ours.
   is not running reads as -- and it keeps the instance startable, which
   is what the retry decision above needs. The reason rides in a
   `nimbusStateReason` field, written in the same store.Update as the
-  status. PROVISIONING is the only status settled; STAGING and STOPPING
-  are a reset's and a stop's own, and what a restart should do with one
-  of those is unmeasured.
+  status. PROVISIONING is the status settled from the container; STOPPING
+  has been finished since 2026-12-11 (below), and STAGING, a start's or a
+  reset's, is still unmeasured.
 
   **A Cloud Run service** stays `reconciling: true` with
   CONDITION_RECONCILING. Measured with `command: ["sleep"], args:
@@ -643,8 +644,9 @@ this file is worth re-measuring before it is believed, including ours.
   carry Docker's `Status`, and `Shutdown` already waits on the functions,
   services and vms engines.
 
-  Leaves out: `STAGING` and `STOPPING` across a restart, the GCE twin of
-  AWS's unsettled `stopping`/`shutting-down`, still unmeasured. And
+  Leaves out: `STAGING` across a restart, still unmeasured (`STOPPING`,
+  and AWS's `stopping`/`shutting-down`, are finished since 2026-12-11,
+  below). And
   `fillFunction` writing ACTIVE at the create is the root cause, left in
   place deliberately for the Terraform-state reason above.
 - **A restart settles what it interrupted, and an instance keeps its
@@ -687,8 +689,7 @@ this file is worth re-measuring before it is believed, including ours.
   engine joins run and vm in waiting for starts in flight, for the
   `docker run` window the label sweep cannot cover. Leaves out: GCP
   settles nothing either, below; `stopping` and `shutting-down` across a
-  restart (only `pending` is settled, which is the state a create or a
-  start leaves and the one that was measured); and the `docker run` window
+  restart (finished since 2026-12-11, below); and the `docker run` window
   itself is pinned by a test rather than by a live measurement, being too
   narrow to hit on purpose.
 
@@ -1620,12 +1621,9 @@ this file is worth re-measuring before it is believed, including ours.
   entrypoint ends in `exec "$@"`, as nginx:alpine's does. An image whose
   entrypoint ignores its arguments would differ.
 
-  Leaves out: an entrypoint override in the engine, which would also
-  change Cloud Run and sidecars. Sourced on 2026-12-11: Microsoft's
-  containers page calls `command` "Equivalent to Docker's entrypoint
-  field", so Azure replaces the entrypoint where Nimbus keeps it. The
-  divergence is now stated in `docs/CLIENTS.md` beside the container-app
-  address; the override itself is still not built.
+  The divergence is CLOSED since 2026-12-11: the engine now passes
+  `command[0]` as `--entrypoint` for container apps, Cloud Run and both
+  clouds' sidecars -- see the entry below.
 - **A container app, Cloud Run service or Cloud Function still STARTING
   at shutdown leaves nothing behind (2026-12-05).** The `run` engine
   registers a service only once it answers. Azure's and GCP's `Shutdown`
@@ -2531,11 +2529,10 @@ this file is worth re-measuring before it is believed, including ours.
   one. Proven live: the v1 caller stopped, started, reset and labelled the
   instance, while the viewer caller read it and was refused naming
   `compute.instances.stop`, "on web" rather than "on the project".
-  Leaves out, measured and deliberately not fixed: `operations/{op}/wait`
-  still derives `compute.wait.create` and Cloud Storage's `b/{bucket}/iam`
-  still derives `storage.iam.list`/`storage.iam.create`, both the same
-  shape -- their correct names were not fetched, and widening the table
-  without them would be the guess that produced `compute.stop.create`.
+  Leaves out, measured then and fixed on 2026-12-11 (entry below):
+  `operations/{op}/wait` derived `compute.wait.create` and Cloud Storage's
+  `b/{bucket}/iam` derived `storage.iam.list`/`storage.iam.create`, both
+  the same shape.
   `roles/compute.instanceAdmin` (beta) is considered and left out: how it
   differs from v1 could not be verified. And the description's last
   sentence is not modelled -- Nimbus has no notion of "granted at an
@@ -3065,23 +3062,80 @@ this file is worth re-measuring before it is believed, including ours.
   restored key. Leaves out certificate backup, and a restore cannot merge
   into an existing name because real Key Vault rejects that too.
 
-### Known limits
+- **The permissions Google names for an operation and a bucket's IAM
+  policy (2026-12-11).** Two paths derived a permission no role grants,
+  the shape the GCE instance verbs had: `POST
+  .../zones/{z}/operations/{op}/wait` derived `compute.wait.create` on "the
+  project", and Cloud Storage's `GET`/`PUT .../b/{bucket}/iam` derived
+  `storage.iam.list`/`storage.iam.create`, with `.../iam/testPermissions`
+  deriving `storage.iam.get` on a resource named `testPermissions`. The
+  names are now SOURCED, from each method's reference page fetched with
+  curl on 2026-12-11: zoneOperations `wait` and `get` require
+  `compute.zoneOperations.get` (regionOperations and globalOperations the
+  same with their own prefix), and buckets `getIamPolicy`/`setIamPolicy`
+  require `storage.buckets.getIamPolicy`/`setIamPolicy` on the bucket,
+  while `testIamPermissions` says "Permissions are not required". A plain
+  operation GET is corrected too: it derived `compute.operations.get`.
+  `namedPermission` (`internal/gcp/authz_perm.go`) answers these before the
+  path walk, because no shape rule tells them apart. Proven live with
+  `--enforce-iam` against the pre-fix binary as the control: a
+  `roles/compute.viewer` member's wait went from 403 to 200, and a
+  `roles/storage.objectViewer` member is still refused the bucket's policy,
+  now naming `storage.buckets.getIamPolicy` on the bucket where it named
+  `storage.iam.list` on the project. Leaves out: listing operations still
+  derives `compute.operations.list`, where Google names
+  `compute.zoneOperations.list`.
+- **A PackageType Image Lambda needs no zip (2026-12-11).** `aws lambda
+  create-function --package-type Image --code ImageUri=...` was refused
+  "Code must contain either ZipFile or S3Bucket and S3Key" (aws-cli
+  1.40.33). An Image function's image is its code, so the create needs
+  only `Code.ImageUri`, unpacks nothing, mounts nothing over `/var/task`
+  (which would hide the image's own code) and passes no handler, so the
+  image's own CMD runs. The image is recorded on the live function, so a
+  restart, an `update-function-code --image-uri` and a version can start
+  it again. Proven live: an image built FROM
+  `public.ecr.aws/lambda/python:3.12` with `CMD ["app.handler"]` created
+  without a zip, invoked with 200 and the handler's answer, and its
+  container mounted nothing at `/var/task` and ran `[app.handler]`.
+  Leaves out: `ImageConfig` (`Command`, `EntryPoint`, `WorkingDirectory`)
+  is not read, and `CodeSha256` is derived from the image reference where
+  real Lambda reports the image digest.
+- **A restart finishes the stop or terminate it interrupted
+  (2026-12-11).** Measured against a `--persist` server: a SIGTERM 0.3 s
+  after `aws ec2 stop-instances` answered left the instance `stopping` for
+  good, one the instant `terminate-instances` answered left it
+  `shutting-down` with its container gone, and one 0.3 s after a GCE
+  `instances/stop` left it `STOPPING` for good. Only a create's transient
+  state was settled. The restart now finishes the action the cloud had
+  accepted -- a container still running is stopped or removed -- and
+  records `stopped`, `terminated` or `TERMINATED`, Bryan's choice over
+  reporting a running container as running, which would bring back a
+  machine somebody deliberately stopped. Proven live both ways, with the
+  instance's container started by hand before the restart to exercise the
+  still-running case (the docker child had already finished the stop):
+  the container was Up before and Exited after, and the state read
+  `stopped` / `TERMINATED`. An Azure VM delete interrupted the same way
+  was measured sound, as the control. Leaves out: GCE `STAGING` (a start
+  or a reset) across a restart, still unmeasured.
+- **A container's `command` replaces the image's ENTRYPOINT
+  (2026-12-11).** The run engine ran `docker run IMAGE command... args...`,
+  which kept the image's ENTRYPOINT, where both clouds it serves define
+  `command` as the entrypoint: Cloud Run's v2 Container reference
+  ("Entrypoint array ... The docker image's ENTRYPOINT is used if this is
+  not provided", read 2026-12-11) and Container Apps ("Equivalent to
+  Docker's entrypoint field"). `docker.RunOptions` gains `Entrypoint`
+  (`--entrypoint`, before the image); the engine passes `command[0]` there
+  and the rest of the command, then `args`, after the image, for main
+  containers, replicas and sidecars. `args` alone still keeps the image's
+  ENTRYPOINT. Proven live with an image whose own ENTRYPOINT exits 3: a
+  Cloud Run service and a container app (through `az rest`) given
+  `command ["nginx"]`, `args ["-g","daemon off;"]` both reached Succeeded,
+  `docker inspect` showed entrypoint `[nginx]` and cmd `[-g daemon off;]`,
+  and both served nginx's page. Note `az containerapp create --args "-g"`
+  cannot express that: az parses `-g` as its resource-group flag. Leaves
+  out nothing new.
 
-- **Two more paths derive a permission no role grants (found 2026-12-10,
-  NOT fixed).** The same shape the GCE instance verbs had, in two places
-  the instance-verb table does not cover: `POST
-  .../zones/{z}/operations/{op}/wait` derives `compute.wait.create`, and
-  Cloud Storage's `GET`/`PUT .../b/{bucket}/iam` derives
-  `storage.iam.list`/`storage.iam.create`, with
-  `.../b/{bucket}/iam/testPermissions` deriving `storage.iam.get` on a
-  resource named `testPermissions`. Observed directly from
-  `permissionFor`, not inferred. Left unfixed deliberately: the correct
-  names were not fetched, and widening the table without them would be
-  the guess that produced `compute.stop.create` in the first place --
-  Cloud Storage's are presumably the `storage.buckets.getIamPolicy` /
-  `setIamPolicy` / `testIamPermissions` family and that is a guess, which
-  is the point. `resourceVerbs` is general, so the follow-up is to fetch
-  the names and add the entries, not to rework anything.
+### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
   fault is the client.** Measured with az 2.90.0 on 2026-12-06: `az
@@ -3538,6 +3592,18 @@ evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
 
+- **Container Apps jobs (`Microsoft.App/jobs`), its own job
+  (measured 2026-12-11).** `az containerapp job create -g rgj -n j
+  --environment envj --trigger-type Manual --image busybox` fails before
+  any request: `Location 'eastus' is not currently supported`, because
+  `jobs` is not in the Microsoft.App provider listing. Listing it would
+  only move the failure: a job is a run-to-completion container with
+  Manual, Schedule (cron) and Event triggers, executions, a start action,
+  retries, parallelism, a replica timeout and an execution history, and
+  the run engine is built around an HTTP readiness probe that a job never
+  answers. Sized at 1 - 2 sessions; split out of the grouped-bugs job on
+  2026-12-11 with Bryan's approval, to be built when a study design needs
+  it.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
@@ -3716,4 +3782,8 @@ else red is a finding until shown otherwise.
   `docker logs | grep -E 'Lease…' | head -5 || true` can only be cut off
   after five matches, when the result is already non-empty and the check
   still fails. The pipe chain is closed: a new red from a pipe is a new
-  shape, not one of these.
+  shape, not one of these. The audit's one side finding -- that `|| true`
+  also swallowed a failing `docker logs`, so an unreadable log passed the
+  must-be-empty check -- is fixed since 2026-12-11: the log is captured
+  into a variable first, so its failure fails the step, and `|| true`
+  stays on the grep alone.

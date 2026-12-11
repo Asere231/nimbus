@@ -122,14 +122,12 @@ https://{app}.containerapps.nimbus.localhost:4701/
 The suffix carries the port, which real Azure's never does — binding 443
 would need root.
 
-A container app's `command` replaces the image's **CMD** and keeps its
-**ENTRYPOINT**; `args` is appended after it. Real Container Apps differ:
-Microsoft's containers page calls `command` "Equivalent to Docker's
-entrypoint field" (learn.microsoft.com/en-us/azure/container-apps/containers,
-read 2026-12-11), so there it replaces the entrypoint. The two agree for
-`args` alone and for an image whose entrypoint ends in `exec "$@"`, as
-`nginx:alpine`'s does; an image whose entrypoint ignores its arguments
-behaves differently here than in Azure.
+A container app's `command` replaces the image's **ENTRYPOINT** and its
+`args` replace the image's **CMD**, as Microsoft's containers page defines
+them ("Equivalent to Docker's entrypoint field",
+learn.microsoft.com/en-us/azure/container-apps/containers, read
+2026-12-11); `args` alone keeps the image's entrypoint. Cloud Run services
+and both clouds' sidecars behave the same way.
 
 A container app's console lands in the Log Analytics workspace its
 environment names, in the table Microsoft documents,

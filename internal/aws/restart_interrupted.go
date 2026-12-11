@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -57,10 +58,35 @@ func (s *Server) settleInstances(found []vm.Found) {
 	for _, f := range found {
 		up[f.ResourceID] = containerUp(f.Running, f.Status)
 	}
+	// A stop or terminate the restart interrupted is FINISHED rather than
+	// left in its transient state. Measured 2026-12-11 with aws-cli
+	// 1.40.33: a SIGTERM 0.3 s after stop-instances answered left the
+	// instance `stopping` for good with its container exited, and one the
+	// instant terminate-instances answered left it `shutting-down` with its
+	// container gone. The user asked for it and the cloud accepted it, so
+	// applyInstanceChange does what the abandoned goroutine would have:
+	// stops or removes a container that is still there, and records the
+	// state either way -- Bryan's choice over reporting a still-running
+	// container as running, which would bring back a machine somebody
+	// deliberately stopped. After the loop, because it takes s.vmMu and
+	// does container work.
+	var finish [][2]string
+	defer func() {
+		for _, f := range finish {
+			s.applyInstanceChange(f[0], f[1])
+		}
+	}()
 	for _, r := range s.store.List(func(r *core.Resource) bool {
 		return r.Cloud == "aws" && r.Type == typeInstance
 	}) {
 		id := r.ID
+		if b := instanceStateOf(r.Body); b == stateStopping {
+			finish = append(finish, [2]string{id, "StopInstances"})
+			continue
+		} else if b == stateShuttingDown {
+			finish = append(finish, [2]string{id, "TerminateInstances"})
+			continue
+		}
 		_ = s.store.Update(id, func(body map[string]any) error {
 			state, _ := body["instanceState"].(map[string]any)
 			if state == nil || str(state["name"]) != statePending {
@@ -122,4 +148,17 @@ func (s *Server) settleFunctions(found []funcs.Found) {
 			return nil
 		})
 	}
+}
+
+// instanceStateOf reads an instance body's state name, or "" if it has none.
+func instanceStateOf(raw []byte) string {
+	var body struct {
+		InstanceState struct {
+			Name string `json:"name"`
+		} `json:"instanceState"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return ""
+	}
+	return body.InstanceState.Name
 }

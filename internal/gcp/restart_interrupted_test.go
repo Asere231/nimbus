@@ -146,10 +146,12 @@ func TestARestartSettlesAProvisioningInstanceFromItsContainer(t *testing.T) {
 	}
 }
 
-// Only PROVISIONING is settled. Every other status is either final or a
-// lifecycle call's own, and a restart knows nothing about those.
+// Only PROVISIONING and STOPPING are settled (STOPPING by finishing the
+// stop; see restart_stop_test.go). STAGING is what a start or a reset
+// writes, and what a restart should do with one was not measured, so it is
+// left exactly as it is.
 func TestARestartLeavesANonProvisioningInstanceAlone(t *testing.T) {
-	for _, status := range []string{"RUNNING", "TERMINATED", "STOPPING", "STAGING"} {
+	for _, status := range []string{"RUNNING", "TERMINATED", "STAGING"} {
 		t.Run(status, func(t *testing.T) {
 			s, f, store := interruptedServer(t)
 			// No container, which for RUNNING is the case that would be

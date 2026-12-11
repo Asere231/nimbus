@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -64,19 +65,45 @@ const instanceSettleReason = "Nimbus restarted while this instance was starting,
 
 // settleInstances settles every instance a restart left mid-creation.
 //
-// PROVISIONING is the only status settled: it is what a create writes, the
-// GCE twin of EC2's `pending`. STAGING and STOPPING are what a reset or a
-// stop writes, and what a restart should do with one of those has not been
-// measured -- so they are left exactly as they are rather than guessed at.
+// PROVISIONING is settled from the container: it is what a create writes, the
+// GCE twin of EC2's `pending`. STOPPING, which a stop writes, is finished
+// below (measured 2026-12-11). STAGING is what a start or a reset writes,
+// and what a restart should do with one has not been measured -- so it is
+// left exactly as it is rather than guessed at.
 func (s *Server) settleInstances(found []vm.Found) {
 	up := make(map[string]bool, len(found))
 	for _, f := range found {
 		up[f.ResourceID] = containerUp(f.Running, f.Status)
 	}
+	// A stop the restart interrupted is FINISHED rather than left STOPPING.
+	// Measured 2026-12-11: a SIGTERM 0.3 s after `POST .../stop` answered
+	// left the instance STOPPING for good with its container exited. The
+	// user asked for it and the cloud accepted it, so the stop is
+	// completed -- a container still running is stopped -- Bryan's choice,
+	// as for EC2. applyInstanceVerb alone would not do: with no container
+	// registered it returns without recording anything. After the loop,
+	// because it takes s.vmMu and does container work.
+	var stopping []string
+	defer func() {
+		for _, link := range stopping {
+			if s.vms.Get(link) == nil {
+				s.setInstanceStatus(link, "TERMINATED", "")
+				continue
+			}
+			s.applyInstanceVerb(link, "stop", "")
+		}
+	}()
 	for _, r := range s.store.List(func(r *core.Resource) bool {
 		return r.Cloud == "gcp" && r.Type == TypeInstance
 	}) {
 		id := r.ID
+		var peek struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(r.Body, &peek) == nil && peek.Status == "STOPPING" {
+			stopping = append(stopping, id)
+			continue
+		}
 		_ = s.store.Update(id, func(body map[string]any) error {
 			if str(body["status"]) != "PROVISIONING" {
 				return errSettled

@@ -3585,5 +3585,9 @@ else red is a finding until shown otherwise.
   the log into a file and grep it, and the ticker and queue `Executed`
   checks poll for up to 30 s, failing with the last 60 lines as before.
   After this, a red here is a finding, not a rerun-first flake. The
-  `gcp-functions` job has one check of the same shape that was left as
-  it is.
+  `gcp-functions` job had four checks of the same shape -- `docker logs`,
+  `gcloud functions describe`, a `curl` and `gcloud functions runtimes
+  list`, each piped into `grep -q` -- fixed the same way on 2026-12-10:
+  the log read is a file polled for up to 30 s, the other three capture
+  their answer first. Its `echo "$var" | grep -q` checks were left, since
+  echo writes the variable in one small write and leaves no window.

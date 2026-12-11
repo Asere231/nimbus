@@ -3591,3 +3591,10 @@ else red is a finding until shown otherwise.
   the log read is a file polled for up to 30 s, the other three capture
   their answer first. Its `echo "$var" | grep -q` checks were left, since
   echo writes the variable in one small write and leaves no window.
+  The last three instances outside the functions jobs were fixed the same
+  way the same day: the keyvault job's two PFX checks (`openssl pkcs12 |
+  grep -q 'BEGIN …'`, where a cut-off could only give a false red) and the
+  aws-serverless wait for "stream saw INSERT", whose miss inside a retry
+  loop could only waste a retry, never pass falsely, because the verdict
+  after the loop already greps a captured file. Pipes into `head`, or into
+  `grep` without `-q`, have not been audited across the workflow.

@@ -438,7 +438,24 @@ jobs:
           echo "$body" | grep -q '"target": "hello"'
 
           # The handler's print() reaches the container console.
-          docker logs "$(docker ps --filter label=nimbus.service=nimbus-hello -q)" 2>&1 | grep -q "hello called for ci"
+          #
+          # Read into a FILE and grepped there, never `docker logs | grep -q`:
+          # under pipefail that pipe fails whenever grep -q matches and exits
+          # while docker logs is still writing, which is how the
+          # azure-functions step failed on run 47701731141 with the line in
+          # its log. Polled for up to 30s, since the print is the handler's
+          # own and should already be there; a dead container fails with
+          # its log rather than hanging.
+          C=$(docker ps --filter label=nimbus.service=nimbus-hello -q)
+          printed=""
+          for _ in $(seq 1 30); do
+            docker logs "$C" > "$RUNNER_TEMP/function.log" 2>&1
+            if grep -q "hello called for ci" "$RUNNER_TEMP/function.log"; then printed=yes; break; fi
+            sleep 1
+          done
+          [ -n "$printed" ] || {
+            echo "::error::the handler's print is not in the container console"
+            tail -60 "$RUNNER_TEMP/function.log"; exit 1; }
 
           # Clean, or a derived value is changing between reads.
           terraform plan -detailed-exitcode -input=false
@@ -489,10 +506,17 @@ jobs:
           fi
           test -n "$hosts"
 
-          gcloud functions describe nimbus-gcloud --region=us-central1 --gen2 \
-            --format="value(state)" | grep -q ACTIVE
+          # Each command's output is captured BEFORE it is grepped. Piped
+          # straight into grep -q under pipefail, a command still writing
+          # when grep matches and exits dies of SIGPIPE and fails the check
+          # with the text found -- the azure-functions step's failure on run
+          # 47701731141. A captured answer cannot.
+          state=$(gcloud functions describe nimbus-gcloud --region=us-central1 --gen2 \
+            --format="value(state)")
+          grep -q ACTIVE <<<"$state"
           # The gcloud-deployed function really answers.
-          curl -sf "http://localhost:4703/_nimbus/functions/nimbus-gcloud" | grep -q "cloud function"
+          answer=$(curl -sf "http://localhost:4703/_nimbus/functions/nimbus-gcloud")
+          grep -q "cloud function" <<<"$answer"
 
           # A clean listing: gcloud reads the v1 and v2 lists and merges
           # them, so a 404 on the Gen 1 list printed an error beside a
@@ -504,7 +528,8 @@ jobs:
             echo "FAIL: functions list printed an error beside a successful listing"; exit 1
           fi
 
-          gcloud functions runtimes list --region=us-central1 | grep -q python311
+          runtimes=$(gcloud functions runtimes list --region=us-central1)
+          grep -q python311 <<<"$runtimes"
           gcloud functions delete nimbus-gcloud --region=us-central1 --gen2 --quiet
 
       - name: Destroy, and leave no container and no image

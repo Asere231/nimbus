@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **87 entries under Shipped** (each saying what it
-leaves out), **35 Known limits** (deliberate, each with its reason) and
+leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -3009,50 +3009,6 @@ this file is worth re-measuring before it is believed, including ours.
   credential") -- the same `.blob.core.` host parsing that breaks
   `generate-sas --as-user`. Core az without the extension works for every
   blob command used here. `az extension remove -n storage-blob-preview`.
-- **The macOS CI job is intermittently CANCELLED, and it is not a
-  failure.** Four runs in one day were marked `failure` overall with
-  `test (macos-latest)` cancelled and **zero test failures**, interleaved
-  with passes of the same job on neighbouring commits. The job has
-  `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
-  failing nor a configured timeout — it is the hosted macOS runner never
-  being allocated. `gh run rerun <id> --failed` has cleared it every time.
-
-  **The sharp diagnostic is the STEP COUNT, not the log.** On `8355c50`
-  the job reported `steps=0` and a duration of exactly 15m01s
-  (00:49:52→01:04:53) while all twenty-eight other jobs passed: not one
-  step ever ran, so nothing was checked out, built or tested, and there
-  is no log to read. That is a runner that was queued and never handed
-  over, and 15 minutes is the queue giving up. `gh api
-  repos/<owner>/<repo>/actions/runs/<id>/jobs` answers it in one call;
-  the `--log-failed` output is empty, which on its own looks like a
-  tooling problem rather than an answer.
-
-  Recorded because a red that means nothing teaches people to ignore
-  reds, which is the opposite of this repo's rule that a job nobody looks
-  at stays red. The first discriminator is still whether any job's log
-  contains a `FAIL:` line: `051a92f` was marked failure with macOS
-  PASSING, and that one was a genuine data race on the Linux `-race` leg.
-- **`terraform examples (windows)` failed at "Start Nimbus" once, and it
-  was the readiness BUDGET (fixed 2026-12-10).** Run 48645228012, on the
-  docs-only commit `828937a`: curl exited 7 (connection refused) and the
-  banner appeared afterwards. The step waited 30 tries of curl plus a
-  one-second sleep -- about 32 seconds -- and startup to banner took
-  **32.3 s** on that run, against **4.7 s, 9.4 s and 11.4 s** on three
-  passing runs of the same job (48640788265, 48675490435, 48673597608).
-  The shell gave up roughly 0.3 s before the server was ready. The probe
-  was the right signal and was not early for any other reason: `main.go`
-  binds every port before it serves and prints the banner after, the
-  visualizer port first, so `/api/info` answering means every port is up;
-  and the build runs in the step before. Nothing prints before the banner,
-  so the slow start left no evidence of its cause, and 4.7-32.3 s on
-  unchanged code points at the runner rather than at Nimbus. The step now
-  waits on a 120-second DEADLINE (about 3.7x the slowest measured), uses
-  `curl --max-time 2`, fails at once with the server's log if
-  `nimbus.exe` exits, and prints `nimbus ready after Ns` so every run
-  adds a startup-time sample. Windows only: the flake has never been seen
-  on the Linux or macOS legs. Four samples are thin, and one green run
-  after the change is evidence rather than proof -- the failure was one
-  in the four runs examined.
 - **A container app runs EVERY container in its template, and `minReplicas`
   copies of the group.** They share one network namespace per replica, so a
   sidecar reaches the main container on localhost exactly as it does in
@@ -3554,3 +3510,71 @@ missing.
     evaluated", which was WRONG about the trust policy -- it was already
     evaluated on the web-identity and instance-credential paths, and what
     was missing was the third.
+
+## Reading CI
+
+Not part of "Later" and not counted by its head: these are how CI itself
+behaves, not limits of Nimbus. Read the run whose `headSha` is the commit
+you pushed -- `gh run list` shows several, and the run on the commit
+before HEAD says nothing about HEAD. Then `gh api
+repos/<owner>/<repo>/actions/runs/<id>/jobs` for each job's conclusion
+and STEP COUNT, and check the step count before blaming a change. The
+three reds below are known and have each been read to the end; anything
+else red is a finding until shown otherwise.
+
+- **The macOS CI job is intermittently CANCELLED, and it is not a
+  failure.** Four runs in one day were marked `failure` overall with
+  `test (macos-latest)` cancelled and **zero test failures**, interleaved
+  with passes of the same job on neighbouring commits. The job has
+  `fail-fast: false` and no `timeout-minutes`, so it is neither a sibling
+  failing nor a configured timeout — it is the hosted macOS runner never
+  being allocated. `gh run rerun <id> --failed` has cleared it every time.
+
+  **The sharp diagnostic is the STEP COUNT, not the log.** On `8355c50`
+  the job reported `steps=0` and a duration of exactly 15m01s
+  (00:49:52→01:04:53) while all twenty-eight other jobs passed: not one
+  step ever ran, so nothing was checked out, built or tested, and there
+  is no log to read. That is a runner that was queued and never handed
+  over, and 15 minutes is the queue giving up. `gh api
+  repos/<owner>/<repo>/actions/runs/<id>/jobs` answers it in one call;
+  the `--log-failed` output is empty, which on its own looks like a
+  tooling problem rather than an answer.
+
+  Recorded because a red that means nothing teaches people to ignore
+  reds, which is the opposite of this repo's rule that a job nobody looks
+  at stays red. The first discriminator is still whether any job's log
+  contains a `FAIL:` line: `051a92f` was marked failure with macOS
+  PASSING, and that one was a genuine data race on the Linux `-race` leg.
+- **`terraform examples (windows)` failed at "Start Nimbus" once, and it
+  was the readiness BUDGET (fixed 2026-12-10).** Run 48645228012, on the
+  docs-only commit `828937a`: curl exited 7 (connection refused) and the
+  banner appeared afterwards. The step waited 30 tries of curl plus a
+  one-second sleep -- about 32 seconds -- and startup to banner took
+  **32.3 s** on that run, against **4.7 s, 9.4 s and 11.4 s** on three
+  passing runs of the same job (48640788265, 48675490435, 48673597608).
+  The shell gave up roughly 0.3 s before the server was ready. The probe
+  was the right signal and was not early for any other reason: `main.go`
+  binds every port before it serves and prints the banner after, the
+  visualizer port first, so `/api/info` answering means every port is up;
+  and the build runs in the step before. Nothing prints before the banner,
+  so the slow start left no evidence of its cause, and 4.7-32.3 s on
+  unchanged code points at the runner rather than at Nimbus. The step now
+  waits on a 120-second DEADLINE (about 3.7x the slowest measured), uses
+  `curl --max-time 2`, fails at once with the server's log if
+  `nimbus.exe` exits, and prints `nimbus ready after Ns` so every run
+  adds a startup-time sample. Windows only: the flake has never been seen
+  on the Linux or macOS legs. Four samples are thin, and one green run
+  after the change is evidence rather than proof -- the failure was one
+  in the four runs examined.
+- **`terraform azure-functions` has a timer race in its own assertion,
+  and a rerun is the first fix.** The step polls the function app's
+  container log for `NIMBUS-TIMER-FIRED` -- the handler's own line -- and
+  the moment it appears, greps the same log ONCE for the host's record,
+  `Executed 'Functions.ticker' (Succeeded`. The host writes that line
+  after the handler returns, so the grep can run first: the step then
+  reports "the host did not record the timer invocation" while the log it
+  prints shows the timer fired. Recorded on run 47701731141 (commit
+  `521cb84`, `docs/HANDOFF-PROMPT-FLAKY-TESTS.md`), where the timer fired
+  and `Executing 'Functions.ticker'` was in the log, and the rerun of the
+  job (attempt 2) passed. The fault is the assertion's ordering, not
+  Nimbus; the step in `.github/workflows/ci.yml` is unchanged.

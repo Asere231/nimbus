@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Small leftovers fixed
+
+- **Listing Compute operations** now needs
+  `compute.{zone,region,global}Operations.list`, as Google names it, and
+  `roles/compute.instanceAdmin.v1` holds get and list on all three
+  operation scopes -- so a v1 caller can wait on a regional operation --
+  and no longer holds delete.
+- **An Image Lambda honours its `ImageConfig`** (EntryPoint, Command,
+  WorkingDirectory) and reports it back, and `get-function` reports its
+  image, so an `aws_lambda_function` with `package_type = "Image"` plans
+  clean after apply.
+- **A GCE start or reset interrupted by a restart** now finishes, reading
+  `RUNNING` instead of `STAGING` for good.
+- **AKS:** a restart no longer counts a stopped agent as a node, and ghost
+  Nodes left by scale-downs before 0.29.x are removed at restart and after
+  every scale.
+
+Measured and split out as their own jobs (ROADMAP, Intake): drain on AKS
+scale-in, `az webapp create`, and serving the Compute operations list.
+Null-dropping stays container-app only: of eleven `az` creates measured,
+only the container app environment sends nulls, and its echo crashes
+nothing.
+
 ### Five recorded findings fixed
 
 - **GCP permissions for operations and bucket IAM.** Waiting on or reading

@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **93 entries under Shipped** (each saying what it
+three subsections: **98 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**2 under Intake** -- one list of the residual gaps inside shipped
+**5 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -538,12 +538,11 @@ this file is worth re-measuring before it is believed, including ours.
   within the same half-second sample at create, and a node that registers
   and never readies cannot hang the hook; a scale-in deletes the Node
   without cordoning or draining it, where Microsoft says nodes are
-  "cordoned and drained"; the engine change applies to GKE and EKS
-  scale-downs too, covered by the engine's unit test and not measured
-  live on those clouds; the restart check counts adopted agent
-  CONTAINERS, so a stopped agent container still counts as a node; and
-  Nodes left behind by a scale-down before this change are not cleaned
-  up.
+  "cordoned and drained" (recorded under Intake as its own job,
+  2026-12-11); and the engine change applies to GKE and EKS scale-downs
+  too, covered by the engine's unit test and not measured live on those
+  clouds. A stopped agent counting as a node, and ghost Nodes left by a
+  scale-down before this change, are both fixed since 2026-12-11 (below).
 - **`az containerapp env create` and `az containerapp create` work
   (2026-12-11).** Both refused every location: az checks `--location`
   against `GET /subscriptions/{sub}/providers/Microsoft.App`
@@ -565,7 +564,13 @@ this file is worth re-measuring before it is believed, including ours.
   ("East US") where Nimbus lists short names, which az normalises to the
   same thing; what real ARM returns in place of the nulls is unmeasured
   (it cannot be the null echo, or az would crash against Azure too);
-  spec-only types keep lower-case names; and `Microsoft.App/jobs` is not
+  spec-only types keep lower-case names (the null-dropping stays scoped to
+  container apps on evidence: on 2026-12-11, of eleven `az ... create`
+  commands run with `--debug` -- storage account, key vault, vnet, nsg,
+  identity, acr, eventgrid topic, app service plan, webapp, Log Analytics
+  workspace and container app environment -- only the environment sent
+  explicit nulls, six of them, and its echo crashes nothing: `env create`,
+  `show -o json` and `-o table` all exit 0); and `Microsoft.App/jobs` is not
   modelled, so `az containerapp job create` still fails (recorded under
   Intake as its own job, 2026-12-11).
 - **GCP settles what a restart interrupted, in all three kinds
@@ -586,8 +591,7 @@ this file is worth re-measuring before it is believed, including ours.
   is what the retry decision above needs. The reason rides in a
   `nimbusStateReason` field, written in the same store.Update as the
   status. PROVISIONING is the status settled from the container; STOPPING
-  has been finished since 2026-12-11 (below), and STAGING, a start's or a
-  reset's, is still unmeasured.
+  and STAGING have been finished since 2026-12-11 (below).
 
   **A Cloud Run service** stays `reconciling: true` with
   CONDITION_RECONCILING. Measured with `command: ["sleep"], args:
@@ -644,9 +648,9 @@ this file is worth re-measuring before it is believed, including ours.
   carry Docker's `Status`, and `Shutdown` already waits on the functions,
   services and vms engines.
 
-  Leaves out: `STAGING` across a restart, still unmeasured (`STOPPING`,
-  and AWS's `stopping`/`shutting-down`, are finished since 2026-12-11,
-  below). And
+  Leaves out: nothing further across a restart -- `STOPPING`, `STAGING`
+  and AWS's `stopping`/`shutting-down` are finished since 2026-12-11,
+  below. And
   `fillFunction` writing ACTIVE at the create is the root cause, left in
   place deliberately for the Terraform-state reason above.
 - **A restart settles what it interrupted, and an instance keeps its
@@ -3082,9 +3086,8 @@ this file is worth re-measuring before it is believed, including ours.
   `roles/compute.viewer` member's wait went from 403 to 200, and a
   `roles/storage.objectViewer` member is still refused the bucket's policy,
   now naming `storage.buckets.getIamPolicy` on the bucket where it named
-  `storage.iam.list` on the project. Leaves out: listing operations still
-  derives `compute.operations.list`, where Google names
-  `compute.zoneOperations.list`.
+  `storage.iam.list` on the project. Listing operations is fixed too,
+  since 2026-12-11 (below).
 - **A PackageType Image Lambda needs no zip (2026-12-11).** `aws lambda
   create-function --package-type Image --code ImageUri=...` was refused
   "Code must contain either ZipFile or S3Bucket and S3Key" (aws-cli
@@ -3097,9 +3100,10 @@ this file is worth re-measuring before it is believed, including ours.
   `public.ecr.aws/lambda/python:3.12` with `CMD ["app.handler"]` created
   without a zip, invoked with 200 and the handler's answer, and its
   container mounted nothing at `/var/task` and ran `[app.handler]`.
-  Leaves out: `ImageConfig` (`Command`, `EntryPoint`, `WorkingDirectory`)
-  is not read, and `CodeSha256` is derived from the image reference where
-  real Lambda reports the image digest.
+  `ImageConfig` and GetFunction's `Code` followed on 2026-12-11 (below).
+  Leaves out: `CodeSha256` is derived from the image reference where real
+  Lambda reports something tied to the image digest -- what exactly is not
+  sourced offline, and a locally built image has no registry digest.
 - **A restart finishes the stop or terminate it interrupted
   (2026-12-11).** Measured against a `--persist` server: a SIGTERM 0.3 s
   after `aws ec2 stop-instances` answered left the instance `stopping` for
@@ -3115,8 +3119,8 @@ this file is worth re-measuring before it is believed, including ours.
   still-running case (the docker child had already finished the stop):
   the container was Up before and Exited after, and the state read
   `stopped` / `TERMINATED`. An Azure VM delete interrupted the same way
-  was measured sound, as the control. Leaves out: GCE `STAGING` (a start
-  or a reset) across a restart, still unmeasured.
+  was measured sound, as the control. GCE `STAGING` (a start or a reset)
+  followed on 2026-12-11 (below).
 - **A container's `command` replaces the image's ENTRYPOINT
   (2026-12-11).** The run engine ran `docker run IMAGE command... args...`,
   which kept the image's ENTRYPOINT, where both clouds it serves define
@@ -3134,6 +3138,89 @@ this file is worth re-measuring before it is believed, including ours.
   and both served nginx's page. Note `az containerapp create --args "-g"`
   cannot express that: az parses `-g` as its resource-group flag. Leaves
   out nothing new.
+
+- **Listing Compute operations, and Instance Admin's operation
+  permissions (2026-12-11).** Listing operations derived
+  `compute.operations.list` at every scope. Google's method pages (read
+  2026-12-11) name `compute.{zone,region,global}Operations.list`, and the
+  aggregated list requires `compute.globalOperations.list`;
+  `namedPermission` answers them. The catalogue's Compute Instance Admin
+  (v1) carried `compute.zoneOperations.*` and `compute.globalOperations.*`
+  and no regionOperations at all, where Google's role block on the
+  roles-permissions/compute page lists get and list on all three scopes
+  and nothing else -- so a v1 caller was refused a regional wait, get and
+  list, and was granted delete. The six are enumerated now. Proven live
+  with `--enforce-iam` against the pre-fix binary: a v1 member's regional
+  wait and all four lists went from 403 to allowed, `roles/compute.viewer`
+  was unchanged (the control), and a `roles/storage.objectViewer` member
+  is refused naming `compute.regionOperations.list`. Leaves out: the
+  collection itself is not served -- an allowed list answers 404 "Nimbus
+  does not implement the Compute collection "operations" yet",
+  recorded under Intake as its own job.
+- **An Image Lambda honours its ImageConfig, and Terraform plans it clean
+  (2026-12-11).** `--image-config Command=app.other,WorkingDirectory=/tmp`
+  was dropped (aws-cli 1.40.33): `ImageConfigResponse` came back null and
+  the container ran the image's `app.handler` in `/var/task`. botocore
+  1.38.34 says the fields "override the container image Dockerfile
+  settings" and returns them in `ImageConfigResponse.ImageConfig`. They
+  are stored and returned; EntryPoint's first element becomes docker
+  `--entrypoint` and the rest lead the arguments, followed by Command;
+  WorkingDirectory becomes docker `-w`; an update restarts the container.
+  The same measurement found the plan still dirty: `get-function` answered
+  `Code` as `{"RepositoryType":"S3","Location":""}`, so the provider wanted
+  `image_uri` back on every plan. An Image function's `Code` is now
+  `RepositoryType` ECR with `ImageUri` and `ResolvedImageUri`. Proven live:
+  the function ran `app.other` in `/tmp`, a control with no ImageConfig ran
+  the image's CMD in `/var/task`, an update back to `app.handler` applied,
+  and an `aws_lambda_function` with an `image_config` block applied and
+  re-planned with exit 0. Leaves out: an EntryPoint with no Command runs no
+  CMD, which is Docker's rule and not sourced for Lambda;
+  `ResolvedImageUri` is the reference as given, where real Lambda resolves
+  a digest; and `CodeSha256` as above.
+- **A restart finishes a GCE start or reset it interrupted (2026-12-11).**
+  Measured against a `--persist` server: a SIGTERM 0.2 s after `POST
+  .../instances/gs1/reset` answered left the instance `STAGING` at +5 s and
+  +10 s with its container exited. A start was already `RUNNING` 0.2 s
+  after its call, so its window was not hit; it writes the same status and
+  takes the same path. The settle now boots it again, by Bryan's rule that
+  an accepted action completes. The first fix used a start, and the live
+  proof caught it lying: the new process's `docker start` was a no-op on a
+  container still running, and the OLD process's orphaned `docker stop`
+  (the reset it had begun -- a docker CLI child outlives its parent)
+  finished about ten seconds later and left the container Exited under
+  `RUNNING`. So a container that is up is RESET (stop, then start), which
+  waits that stop out; one that is not is started; and with no container,
+  or a boot that fails, the instance reads `TERMINATED` with a
+  `nimbusStateReason`. Proven live after the change: the interrupted reset
+  read `RUNNING` with its container Up at +5 s through +20 s. Leaves out:
+  an interrupted start whose container is already up is rebooted, which
+  costs a boot and tells no lie.
+- **An AKS restart does not count a stopped agent as a node
+  (2026-12-11).** Measured: a 2-node cluster whose agent was stopped with
+  `docker stop`, then a restart, read `Succeeded` with count 2 while
+  `kubectl` showed that node `NotReady`; k3s Reattach lists agents with
+  `docker ps -a`. Reattach now reports the agents that are really up, and
+  Azure compares that count, plus the server, with the nodes asked for.
+  The stopped agent stays in the cluster's agent list, so a delete or a
+  scale still removes it. No Nimbus path stops an agent on purpose (the
+  only stop is the cluster delete), so a stopped one is never a node to
+  count -- Bryan's choice. Proven live: a 3-node cluster with one agent
+  stopped read `Failed`, "found 2 of 3 nodes", after the restart.
+- **Ghost Nodes are removed at reattach and after a scale (2026-12-11).**
+  A ghost is a Node no container of the cluster stands behind: what a
+  scale-down left before 2026-12-11. Every node of a Nimbus cluster is
+  registered under one of its containers' hostnames -- server or agent,
+  running or stopped -- so `RemoveGhostNodes` deletes the nodes matching
+  none of them, best-effort, at reattach (where a pre-fix cluster comes
+  back) and at the end of every scale (Bryan's option A). A container that
+  has gone entirely makes its node a ghost; any other failure to read a
+  hostname abandons the cleanup, so a live node is never mistaken for one.
+  Proven live: a ghost made by removing an agent container behind Nimbus
+  was gone from `kubectl get nodes` after a restart, and a second one was
+  gone after a pool scale. Leaves out: a node registered by something
+  other than a Nimbus container -- an agent joined by hand with the
+  cluster's token -- would be deleted as a ghost; a local lab has no
+  reason to do that, so it is recorded rather than guarded against.
 
 ### Known limits
 
@@ -3604,6 +3691,35 @@ missing.
   answers. Sized at 1 - 2 sessions; split out of the grouped-bugs job on
   2026-12-11 with Bryan's approval, to be built when a study design needs
   it.
+- **Drain on AKS scale-in, its own job (measured 2026-12-11).** A
+  scale-in deletes the Node without cordoning or draining it, where
+  Microsoft's scale-cluster page says nodes are "cordoned and drained".
+  Measured with six nginx pods and a pool scaled from 3 to 2: the node
+  went at +2 s, but the two pods bound to it read `Running` and the
+  deployment's `readyReplicas` stayed 6 for about 40 s, until Kubernetes'
+  pod garbage collection removed them and replacements started. A drain
+  needs a cordon (PATCH `spec.unschedulable`), the node's pods listed, the
+  Eviction API, PodDisruptionBudget handling and a timeout. Sized at 0.5 -
+  0.75 sessions; the shared k3s engine means GKE and EKS get it too.
+- **`az webapp create` cannot complete, its own job (measured
+  2026-12-11).** Both of its paths fail, with az 2.90.0. With `--runtime
+  PYTHON:3.11`, Nimbus answers `GET /providers/Microsoft.Web/webAppStacks`
+  with `{"value":[]}`, so az refuses client-side: "Linux Runtime
+  'PYTHON|3.11' is not supported". With `--container-image-name
+  nginx:alpine`, the site IS created (PUT 202, then 200), and then `POST
+  .../sites/{name}/publishxml` answers JSON `{}` where az parses a publish
+  profile as XML, and it crashes with `ExpatError: not well-formed
+  (invalid token): line 1, column 0`. Terraform's function and web apps are
+  unaffected; this is the az command family. Sized as one job for both.
+- **Listing Compute operations, its own job (measured 2026-12-11).**
+  `GET .../zones/{z}/operations`, `.../regions/{r}/operations`,
+  `.../global/operations` and `.../aggregated/operations` answer 404
+  "Nimbus does not implement the Compute collection "operations" yet".
+  Authorization is ready for it -- the permissions are Google's since
+  2026-12-11, and under `--enforce-iam` an allowed caller reaches the 404
+  while a refused one gets 403 naming the right permission. What is left
+  is the collection: its shape, `filter`, `maxResults`/`pageToken` paging,
+  and the aggregated form keyed by scope.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

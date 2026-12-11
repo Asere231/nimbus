@@ -25,12 +25,21 @@ import (
 // cluster interrupted before its container existed.
 func TestARestartDoesNotCallAClusterWithMissingAgentsSucceeded(t *testing.T) {
 	for _, c := range []struct {
-		name   string
-		agents int
-		want   string
+		name    string
+		agents  int
+		stopped int // of those agents, how many are stopped
+		want    string
+		found   string // the "found N of 3" a Failed one reports
 	}{
-		{"short", 0, "Failed"},
-		{"whole", 2, "Succeeded"}, // the control: every node asked for is there
+		{"short", 0, 0, "Failed", "1 of 3"},
+		{"whole", 2, 0, "Succeeded", ""}, // the control: every node asked for is there
+		// Measured 2026-12-11: a 2-node cluster whose agent was stopped with
+		// `docker stop`, then a restart, read Succeeded with count 2 while
+		// kubectl showed that node NotReady. `docker ps -a` lists stopped
+		// containers, so it was counted. No Nimbus path stops an agent on
+		// purpose (k3s.Stop is the delete), so a stopped one is never a
+		// node to count -- Bryan's choice, 2026-12-11.
+		{"stopped", 2, 1, "Failed", "2 of 3"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := newFakeNodesAPI(t)
@@ -65,6 +74,9 @@ func TestARestartDoesNotCallAClusterWithMissingAgentsSucceeded(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
+				if i <= c.stopped {
+					f.SetState(fmt.Sprintf("%s-agent-%d", server, i), false, "exited")
+				}
 			}
 
 			s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 2 * time.Second, KeepClusters: true}, store, bus)
@@ -84,7 +96,7 @@ func TestARestartDoesNotCallAClusterWithMissingAgentsSucceeded(t *testing.T) {
 				t.Errorf("its error code is %q, want ProvisioningInterrupted (%v)", code, e)
 			}
 			msg := toStr(e["message"])
-			for _, want := range []string{"1 of 3", "restart", "again"} {
+			for _, want := range []string{c.found, "restart", "again"} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("its error does not say %q: %q", want, msg)
 				}

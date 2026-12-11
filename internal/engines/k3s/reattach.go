@@ -29,6 +29,12 @@ type Found struct {
 	// never answered. The caller decides what that means for its own
 	// resource -- Azure marks the cluster Failed.
 	Ready bool
+	// RunningAgents counts the adopted agents that are really up. Every
+	// agent is adopted into Cluster.Agents, stopped ones included, so a
+	// delete or a scale still removes it; but a stopped agent is a NotReady
+	// node, and counting it would call a cluster whole that is not. Docker
+	// reports a restarting container as Running, so Status decides.
+	RunningAgents int
 }
 
 // Reattach adopts every cluster this engine's containers describe.
@@ -61,13 +67,17 @@ func (e *Engine) Reattach(ctx context.Context, keep func(resourceID string) bool
 			ResourceID: id, Name: c.Labels[docker.LabelCluster],
 			Container: c.Name, Network: c.Name + "-net", Port: port,
 		}
+		running := 0
 		for _, a := range agents {
 			if strings.EqualFold(a.Labels[docker.LabelResource], id) {
 				cl.Agents = append(cl.Agents, a.Name)
+				if a.Running && (a.Status == "" || a.Status == "running") {
+					running++
+				}
 			}
 		}
 		e.clusters.put(cl)
-		out = append(out, Found{Cluster: cl, Ready: e.waitReady(ctx, cl) == nil})
+		out = append(out, Found{Cluster: cl, Ready: e.waitReady(ctx, cl) == nil, RunningAgents: running})
 	}
 	return out
 }

@@ -710,8 +710,10 @@ func (s *Server) reattach(ctx context.Context) {
 		// 2026-12-11: a SIGTERM after a 3-node cluster's server started
 		// and before any agent did read Succeeded with ONE node of 3 after
 		// the restart, for good. The server is a node too, so the count is
-		// its agents plus one.
-		if have, want := len(found.Cluster.Agents)+1, s.desiredNodeCount(id); have < want {
+		// its agents plus one -- RUNNING agents: measured 2026-12-11, an
+		// agent stopped with `docker stop` was counted, and the cluster read
+		// Succeeded with that node NotReady.
+		if have, want := found.RunningAgents+1, s.desiredNodeCount(id); have < want {
 			s.failShortCluster(id, have, want)
 			continue
 		}

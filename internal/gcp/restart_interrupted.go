@@ -60,16 +60,19 @@ func containerUp(running bool, status string) bool {
 // nimbusSSHPort, which clients ignore. The wording is AWS's, because the
 // advice is the same: a failed instance is startable here and starting it
 // boots it again.
+// bootSettleReason is what an interrupted start or reset reads when it
+// could not be finished (Nimbus's wording).
+const bootSettleReason = "Nimbus restarted while this instance was starting, and could not start it " +
+	"again. Start it again (Nimbus's wording)."
+
 const instanceSettleReason = "Nimbus restarted while this instance was starting, and a restart does not " +
 	"resume one. Start it again (Nimbus's wording)."
 
 // settleInstances settles every instance a restart left mid-creation.
 //
 // PROVISIONING is settled from the container: it is what a create writes, the
-// GCE twin of EC2's `pending`. STOPPING, which a stop writes, is finished
-// below (measured 2026-12-11). STAGING is what a start or a reset writes,
-// and what a restart should do with one has not been measured -- so it is
-// left exactly as it is rather than guessed at.
+// GCE twin of EC2's `pending`. STOPPING (a stop) and STAGING (a start or a
+// reset) are finished below, both measured 2026-12-11.
 func (s *Server) settleInstances(found []vm.Found) {
 	up := make(map[string]bool, len(found))
 	for _, f := range found {
@@ -83,7 +86,14 @@ func (s *Server) settleInstances(found []vm.Found) {
 	// as for EC2. applyInstanceVerb alone would not do: with no container
 	// registered it returns without recording anything. After the loop,
 	// because it takes s.vmMu and does container work.
-	var stopping []string
+	//
+	// A start or a reset (STAGING) is finished the same way, by booting
+	// again. Measured 2026-12-11: a SIGTERM 0.2 s after `POST .../reset`
+	// answered left the instance STAGING for good with its container
+	// exited. With no container there is nothing to boot, so it reads
+	// TERMINATED with a reason, as a failed create does; a boot that fails
+	// is given the reason too, since bootAgain records none.
+	var stopping, booting []string
 	defer func() {
 		for _, link := range stopping {
 			if s.vms.Get(link) == nil {
@@ -91,6 +101,19 @@ func (s *Server) settleInstances(found []vm.Found) {
 				continue
 			}
 			s.applyInstanceVerb(link, "stop", "")
+		}
+		for _, link := range booting {
+			if s.vms.Get(link) != nil {
+				s.applyInstanceVerb(link, "start", "")
+			}
+			_ = s.store.Update(link, func(body map[string]any) error {
+				if str(body["status"]) == "RUNNING" {
+					return errSettled
+				}
+				body["status"] = "TERMINATED"
+				body["nimbusStateReason"] = bootSettleReason
+				return nil
+			})
 		}
 	}()
 	for _, r := range s.store.List(func(r *core.Resource) bool {
@@ -102,6 +125,10 @@ func (s *Server) settleInstances(found []vm.Found) {
 		}
 		if json.Unmarshal(r.Body, &peek) == nil && peek.Status == "STOPPING" {
 			stopping = append(stopping, id)
+			continue
+		}
+		if peek.Status == "STAGING" {
+			booting = append(booting, id)
 			continue
 		}
 		_ = s.store.Update(id, func(body map[string]any) error {

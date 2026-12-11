@@ -3862,8 +3862,14 @@ jobs:
             if [ "$n" -gt "$A" ]; then fired=yes; echo "the timer still fires after the restart ($A -> $n)"; break; fi
             sleep 1
           done
-          refused=$(docker logs --since "$RESTARTED_AT" "$C" 2>&1 \
-            | grep -E 'LeaseNotPresent|LeaseIdMismatch|was unable to start|Singleton lock renewal failed' | head -5 || true)
+          # The log is captured FIRST, on its own, so a failing `docker logs`
+          # fails the step: with it inside the pipe, `|| true` turned "could
+          # not read the log" into an empty result, and the must-be-empty
+          # check below then passed (the pipe audit's side finding,
+          # 2026-12-11). `|| true` stays on the grep, where no match is the
+          # passing case.
+          post=$(docker logs --since "$RESTARTED_AT" "$C" 2>&1)
+          refused=$(grep -E 'LeaseNotPresent|LeaseIdMismatch|was unable to start|Singleton lock renewal failed' <<<"$post" | head -5 || true)
           [ -n "$fired" ] || {
             echo "::error::the timer stopped firing after the restart"
             echo "$refused"; exit 1; }

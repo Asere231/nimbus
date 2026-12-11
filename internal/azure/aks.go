@@ -207,7 +207,23 @@ func registerAKSHooks(s *Server) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
 			defer cancel()
-			if err := s.k3s.ScaleAgents(ctx, cl, s.desiredNodeCount(t.ParentID)); err != nil {
+			want := s.desiredNodeCount(t.ParentID)
+			if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
+				return err
+			}
+			// Wait for the nodes to REGISTER, as the cluster's own create
+			// does. Without this the pool read Succeeded as soon as the
+			// containers started: measured 2026-12-11 with azurerm 4.x, a
+			// scale from 3 to 5 finished with 3 of 5 nodes registered, and
+			// a second pool of 2 reported "Creation complete after 1s" with
+			// neither node there. Registered rather than Ready: Microsoft's
+			// scale-cluster page (read 2026-12-11) says AKS waits until
+			// nodes are Ready before scheduling pods on them, and Nimbus
+			// keeps one rule with its create, where Ready arrived within
+			// the same half-second sample. Correct after a scale-DOWN only
+			// because ScaleAgents now deletes the removed nodes: before,
+			// their NotReady ghosts would have counted as joined.
+			if err := s.k3s.WaitForNodes(ctx, cl, want); err != nil {
 				return err
 			}
 			// New agents start with no registry configuration of their own.

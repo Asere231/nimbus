@@ -351,9 +351,10 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 
 	port, err := e.runPublished(ctx, e.cfg.PortBase, &held, func(port int) docker.RunOptions {
 		return docker.RunOptions{
-			Name:  svc.Container,
-			Image: svc.Image,
-			Args:  append(append([]string{}, svc.Command...), svc.Args...),
+			Name:       svc.Container,
+			Image:      svc.Image,
+			Entrypoint: entrypointOf(svc.Command),
+			Args:       commandArgs(svc.Command, svc.Args),
 			Ports: map[string]string{
 				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 			},
@@ -709,11 +710,12 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 		}
 
 		if _, err := e.docker.Run(ctx, docker.RunOptions{
-			Name:    s.Container,
-			Image:   s.Image,
-			Args:    append(append([]string{}, s.Command...), s.Args...),
-			Network: docker.NamespaceOf(namespaceOwner),
-			Env:     env,
+			Name:       s.Container,
+			Image:      s.Image,
+			Entrypoint: entrypointOf(s.Command),
+			Args:       commandArgs(s.Command, s.Args),
+			Network:    docker.NamespaceOf(namespaceOwner),
+			Env:        env,
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,
 				docker.LabelResource: svc.ResourceID,
@@ -751,9 +753,10 @@ func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
 
 	port, err := e.runPublished(ctx, portBase, held, func(port int) docker.RunOptions {
 		return docker.RunOptions{
-			Name:  rep.Container,
-			Image: svc.Image,
-			Args:  append(append([]string{}, svc.Command...), svc.Args...),
+			Name:       rep.Container,
+			Image:      svc.Image,
+			Entrypoint: entrypointOf(svc.Command),
+			Args:       commandArgs(svc.Command, svc.Args),
 			Ports: map[string]string{
 				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 			},
@@ -876,4 +879,31 @@ func (e *Engine) removeBuiltImage(ctx context.Context, svc *Service) {
 	if tag != "" {
 		_ = e.docker.RemoveImage(ctx, tag)
 	}
+}
+
+// A container's command REPLACES the image's ENTRYPOINT and its args the
+// image's CMD, which is what both clouds this engine serves document:
+// Cloud Run's v2 Container reference ("Entrypoint array ... The docker
+// image's ENTRYPOINT is used if this is not provided"; args: "The docker
+// image's CMD is used if this is not provided", read 2026-12-11) and Azure
+// Container Apps ("Equivalent to Docker's entrypoint field"). Running
+// `docker run IMAGE command... args...` replaced only CMD, so an image whose
+// ENTRYPOINT does not end in `exec "$@"` ran its own program with the
+// command as arguments. Docker's --entrypoint takes a single string, so the
+// first element goes there and the rest leads the arguments.
+func entrypointOf(command []string) string {
+	if len(command) == 0 {
+		return ""
+	}
+	return command[0]
+}
+
+// commandArgs is what follows the image: the rest of the command, then the
+// args. With no command it is the args alone, after the image's ENTRYPOINT.
+func commandArgs(command, args []string) []string {
+	out := []string{}
+	if len(command) > 1 {
+		out = append(out, command[1:]...)
+	}
+	return append(out, args...)
 }

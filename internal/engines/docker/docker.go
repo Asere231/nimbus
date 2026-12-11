@@ -77,9 +77,12 @@ type Client interface {
 
 // RunOptions describes a container to start.
 type RunOptions struct {
-	Name       string
-	Image      string
-	Args       []string          // command and arguments passed to the image
+	Name  string
+	Image string
+	Args  []string // command and arguments passed to the image
+	// Entrypoint replaces the image's ENTRYPOINT (docker --entrypoint),
+	// which also discards the image's CMD. Empty keeps the image's own.
+	Entrypoint string
 	Privileged bool              // k3s needs this
 	Ports      map[string]string // "127.0.0.1:6443" -> "6443"
 	Labels     map[string]string
@@ -431,6 +434,9 @@ func runArgs(opts RunOptions) []string {
 	}
 	// The image and its command go last: docker treats everything after the
 	// image name as the container's own arguments.
+	if opts.Entrypoint != "" {
+		args = append(args, "--entrypoint", opts.Entrypoint)
+	}
 	args = append(args, opts.Image)
 	args = append(args, opts.Args...)
 	return args

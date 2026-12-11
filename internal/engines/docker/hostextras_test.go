@@ -215,3 +215,29 @@ func TestTheProviderAddsToWhatACallerAskedFor(t *testing.T) {
 		}
 	}
 }
+
+// An Entrypoint becomes --entrypoint, BEFORE the image: anything after the
+// image is the command line handed to it.
+func TestAnEntrypointGoesBeforeTheImage(t *testing.T) {
+	args := runArgs(RunOptions{Name: "c", Image: "img:1", Entrypoint: "sh", Args: []string{"-c", "true"}})
+	ep, img := -1, -1
+	for i, a := range args {
+		if a == "--entrypoint" && i+1 < len(args) && args[i+1] == "sh" {
+			ep = i
+		}
+		if a == "img:1" {
+			img = i
+		}
+	}
+	if ep < 0 || img < 0 || ep > img {
+		t.Fatalf("runArgs = %q, want --entrypoint sh before the image", args)
+	}
+	if got := args[img+1:]; len(got) != 2 || got[0] != "-c" || got[1] != "true" {
+		t.Errorf("after the image = %q, want [-c true]", got)
+	}
+	for _, a := range runArgs(RunOptions{Name: "c", Image: "img:1"}) {
+		if a == "--entrypoint" {
+			t.Error("--entrypoint given with no Entrypoint, which would clear the image's own")
+		}
+	}
+}

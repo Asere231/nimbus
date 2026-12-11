@@ -250,13 +250,13 @@ func containerAppEnv(props map[string]any) map[string]string {
 
 // containerAppCommand reads the FIRST container's `command` or `args`.
 //
-// The engine runs a service as `docker run IMAGE command... args...`, the
-// shape Cloud Run's containerCommand feeds it, so the image's ENTRYPOINT
-// stays and both replace its CMD. Real Container Apps follow Kubernetes,
-// where `command` replaces the entrypoint; the two agree for an image whose
-// entrypoint ends in `exec "$@"`, as nginx:alpine's does, and for
-// `args` alone. Until 2026-12-05 only sidecars had theirs: the main
-// container ran the image's own command whatever the template said.
+// `command` replaces the image's ENTRYPOINT and `args` its CMD, as
+// Microsoft defines them ("Equivalent to Docker's entrypoint field"); the
+// run engine does that (entrypointOf, internal/engines/run) since
+// 2026-12-11. Before then it ran `docker run IMAGE command... args...`,
+// which kept the image's ENTRYPOINT and agreed only for an entrypoint
+// ending in `exec "$@"`. Until 2026-12-05 only sidecars had theirs: the
+// main container ran the image's own command whatever the template said.
 func containerAppCommand(props map[string]any, field string) []string {
 	template, _ := props["template"].(map[string]any)
 	containers, _ := template["containers"].([]any)

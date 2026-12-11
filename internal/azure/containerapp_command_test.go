@@ -21,9 +21,12 @@ import (
 // had their command and args from the start (containerAppSidecars); the
 // main container was built without them.
 //
-// The engine runs a service as `docker run IMAGE command... args...`, the
-// shape Cloud Run already uses (gcp/run.go, containerCommand), so the fix
-// is only to hand them over.
+// Since 2026-12-11 `command` REPLACES the image's ENTRYPOINT, which is
+// Microsoft's definition ("Equivalent to Docker's entrypoint field"): the
+// engine passes command[0] as --entrypoint and the rest of the command,
+// then args, after the image. `args` alone keeps the image's ENTRYPOINT.
+// The run is described by what docker would execute: the entrypoint (if
+// replaced) followed by the arguments.
 
 const cmdAppID = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.App/containerApps/cmd"
 
@@ -64,6 +67,16 @@ func provisionedRun(t *testing.T, containers []any, image string) docker.RunOpti
 	return docker.RunOptions{}
 }
 
+// executed is the command line docker runs in place of the image's own:
+// the replaced entrypoint, if any, then the arguments.
+func executed(opts docker.RunOptions) []string {
+	var out []string
+	if opts.Entrypoint != "" {
+		out = append(out, opts.Entrypoint)
+	}
+	return append(out, opts.Args...)
+}
+
 func mainContainer(fields map[string]any) []any {
 	c := map[string]any{"name": "main", "image": "nginx:alpine"}
 	for k, v := range fields {
@@ -87,9 +100,15 @@ func TestAContainerAppsMainContainerRunsItsCommandAndArgs(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := provisionedRun(t, mainContainer(c.fields), "nginx:alpine").Args
+			got := executed(provisionedRun(t, mainContainer(c.fields), "nginx:alpine"))
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("docker run arguments = %q, want %q", got, c.want)
+			}
+			opts := provisionedRun(t, mainContainer(c.fields), "nginx:alpine")
+			if _, hasCommand := c.fields["command"]; !hasCommand && opts.Entrypoint != "" {
+				t.Errorf("args alone replaced the image's ENTRYPOINT with %q", opts.Entrypoint)
+			} else if hasCommand && opts.Entrypoint == "" {
+				t.Errorf("a command did not replace the image's ENTRYPOINT")
 			}
 		})
 	}
@@ -98,7 +117,7 @@ func TestAContainerAppsMainContainerRunsItsCommandAndArgs(t *testing.T) {
 // With neither, nothing is appended, so the image's own command runs --
 // which is what every container app without one has always done.
 func TestAContainerAppWithNoCommandRunsTheImagesOwn(t *testing.T) {
-	if got := provisionedRun(t, mainContainer(nil), "nginx:alpine").Args; len(got) != 0 {
+	if got := executed(provisionedRun(t, mainContainer(nil), "nginx:alpine")); len(got) != 0 {
 		t.Errorf("docker run arguments = %q, want none, so the image's own command runs", got)
 	}
 }
@@ -112,11 +131,11 @@ func TestASidecarsCommandIsItsOwn(t *testing.T) {
 		map[string]any{"name": "cache", "image": "redis:alpine",
 			"command": []any{"redis-server"}, "args": []any{"--port", "6380"}},
 	}
-	side := provisionedRun(t, containers, "redis:alpine").Args
+	side := executed(provisionedRun(t, containers, "redis:alpine"))
 	if want := []string{"redis-server", "--port", "6380"}; !reflect.DeepEqual(side, want) {
 		t.Errorf("the sidecar ran %q, want %q", side, want)
 	}
-	main := provisionedRun(t, containers, "nginx:alpine").Args
+	main := executed(provisionedRun(t, containers, "nginx:alpine"))
 	if strings.Contains(strings.Join(main, " "), "redis") {
 		t.Errorf("the sidecar's command reached the main container: %q", main)
 	}

@@ -1754,10 +1754,17 @@ jobs:
 
           # Wait for the poller rather than guessing: it ticks twice a
           # second, and a fixed sleep would be either flaky or slow.
+          #
+          # The events are CAPTURED before they are grepped. Piped straight
+          # into grep -q under pipefail, a command still writing when grep
+          # matches and exits dies of SIGPIPE and the match reads as a miss
+          # -- the azure-functions failure on run 47701731141. Here that
+          # could only cost a wasted wait, since the verdict below reads a
+          # file, but a captured answer cannot be cut off at all.
           for i in $(seq 1 40); do
-            if aws $E logs filter-log-events --log-group-name /aws/lambda/nimbus-writer \
-                 --query 'events[].message' --output text 2>/dev/null \
-                 | grep -q "stream saw INSERT"; then
+            events=$(aws $E logs filter-log-events --log-group-name /aws/lambda/nimbus-writer \
+                 --query 'events[].message' --output text 2>/dev/null || true)
+            if grep -q "stream saw INSERT" <<<"$events"; then
               break
             fi
             sleep 0.5

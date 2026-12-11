@@ -3596,5 +3596,14 @@ else red is a finding until shown otherwise.
   grep -q 'BEGIN …'`, where a cut-off could only give a false red) and the
   aws-serverless wait for "stream saw INSERT", whose miss inside a retry
   loop could only waste a retry, never pass falsely, because the verdict
-  after the loop already greps a captured file. Pipes into `head`, or into
-  `grep` without `-q`, have not been audited across the workflow.
+  after the loop already greps a captured file. Pipes into `head`, and into
+  `grep` without `-q`, were audited across the whole workflow on
+  2026-12-11: 26 instances, none at risk, so none was changed. A plain
+  `grep` (with `-c`, `-v`, `-o` or `-i`) reads all of its input and never
+  exits early; each `docker ps | head -1` and `echo "$out" | head -c` is one
+  small write that finishes before `head` does; one `head -40` sits on a
+  failure branch that already exits 1; and the must-be-empty
+  `docker logs | grep -E 'Lease…' | head -5 || true` can only be cut off
+  after five matches, when the result is already non-empty and the check
+  still fails. The pipe chain is closed: a new red from a pipe is a new
+  shape, not one of these.

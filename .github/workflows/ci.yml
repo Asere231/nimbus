@@ -681,11 +681,15 @@ jobs:
           # it is what fails when the two bags carry no matching localKeyId:
           # openssl then files the leaf under -cacerts and reports "Could not
           # find or decode certificate" for a file -info prints happily.
-          openssl pkcs12 -in /tmp/web.p12 -passin pass: -clcerts -nokeys -nodes \
-            | grep -q 'BEGIN CERTIFICATE' \
+          #
+          # Each openssl output is CAPTURED before it is grepped: piped into
+          # grep -q under pipefail, openssl still writing when grep matches
+          # and exits dies of SIGPIPE and fails the check with the line found.
+          clcert=$(openssl pkcs12 -in /tmp/web.p12 -passin pass: -clcerts -nokeys -nodes) || clcert=""
+          grep -q 'BEGIN CERTIFICATE' <<<"$clcert" \
             || { echo "FAIL: no client certificate in the PFX"; exit 1; }
-          openssl pkcs12 -in /tmp/web.p12 -passin pass: -nocerts -nodes \
-            | grep -q 'BEGIN PRIVATE KEY' \
+          pkey=$(openssl pkcs12 -in /tmp/web.p12 -passin pass: -nocerts -nodes) || pkey=""
+          grep -q 'BEGIN PRIVATE KEY' <<<"$pkey" \
             || { echo "FAIL: no private key in the PFX"; exit 1; }
           echo "ok   the PFX verifies, and its certificate and key are a pair"
 

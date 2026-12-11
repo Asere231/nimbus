@@ -214,6 +214,9 @@ func (s *Server) snapshotVersion(fn *lambdaFunction, description string,
 // for a snapshot's container.
 func (s *Server) publishOnCreate(fn *lambdaFunction, code []byte) string {
 	snapshot, aerr := s.snapshotVersion(fn, "", func(dir string) error {
+		if fn.isImage() {
+			return nil // the image carries the code; there is nothing to unpack
+		}
 		return funcs.Unpack(code, dir)
 	})
 	if aerr != nil {
@@ -558,7 +561,7 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 		Name:       fn.FunctionName + "-" + fn.Version,
 		Image:      fn.NimbusImage,
 		Command:    command,
-		Dir:        s.lambda.CodeDir(fn.FunctionArn),
+		Dir:        s.codeDirFor(fn),
 		Env:        s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {

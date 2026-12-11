@@ -107,8 +107,9 @@ type lambdaFunction struct {
 	// NimbusImage is recorded on a PUBLISHED VERSION so its container can
 	// be started later. It is re-derivable from Runtime for a Zip
 	// function and not at all for a PackageType: Image one, so it is
-	// stored rather than guessed. Empty on the live function, which gets
-	// its image passed in at create.
+	// stored rather than guessed. On the live function it is set only for
+	// an Image function, whose image a restart or an update must find
+	// again; a Zip function's live image follows from its runtime.
 	NimbusImage string `json:"nimbusImage,omitempty"`
 	// NimbusReserved is the reserved-concurrency ceiling, or nil for
 	// none. A POINTER because zero is a real and meaningful setting --
@@ -335,13 +336,25 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		return &apiError{Status: 409, Code: "ResourceConflictException",
 			Message: "Function already exist: " + req.FunctionName}
 	}
+	// A PackageType: Image function's image IS its code, so it carries no
+	// zip. Measured 2026-12-11 with aws-cli 1.40.33: `create-function
+	// --package-type Image --code ImageUri=...` was refused "Code must
+	// contain either ZipFile or S3Bucket and S3Key".
+	isImage := req.PackageType == "Image"
+	if isImage && req.Code.ImageUri == "" {
+		return &apiError{Status: 400, Code: "InvalidParameterValueException",
+			Message: "A function with PackageType Image needs Code.ImageUri"}
+	}
 	image, aerr := lambdaImage(req.Runtime, req.Code.ImageUri)
 	if aerr != nil {
 		return aerr
 	}
-	code, aerr := s.lambdaCode(req.Code.ZipFile, req.Code.S3Bucket, req.Code.S3Key)
-	if aerr != nil {
-		return aerr
+	var code []byte
+	if !isImage {
+		code, aerr = s.lambdaCode(req.Code.ZipFile, req.Code.S3Bucket, req.Code.S3Key)
+		if aerr != nil {
+			return aerr
+		}
 	}
 	// The layers are resolved HERE rather than in the background
 	// goroutine, so a reference to a layer that does not exist fails the
@@ -366,8 +379,11 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		// Derived from the code, not generated: the provider compares it
 		// between reads to decide whether the code changed, so a fresh
 		// value on every read would mean a perpetual diff.
-		CodeSha256:       sha256Base64(code),
-		Version:          "$LATEST",
+		CodeSha256: sha256Base64(code),
+		Version:    "$LATEST",
+		// An Image function's image is recorded because nothing else can
+		// re-derive it: a restart or a version needs it again.
+		NimbusImage:      liveFunctionImage(isImage, image),
 		RevisionId:       uuidLike(),
 		PackageType:      orDefault(req.PackageType, "Zip"),
 		Architectures:    req.Architectures,
@@ -386,6 +402,12 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 	}
 	if len(fn.Architectures) == 0 {
 		fn.Architectures = []string{"x86_64"}
+	}
+	if isImage {
+		// Derived from the image reference, not generated: the provider
+		// compares it between reads. Real Lambda reports the image's
+		// digest, which Nimbus does not resolve.
+		fn.CodeSha256 = sha256Base64([]byte(image))
 	}
 	if aerr := s.saveFunction(fn); aerr != nil {
 		return aerr
@@ -480,10 +502,15 @@ func (s *Server) startFunction(name, image string, code []byte) {
 	if aerr != nil {
 		return
 	}
-	dir := s.lambda.CodeDir(fn.FunctionArn)
-	if err := funcs.Unpack(code, dir); err != nil {
-		fail(err.Error())
-		return
+	// An Image function brings its code in the image, so nothing is
+	// unpacked and nothing is mounted over /var/task.
+	dir := ""
+	if !fn.isImage() {
+		dir = s.lambda.CodeDir(fn.FunctionArn)
+		if err := funcs.Unpack(code, dir); err != nil {
+			fail(err.Error())
+			return
+		}
 	}
 	// Every layer merges into ONE tree, in the order the function listed
 	// them, because /opt is a single path -- see funcs.UnpackAll. A
@@ -594,4 +621,27 @@ func lambdaDir(dataDir string) string {
 		return filepath.Join(dataDir, "lambda")
 	}
 	return filepath.Join(os.TempDir(), "nimbus-aws", "lambda")
+}
+
+// isImage reports a PackageType: Image function, whose image carries its
+// code: no zip, no /var/task mount, and the image's own CMD as its handler.
+func (fn *lambdaFunction) isImage() bool { return fn.PackageType == "Image" }
+
+// liveFunctionImage is what NimbusImage records on a live function: the image for an
+// Image function, and nothing for a Zip one, whose image follows from its
+// runtime.
+func liveFunctionImage(isImage bool, image string) string {
+	if isImage {
+		return image
+	}
+	return ""
+}
+
+// codeDirFor is the directory mounted at /var/task, or empty for an Image
+// function, which mounts nothing there.
+func (s *Server) codeDirFor(fn *lambdaFunction) string {
+	if fn.isImage() {
+		return ""
+	}
+	return s.lambda.CodeDir(fn.FunctionArn)
 }

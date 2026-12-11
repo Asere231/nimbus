@@ -170,7 +170,12 @@ func (e *Engine) CodeDir(resourceID string) string {
 // PYTHONPATH, no NODE_PATH, no runtime wiring of any kind. The same
 // bargain RIE itself is: the base image already implements the contract.
 func volumesFor(fn *Function) map[string]string {
-	v := map[string]string{fn.Dir: "/var/task"}
+	v := map[string]string{}
+	// No Dir is a container-image function, whose code is IN the image:
+	// mounting anything over /var/task would hide it.
+	if fn.Dir != "" {
+		v[fn.Dir] = "/var/task"
+	}
 	if fn.LayerDir != "" {
 		// Read-only for the same reason /var/task is, and more plainly:
 		// a layer is immutable in real Lambda -- a published version's

@@ -79,9 +79,17 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 	if err := readJSON(r, &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
 	}
-	code, aerr := s.lambdaCode(req.ZipFile, req.S3Bucket, req.S3Key)
-	if aerr != nil {
-		return aerr
+	var code []byte
+	if fn.isImage() {
+		if req.ImageUri == "" {
+			return &apiError{Status: 400, Code: "InvalidParameterValueException",
+				Message: "A function with PackageType Image needs ImageUri"}
+		}
+	} else {
+		code, aerr = s.lambdaCode(req.ZipFile, req.S3Bucket, req.S3Key)
+		if aerr != nil {
+			return aerr
+		}
 	}
 	image, aerr := lambdaImage(fn.Runtime, req.ImageUri)
 	if aerr != nil {
@@ -90,6 +98,10 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 
 	fn.CodeSize = int64(len(code))
 	fn.CodeSha256 = sha256Base64(code)
+	if fn.isImage() {
+		fn.CodeSha256 = sha256Base64([]byte(image))
+		fn.NimbusImage = image
+	}
 	fn.LastModified = lambdaTime()
 	fn.RevisionId = uuidLike()
 	fn.State = "Pending"
@@ -207,9 +219,12 @@ func (s *Server) restartFunction(name string) {
 	if aerr != nil {
 		return
 	}
-	image, aerr := lambdaImage(fn.Runtime, "")
-	if aerr != nil {
-		return
+	image := fn.NimbusImage
+	if image == "" {
+		image, aerr = lambdaImage(fn.Runtime, "")
+		if aerr != nil {
+			return
+		}
 	}
 	if running := s.lambda.Get(fn.FunctionArn); running != nil {
 		s.lambda.Stop(ctx, running)
@@ -231,7 +246,7 @@ func (s *Server) restartFunction(name string) {
 	}
 	running := &funcs.Function{
 		ResourceID: fn.FunctionArn, Name: fn.FunctionName, Image: image,
-		Command: command, Dir: s.lambda.CodeDir(fn.FunctionArn),
+		Command: command, Dir: s.codeDirFor(fn),
 		LayerDir: layerDir, Env: s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {

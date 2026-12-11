@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### A container web app runs
+
+- **A `DOCKER|image` web app runs** and answers on its hostname, created
+  by `az webapp create --container-image-name` or by
+  `azurerm_linux_web_app` with a Docker image. Port 80 unless
+  `WEBSITES_PORT` says otherwise; app settings are its environment, minus
+  the reserved `DOCKER_REGISTRY_SERVER_*`.
+- **az's site updates stick.** `az webapp config container set` and
+  `az webapp config appsettings set` were answered 200 and lost; they now
+  change the site, for every site, and re-run a container site.
+- **`az webapp stop`, `start` and `restart`** act on a container site; a
+  stopped site's hostname answers 403.
+
+Code-runtime web apps (Python, Node, .NET) still run nothing: their own
+job (ROADMAP, Intake).
+
 ### `az webapp create` works on both paths
 
 - **`--runtime`** is no longer refused client-side: `webAppStacks` lists

@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **99 entries under Shipped** (each saying what it
+three subsections: **100 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **5 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3247,14 +3247,57 @@ this file is worth re-measuring before it is believed, including ours.
   0, `show`, `list`, `config show` and `list-publishing-profiles` answer,
   and NovaBank's 40 resources applied, planned clean (exit 0) and
   destroyed with its five web apps now visible to `az webapp list`.
-  Leaves out: the app does not RUN -- Nimbus starts nothing for a web
-  app, so an az-created one serves 404 exactly as a Terraform-created one
-  does (the running-web-apps job under Intake); `az webapp deploy` posts
+  Leaves out: a CODE-runtime app does not run -- an az-created one serves
+  404 exactly as a Terraform-created one does (the code-runtime web apps
+  job under Intake; a container web app runs since 2026-12-11, its own
+  entry below); `az webapp deploy` posts
   to Kudu's `/api/publish`, which answers 404 for a web app, and az
   reports "This API isn't available in this environment yet!"; Nimbus
   serves no FTP, so the FTP profile's URL is a shape; what real ARM
   returns for a kind-less create is unmeasured; and the stack list is
   Linux only.
+- **A container web app runs, and az's site updates stick
+  (2026-12-11).** A `Microsoft.Web/sites` that is not a function app and
+  whose `linuxFxVersion` is `DOCKER|image` runs that image on the
+  function-app run engine and answers on its `defaultHostName`. Before
+  this every engine step was gated on `isFunctionApp`, so such a site --
+  from `az webapp create --container-image-name` or from
+  `azurerm_linux_web_app` with `application_stack.docker_image_name` --
+  answered `404 FunctionAppNotFound`. What runs follows Microsoft's
+  "Configure a custom container" page (read 2026-12-11): port 80 unless
+  the `WEBSITES_PORT` app setting says otherwise, app settings injected as
+  environment variables, and `DOCKER_REGISTRY_SERVER_URL`, `_USERNAME`
+  and `_PASSWORD` withheld as reserved; the container restarts if it
+  exits. Measured alongside it: az updates a site through its config
+  CHILDREN -- `PATCH .../config/web` for `az webapp config container set`,
+  `PUT .../config/appsettings` for `az webapp config appsettings set` --
+  and both answered 200 while the site kept its old image and settings,
+  for function apps too. Those writes now fold into the site for every
+  site (`web` merges into `siteConfig`, skipping the nulls az sends;
+  `appsettings` replaces the list), and a container site is re-run when
+  what it runs changed. `az webapp stop`, `start` and `restart` answered
+  200 and did nothing (state stayed `Running`); on a container site stop
+  now removes the container and records `Stopped`, start runs it again
+  and restart re-runs it, and an update keeps a stopped site stopped. A
+  delete sweeps the container by its label, a `--persist` restart adopts
+  it, and a create cut off by a restart reads `Failed`. Proven live with
+  az: create answered nginx's page, `config container set httpd:alpine`
+  changed it to httpd's, stop gave 403 and no container, start and
+  restart answered 200 again, a `--persist` restart kept it answering,
+  and a delete left no container. With Terraform: nginx, then httpd after
+  an image change, `plan -detailed-exitcode` 0 after each, and a destroy
+  left no container. NovaBank's five Python web apps were unchanged: 40
+  applied, plan exit 0, 40 destroyed, no container, 404. Leaves out:
+  code-runtime sites still run nothing (Intake); a stopped site's
+  hostname answers 403 `SiteStopped` in Nimbus's own wording, where real
+  App Service shows a "stopped" page whose status no source gives;
+  `az webapp deploy` still fails at Kudu's `/api/publish`, which is right
+  for a custom container, since App Service does not deploy code into
+  one; a function app is NOT re-run after an az config update (its data
+  now changes, its container does not -- a follow-up); a `web` write
+  cannot clear a field with an explicit null; private-registry
+  credentials are not used to pull; and stop, start and restart on any
+  other kind of site still answer 200 and change nothing.
 
 ### Known limits
 
@@ -3735,16 +3778,15 @@ missing.
   needs a cordon (PATCH `spec.unschedulable`), the node's pods listed, the
   Eviction API, PodDisruptionBudget handling and a timeout. Sized at 0.5 -
   0.75 sessions; the shared k3s engine means GKE and EKS get it too.
-- **Running web apps, its own job (measured 2026-12-11).** Nimbus starts
-  nothing for a `Microsoft.Web/sites` that is not a function app
-  (`isFunctionApp`), so a web app -- created by azurerm or, since
-  2026-12-11, by `az webapp create` -- round-trips and serves 404, and
-  `az webapp deploy` is answered 404 by Kudu's `/api/publish`. Two sizes:
-  the CONTAINER path (`linuxFxVersion: DOCKER|image`) is about 0.5
-  sessions on the run engine, the way container apps run; code runtimes
-  (`PYTHON|3.11`, `NODE|20-lts`, `DOTNETCORE|8.0`) are bigger, needing
-  App Service base images and a build step the way function apps have
-  one. Split out of the `az webapp create` job with Bryan's approval.
+- **Code-runtime web apps, its own job (measured 2026-12-11).** A site
+  whose `linuxFxVersion` is a code runtime (`PYTHON|3.11`, `NODE|20-lts`,
+  `DOTNETCORE|8.0`) round-trips and serves 404, whether azurerm or
+  `az webapp create --runtime` made it, and `az webapp deploy --type zip`
+  is answered 404 by Kudu's `/api/publish`, which serves only function
+  apps. Running one needs App Service base images and a build step, the
+  way function apps have one, and a deploy path into it -- bigger than the
+  container half, which was built on 2026-12-11 (its entry under
+  Shipped). NovaBank's five Python web apps are this case.
 - **Listing Compute operations, its own job (measured 2026-12-11).**
   `GET .../zones/{z}/operations`, `.../regions/{r}/operations`,
   `.../global/operations` and `.../aggregated/operations` answer 404

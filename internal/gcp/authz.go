@@ -148,9 +148,20 @@ var gcpRoles = map[string]gcpRole{
 	// Only VIEWER is narrowed. Editor (Legacy) genuinely holds all five
 	// secrets permissions on that page, so excluding them there would be an
 	// under-grant invented to fix a claim the measurement contradicts.
+	//
+	// And it DOES read pod logs, which the bare patterns missed: `*.get` does
+	// not match `.getLogs`, so a basic viewer was refused `kubectl logs`
+	// naming container.pods.getLogs, where Google's row for that permission
+	// lists Viewer (Legacy) (same page, read 2026-12-11). The permission is
+	// ENUMERATED rather than matched by a wider pattern: `container.*.get*`
+	// would also grant container.deployments.getScale and
+	// container.clusters.getCredentials, the two get<X> rows on that page
+	// that do NOT list Viewer (Legacy), and `*.getLogs` would reach every
+	// service on no evidence. authz_container_test.go pins both sides.
 	"roles/viewer": {
-		Permissions: []string{"*.get", "*.list", "*.getIamPolicy", "*.testIamPermissions"},
-		Excluded:    []string{"container.secrets.*"},
+		Permissions: []string{"*.get", "*.list", "*.getIamPolicy", "*.testIamPermissions",
+			"container.pods.getLogs"},
+		Excluded: []string{"container.secrets.*"},
 	},
 
 	"roles/storage.admin":        {Permissions: []string{"storage.*"}},

@@ -37,6 +37,18 @@ import (
 // `container.pods.*` rows were NOT reached, so what the basic roles grant
 // for `container.pods.exec` and `container.pods.getLogs` is unaudited and is
 // recorded as such in docs/ROADMAP.md -- not guessed at here.
+//
+// 2026-12-11: the WHOLE page (1,521,684 characters, per-permission section
+// from offset 139,929) was fetched raw and every `container.<resource>.get<X>`
+// row other than plain `get` was read -- 31 rows. Viewer (Legacy) is listed
+// on all of them except container.deployments.getScale (offset 501,344) and
+// container.clusters.getCredentials (offset 301,637). Only getLogs needed a
+// catalogue change: in-cluster a status or scale read accepts getStatus or
+// getScale OR plain get (gke_access_map.go), and viewer's `*.get` already
+// passes those, so viewer's catalogue does not name the 25 getStatus rows or
+// the three getScale rows Google lists for it. That changes nothing a viewer
+// can do; it is recorded rather than transcribed, as the basic roles are
+// approximations.
 // containerRow is one audited permission: what GOOGLE lists, what NIMBUS
 // grants, and where the verdict came from. The two differ only where a
 // divergence is recorded with its reason, which is what keeps this a record
@@ -50,7 +62,7 @@ type containerRow struct {
 
 const (
 	containerRowsURL  = "docs.cloud.google.com/iam/docs/roles-permissions/container"
-	containerRowsRead = "2026-12-09, pods rows 2026-12-10"
+	containerRowsRead = "2026-12-09, pods rows 2026-12-10, every get<X> row 2026-12-11"
 )
 
 var basicRoleContainerGrants = []containerRow{
@@ -100,17 +112,23 @@ var basicRoleContainerGrants = []containerRow{
 	{"roles/viewer", "container.pods.update", false, false, ""},
 	{"roles/editor", "container.pods.exec", true, true, ""},
 
-	// A RECORDED DIVERGENCE, found by this audit and deliberately NOT fixed
-	// here. Google lists Viewer (Legacy) for container.pods.getLogs, and
-	// Nimbus's viewer patterns are `*.get` and `*.list`, which do not match
-	// `.getLogs` -- so a basic viewer cannot read pod logs where Google says
-	// it can. That is an UNDER-grant, the opposite of what this job was
-	// about, and the job's rule is to report a finding outside its two
-	// halves rather than fix it. It is recorded here so the table stays
-	// honest and so resolving it has to be a deliberate edit.
-	{"roles/viewer", "container.pods.getLogs", true, false,
-		"under-grant found 2026-12-10: Google lists Viewer (Legacy), but viewer's " +
-			"`*.get`/`*.list` patterns do not match `.getLogs`; reported, not fixed"},
+	// Viewer reads pod logs. This row was the table's one recorded
+	// divergence from 2026-12-10 to 2026-12-11: Google lists Viewer (Legacy)
+	// for container.pods.getLogs (row at offset 991,130 of the page, read
+	// 2026-12-11), and viewer's `*.get`/`*.list` patterns do not match
+	// `.getLogs`, so a basic viewer was refused `kubectl logs` naming
+	// container.pods.getLogs. Fixed by ENUMERATING the one permission in the
+	// catalogue rather than widening a pattern -- see the two rows below.
+	{"roles/viewer", "container.pods.getLogs", true, true, ""},
+
+	// The two `get<X>` rows that do NOT list Viewer (Legacy), out of all 31
+	// on the page (read in full 2026-12-11). They are why the getLogs fix
+	// enumerates instead of widening: `*.get*` or `container.*.get*` would
+	// match both, granting a viewer the scale of a Deployment and a
+	// cluster's credentials, which Google does not. A later widening fails
+	// here before it ships.
+	{"roles/viewer", "container.deployments.getScale", false, false, ""},
+	{"roles/viewer", "container.clusters.getCredentials", false, false, ""},
 }
 
 // Two-sided, as the setIamPolicy guard is: a role that grants an in-cluster
@@ -177,9 +195,9 @@ func TestEveryBasicRoleIsDeclaredForTheContainerPath(t *testing.T) {
 func TestEveryDivergenceFromGoogleIsDeclared(t *testing.T) {
 	// Exactly the divergences expected today. Adding one requires adding it
 	// here; fixing one requires removing it.
-	wantDiverging := map[string]bool{
-		"roles/viewer container.pods.getLogs": true,
-	}
+	// Empty since 2026-12-11, when the one recorded divergence (viewer and
+	// container.pods.getLogs) was fixed.
+	wantDiverging := map[string]bool{}
 
 	seen := map[string]bool{}
 	for _, tc := range basicRoleContainerGrants {

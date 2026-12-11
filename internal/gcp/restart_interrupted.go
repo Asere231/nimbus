@@ -104,7 +104,20 @@ func (s *Server) settleInstances(found []vm.Found) {
 		}
 		for _, link := range booting {
 			if s.vms.Get(link) != nil {
-				s.applyInstanceVerb(link, "start", "")
+				// A container still running is stopped and started again
+				// -- a reset -- rather than merely started. Measured
+				// 2026-12-11: a plain start was a no-op on the running
+				// container, and the OLD process's orphaned `docker stop`
+				// (the reset it had begun; a docker CLI child outlives its
+				// parent) finished seconds later and left it Exited under
+				// RUNNING. Stopping it here waits that stop out. An
+				// interrupted START whose container is already up is
+				// rebooted too, which costs a boot and tells no lie.
+				verb := "start"
+				if up[link] {
+					verb = "reset"
+				}
+				s.applyInstanceVerb(link, verb, "")
 			}
 			_ = s.store.Update(link, func(body map[string]any) error {
 				if str(body["status"]) == "RUNNING" {

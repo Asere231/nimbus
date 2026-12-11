@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -48,8 +49,31 @@ func TestARestartFinishesAnInterruptedStartOrReset(t *testing.T) {
 		t.Run("container "+container, func(t *testing.T) {
 			s, f, store := interruptedServer(t)
 			id := putInstance(t, s, f, store, "vm-boot", "STAGING", container)
+			// The image the stand-in runs, so a boot resumes this container
+			// rather than replacing it on a different image.
+			_ = store.Update(id, func(body map[string]any) error {
+				body["metadata"] = map[string]any{"items": []any{
+					map[string]any{"key": instanceImageKey, "value": "debian:12"}}}
+				return nil
+			})
+			f.Calls = nil
 
 			s.reattach(context.Background())
+
+			// A container still RUNNING must be stopped and started again,
+			// not merely started. Measured live 2026-12-11: the settle's
+			// `docker start` was a no-op on the running container, and the
+			// OLD process's orphaned `docker stop` (the reset it had begun)
+			// finished 10 s later and left it Exited under RUNNING.
+			stopped := false
+			for _, call := range f.Calls {
+				if strings.HasPrefix(call, "stop nimbus-gce-vm-boot") {
+					stopped = true
+				}
+			}
+			if container == "running" && !stopped {
+				t.Errorf("a running container was not stopped and started again; calls:\n  %s", strings.Join(f.Calls, "\n  "))
+			}
 
 			want := "RUNNING"
 			if container == "" {

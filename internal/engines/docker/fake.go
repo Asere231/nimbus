@@ -166,7 +166,9 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	}
 	id := fmt.Sprintf("fake%08x", len(f.containers)+1)
 	f.containers[opts.Name] = &Container{
-		ID: id, Name: opts.Name, Image: opts.Image,
+		// Docker's default hostname is the ID's first 12 characters,
+		// which a fake ID already is.
+		ID: id, Name: opts.Name, Image: opts.Image, Hostname: id,
 		Running: true, Status: "running",
 		Labels: opts.Labels, Ports: ports,
 	}

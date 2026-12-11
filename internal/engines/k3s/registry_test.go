@@ -117,6 +117,9 @@ func TestAScaleReachesTheRegistry(t *testing.T) {
 	f := docker.NewFake()
 	f.Images["rancher/k3s:test"] = true
 	f.ExecOutput["cat /var/lib/rancher/k3s/server/node-token"] = []byte("K10::node-token\n")
+	// A scale-down deletes each removed agent's Node with kubectl in the
+	// server container, which answers nothing this test reads.
+	f.ExecAny = true
 	e := New(Config{Image: "rancher/k3s:test", Timeout: 50 * time.Millisecond,
 		PortBase: 6900, NamePrefix: "nimbus-scaletest"}, f, store, "aws")
 

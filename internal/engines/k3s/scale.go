@@ -18,11 +18,34 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 
 	for len(cl.Agents) > target {
 		last := cl.Agents[len(cl.Agents)-1]
+		// The Node it registered as is named after its hostname, read
+		// before the container goes. Inspect rather than exec, because it
+		// answers for a stopped container too.
+		node := ""
+		if c, err := e.docker.Inspect(ctx, last); err == nil {
+			node = c.Hostname
+		}
 		if err := e.docker.Remove(ctx, last); err != nil {
 			return fmt.Errorf("removing agent %s: %w", last, err)
 		}
 		cl.Agents = cl.Agents[:len(cl.Agents)-1]
 		e.rememberAgents(cl)
+		// Then delete its Node. k3s never deletes a Node whose kubelet
+		// simply went away, so without this a scale from 5 to 1 left
+		// `kubectl get nodes` listing five -- four NotReady, past two
+		// minutes (measured on AKS, 2026-12-11) -- and a later wait for
+		// N registered nodes would count those ghosts as joined. AFTER
+		// the container is gone, because a kubelet still running
+		// re-registers a Node deleted under it. Microsoft's AKS
+		// scale-cluster page (read 2026-12-11) says a scale-in cordons and
+		// drains first; Nimbus does not drain, so pods on the node are
+		// left to Kubernetes' own garbage collection.
+		if node != "" {
+			if _, err := e.docker.Exec(ctx, cl.Container,
+				"kubectl", "delete", "node", node, "--ignore-not-found", "--wait=false"); err != nil {
+				return fmt.Errorf("deleting node %s of removed agent %s: %w", node, last, err)
+			}
+		}
 	}
 
 	for len(cl.Agents) < target {

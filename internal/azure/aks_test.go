@@ -263,6 +263,9 @@ func TestCredentialsBeforeReadyReportNotReady(t *testing.T) {
 func TestScalingAgentsAddsAndRemovesContainers(t *testing.T) {
 	_, az, f := newAKSTestServer(t)
 	cl := &k3s.Cluster{ResourceID: "/c", Name: "demo", Container: "nimbus-aks-demo", Network: "net"}
+	// A scale-down deletes each removed agent's Node with kubectl in the
+	// server container, which answers nothing this test reads.
+	f.ExecAny = true
 	if _, err := f.Run(context.Background(), docker.RunOptions{Name: cl.Container, Image: az.cfg.K3sImage}); err != nil {
 		t.Fatal(err)
 	}

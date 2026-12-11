@@ -126,6 +126,12 @@ type Container struct {
 	Status  string
 	Labels  map[string]string
 	Ports   map[string]string // container port -> host "addr:port"
+	// Hostname is the container's own hostname, Docker's default being the
+	// first 12 characters of its ID. A k3s node registers under its
+	// hostname, so this is how the engine names the Kubernetes Node an
+	// agent container became -- and inspect still reports it for a stopped
+	// container, which `docker exec hostname` could not.
+	Hostname string
 }
 
 // ErrUnavailable means no usable Docker daemon. Callers turn this into an ARM
@@ -522,8 +528,9 @@ type inspectJSON struct {
 		Status  string `json:"Status"`
 	} `json:"State"`
 	Config struct {
-		Image  string            `json:"Image"`
-		Labels map[string]string `json:"Labels"`
+		Image    string            `json:"Image"`
+		Labels   map[string]string `json:"Labels"`
+		Hostname string            `json:"Hostname"`
 	} `json:"Config"`
 	NetworkSettings struct {
 		Ports map[string][]struct {
@@ -557,13 +564,14 @@ func toContainer(j inspectJSON) Container {
 		}
 	}
 	return Container{
-		ID:      j.ID,
-		Name:    strings.TrimPrefix(j.Name, "/"),
-		Image:   j.Config.Image,
-		Running: j.State.Running,
-		Status:  j.State.Status,
-		Labels:  j.Config.Labels,
-		Ports:   ports,
+		ID:       j.ID,
+		Name:     strings.TrimPrefix(j.Name, "/"),
+		Image:    j.Config.Image,
+		Running:  j.State.Running,
+		Status:   j.State.Status,
+		Labels:   j.Config.Labels,
+		Ports:    ports,
+		Hostname: j.Config.Hostname,
 	}
 }
 

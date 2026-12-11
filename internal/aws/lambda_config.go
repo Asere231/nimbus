@@ -33,6 +33,19 @@ func (s *Server) getFunction(w http.ResponseWriter, r *http.Request, name string
 		},
 		"Tags": fn.NimbusTags,
 	}
+	// An Image function's code is the image it runs. Reported as S3 with
+	// no ImageUri, `terraform plan` after a clean apply wanted image_uri
+	// back on every run (measured 2026-12-11). botocore's
+	// FunctionCodeLocation carries ImageUri and ResolvedImageUri; real
+	// Lambda resolves the latter to a digest, which a locally built image
+	// does not have, so the reference is reported as given.
+	if fn.isImage() && fn.NimbusImage != "" {
+		out["Code"] = map[string]any{
+			"RepositoryType":   "ECR",
+			"ImageUri":         fn.NimbusImage,
+			"ResolvedImageUri": fn.NimbusImage,
+		}
+	}
 	// Reported under its own top-level key rather than on the
 	// configuration, which is where AWS puts it -- and omitted entirely
 	// when nothing is set, so the provider does not flatten an empty

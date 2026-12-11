@@ -150,3 +150,31 @@ func runOptionsOf(t *testing.T, f *docker.Fake, fn string) docker.RunOptions {
 	t.Fatalf("no container for %s: %v", fn, f.Containers())
 	return docker.RunOptions{}
 }
+
+// GetFunction reports an Image function's code as the image it runs.
+//
+// Measured 2026-12-11 with aws provider 5.x: an aws_lambda_function with
+// package_type Image applied, and the next `terraform plan` exited 2
+// wanting `+ image_uri = "nimbus-imgfn:1"`, because `aws lambda
+// get-function` answered Code as {"RepositoryType":"S3","Location":""}
+// with no ImageUri. botocore 1.38.34's FunctionCodeLocation carries
+// ImageUri ("URI of a container image") and ResolvedImageUri ("The
+// resolved URI for the image") beside RepositoryType.
+func TestGetFunctionReportsAnImageFunctionsImage(t *testing.T) {
+	s, f := newLambdaTestServer(t)
+	f.Images[imageURI] = true
+	if rec, _ := lambdaCall(t, s, http.MethodPost, "/2015-03-31/functions", `{
+		"FunctionName": "img", "PackageType": "Image",
+		"Role": "arn:aws:iam::000000000000:role/r",
+		"Code": {"ImageUri": "`+imageURI+`"}}`); rec.Code != 201 {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	_, doc := lambdaCall(t, s, http.MethodGet, "/2015-03-31/functions/img", "")
+	code, _ := doc["Code"].(map[string]any)
+	if code["RepositoryType"] != "ECR" || code["ImageUri"] != imageURI || code["ResolvedImageUri"] != imageURI {
+		t.Errorf("Code = %v, want RepositoryType ECR with ImageUri and ResolvedImageUri %q", code, imageURI)
+	}
+	if _, ok := code["Location"]; ok {
+		t.Errorf("an Image function's Code carries a Location: %v", code)
+	}
+}

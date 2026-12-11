@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The Windows Terraform job waits long enough for Nimbus to start
+
+`terraform examples (windows)` failed once at its "Start Nimbus" step
+(run 48645228012) because its readiness wait -- 30 tries, about 32
+seconds -- gave up roughly 0.3 s before the server finished starting.
+Startup took 32.3 s on that run and 4.7-11.4 s on three passing ones.
+The Windows step now waits on a 120-second deadline, bounds each curl
+with `--max-time 2`, fails at once with the server's log if the process
+exits, and prints how long startup took. No Nimbus code changed.
+
 ### GCP settles what a restart interrupted
 
 The third application of the settle rule, after Azure (2026-12-06) and

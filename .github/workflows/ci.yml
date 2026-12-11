@@ -2736,15 +2736,38 @@ jobs:
           if (-not $found) { throw "the Nimbus CA is not in LocalMachine\Root after importing it" }
           Write-Host "trusted: $($found.Subject)"
 
+      # A DEADLINE, not a count of tries, and a longer one than the other
+      # legs need. Measured on 2026-12-10: startup to banner took 4.7s,
+      # 9.4s and 11.4s on three passing runs and 32.3s on run 48645228012,
+      # where the old 30-try loop (about 32s) gave up roughly 0.3s before
+      # the server was ready -- curl exit 7, banner printed afterwards.
+      # Nothing prints before the banner, so the slow start leaves no
+      # evidence of its cause; 4.7s to 32.3s on unchanged code points at
+      # the runner. 120s is about 3.7x the slowest measured and costs
+      # nothing when startup is fast, since the loop breaks on success.
+      #
+      # --max-time stops a hung connection eating the budget; a server
+      # that EXITS fails at once with its log rather than waiting out the
+      # deadline; and the seconds-until-ready line is the record that
+      # turns four samples into data.
       - name: Start Nimbus
         shell: bash
         run: |
           set -euo pipefail
-          ./bin/nimbus.exe start --clouds azure,aws,gcp &
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:4700/api/info >/dev/null && break
+          ./bin/nimbus.exe start --clouds azure,aws,gcp > "$RUNNER_TEMP/nimbus.log" 2>&1 &
+          pid=$!
+          start=$SECONDS
+          until curl -sf --max-time 2 http://localhost:4700/api/info >/dev/null; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "nimbus.exe exited before answering:"; cat "$RUNNER_TEMP/nimbus.log"; exit 1
+            fi
+            if (( SECONDS - start >= 120 )); then
+              echo "nimbus not ready after 120s:"; cat "$RUNNER_TEMP/nimbus.log"; exit 1
+            fi
             sleep 1
           done
+          echo "nimbus ready after $((SECONDS - start))s"
+          cat "$RUNNER_TEMP/nimbus.log"
           curl -sf http://localhost:4700/api/info
 
       - name: apply, plan, destroy

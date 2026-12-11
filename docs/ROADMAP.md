@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **87 entries under Shipped** (each saying what it
-leaves out), **34 Known limits** (deliberate, each with its reason) and
+leaves out), **35 Known limits** (deliberate, each with its reason) and
 **1 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -3032,6 +3032,27 @@ this file is worth re-measuring before it is believed, including ours.
   at stays red. The first discriminator is still whether any job's log
   contains a `FAIL:` line: `051a92f` was marked failure with macOS
   PASSING, and that one was a genuine data race on the Linux `-race` leg.
+- **`terraform examples (windows)` failed at "Start Nimbus" once, and it
+  was the readiness BUDGET (fixed 2026-12-10).** Run 48645228012, on the
+  docs-only commit `828937a`: curl exited 7 (connection refused) and the
+  banner appeared afterwards. The step waited 30 tries of curl plus a
+  one-second sleep -- about 32 seconds -- and startup to banner took
+  **32.3 s** on that run, against **4.7 s, 9.4 s and 11.4 s** on three
+  passing runs of the same job (48640788265, 48675490435, 48673597608).
+  The shell gave up roughly 0.3 s before the server was ready. The probe
+  was the right signal and was not early for any other reason: `main.go`
+  binds every port before it serves and prints the banner after, the
+  visualizer port first, so `/api/info` answering means every port is up;
+  and the build runs in the step before. Nothing prints before the banner,
+  so the slow start left no evidence of its cause, and 4.7-32.3 s on
+  unchanged code points at the runner rather than at Nimbus. The step now
+  waits on a 120-second DEADLINE (about 3.7x the slowest measured), uses
+  `curl --max-time 2`, fails at once with the server's log if
+  `nimbus.exe` exits, and prints `nimbus ready after Ns` so every run
+  adds a startup-time sample. Windows only: the flake has never been seen
+  on the Linux or macOS legs. Four samples are thin, and one green run
+  after the change is evidence rather than proof -- the failure was one
+  in the four runs examined.
 - **A container app runs EVERY container in its template, and `minReplicas`
   copies of the group.** They share one network namespace per replica, so a
   sidecar reaches the main container on localhost exactly as it does in

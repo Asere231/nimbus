@@ -14,7 +14,16 @@ import (
 // container and n agents, as a cluster looks once it has scaled to n+1.
 func scaleEngine(t *testing.T, agents int) (*Engine, *docker.Fake, *Cluster) {
 	t.Helper()
-	store, err := core.NewStore(core.NewBus(10), "")
+	e, f, cl, _ := scaleEngineWithBus(t, agents)
+	return e, f, cl
+}
+
+// scaleEngineWithBus is scaleEngine with the bus its store publishes to,
+// for a test about what a scale reports.
+func scaleEngineWithBus(t *testing.T, agents int) (*Engine, *docker.Fake, *Cluster, *core.Bus) {
+	t.Helper()
+	bus := core.NewBus(100)
+	store, err := core.NewStore(bus, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +44,7 @@ func scaleEngine(t *testing.T, agents int) (*Engine, *docker.Fake, *Cluster) {
 	if err := e.ScaleAgents(context.Background(), cl, agents+1); err != nil {
 		t.Fatal(err)
 	}
-	return e, f, cl
+	return e, f, cl, bus
 }
 
 // Scaling DOWN must delete the removed agent's Node from Kubernetes, not
@@ -102,6 +111,9 @@ func TestScalingUpDeletesNoNode(t *testing.T) {
 	for _, call := range f.Calls {
 		if strings.Contains(call, "kubectl delete node") {
 			t.Errorf("scaling up deleted a node: %s", call)
+		}
+		if strings.Contains(call, "kubectl drain") {
+			t.Errorf("scaling up drained a node: %s", call)
 		}
 	}
 }

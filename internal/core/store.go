@@ -245,6 +245,11 @@ func (s *Store) Children(parentID string) []*Resource {
 	return s.List(func(r *Resource) bool { return key(r.ParentID) == key(parentID) })
 }
 
+// Publish puts an event on the store's bus, for an engine that has
+// something to report that is not a change to a resource -- a node
+// drain that ran out of time, say -- and holds the store but not the bus.
+func (s *Store) Publish(e Event) { s.bus.Publish(e) }
+
 // Reset deletes everything (used by `POST /_nimbus/reset` and tests).
 func (s *Store) Reset() {
 	s.mu.Lock()

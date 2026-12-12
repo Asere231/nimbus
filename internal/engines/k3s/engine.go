@@ -28,6 +28,15 @@ const (
 	DefaultVersion  = "1.34.12"
 	DefaultPortBase = 6550
 	DefaultTimeout  = 4 * time.Minute
+	// DefaultDrainTimeout is how long a scale-in waits for a node to
+	// drain. The clouds' own windows are far longer -- AKS's upgrade drain
+	// defaults to 30 minutes, GKE respects a PodDisruptionBudget "for up
+	// to one hour", EKS terminates the node after 15 minutes -- and none
+	// fits inside the operation waiting on it here (Azure's cluster
+	// timeout is 5 minutes). Sixty seconds, then the node goes anyway,
+	// which is what GKE and EKS do once their window has passed (Bryan's
+	// choice, 2026-12-11).
+	DefaultDrainTimeout = 60 * time.Second
 )
 
 // Config is how a cloud plugin sets the engine up.
@@ -57,6 +66,10 @@ type Config struct {
 	// container does not exist before then: there is no moment in which
 	// to write it in.
 	ServerVolumes map[string]string
+	// DrainTimeout bounds how long a scale-in waits for the pods on a node
+	// it is removing to be evicted, after which the node is removed anyway.
+	// Zero means DefaultDrainTimeout.
+	DrainTimeout time.Duration
 }
 
 func (c Config) withDefaults() Config {
@@ -71,6 +84,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Timeout == 0 {
 		c.Timeout = DefaultTimeout
+	}
+	if c.DrainTimeout == 0 {
+		c.DrainTimeout = DefaultDrainTimeout
 	}
 	if c.NamePrefix == "" {
 		c.NamePrefix = "nimbus-k3s"

@@ -22,9 +22,16 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		// The Node it registered as is named after its hostname, read
 		// before the container goes. Inspect rather than exec, because it
 		// answers for a stopped container too.
-		node := ""
+		node, running := "", false
 		if c, err := e.docker.Inspect(ctx, last); err == nil {
-			node = c.Hostname
+			node, running = c.Hostname, c.Running
+		}
+		// Drain it first, while its kubelet is still there to terminate
+		// the pods it evicts (drain.go). A STOPPED agent is not drained:
+		// no kubelet would ever confirm a termination, so every such scale
+		// would sit out the whole timeout for pods that are not running.
+		if node != "" && running {
+			e.drainNode(ctx, cl, node)
 		}
 		if err := e.docker.Remove(ctx, last); err != nil {
 			return fmt.Errorf("removing agent %s: %w", last, err)
@@ -37,18 +44,13 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		// minutes (measured on AKS, 2026-12-11) -- and a later wait for
 		// N registered nodes would count those ghosts as joined. AFTER
 		// the container is gone, because a kubelet still running
-		// re-registers a Node deleted under it. Microsoft's AKS
-		// scale-cluster page (read 2026-12-11) says a scale-in cordons and
-		// drains first; Nimbus does not drain, so pods on the node are
-		// left to Kubernetes' own garbage collection -- measured
-		// 2026-12-11, they read Running for about 40 s after the node was
-		// deleted, with readyReplicas still counting them (recorded in
-		// docs/ROADMAP.md as its own job).
+		// re-registers a Node deleted under it.
 		if node != "" {
 			if _, err := e.docker.Exec(ctx, cl.Container,
 				"kubectl", "delete", "node", node, "--ignore-not-found", "--wait=false"); err != nil {
 				return fmt.Errorf("deleting node %s of removed agent %s: %w", node, last, err)
 			}
+			e.sweepPods(ctx, cl, node)
 		}
 	}
 

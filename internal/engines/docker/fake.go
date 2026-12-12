@@ -68,6 +68,11 @@ type Fake struct {
 	// ExecOutput maps a command (joined by spaces) to its stdout, so a test
 	// can stand in for reading certificates out of a container.
 	ExecOutput map[string][]byte
+	// ExecErr maps a command (joined by spaces) to the error Exec returns
+	// for it, with ExecOutput's entry, if any, as its output -- how a test
+	// stands in for a command that ran and failed, such as a `kubectl
+	// drain` whose timeout expired.
+	ExecErr map[string]error
 	// Images that ImagePresent reports as already pulled.
 	Images map[string]bool
 	// LogOutput maps a container name to what Logs returns for it.
@@ -96,6 +101,7 @@ type Fake struct {
 func NewFake() *Fake {
 	return &Fake{
 		ExecOutput: map[string][]byte{},
+		ExecErr:    map[string]error{},
 		Images:     map[string]bool{},
 		LogOutput:  map[string][]byte{},
 		containers: map[string]*Container{},
@@ -240,6 +246,9 @@ func (f *Fake) Exec(ctx context.Context, name string, cmd ...string) ([]byte, er
 	}
 	if _, ok := f.containers[name]; !ok {
 		return nil, &NotFoundError{Name: name}
+	}
+	if err, ok := f.ExecErr[joined]; ok {
+		return f.ExecOutput[joined], err
 	}
 	if out, ok := f.ExecOutput[joined]; ok {
 		return out, nil

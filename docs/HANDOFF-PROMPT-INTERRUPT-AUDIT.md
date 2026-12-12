@@ -204,6 +204,8 @@ Three commits: deletes, finishing work, node counts.
   cluster is gone in under a second, and the rest is the provider waiting
   before it deletes the cluster and reading a 404 three times, ten seconds
   apart
+- CI on `d29746d`, the push that carried the code: all 30 jobs passed,
+  Linux, macOS and Windows included.
 
 ## What remains
 

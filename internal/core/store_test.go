@@ -184,3 +184,70 @@ func TestOwnedByKeepsOnlyThatCloudsResources(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteIfRefusesWholeAndHandsBackTheReason(t *testing.T) {
+	bus := NewBus(100)
+	s, _ := NewStore(bus, "")
+	s.Put(&Resource{ID: "/b/child", ParentID: "/b"})
+	s.Put(&Resource{ID: "/b", ParentID: ""})
+	s.Put(&Resource{ID: "/a", ParentID: ""})
+	ch, _, cancel := bus.Subscribe()
+	defer cancel()
+
+	refusal := errors.New("in use")
+	var seen []string
+	deleted, err := s.DeleteIf("/b", func(all []*Resource) error {
+		for _, r := range all {
+			seen = append(seen, r.ID)
+		}
+		return refusal
+	})
+	if err != refusal || deleted != nil {
+		t.Errorf("DeleteIf = %v, %v; want nothing deleted and the refusal itself", deleted, err)
+	}
+	if fmt.Sprint(seen) != "[/a /b /b/child]" {
+		t.Errorf("check saw %v, want every resource in ID order", seen)
+	}
+	if !s.Exists("/b") || !s.Exists("/b/child") {
+		t.Error("a refused delete removed something")
+	}
+	select {
+	case e := <-ch:
+		t.Errorf("a refused delete published %+v", e)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	if _, err := s.DeleteIf("/absent", func([]*Resource) error { return refusal }); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an absent id answered %v, want ErrNotFound", err)
+	}
+	if deleted, err := s.DeleteIf("/b", func([]*Resource) error { return nil }); err != nil || len(deleted) != 2 {
+		t.Errorf("an allowed delete = %v, %v; want both resources", deleted, err)
+	}
+}
+
+// A resource created while the check runs must not be taken by the delete
+// the check went on to allow.
+func TestDeleteIfHoldsTheStoreFromTheCheckToTheRemoval(t *testing.T) {
+	s, _ := NewStore(NewBus(100), "")
+	s.Put(&Resource{ID: "/net"})
+	created := make(chan struct{})
+	if _, err := s.DeleteIf("/net", func([]*Resource) error {
+		go func() {
+			s.Put(&Resource{ID: "/vm", ParentID: "/net"})
+			close(created)
+		}()
+		// Long enough for the Put to land if nothing is holding it.
+		select {
+		case <-created:
+			t.Error("a Put finished while the check was running")
+		case <-time.After(100 * time.Millisecond):
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-created
+	if !s.Exists("/vm") {
+		t.Error("the delete took a resource the check never saw")
+	}
+}

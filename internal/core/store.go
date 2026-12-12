@@ -181,10 +181,33 @@ func (s *Store) Update(id string, fn func(body map[string]any) error) error {
 // engine must get the chance to stop it when an ANCESTOR is deleted, not only
 // when it is deleted directly.
 func (s *Store) Delete(id string) ([]*Resource, error) {
+	return s.DeleteIf(id, nil)
+}
+
+// DeleteIf is Delete, refused when check returns an error; nothing is
+// removed then, and the error comes back unchanged.
+//
+// check is given every resource in the store, sorted by ID, and runs under
+// the same lock as the removal. Looking first and deleting after would leave
+// a gap: a resource created inside it was not there to refuse the delete and
+// is there to be taken by the cascade. Like Update's fn, check must not call
+// back into the store, and it must not change what it is handed.
+func (s *Store) DeleteIf(id string, check func(all []*Resource) error) ([]*Resource, error) {
 	s.mu.Lock()
 	if _, ok := s.resources[key(id)]; !ok {
 		s.mu.Unlock()
 		return nil, ErrNotFound
+	}
+	if check != nil {
+		all := make([]*Resource, 0, len(s.resources))
+		for _, r := range s.resources {
+			all = append(all, r)
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
+		if err := check(all); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	// Collect the resource and its descendants by ID prefix.
 	prefix := key(id) + "/"

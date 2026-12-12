@@ -353,11 +353,9 @@ func (s *Server) provisionCluster(location, name string) {
 	id := s.clusterLink(location, name)
 
 	fail := func(reason string) {
-		_ = s.store.Update(id, func(body map[string]any) error {
-			body["status"] = "ERROR"
+		_ = s.store.Update(id, settleCluster("ERROR", func(body map[string]any) {
 			body["statusMessage"] = reason
-			return nil
-		})
+		}))
 	}
 
 	// Already reserved by createCluster, which needed the port to report
@@ -390,8 +388,7 @@ func (s *Server) provisionCluster(location, name string) {
 	// may be writing this same body, and the loser of that race silently
 	// restores the other's copy. Measured on AKS, and the reason the rule
 	// exists.
-	if err := s.store.Update(id, func(body map[string]any) error {
-		body["status"] = "RUNNING"
+	if err := s.store.Update(id, settleCluster("RUNNING", func(body map[string]any) {
 		delete(body, "statusMessage")
 		// The endpoint is already there from the create; only confirm it,
 		// in case the port was adopted from a container that outlived us.
@@ -400,10 +397,28 @@ func (s *Server) provisionCluster(location, name string) {
 			"clusterCaCertificate": base64.StdEncoding.EncodeToString(cl.CA),
 		}
 		markPoolsRunning(body)
-		return nil
-	}); err != nil {
+	})); err != nil {
 		// The cluster was deleted while it was starting.
 		s.k3s.Stop(ctx, cl)
+	}
+}
+
+// clusterStopping is a cluster whose delete has been accepted.
+const clusterStopping = "STOPPING"
+
+// settleCluster records how a start ended, unless the cluster has been
+// deleted meanwhile. The delete waits for the start to finish before it
+// stops the container; a status written over STOPPING in that gap would
+// bring the cluster back as a user of its network, and refuse the network's
+// own delete. See compute_inuse.go.
+func settleCluster(status string, change func(body map[string]any)) func(map[string]any) error {
+	return func(body map[string]any) error {
+		if body["status"] == clusterStopping {
+			return nil
+		}
+		body["status"] = status
+		change(body)
+		return nil
 	}
 }
 
@@ -544,7 +559,7 @@ func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *ap
 	// provider GETs the cluster afterwards and reads a 404 as "gone",
 	// which is what the delete below produces.
 	_ = s.store.Update(id, func(body map[string]any) error {
-		body["status"] = "STOPPING"
+		body["status"] = clusterStopping
 		return nil
 	})
 	// The webhook files go NOW, not after the container: k3s read them

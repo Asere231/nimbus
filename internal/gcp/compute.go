@@ -418,10 +418,15 @@ func (s *Server) deleteCompute(w http.ResponseWriter, kind *computeKind, scope, 
 			s.cfg.ProjectID, kind.collection, name))
 		return "compute delete: not found"
 	}
+	if aerr := s.deleteUnused(kind, selfLink); aerr != nil {
+		writeError(w, aerr)
+		return "compute delete: " + aerr.Message
+	}
+	// Only once it has really gone: a refused delete must leave the
+	// network's own list alone.
 	var body map[string]any
 	_ = json.Unmarshal(res.Body, &body)
 	s.mirrorIntoNetwork(kind, body, false)
-	_, _ = s.store.Delete(selfLink)
 
 	op := s.newOperation(scope, "delete", selfLink)
 	writeJSON(w, http.StatusOK, op)

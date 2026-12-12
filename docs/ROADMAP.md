@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **102 entries under Shipped** (each saying what it
+three subsections: **103 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **4 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3378,7 +3378,8 @@ this file is worth re-measuring before it is believed, including ours.
   the global list's description says "within the specified project",
   which alone is ambiguous (Bryan's reading). A `filter` is honoured or
   refused, never ignored, because gcloud does not re-check the rows (the
-  Compute-lists entry under Intake): the regex form (`field eq|ne
+  next entry, whose shared helper replaced this one's own the same day and
+  takes nested fields and nested brackets too): the regex form (`field eq|ne
   literal`, an RE2 match on the whole field, one expression or several
   bracketed side by side, brackets inside quotes skipped -- gcloud sends
   `(targetLink eq ".*(instances).*")`) and AIP-160 `=`/`!=` are taken;
@@ -3405,8 +3406,55 @@ this file is worth re-measuring before it is believed, including ours.
   every visible scope with a warning each (a stated divergence); two
   operations in one millisecond are ordered by their random part;
   operations are still in memory, capped at 512 and lost on a restart;
-  `returnPartialSuccess` and `includeAllScopes` are not read; and the
-  other Compute lists still ignore `filter` (Intake).
+  `returnPartialSuccess` and `includeAllScopes` are not read.
+
+- **Every Compute list honours `filter`, `orderBy`, `maxResults` and
+  `pageToken` (2026-12-11).** All but the operations lists ignored the
+  four. Measured first with gcloud 592.0.0, and narrower than the Intake
+  entry had it: gcloud prints wrong rows only for lists it does not
+  re-check, which are the GLOBAL ones plus regions and zones. `networks
+  list --filter=name=net1` printed net1 and net2, `firewall-rules list
+  --filter=direction=EGRESS` both rules, and `zones list
+  --filter=region:us-east1` all 18 zones. Instances, subnetworks and
+  routers are fetched aggregated with no filter sent, and with one
+  `--zones`/`--regions` the filter is sent and re-checked, so those
+  printed correctly. Terraform re-checks nothing: google 6.50.0's
+  `google_compute_subnetworks` with `filter = "name eq sub-a"` returned
+  sub-a and sub-b. One helper (`compute_list.go`, `compute_filter.go`) now
+  answers every list: the kinds table, zonal and aggregated instances, the
+  other aggregated lists, regions, zones, and operations, whose own copy
+  is gone. The filter takes `eq`/`ne` (RE2 on the whole field), `=`/`!=`
+  and `field:*`, over nested fields, numbers, booleans and lists, with
+  nested AND brackets -- all of it but `=`/`!=`/`:*` sent by gcloud in
+  ordinary use (`routingConfig.routingMode eq REGIONAL`, `priority eq
+  500`, `allowed.IPProtocol eq ...`, and three clauses as `(a)((b)(c))`).
+  That last shape was refused by the operations lists as shipped, so a
+  three-clause `operations list --filter` printed "Listed 0 items" and a
+  warning; it works now. A list field matches when ANY element does and an
+  absent field reads as empty: Nimbus's choices, since gcloud's source
+  (`filter_rewrite.py`) says real Compute does not filter lists while
+  sending `sourceRanges` anyway, and what real Compute answers is
+  unmeasured. `>`, `<`, `>=`, `<=`, OR, any other `:`, `*` in a value,
+  mixed forms, unbalanced brackets and two clauses with no brackets are a
+  400 naming them; gcloud sent none of these in any filter tried, applying
+  `<` and OR to the rows itself. Results are in name order as Google documents
+  (`listCompute` had sorted by raw JSON body: net1, net2, aaa, auto9), or
+  `creationTimestamp desc`; `filter` with `orderBy` is refused on a
+  non-aggregated list, operations included, because the discovery document
+  forbids it, and allowed on an aggregated one. An aggregated list filters
+  inside each scope and pages across all of them; no page found states a
+  cross-scope rule. Bryan's choices, 2026-12-11. Proven live: the same
+  sweep reran with the right rows each time, Terraform returned only sub-a,
+  `--page-size=1` walked the aggregated instances in two requests, and a
+  raw `maxResults=2` walk of four networks gave two pages with no repeat.
+  Controls: unfiltered rows and single reads the same as before the
+  change, a viewer 200 and a member with no role 403 on eight list paths.
+  Leaves out: the refused forms; scopes with no rows are still omitted
+  from an aggregated list; a region or zone has no stable creation time,
+  so `creationTimestamp desc` lists those by name, descending; a page
+  token is an offset, so a resource created or deleted during a walk
+  shifts the next page; `returnPartialSuccess` and `includeAllScopes` are
+  not read; `GET global/images` is still not a list Nimbus serves.
 
 ### Known limits
 
@@ -3886,18 +3934,14 @@ missing.
   way function apps have one, and a deploy path into it -- bigger than the
   container half, which was built on 2026-12-11 (its entry under
   Shipped). NovaBank's five Python web apps are this case.
-- **Compute lists ignore `filter`, and gcloud trusts them (measured
-  2026-12-11).** `gcloud compute networks list --filter=name=net1`
-  (gcloud 592.0.0) sent `GET .../global/networks?filter=name eq
-  ".*\bnet1\b.*"&maxResults=500` and printed BOTH net1 and net2: gcloud
-  rewrites a filter it can express server-side into the regex form and
-  does not re-check the rows that come back, and `listCompute` ignores
-  `filter` (and `maxResults`/`pageToken`) for every collection in the
-  kinds table. So every `gcloud compute ... list --filter` that gcloud
-  pushes to the server can print wrong rows with no warning. The
-  operations lists honour filter since 2026-12-11 (`compileOpsFilter`,
-  `operations_list.go`), which is the shape to reuse. Found during the
-  operations-listing job; its own job, not built.
+- **`--zones` or `--regions` naming several scopes needs the Compute batch
+  endpoint (measured 2026-12-11).** `gcloud compute instances list
+  --zones=us-central1-a,us-central1-b` (gcloud 592.0.0) sends one `POST
+  /batch/compute/v1`, a `multipart/mixed` body of `application/http` parts
+  each holding a GET of one zone's list, and Nimbus answers 404 "Nimbus
+  does not emulate POST /batch/compute/v1 yet", which gcloud prints as an
+  error. Loud rather than wrong, and one scope or none works. Found during
+  the Compute-lists job; its own job, not built.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

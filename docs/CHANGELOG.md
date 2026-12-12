@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Compute lists honour filter, order and paging
+
+- **`gcloud compute networks list --filter=name=net1`** prints net1 only.
+  Before, every Compute list but operations ignored the filter, and gcloud
+  does not re-check a global list, so networks, firewall rules, regions
+  and zones printed rows the filter excluded, with no warning. Terraform's
+  `google_compute_subnetworks` data source had the same fault.
+- The filter reads nested fields, numbers, booleans, labels and lists, and
+  the nested brackets gcloud sends for three clauses -- which
+  `operations list` refused until now. What it does not read is a 400
+  naming it.
+- Lists are in name order, as Google documents, and page with
+  `maxResults` and `pageToken`. `filter` with `orderBy` is refused on a
+  non-aggregated list, as Google documents, operations included.
+
 ### Compute operations are listed
 
 - **`gcloud compute operations list`** shows the operations Nimbus
@@ -12,8 +27,6 @@
   ignored. **`--page-size`** pages with `maxResults` (up to 500) and
   `pageToken`. Results are in name order, which is now time order:
   operations carry Google's `operation-<epoch ms>-...` names.
-- Other Compute lists still ignore `filter`, and gcloud does not re-check
-  them: its own job (ROADMAP, Intake).
 
 ### A scale-in drains the node first
 

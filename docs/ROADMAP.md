@@ -16,7 +16,7 @@ is a defect.
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **105 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**5 under Intake**, one of them the list of residual gaps inside shipped
+**6 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -3543,19 +3543,37 @@ this file is worth re-measuring before it is believed, including ours.
   left. Leaves out: a Cloud NAT, which Google's page says holds a
   subnetwork and Nimbus only records; containers already stranded by an
   older Nimbus, which need `docker rm`, except that deleting a cluster
-  created again under the same name now takes them too; links an older
-  `--persist` Nimbus already stored wrongly; and **the same interrupted
-  delete on AKS and EKS, which is still open**. With `--persist` and a
-  `kill -9` 0.1 s or 0.2 s after the delete was answered, 2 of 2 each:
-  AKS (answered 202) had already dropped the cluster's record, so the
-  restart listed no cluster and both its containers stayed up with nothing
-  referring to them; EKS (answered 200) had saved the cluster as DELETING,
-  and the restart adopted it and reported it ACTIVE again. There is no sweep for stray containers at startup, because
+  created again under the same name now takes them too; and links an older
+  `--persist` Nimbus already stored wrongly. There is no sweep for stray containers at startup, because
   nothing tells a stranded one from another Nimbus's.
   Killed live with `kill -9` and `--persist`: 0.1 s into a cluster's
   delete, two containers were left and the restart alone removed them; at
   four points of a `terraform destroy`, a restart and at most one more
   destroy left nothing.
+  **AKS and EKS finish an interrupted cluster delete too (2026-12-12).**
+  Measured before, with `--persist` and a stop 0.1 or 0.2 s after the
+  delete was answered: AKS had dropped the record first, so a restart
+  answered 404 with up to two containers and their network left, and
+  deleting the resource group did the same; EKS came back ACTIVE or FAILED,
+  or read DELETING for ever. An AKS delete now marks the cluster Deleting,
+  removes the containers and then the record, and holds its answer until
+  then, or for 20 s, after which it answers 202 with a running operation.
+  azurerm 4.x takes 11 s for the cluster instead of 10, because it reads the
+  cluster every ten seconds until a 404 and ignores the operation; `az aks
+  delete` takes 1.4 s instead of 0.5, with the containers gone. EKS answers
+  as before. A restart finishes a delete it finds on either cloud, never
+  adopts that cluster, and keeps its record when Docker is down. **An EKS
+  node group's delete is finished the same way**: cut short, it read
+  DELETING for ever, and `terraform destroy` was still waiting at 30
+  minutes. And **deleting a cluster waits for its own start**, in the
+  shared engine: a delete 0.05 s after the create left a Created container
+  on AKS and EKS that a normal stop did not remove. Leaves out: without
+  `--persist`, `kill -9` still leaves containers, because nothing is saved
+  to find them by; a resource group whose delete was cut short is still
+  there with the rest of its contents and must be deleted again; and two
+  node group faults measured in passing and not fixed -- one whose CREATE a
+  restart interrupts reads CREATING for ever, and deleting one of two node
+  groups removes the nodes of both (a cluster of 3 went to 1).
 
 ### Known limits
 
@@ -4044,6 +4062,15 @@ missing.
   likely cause, from reading: `newPendingOperation` marks its own copy
   RUNNING after the registry has stored a DONE one, so a poll is told DONE
   at once.
+- **An interrupted container registry delete strands its container (found
+  2026-12-12).** With `--persist` and a `kill -9` 0.1 s after `DELETE
+  .../Microsoft.ContainerRegistry/registries/regintr` answered 202, the
+  restart answers 404 for the registry and its container is left, exited,
+  with nothing referring to it. The registry's record goes before its
+  container, as an AKS cluster's did, but it is a different engine. Every
+  Azure type with a `Deprovision` hook goes through that path, Container
+  Apps included, and none of the others was measured: a job for this
+  measures them first. Not fixed and not sized.
 - **Deleting a Pub/Sub topic deletes its subscriptions (found
   2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
   subscription that read from it is then a 404: a subscription's parent in

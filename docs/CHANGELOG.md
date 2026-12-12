@@ -17,6 +17,19 @@
 - A network given as `global/networks/n`, or not given at all on an
   instance or firewall rule, is understood as Google documents.
 
+### An interrupted AKS or EKS delete is finished by the next start
+
+- Stopping a `--persist` Nimbus just after deleting an AKS cluster, or its
+  resource group, left k3s containers behind for good. The same on EKS
+  brought the cluster back, or left it DELETING for ever. The next start now
+  finishes the delete.
+- An EKS node group whose delete was cut short no longer hangs
+  `terraform destroy`.
+- `az aks delete` and `az group delete` return when the cluster's containers
+  are gone, about a second later than before.
+- Deleting a cluster the moment it is created no longer leaves a container.
+- Containers an older version left behind still need `docker rm -f`.
+
 ### A cluster still starting when Nimbus stops leaves nothing behind
 
 - On GKE, AKS and EKS, stopping Nimbus just after creating a cluster could

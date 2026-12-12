@@ -93,7 +93,10 @@ six kill points read the same unless it says otherwise.
 | GKE pool add | clean | clean |
 | GKE pool delete | not measured; a whole one was right | pool gone, its nodes gone |
 
-Every cell of "After" was run. No cell was split out.
+Every cell of "After" was run. No cell was split out. They were not all run
+on the last build: F15 and F16 were found and fixed during the rerun. After
+F15 the web app's stop, start, update and settings cells were run again;
+after F16 only the no-pause restarts under "The faults" were.
 
 ## The matrix, without `--persist`
 
@@ -155,7 +158,7 @@ Three more turned up in the rerun, all in this family, and were fixed here:
     there is a container to remove, so three quick tries were over too soon
     on a busy machine: one GCE instance came back TERMINATED. It waits up to
     30 s now. After: 120 of 120 restarts with no pause after the kill, over
-    eight types, six at a time.
+    nine types, six at a time.
 17. The test stand-in for Docker could hold a port after its container had
     stopped, which failed one registry test now and then. Not a product
     fault. 160 of 160 after.
@@ -203,7 +206,11 @@ Three commits: deletes, finishing work, node counts.
   Destroying aws-eks took 44 to 111 s, on the old code as on the new: the
   cluster is gone in under a second, and the rest is the provider waiting
   before it deletes the cluster and reading a 404 three times, ten seconds
-  apart
+  apart. The count of what was left read one container after azure-keyvault
+  and after gcp-basic, which start none. Another harness was running beside
+  them, and a sidecar's name does not say which harness made it, so that is
+  the likely owner; it was not looked up at the time. Docker held no
+  container when all the runs had ended.
 - CI on `d29746d`, the push that carried the code: all 30 jobs passed,
   Linux, macOS and Windows included.
 

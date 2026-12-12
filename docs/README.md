@@ -80,7 +80,8 @@ three clouds can share one view.
 **An engine knows about no cloud.** Anything that really runs lives in
 `internal/engines`: `k3s` serves AKS, EKS and GKE unchanged, `run` serves
 Cloud Run, Container Apps and Azure Functions, `vm` serves EC2, GCE and
-Azure VMs. A cloud plugin supplies a resource id and a name prefix.
+Azure VMs, and `batch` runs Container Apps jobs, which end. A cloud plugin
+supplies a resource id and a name prefix.
 
 **Derive, do not generate.** Anything a client re-reads — a kubeconfig, an
 fqdn, an etag, an identity GUID — is a function of the resource id, byte
@@ -115,7 +116,7 @@ with its reasoning in the comments:
 | `azure-aks`, `aws-eks`, `gcp-gke` | real Kubernetes, one container per node |
 | `aws-serverless` | Lambda on AWS's own base image, plus DynamoDB |
 | `azure-functions` | Microsoft's Functions host, image built per deploy |
-| `azure-containerapp` | a service with a sidecar and replicas |
+| `azure-containerapp` | a service with a sidecar and replicas, and a job |
 | `gcp-run-pubsub` | Cloud Run with push delivery |
 | `gcp-functions` | a Cloud Function built from source; `gcloud functions deploy` works too |
 | `aws-instance`, `azure-vm`, `gcp-instance` | VMs that boot and run a script |

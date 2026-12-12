@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **109 entries under Shipped** (each saying what it
+three subsections: **111 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **3 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -633,9 +633,8 @@ this file is worth re-measuring before it is believed, including ours.
   identity, acr, eventgrid topic, app service plan, webapp, Log Analytics
   workspace and container app environment -- only the environment sent
   explicit nulls, six of them, and its echo crashes nothing: `env create`,
-  `show -o json` and `-o table` all exit 0); and `Microsoft.App/jobs` is not
-  modelled, so `az containerapp job create` still fails (recorded under
-  Intake as its own job, 2026-12-11).
+  `show -o json` and `-o table` all exit 0); and `Microsoft.App/jobs` was not
+  modelled then (it runs since 2026-12-12, in an entry of its own below).
 - **GCP settles what a restart interrupted, in all three kinds
   (2026-12-10).** (Replaced on 2026-12-12: a restart finishes what it interrupted, see
   "Work cut short is finished by the next start".) `internal/gcp/server.go`'s reattach adopted every
@@ -3683,6 +3682,57 @@ this file is worth re-measuring before it is believed, including ours.
   goes when a pool shrinks is not tied to the pool; and a cluster whose
   agents were removed from outside Nimbus still reads Failed.
 
+- **Container Apps jobs run (2026-12-12).** `Microsoft.App/jobs`, with
+  manual and scheduled triggers, through a new engine,
+  `internal/engines/batch`, for containers that end; the HTTP engine is
+  untouched. Before, `az containerapp job create` was refused by az itself,
+  `job start` answered `{}` and ran nothing, and Terraform applied a job that
+  did nothing. Now an execution runs `parallelism` replicas, each a group of
+  containers in one namespace after its init containers; it succeeds when
+  `replicaCompletionCount` of them end with exit code 0; a replica is tried
+  again up to `replicaRetryLimit` times inside one `replicaTimeout`; a start
+  may replace the template for itself; and executions can be listed, shown
+  and stopped. Cron expressions have five fields, in UTC. Output reaches the
+  environment's workspace with `ContainerGroupName_s` and `_timestamp_d`, so
+  the query on Microsoft's tutorial page works as written.
+
+  Proven live on macOS with az 2.90.0 and azurerm 4.81.0: create, start,
+  list, show, stop (both the path az sends and the spec's), update, secret
+  commands and delete; a failing job run three times with a retry limit of
+  2; a job stopped at its 3 s timeout; a `*/1 * * * *` job at 22:18:00 and
+  22:19:00; plans clean after the apply, after the runs and after a restart.
+  Nimbus was killed with -9 and with SIGTERM one second into an execution,
+  and started again while the container ran and after it had ended: each
+  time the one container was taken up and its exit code counted. With the
+  container removed as well, the attempt ran again. A kill half a second
+  into a stop and 50 ms into a delete were both finished by the next start.
+
+  **Nimbus's choices, where no Microsoft page was found that says:** a
+  schedule that came round while Nimbus was down, or the machine asleep, is
+  skipped and counted in one log line; a retry is immediate; a replica fails
+  as soon as one of its containers does, and the others are stopped; a
+  failure's reason is in `nimbusError`, since the documented execution has no
+  field for one; a manual job keeps its last 100 ended executions, as the
+  documentation says of the other two kinds; only the newest ended execution
+  keeps its containers, for `docker logs`.
+
+  **Leaves out:** event triggers firing (Intake); volumes and probes, which
+  are stored and ignored; `az containerapp job logs show` and system logs;
+  the two built-in Jobs roles, though the permissions are checked under their
+  documented names; more than 8 replicas in one execution, refused with a
+  400 as it is for a container app.
+- **A Container Apps secret is served by `listSecrets` and by nothing else
+  (2026-12-12).** For container apps and jobs, by one code path. Before, the
+  values were in every plain GET of the resource and in the browser's copy of
+  it, `listSecrets` answered an empty list, `az containerapp secret set`
+  crashed, a Terraform plan after an apply with a `secret` block was never
+  clean, and a container's `secretRef` left its variable out with nothing
+  said. The values are saved beside the resource and not in it; ones an older
+  version saved are moved at the first start. A `secretRef` to a secret there
+  is not is refused with a 400, in Nimbus's wording. **Leaves out:** a secret
+  that refers to Key Vault comes back as the reference it is, and its variable
+  is left out of the container.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -4140,18 +4190,15 @@ evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
 
-- **Container Apps jobs (`Microsoft.App/jobs`), its own job
-  (measured 2026-12-11).** `az containerapp job create -g rgj -n j
-  --environment envj --trigger-type Manual --image busybox` fails before
-  any request: `Location 'eastus' is not currently supported`, because
-  `jobs` is not in the Microsoft.App provider listing. Listing it would
-  only move the failure: a job is a run-to-completion container with
-  Manual, Schedule (cron) and Event triggers, executions, a start action,
-  retries, parallelism, a replica timeout and an execution history, and
-  the run engine is built around an HTTP readiness probe that a job never
-  answers. Sized at 1 - 2 sessions; split out of the grouped-bugs job on
-  2026-12-11 with Bryan's approval, to be built when a study design needs
-  it.
+- **Event-based Container Apps jobs never fire (measured 2026-12-12).**
+  A job with `triggerType: Event` is stored, plans clean and can be started
+  by hand, and nothing starts it by itself; the activity feed says so each
+  time one is written. Firing it means evaluating KEDA scale rules: the
+  `azure-queue` rule could be read from Nimbus's own queues, and every other
+  scaler names a service that is not here. Split out of the Container Apps
+  jobs work (Shipped) with Bryan's approval. The Azure queue rule alone is
+  guessed at about half a session; nothing was measured towards it. The same
+  evaluator is what `maxReplicas` on a container app would need.
 - **Code-runtime web apps, its own job (measured 2026-12-11).** A site
   whose `linuxFxVersion` is a code runtime (`PYTHON|3.11`, `NODE|20-lts`,
   `DOTNETCORE|8.0`) round-trips and serves 404, whether azurerm or

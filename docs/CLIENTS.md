@@ -134,6 +134,23 @@ environment names, in the table Microsoft documents,
 `ContainerAppConsoleLogs_CL`. `ContainerAppConsoleLogs` is accepted as an
 alias for it, the name Nimbus used before.
 
+Container Apps jobs run to an end, by hand or on a cron schedule in UTC:
+
+```bash
+az containerapp job start -n report -g rg-nimbus-app
+```
+
+```bash
+az containerapp job execution list -n report -g rg-nimbus-app -o table
+```
+
+An execution's output is in the same table, under a `ContainerGroupName_s`
+that starts with the execution's name. A failed execution says why in
+`nimbusError`, which `az containerapp job execution show` does not print and
+`az rest` does. The containers of the newest one are kept for `docker logs`.
+`az` takes a word beginning with a dash in `--args` for an option of its own,
+so `--args "-c" "..."` fails; give such a command with Terraform or `az rest`.
+
 ## AWS
 
 Plain HTTP, no certificate. Credentials are accepted on shape alone;

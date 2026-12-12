@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Azure: Container Apps jobs run
+
+- **`az containerapp job`** and **`azurerm_container_app_job`** work, with
+  manual and scheduled triggers. Parallelism, completion count, retries,
+  timeout, init containers and a template given to one start all count.
+- Executions can be listed, shown and stopped, and their output is in the
+  environment's Log Analytics workspace.
+- With `--persist`, an execution goes on through a restart of Nimbus: its
+  container is taken up where it is, and not run a second time.
+- A schedule that came round while Nimbus was not running is skipped. The log
+  says how many were.
+- Event-based jobs are stored and can be started by hand. Their events never
+  start them, and the activity feed says so.
+- **A container app's secrets are no longer in a plain read of it.**
+  `az containerapp secret list --show-values` and `secret set` work,
+  Terraform plans with a `secret` block are clean, and a variable with
+  `secretRef` has its value in the container. Before, it was missing.
+- A container app that refers to a secret it does not have is now refused.
+- `az containerapp delete` and `az containerapp env delete` exit 0. They
+  deleted and then exited 1.
+
 ### GCP: stops that are finished, topics without casualties, deploys without gaps
 
 - **`gcloud compute instances stop`, `start`, `reset` and `create`** return

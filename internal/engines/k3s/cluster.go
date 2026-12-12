@@ -250,9 +250,22 @@ func (e *Engine) start(ctx context.Context, cl *Cluster) error {
 
 	// Reuse an existing container if one is already there -- a restart with
 	// --persist reattaches rather than starting a second copy.
-	if existing, err := d.Inspect(ctx, cl.Container); err == nil {
-		if !existing.Running {
-			return fmt.Errorf("container %s exists but is not running; remove it and apply again", cl.Container)
+	existing, err := d.Inspect(ctx, cl.Container)
+	if err == nil && !existing.Running {
+		// Switched back on, with whatever the cluster holds. One that never
+		// ran -- its start was cut short -- holds nothing and is made again.
+		if serr := d.Start(ctx, cl.Container); serr == nil {
+			existing, err = d.Inspect(ctx, cl.Container)
+		} else if existing.Status == "created" {
+			_ = d.Remove(ctx, cl.Container)
+			err = &docker.NotFoundError{Name: cl.Container}
+		} else {
+			return fmt.Errorf("starting the k3s container again: %w", serr)
+		}
+	}
+	if err == nil {
+		if err := e.adoptAgents(ctx, cl); err != nil {
+			return err
 		}
 		// Adopt the port it is ALREADY published on. The one FreePort just
 		// chose is where a new container would have gone, and is not where

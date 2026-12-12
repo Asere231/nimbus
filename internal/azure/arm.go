@@ -521,7 +521,23 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		}
 	}
 
+	// A type that provisions is saved as unfinished from its first write. The
+	// state is what a restart finishes from, so a kill between saving the
+	// resource and marking it would lose the work while the resource read
+	// Succeeded. The hooks still see the body the client is owed.
+	running := ""
+	if h.Provision != nil && t.Kind == "resource" {
+		if running = h.RunningState; running == "" {
+			running = stateCreating
+		}
+	}
 	raw, _ := json.Marshal(body)
+	if props, ok := body["properties"].(map[string]any); ok && running != "" {
+		settled := props["provisioningState"]
+		props["provisioningState"] = running
+		raw, _ = json.Marshal(body)
+		props["provisioningState"] = settled
+	}
 	loc, _ := body["location"].(string)
 	// Three tiers, which the visualizer draws and counts: a local engine
 	// really runs it, the shape is modelled (a hook or the spec table), or it
@@ -552,18 +568,8 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	}
 
 	// A type that provisions something real answers now and finishes later.
-	if h.Provision != nil && t.Kind == "resource" {
-		op := s.ops.start(t.ID)
-		running := h.RunningState
-		if running == "" {
-			running = "Creating"
-		}
-		s.setProvisioningState(t.ID, running)
-		s.provisions.Add(1)
-		go func(body map[string]any) {
-			defer s.provisions.Done()
-			s.provision(h, t, body, op)
-		}(deepCopy(body))
+	if running != "" {
+		op := s.provisionLater(h, t, deepCopy(body))
 
 		if res, err := s.store.Get(t.ID); err == nil {
 			raw = res.Body
@@ -588,6 +594,18 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		return "accepted (state only): " + t.Type
 	}
 	return ""
+}
+
+// provisionLater runs a type's Provision hook in the background and answers
+// with the operation that follows it.
+func (s *Server) provisionLater(h Hook, t target, body map[string]any) *operation {
+	op := s.ops.start(t.ID)
+	s.provisions.Add(1)
+	go func() {
+		defer s.provisions.Done()
+		s.provision(h, t, body, op)
+	}()
+	return op
 }
 
 // provision runs a type's Provision hook and records the outcome on both the

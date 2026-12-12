@@ -57,6 +57,7 @@ func TestARestartFinishesAnInterruptedStopOrTerminate(t *testing.T) {
 			}
 
 			s.reattach(context.Background())
+			s.waitForStarts()
 
 			if got := describedState(t, s, id); got != tc.want {
 				t.Errorf("state = %q, want %q", got, tc.want)

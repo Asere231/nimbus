@@ -1,8 +1,11 @@
 package gcp
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,41 +13,12 @@ import (
 	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
-// Settling, after a --persist restart, what a creation left unfinished.
+// A --persist restart finishes what the last process had accepted.
 //
-// With --persist the containers outlive the process deliberately, so a
-// goroutine that was bringing something up is abandoned where it stands and
-// nothing records how far it got. Azure settles this
-// (internal/azure/restart_interrupted.go, 2026-12-06) and AWS since
-// 2026-12-10 (internal/aws/restart_interrupted.go); GCP's reattach adopted
-// every engine's containers and settled no resource, so a transient state
-// stayed for ever.
-//
-// Measured 2026-12-10 against a --persist scratch server with gcloud
-// 592.0.0 and Docker Desktop 4.98.0. A GCE instance created with a
-// deliberately non-local image (python:3.12) and SIGTERMed during the pull,
-// so no container was ever made:
-//
-//	gcloud compute instances describe vm2 --format="value(status)"
-//	  -> PROVISIONING          (immediately after the restart)
-//	  -> PROVISIONING          (60 seconds later)
-//	  with no container at all
-//
-// Two controls in the same run: vm1, whose container was adopted, read
-// RUNNING; and vm1 stopped by hand read TERMINATED before the restart and
-// TERMINATED after it, so a machine somebody switched off is not a failed
-// create.
-//
-// The rule is Azure's, approved for GCP on 2026-12-10: a container that is
-// up means the work finished, one that is stopped or restarting means it
-// failed, and no container at all means it was interrupted before one was
-// made. A restarting container counts as NOT up, because Docker reports one
-// as Running with Status "restarting".
-//
-// GCE has no FAILED status, so a failure settles to TERMINATED -- which is
-// also what a machine that is not running reads as, and which keeps it
-// startable, the state the 2026-12-10 retry decision needs: starting a
-// failed instance boots it again.
+// Measured 2026-12-12 with a kill -9 0.05 to 0.6 s after each request, on the
+// rule of 2026-12-10 these tests replace: a create cut short read TERMINATED,
+// CONDITION_FAILED or FAILED; an update of a function cut short read ACTIVE
+// with the old container, or with none; and a cluster stayed PROVISIONING.
 
 func interruptedServer(t *testing.T) (*Server, *docker.Fake, *core.Store) {
 	t.Helper()
@@ -113,76 +87,272 @@ func putInstance(t *testing.T, s *Server, f *docker.Fake, store *core.Store, nam
 	return id
 }
 
-func TestARestartSettlesAProvisioningInstanceFromItsContainer(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		container string // "", "running", "exited" or "restarting"
-		want      string
-	}{
-		{"running", "running", "RUNNING"},
-		{"exited", "exited", "TERMINATED"},
-		{"restarting", "restarting", "TERMINATED"},
-		{"none", "", "TERMINATED"},
-	} {
-		t.Run("with a "+tc.name+" container", func(t *testing.T) {
-			s, f, store := interruptedServer(t)
-			id := putInstance(t, s, f, store, "vm-"+tc.name, "PROVISIONING", tc.container)
+const regionUC1 = "projects/nimbus-local/locations/us-central1"
 
-			s.reattach(context.Background())
+type unfinished struct {
+	typ, id, name, location, role, container, body string
+	image                                          string // what the saved body runs
+	field, done                                    string // how a finished one reads
+}
 
-			if got := storedField(t, store, id, "status"); got != tc.want {
-				t.Errorf("status = %q, want %q", got, tc.want)
-			}
-			// A settled failure says why: a state with no reason sends
-			// somebody to Docker for an instance Nimbus knows the fate of.
-			if tc.want == "TERMINATED" {
-				if reason := storedField(t, store, id, "nimbusStateReason"); reason == "" {
-					t.Error("a settled failure records no nimbusStateReason")
+func unfinishedKinds() []unfinished {
+	svc, fn := regionUC1+"/services/svc", base+"/v2/"+regionUC1+"/functions/fn"
+	vm := base + "/compute/v1/projects/nimbus-local/zones/us-central1-a/instances/vm"
+	rev := svc + "/revisions/svc-00002-abc"
+	return []unfinished{
+		{TypeInstance, vm, "vm", "us-central1-a", "instance", docker.Name("nimbus-gce", vm, "vm"),
+			`{"name":"vm","status":"PROVISIONING","metadata":{"items":[{"key":"nimbus-image","value":"new:2"}]}}`,
+			"new:2", "status", "RUNNING"},
+		{TypeRunService, svc, "svc", "us-central1", "service", docker.Name("nimbus-run", rev, "svc"),
+			`{"name":"` + svc + `","reconciling":true,"generation":"2","latestCreatedRevision":"` + rev + `",
+			"terminalCondition":{"state":"CONDITION_RECONCILING"},"template":{"containers":[{"image":"new:2"}]}}`,
+			"new:2", "state", "CONDITION_SUCCEEDED"},
+		{TypeFunction, fn, "fn", "us-central1", "function", docker.Name("nimbus-gcf", fn, "fn"),
+			`{"name":"` + fn + `","state":"ACTIVE","stateMessages":[{"message":"of the one before"}],
+			"buildConfig":{"runtime":"python311","entryPoint":"hello",
+			"source":{"storageSource":{"bucket":"code","object":"src.zip"}}}}`,
+			functionImageTag("fn", fn), "state", "ACTIVE"},
+	}
+}
+
+func (u unfinished) put(t *testing.T, s *Server, body string) {
+	t.Helper()
+	s.store.Put(&core.Resource{ID: u.id, Cloud: "gcp", Type: u.typ, Name: u.name, Location: u.location, Body: []byte(body)})
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	w, _ := zw.Create("main.py")
+	_, _ = w.Write([]byte("def hello(r): return 'hi'"))
+	_ = zw.Close()
+	if _, aerr := s.objects.put(s, "code", "src.zip", archive.Bytes(), nil, false); aerr != nil {
+		t.Fatal(aerr.Message)
+	}
+}
+
+// reads is the state a client reads, and whether the record calls it finished.
+func (u unfinished) reads(t *testing.T, s *Server) (string, bool) {
+	t.Helper()
+	body := storedBody(t, s.store, u.id)
+	done := !strings.Contains("PROVISIONING STAGING STOPPING", str(body["status"])) || u.typ != TypeInstance
+	if u.typ == TypeRunService {
+		recon, _ := body["reconciling"].(bool)
+		return str(mapOf(body["terminalCondition"])["state"]), !recon
+	}
+	if u.typ == TypeFunction {
+		done, _ = body[functionDeployedField].(bool)
+	}
+	return str(body[u.field]), done
+}
+
+func (u unfinished) run(t *testing.T, f *docker.Fake, image, status string) {
+	t.Helper()
+	id := u.id
+	if u.typ == TypeRunService {
+		id += "/revisions/svc-00002-abc"
+	}
+	if _, err := f.Run(context.Background(), docker.RunOptions{Name: u.container, Image: image, Labels: map[string]string{
+		docker.LabelRole: u.role, docker.LabelResource: id, docker.LabelInstance: u.name,
+		docker.LabelService: u.name, docker.LabelFunction: u.name}}); err != nil {
+		t.Fatal(err)
+	}
+	// Docker calls a container in a restart loop running.
+	f.SetState(u.container, status == "running" || status == "restarting", status)
+}
+
+func localImages(f *docker.Fake) {
+	for _, img := range []string{"new:2", "old:1", "debian:12", "python:3.11-slim"} {
+		f.Images[img] = true
+	}
+}
+
+func TestARestartFinishesWhatWasAccepted(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		for _, left := range []string{"", "running", "exited", "created", "restarting"} {
+			s, f, _ := interruptedServer(t)
+			f.Answer = true
+			localImages(f)
+			u.put(t, s, u.body)
+			if left != "" {
+				image := "old:1"
+				if u.typ == TypeInstance {
+					image = u.image // an insert has no version before it
 				}
-			} else if reason := storedField(t, store, id, "nimbusStateReason"); reason != "" {
-				t.Errorf("a settled SUCCESS carries a reason: %q", reason)
+				u.run(t, f, image, left)
 			}
-		})
-	}
-}
-
-// Only the transient statuses are settled: PROVISIONING from the
-// container, STOPPING and STAGING by finishing the action (see
-// restart_stop_test.go). RUNNING and TERMINATED are final.
-func TestARestartLeavesANonProvisioningInstanceAlone(t *testing.T) {
-	for _, status := range []string{"RUNNING", "TERMINATED"} {
-		t.Run(status, func(t *testing.T) {
-			s, f, store := interruptedServer(t)
-			// No container, which for RUNNING is the case that would be
-			// settled if the status were not checked first.
-			id := putInstance(t, s, f, store, "vm-"+status, status, "")
-
 			s.reattach(context.Background())
-
-			if got := storedField(t, store, id, "status"); got != status {
-				t.Errorf("status = %q, want it left as %q", got, status)
+			s.waitForStarts()
+			state, done := u.reads(t, s)
+			if state != u.done || !done {
+				t.Errorf("%s, container %q: reads %s, finished %v", u.name, left, state, done)
 			}
-			if reason := storedField(t, store, id, "nimbusStateReason"); reason != "" {
-				t.Errorf("an untouched instance gained a reason: %q", reason)
+			cs := f.Containers()
+			if len(cs) != 1 || cs[0].Image != u.image || !cs[0].Running || cs[0].Status != "running" {
+				t.Errorf("%s, container %q: runs %+v, want one of %s", u.name, left, cs, u.image)
 			}
-		})
+			if u.typ == TypeFunction && storedBody(t, s.store, u.id)["stateMessages"] != nil {
+				t.Errorf("a deployed function still carries a failure")
+			}
+			if u.typ == TypeRunService && !s.store.Exists(u.id+"/revisions/svc-00002-abc") {
+				t.Errorf("the service names a revision that is not there")
+			}
+			f.Shut()
+		}
 	}
 }
 
-// Another cloud's instance is not GCP's to settle. The store and the vm
-// engine's role label are shared, so this is the same trap the multi-cloud
-// adoption test guards.
-func TestARestartDoesNotSettleAnotherCloudsInstance(t *testing.T) {
-	s, _, store := interruptedServer(t)
-	const id = "i-0aaaaaaaaaaaaaaaa"
-	store.Put(&core.Resource{
-		ID: id, Cloud: "aws", Type: "AWS::EC2::Instance", Name: "web",
-		Body: []byte(`{"status":"PROVISIONING"}`),
-	})
+// Nothing answers: each says so, rather than staying on its way.
+func TestARestartReportsADeployThatNeverAnswers(t *testing.T) {
+	for _, u := range unfinishedKinds()[1:] {
+		s, f, _ := interruptedServer(t)
+		localImages(f)
+		u.put(t, s, u.body)
+		u.run(t, f, u.image, "running") // up, and it never answered
+		s.reattach(context.Background())
+		s.waitForStarts()
+		if state, _ := u.reads(t, s); !strings.Contains(state, "FAILED") {
+			t.Errorf("%s reads %s, want it FAILED", u.name, state)
+		}
+	}
+}
 
+// What was finished stays as it was, whatever its container does now, and so
+// does another cloud's.
+func TestARestartStartsNothingThatWasFinished(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		bodies := map[string]string{
+			TypeInstance:   `{"name":"vm","status":"TERMINATED"}`,
+			TypeRunService: strings.Replace(u.body, `"reconciling":true`, `"reconciling":false`, 1),
+			TypeFunction:   strings.Replace(u.body, `"state":`, `"nimbusDeployed":true,"state":`, 1),
+		}
+		for _, body := range []string{bodies[u.typ], strings.Replace(bodies[u.typ], `"nimbusDeployed":true,"state":"ACTIVE"`, `"state":"FAILED"`, 1)} {
+			s, f, _ := interruptedServer(t)
+			localImages(f)
+			u.put(t, s, body)
+			u.run(t, f, u.image, "exited")
+			s.store.Put(&core.Resource{ID: "theirs", Cloud: "aws", Type: u.typ, Name: "theirs", Body: []byte(u.body)})
+			s.reattach(context.Background())
+			s.waitForStarts()
+			r, _ := s.store.Get(u.id)
+			if string(r.Body) != body || len(f.Runs) != 1 {
+				t.Errorf("%s was touched: %d runs, reads %s", u.name, len(f.Runs), r.Body)
+			}
+			if r, _ := s.store.Get("theirs"); string(r.Body) != u.body {
+				t.Errorf("another cloud's was touched: %s", r.Body)
+			}
+		}
+	}
+}
+
+// What this process creates while the adoption runs is its own business.
+func TestAnAdoptionLeavesANewResourceAlone(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		s, f, _ := interruptedServer(t)
+		w := s.savedWork()
+		u.put(t, s, u.body)
+		u.run(t, f, u.image, "running")
+		before, _ := s.store.Get(u.id)
+		s.adopt(context.Background(), w)
+		s.waitForStarts()
+		if r, _ := s.store.Get(u.id); string(r.Body) != string(before.Body) || len(f.Runs) != 1 {
+			t.Errorf("%s was touched: %s", u.name, r.Body)
+		}
+		if s.vms.Get(u.id) != nil || s.functions.Get(u.id) != nil || s.services.Get(u.id+"/revisions/svc-00002-abc") != nil {
+			t.Errorf("%s was adopted", u.name)
+		}
+	}
+}
+
+// With Docker down a container that is up cannot be told from one that is not
+// there. Until 2026-12-12 an instance that was up read TERMINATED.
+func TestARestartWithDockerDownWaitsForIt(t *testing.T) {
+	old := dockerPoll
+	dockerPoll = 5 * time.Millisecond
+	defer func() { dockerPoll = old }()
+	u := unfinishedKinds()[0]
+	s, f, _ := interruptedServer(t)
+	localImages(f)
+	u.put(t, s, u.body)
+	u.run(t, f, u.image, "running")
+	d := &lateDocker{Fake: f, up: make(chan struct{})}
+	s.UseDocker(d)
 	s.reattach(context.Background())
+	if state, _ := u.reads(t, s); state != "PROVISIONING" {
+		t.Errorf("with Docker down it reads %s", state)
+	}
+	done := make(chan struct{})
+	go func() { s.adoptWhenDockerAnswers(context.Background(), s.savedWork()); close(done) }()
+	time.Sleep(30 * time.Millisecond)
+	close(d.up)
+	<-done
+	s.waitForStarts()
+	if state, _ := u.reads(t, s); state != "RUNNING" {
+		t.Errorf("once Docker answered it reads %s", state)
+	}
+}
 
-	if got := storedField(t, store, id, "status"); got != "PROVISIONING" {
-		t.Errorf("AWS's instance was settled to %q by GCP's restart", got)
+type lateDocker struct {
+	*docker.Fake
+	up chan struct{}
+}
+
+func (d *lateDocker) Available(ctx context.Context) error {
+	select {
+	case <-d.up:
+		return d.Fake.Available(ctx)
+	default:
+		return docker.ErrUnavailable
+	}
+}
+
+// A cluster cut short is started again. Until 2026-12-12 it read PROVISIONING
+// for good. Nothing answers here, so it settles on ERROR.
+func TestARestartStartsAnUnfinishedClusterAgain(t *testing.T) {
+	s, f, store := interruptedServer(t)
+	id := s.clusterLink("us-central1-a", "c")
+	store.Put(&core.Resource{ID: id, Cloud: "gcp", Type: TypeGKECluster, Name: "c", Location: "us-central1-a",
+		Body: []byte(`{"name":"c","status":"PROVISIONING"}`)})
+	s.reattach(context.Background())
+	s.waitForStarts()
+	if len(f.Runs) == 0 || f.Runs[0].Labels[docker.LabelResource] != id {
+		t.Errorf("no server was started for it: %+v", f.Runs)
+	}
+	if got := storedField(t, store, id, "status"); got == "PROVISIONING" {
+		t.Errorf("it still reads %s", got)
+	}
+}
+
+// An update is recorded as unfinished until it is done, or a restart cannot
+// know of it: the state reads ACTIVE throughout.
+func TestAnUpdateOfAFunctionIsRecordedUnfinished(t *testing.T) {
+	u := unfinishedKinds()[2]
+	s, f, _ := interruptedServer(t)
+	u.put(t, s, strings.Replace(u.body, `"state":`, `"nimbusDeployed":true,"state":`, 1))
+	localImages(f)
+	u.run(t, f, "old:1", "running")
+	block := make(chan struct{})
+	f.BlockRun = block
+	rec, _ := call(t, s, "PATCH", gcfPath(s, "/fn?updateMask=serviceConfig"), `{"serviceConfig":{"environmentVariables":{"A":"2"}}}`)
+	if rec.Code != 200 {
+		t.Fatalf("update = %d %s", rec.Code, rec.Body)
+	}
+	if _, done := u.reads(t, s); done {
+		t.Error("an update under way reads as deployed")
+	}
+	close(block)
+	s.waitForStarts()
+}
+
+// With no container to act on, the status the call moved still moves on. It
+// stayed STAGING or STOPPING for good until 2026-12-12.
+func TestAnInstanceWithNoContainerCanBeStartedAndStopped(t *testing.T) {
+	for verb, want := range map[string]string{"start": "RUNNING", "stop": "TERMINATED"} {
+		u := unfinishedKinds()[0]
+		s, f, _ := interruptedServer(t)
+		localImages(f)
+		u.put(t, s, strings.Replace(u.body, "PROVISIONING", "TERMINATED", 1))
+		call(t, s, "POST", strings.TrimPrefix(u.id, base)+"/"+verb, "")
+		s.waitForStarts()
+		if state, _ := u.reads(t, s); state != want {
+			t.Errorf("%s reads %s, want %s", verb, state, want)
+		}
 	}
 }

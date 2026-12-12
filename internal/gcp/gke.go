@@ -243,7 +243,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, location 
 		return aerr
 	}
 
-	go s.provisionCluster(location, name)
+	s.background(func() { s.provisionCluster(location, name) })
 
 	op := s.newGKEOperation(location, "CREATE_CLUSTER", s.clusterLink(location, name))
 	writeJSON(w, http.StatusOK, op)

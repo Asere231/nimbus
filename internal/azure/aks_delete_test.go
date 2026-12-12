@@ -128,7 +128,7 @@ func TestASlowAKSDeleteIsPolledToSucceeded(t *testing.T) {
 		s.setProvisioningState(delCluster, "Succeeded")
 		s.failProvision(tgt, s.ops.start(delCluster), &armError{Status: 500, Code: "X"})
 		s.failShortCluster(delCluster, 1, 2)
-		s.failInterruptedClusters()
+		s.settleState(delCluster, "Failed")
 		if got := clusterState(t, srv); got != stateDeleting {
 			t.Errorf("%s: the cluster reads %s, want Deleting", path, got)
 		}

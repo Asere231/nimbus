@@ -2,173 +2,308 @@ package azure
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
-	"github.com/Asere231/nimbus/internal/engines/foreigntest"
+	"github.com/Asere231/nimbus/internal/engines/k3s/k3stest"
 )
 
-// A VM, container app or function app whose creation a --persist restart
-// interrupted stayed Creating for ever, with or WITHOUT its container:
-// their engines adopted the containers and reattach discarded what they
-// found, so nothing ever set a state. Measured 2026-12-06 with az 2.90.0
-// (`az rest --method put`, SIGTERM, restart, then `az vm show`, `az
-// containerapp show`, a GET of the site): all three read Creating for over
-// two minutes after a SIGTERM the instant the PUT answered -- the VM's
-// container Up throughout, the other two with none -- and the same after a
-// SIGTERM 0.1-1.5 s in, with the container app's container Up and the
-// function app's restarting.
+// A --persist restart finishes what the last process had accepted.
 //
-// Bryan's rule (option A): settle from what the restart finds. No
-// container is Failed with ProvisioningInterrupted; a running container is
-// Succeeded; a stopped OR RESTARTING one is Failed. Docker reports a
-// restarting container as Running=true (measured: `restarting
-// running=true restarting=true`), so Running alone would call it
-// Succeeded. Only resources still Creating are touched: a Succeeded VM
-// somebody stopped has a stopped container and is not Failed by it.
-func TestInterruptedComputeIsSettledFromWhatTheRestartFinds(t *testing.T) {
-	type kind struct {
-		name, typ, role, noun, extra string
-	}
-	kinds := []kind{
-		{"vm", typeVirtualMachine, "instance", "virtual machine", ""},
-		{"app", typeContainerApp, "service", "container app", ""},
-		{"fn", typeFunctionApp, roleFunctionApp, "function app", `"kind":"functionapp,linux",`},
-	}
-	for _, k := range kinds {
-		t.Run(k.name, func(t *testing.T) {
-			bus := core.NewBus(100)
-			store, err := core.NewStore(bus, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			f := docker.NewFake()
-			idOf := func(n string) string {
-				return "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg-ri/providers/" + k.typ + "/" + k.name + n
-			}
-			put := func(n, state string, container string) string {
-				id := idOf(n)
-				body := `{` + k.extra + `"properties":{"provisioningState":"` + state + `"}}`
-				if container != "" {
-					foreigntest.Add(t, store, f, "azure", id, k.role, body)
-					name := ""
-					for _, c := range f.Containers() {
-						if c.Labels[docker.LabelResource] == id {
-							name = c.Name
-						}
-					}
-					switch container {
-					case "stopped":
-						f.SetState(name, false, "exited")
-					case "restarting":
-						f.SetState(name, true, "restarting")
-					}
-				}
-				store.Put(&core.Resource{Cloud: "azure", ID: id, Type: k.typ, Name: k.name + n,
-					Backing: "real", Body: []byte(body)})
-				return id
-			}
-			none := put("none", "Creating", "")
-			running := put("running", "Creating", "running")
-			stopped := put("stopped", "Creating", "stopped")
-			restarting := put("restarting", "Creating", "restarting")
-			settled := []string{
-				put("done", "Succeeded", ""),
-				put("donestopped", "Succeeded", "stopped"),
-				put("failed", "Failed", ""),
-			}
-			before := map[string][]byte{}
-			for _, id := range settled {
-				r, _ := store.Get(id)
-				before[id] = r.Body
-			}
+// Measured 2026-12-12 with a kill -9 0.05 to 0.6 s after each request, on the
+// rule of 2026-12-06 these tests replace: a create cut short read Failed on
+// every type, and an update cut short read Succeeded with the OLD container
+// still serving, or Failed with none.
 
-			s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
-			s.useDocker(f)
+type unfinished struct {
+	name, typ, role, prefix, body string
+	image                         string // what the saved body runs
+}
+
+func unfinishedKinds() []unfinished {
+	app := `"properties":{"provisioningState":"Creating",`
+	return []unfinished{
+		{"regxyz", typeRegistry, "registry", "", `{` + app + `"loginServer":"localhost:%d"}}`, "registry:2"},
+		{"capp", typeContainerApp, "service", "nimbus-aca", `{` + app + `"template":{"containers":[
+			{"name":"main","image":"new:2"},{"name":"side","image":"side:2"}]}}}`, "new:2"},
+		{"wapp", typeFunctionApp, roleFunctionApp, "nimbus-fnapp", `{"kind":"app,linux,container",` + app +
+			`"siteConfig":{"linuxFxVersion":"DOCKER|new:2"}}}`, "new:2"},
+		{"fapp", typeFunctionApp, roleFunctionApp, "nimbus-fnapp", `{"kind":"functionapp,linux",` + app + `"siteConfig":{}}}`,
+			docker.ImageTag("nimbus-fnapp", delRG+"/providers/"+typeFunctionApp+"/fapp", "fapp")},
+		{"vm", typeVirtualMachine, "instance", "nimbus-vm", `{` + app + `"storageProfile":{"imageReference":{
+			"publisher":"Debian","offer":"debian-12","sku":"12"}}}}`, "debian:12"},
+	}
+}
+
+func (u unfinished) id() string { return delRG + "/providers/" + u.typ + "/" + u.name }
+
+func (u unfinished) container() string {
+	if u.typ == typeRegistry {
+		return registryContainerName(u.id(), u.name)
+	}
+	return docker.Name(u.prefix, u.id(), u.name)
+}
+
+func unfinishedServer(t *testing.T, u unfinished) (*Server, *docker.Fake) {
+	t.Helper()
+	_, s, f := newAKSTestServer(t)
+	s.cfg.ClusterTimeout = 400 * time.Millisecond
+	for _, img := range []string{"new:2", "side:2", "debian:12", s.cfg.RegistryImage, pythonFunctionImage} {
+		f.Images[img] = true
+	}
+	body := u.body
+	if u.typ == typeRegistry {
+		body = fmt.Sprintf(body, freeTestPort(t))
+	}
+	s.store.Put(&core.Resource{Cloud: "azure", ID: delRG, Type: "Microsoft.Resources/resourceGroups", Name: "rg", ParentID: sub, Body: []byte(`{}`)})
+	s.store.Put(&core.Resource{Cloud: "azure", ID: u.id(), Type: u.typ, Name: u.name, ParentID: delRG, Body: []byte(body)})
+	return s, f
+}
+
+func freeTestPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestARestartFinishesWhatWasAccepted(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		// What the last process left: nothing; the version before, up; a
+		// container that never ran; one in a restart loop.
+		for _, left := range []string{"nothing", "old", "created", "restarting"} {
+			s, f := unfinishedServer(t, u)
+			f.Answer = true
+			if left != "nothing" {
+				opts := docker.RunOptions{Name: u.container(), Image: "old:1", Labels: map[string]string{
+					docker.LabelResource: u.id(), docker.LabelRole: u.role, docker.LabelRegistry: u.name}}
+				if u.typ == typeRegistry {
+					opts.Image = u.image
+					opts.Ports = map[string]string{fmt.Sprintf("127.0.0.1:%d", s.storedRegistryPort(u.id())): "5000"}
+				}
+				if _, err := f.Run(context.Background(), opts); err != nil {
+					t.Fatal(err)
+				}
+				if left != "old" {
+					f.SetState(opts.Name, left == "restarting", left)
+				}
+			}
 			s.reattach(context.Background())
-
-			state, props := stateOf(t, s, none)
-			if state != "Failed" {
-				t.Fatalf("a %s interrupted before its container existed reads %q, want Failed", k.noun, state)
+			s.waitForProvisions()
+			state, props := stateOf(t, s, u.id())
+			if state != "Succeeded" {
+				t.Errorf("%s, %s left: reads %s %v", u.name, left, state, props["error"])
 			}
-			e, _ := props["error"].(map[string]any)
-			if code := toStr(e["code"]); code != "ProvisioningInterrupted" {
-				t.Errorf("its error code is %q, want ProvisioningInterrupted (%v)", code, e)
+			want := []string{u.image}
+			if u.typ == typeContainerApp {
+				want = append(want, "side:2")
 			}
-			msg := toStr(e["message"])
-			for _, want := range []string{"restart", k.noun, "container", "again"} {
-				if !strings.Contains(msg, want) {
-					t.Errorf("its error does not say %q: %q", want, msg)
+			var got []string
+			for _, c := range f.Containers() {
+				if !c.Running {
+					t.Errorf("%s, %s left: %s is %s", u.name, left, c.Name, c.Status)
 				}
+				got = append(got, c.Image)
 			}
-
-			if state, props := stateOf(t, s, running); state != "Succeeded" || props["error"] != nil {
-				t.Errorf("a %s whose container is running reads %q with error %v, want Succeeded", k.noun, state, props["error"])
+			if len(got) != len(want) || !strings.Contains(strings.Join(got, " "), want[0]) {
+				t.Errorf("%s, %s left: runs %v, want %v", u.name, left, got, want)
 			}
-			for what, id := range map[string]string{"stopped": stopped, "restarting": restarting} {
-				state, props := stateOf(t, s, id)
-				if state != "Failed" {
-					t.Errorf("a %s whose container is %s reads %q, want Failed", k.noun, what, state)
-				}
-				if e, _ := props["error"].(map[string]any); toStr(e["code"]) == "ProvisioningInterrupted" {
-					t.Errorf("a %s whose container is %s got the no-container reason: %v", k.noun, what, e)
-				}
-			}
-			for id, was := range before {
-				r, _ := store.Get(id)
-				if string(r.Body) != string(was) {
-					t.Errorf("%s was changed by the restart:\n was %s\n now %s", id, was, r.Body)
-				}
-			}
-		})
+			f.Shut()
+		}
 	}
 }
 
-// A plain web app shares the function app's ARM type and has no container
-// at all -- its Provision returns at once -- so a restart must not fail one
-// for lacking a container it never needed.
-func TestARestartLeavesACreatingWebAppAlone(t *testing.T) {
-	bus := core.NewBus(100)
-	store, err := core.NewStore(bus, "")
-	if err != nil {
+// storedRegistryPort is the port in a registry's saved login server.
+func (s *Server) storedRegistryPort(id string) int {
+	var body struct{ Properties struct{ LoginServer string } }
+	if r, err := s.store.Get(id); err == nil {
+		_ = json.Unmarshal(r.Body, &body)
+	}
+	return portOfLoginServer(body.Properties.LoginServer)
+}
+
+// A registry's pushed images are in its container, so it is started again and
+// not replaced.
+func TestAStoppedRegistryIsStartedAgainNotReplaced(t *testing.T) {
+	u := unfinishedKinds()[0]
+	s, f := unfinishedServer(t, u)
+	f.Answer = true
+	defer f.Shut()
+	if _, err := f.Run(context.Background(), docker.RunOptions{Name: u.container(), Image: "registry:2",
+		Ports:  map[string]string{fmt.Sprintf("127.0.0.1:%d", s.storedRegistryPort(u.id())): "5000"},
+		Labels: map[string]string{docker.LabelResource: u.id(), docker.LabelRole: "registry", docker.LabelRegistry: u.name}}); err != nil {
 		t.Fatal(err)
 	}
-	id := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg-ri/providers/Microsoft.Web/sites/web1"
-	body := `{"kind":"app,linux","properties":{"provisioningState":"Creating"}}`
-	store.Put(&core.Resource{Cloud: "azure", ID: id, Type: typeFunctionApp, Name: "web1", Body: []byte(body)})
-
-	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
-	s.useDocker(docker.NewFake())
+	_ = f.Stop(context.Background(), u.container())
 	s.reattach(context.Background())
-
-	if r, _ := store.Get(id); string(r.Body) != body {
-		t.Errorf("a web app was changed by the restart:\n was %s\n now %s", body, r.Body)
+	s.waitForProvisions()
+	if state, _ := stateOf(t, s, u.id()); state != "Succeeded" || len(f.Runs) != 1 {
+		t.Errorf("reads %s after %d runs, want Succeeded and the one container", state, len(f.Runs))
 	}
 }
 
-// A CONTAINER web app does have a container (since 2026-12-11), so one
-// whose create a restart cut off before that container existed reads
-// Failed, exactly as a function app does -- while the code-runtime site
-// above is still left alone.
-func TestARestartFailsAContainerWebAppCutOffBeforeItsContainer(t *testing.T) {
-	bus := core.NewBus(100)
-	store, err := core.NewStore(bus, "")
-	if err != nil {
-		t.Fatal(err)
+// An app that never answered is not finished because its container is up. It
+// read Succeeded after a restart until 2026-12-12.
+func TestARestartDoesNotCallAnAppThatNeverAnsweredSucceeded(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		if u.typ == typeRegistry || u.typ == typeVirtualMachine {
+			continue // one waits 90 s for an answer, the other for none
+		}
+		s, f := unfinishedServer(t, u)
+		if _, err := f.Run(context.Background(), docker.RunOptions{Name: u.container(), Image: u.image,
+			Labels: map[string]string{docker.LabelResource: u.id(), docker.LabelRole: u.role}}); err != nil {
+			t.Fatal(err)
+		}
+		s.reattach(context.Background())
+		s.waitForProvisions()
+		if state, props := stateOf(t, s, u.id()); state != "Failed" || props["error"] == nil {
+			t.Errorf("%s reads %s %v, want Failed with a reason", u.name, state, props["error"])
+		}
 	}
-	id := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg-ri/providers/Microsoft.Web/sites/webc"
-	store.Put(&core.Resource{Cloud: "azure", ID: id, Type: typeFunctionApp, Name: "webc", Body: []byte(
-		`{"kind":"app,linux,container","properties":{"provisioningState":"Creating",
-		"siteConfig":{"linuxFxVersion":"DOCKER|nginx:alpine"}}}`)})
+}
 
-	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
-	s.useDocker(docker.NewFake())
+// With Docker down a container that is up cannot be told from one that is
+// not there, so nothing is settled, and the work is done once it answers.
+func TestARestartWithDockerDownWaitsForIt(t *testing.T) {
+	old := dockerPoll
+	dockerPoll = 5 * time.Millisecond
+	defer func() { dockerPoll = old }()
+	u := unfinishedKinds()[2]
+	s, f := unfinishedServer(t, u)
+	f.Answer = true
+	defer f.Shut()
+	d := &lateDocker{Fake: f, up: make(chan struct{})}
+	s.useDocker(d)
 	s.reattach(context.Background())
+	if state, _ := stateOf(t, s, u.id()); state != stateCreating {
+		t.Errorf("with Docker down it reads %s, want it left Creating", state)
+	}
+	done := make(chan struct{})
+	go func() { s.adoptWhenDockerAnswers(context.Background(), s.savedWork()); close(done) }()
+	time.Sleep(30 * time.Millisecond)
+	close(d.up)
+	<-done
+	s.waitForProvisions()
+	if state, _ := stateOf(t, s, u.id()); state != "Succeeded" {
+		t.Errorf("once Docker answered it reads %s", state)
+	}
+}
 
-	if state, _ := stateOf(t, s, id); state != "Failed" {
-		t.Errorf("a container web app cut off before its container reads %q after a restart, want Failed", state)
+// lateDocker is a Docker that is not running until up is closed.
+type lateDocker struct {
+	*docker.Fake
+	up chan struct{}
+}
+
+func (d *lateDocker) Available(ctx context.Context) error {
+	select {
+	case <-d.up:
+		return d.Fake.Available(ctx)
+	default:
+		return docker.ErrUnavailable
+	}
+}
+
+// What this process creates while the adoption runs is its own business.
+// Measured 2026-12-12 on nine types: a create sent as soon as Nimbus answered
+// read Failed, and Succeeded later.
+func TestAnAdoptionLeavesANewResourceAlone(t *testing.T) {
+	for _, u := range unfinishedKinds() {
+		s, f := unfinishedServer(t, u)
+		r, _ := s.store.Get(u.id())
+		_, _ = s.store.Delete(u.id())
+		w := s.savedWork()
+		s.store.Put(r)
+		if _, err := f.Run(context.Background(), docker.RunOptions{Name: u.container(), Image: u.image,
+			Ports:  map[string]string{"127.0.0.1:45999": "5000"},
+			Labels: map[string]string{docker.LabelResource: u.id(), docker.LabelRole: u.role}}); err != nil {
+			t.Fatal(err)
+		}
+		s.adopt(context.Background(), w)
+		s.waitForProvisions()
+		if state, _ := stateOf(t, s, u.id()); state != stateCreating || len(f.Runs) != 1 {
+			t.Errorf("%s reads %s after %d runs, want it left Creating", u.name, state, len(f.Runs))
+		}
+		if s.registries.get(u.id()) != nil || s.vms.Get(u.id()) != nil || s.apps.Get(u.id()) != nil || s.funcapps.Get(u.id()) != nil {
+			t.Errorf("%s was adopted", u.name)
+		}
+	}
+}
+
+// A resource with a Provision is unfinished from the first time it is saved.
+func TestAProvisionedTypeIsSavedUnfinished(t *testing.T) {
+	srv, s, _ := newAKSTestServer(t)
+	var first string
+	s.registerHook("Microsoft.Test/things", Hook{
+		AfterPut: func(s *Server, t target, body map[string]any) {
+			r, _ := s.store.Get(t.ID)
+			first = provisioningStateOf(r)
+		},
+		Provision: func(*Server, target, map[string]any) error { return nil },
+	})
+	do(t, srv, "PUT", delRG, map[string]any{"location": "eastus"})
+	do(t, srv, "PUT", delRG+"/providers/Microsoft.Test/things/a", map[string]any{"location": "eastus"})
+	if first != stateCreating {
+		t.Errorf("the resource was saved as %q before it was marked", first)
+	}
+}
+
+// Settled resources, a deployment and another cloud's are not started again.
+func TestARestartStartsNothingThatWasFinished(t *testing.T) {
+	_, s, f := newAKSTestServer(t)
+	bodies := map[string]string{}
+	put := func(cloud, typ, name, body string) {
+		id := delRG + "/providers/" + typ + "/" + name
+		s.store.Put(&core.Resource{Cloud: cloud, ID: id, Type: typ, Name: name, Body: []byte(body)})
+		bodies[id] = body
+	}
+	for _, typ := range []string{typeRegistry, typeVirtualMachine, typeContainerApp, typeFunctionApp, typeManagedCluster} {
+		put("azure", typ, "done", `{"properties":{"provisioningState":"Succeeded"}}`)
+		put("azure", typ, "failed", `{"properties":{"error":{"code":"ProvisioningFailed"},"provisioningState":"Failed"}}`)
+		put("aws", typ, "other", `{"properties":{"provisioningState":"Creating"}}`)
+	}
+	s.reattach(context.Background())
+	s.waitForProvisions()
+	for id, was := range bodies {
+		if r, _ := s.store.Get(id); string(r.Body) != was {
+			t.Errorf("%s was changed:\n was %s\n now %s", id, was, r.Body)
+		}
+	}
+	if len(f.Runs) != 0 {
+		t.Errorf("%d containers were started", len(f.Runs))
+	}
+}
+
+// A cluster and its pool, cut short with the server up and one agent of the
+// two it needs stopped: the server is kept, the agents are brought to three
+// nodes in all, and both read Succeeded.
+func TestARestartFinishesAClusterAndItsPool(t *testing.T) {
+	for _, c := range []struct{ cluster, pool string }{{"Creating", "Creating"}, {"Succeeded", "Creating"}, {"Creating", "Succeeded"}} {
+		_, s, f := newAKSTestServer(t)
+		s.store.Put(&core.Resource{Cloud: "azure", ID: delCluster, Type: typeManagedCluster, Name: "c", Body: []byte(
+			`{"properties":{"provisioningState":"` + c.cluster + `","agentPoolProfiles":[{"name":"np","count":3}]}}`)})
+		pool := delCluster + "/agentPools/np"
+		s.store.Put(&core.Resource{Cloud: "azure", ID: pool, Type: typeAgentPool, Name: "np", ParentID: delCluster, Body: []byte(
+			`{"properties":{"provisioningState":"` + c.pool + `","count":3}}`)})
+		k3stest.New(t, f).Run("nimbus-aks", delCluster, "c", 1)
+		s.reattach(context.Background())
+		s.waitForProvisions()
+		for _, id := range []string{delCluster, pool} {
+			if state, props := stateOf(t, s, id); state != "Succeeded" {
+				t.Errorf("%+v: %s reads %s %v", c, id[len(delCluster)-1:], state, props["error"])
+			}
+		}
+		if got := len(f.Containers()); got != 3 {
+			t.Errorf("%+v: %d containers, want 3", c, got)
+		}
 	}
 }

@@ -113,3 +113,27 @@ func TestAStartAfterShutdownBeganDoesNothing(t *testing.T) {
 		t.Errorf("a start after shutdown reached docker run: %d time(s)", len(f.Runs))
 	}
 }
+
+// A delete finds nothing registered for a function still starting, so it has
+// to call the start off and wait for what that makes. Measured 2026-12-12: a
+// function deleted 0.05 to 0.4 s after its create came up after the delete.
+func TestADeleteCallsOffAStartInFlight(t *testing.T) {
+	e, f := shutdownEngine(t)
+	f.Answer = true
+	defer f.Shut()
+	f.BlockRun = make(chan struct{})
+	fn := lambdaFunction()
+	started := make(chan error, 1)
+	go func() { started <- e.Start(context.Background(), fn) }()
+	waitStarting(t, e, 1)
+	time.AfterFunc(50*time.Millisecond, func() { close(f.BlockRun) })
+	if err := e.Delete(context.Background(), fn.ResourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-started; err == nil {
+		t.Error("the start of a deleted function succeeded")
+	}
+	if left := functionContainers(f); len(left) != 0 || e.Get(fn.ResourceID) != nil {
+		t.Errorf("left %v", left)
+	}
+}

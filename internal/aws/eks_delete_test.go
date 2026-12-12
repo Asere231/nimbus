@@ -92,7 +92,7 @@ func TestAnEKSDeleteWithDockerDown(t *testing.T) {
 	seedNodegroup(t, s, "n", eksDeleting)
 	f.Unavailable = true
 	s.reattach(context.Background())
-	s.waitForEKSStarts()
+	s.waitForStarts()
 	if c, n := eksStatus(s), nodegroupStatus(s, "n"); c != eksDeleting || n != eksDeleting {
 		t.Errorf("after the restart: cluster %s, node group %s, want both DELETING", c, n)
 	}
@@ -138,7 +138,7 @@ func TestARestartFinishesANodegroupDelete(t *testing.T) {
 	_ = f.Stop(context.Background(), "x-agent-1") // so there is no drain to wait for
 	_ = f.Stop(context.Background(), "x-server")
 	s.reattach(context.Background())
-	s.waitForEKSStarts()
+	s.waitForStarts()
 	if a, b := nodegroupStatus(s, "going"), nodegroupStatus(s, "staying"); a != "404" || b != "ACTIVE" {
 		t.Errorf("after the restart: going %s, staying %s", a, b)
 	}
@@ -204,7 +204,7 @@ func TestAnEKSClusterDeletedWhileStartingLeavesNothing(t *testing.T) {
 	restJSON(t, s, http.MethodDelete, "/clusters/c", "")
 	time.AfterFunc(50*time.Millisecond, func() { close(f.BlockRun) })
 	eventually(t, "the cluster is gone", func() bool { return eksStatus(s) == "404" })
-	s.waitForEKSStarts()
+	s.waitForStarts()
 	if left := f.Containers(); len(left) != 0 {
 		t.Errorf("containers left: %v", left)
 	}

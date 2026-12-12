@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -316,5 +317,63 @@ func TestDeletingAContainerWebAppRemovesItsContainer(t *testing.T) {
 	}
 	if n := containersFor(f, id); n != 0 {
 		t.Errorf("after delete %d containers remain", n)
+	}
+}
+
+// A stop is saved before the container goes, so a Nimbus killed in between
+// leaves a Stopped site running. Measured 2026-12-12 with a kill -9 at 0.05 s:
+// the restart adopted the container and kept it.
+func TestARestartStopsAStoppedSitesContainer(t *testing.T) {
+	s, f := newWebRunServer(t)
+	for _, name := range []string{"webs", "webr"} {
+		putResource(t, s, webRunSite+name, `{"location":"eastus","properties":{"siteConfig":{"linuxFxVersion":"DOCKER|nginx:alpine"}}}`)
+	}
+	s.waitForProvisions()
+	err := s.store.Update(webRunSite+"webs", func(b map[string]any) error {
+		b["properties"].(map[string]any)["state"] = "Stopped"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.reattach(context.Background())
+	if n := containersFor(f, webRunSite+"webs"); n != 0 {
+		t.Errorf("the stopped site has %d containers after a restart", n)
+	}
+	if containersFor(f, webRunSite+"webr") != 1 {
+		t.Error("the running site lost its container")
+	}
+}
+
+// What a site is to run and that it is unfinished go in one write: killed
+// between two, an accepted change or start would read finished.
+func TestASiteChangeIsSavedUnfinishedInOneWrite(t *testing.T) {
+	s, _ := newWebRunServer(t)
+	id := webRunSite + "webo"
+	putResource(t, s, id, `{"location":"eastus","properties":{"siteConfig":{"linuxFxVersion":"DOCKER|nginx:alpine"}}}`)
+	s.waitForProvisions()
+	updates := func(f func()) int {
+		count := func() (n int) {
+			for _, e := range s.bus.History() {
+				if e.Kind == "resource" && e.Action == "update" && e.Note == "" && e.ResourceID == id {
+					n++
+				}
+			}
+			return n
+		}
+		before := count()
+		f()
+		s.waitForProvisions()
+		return count() - before
+	}
+	// The change, and then how it ended.
+	if n := updates(func() {
+		doReq(t, s, http.MethodPatch, id+"/config/web", `{"properties":{"linuxFxVersion":"DOCKER|httpd:alpine"}}`)
+	}); n != 2 {
+		t.Errorf("a config change took %d writes, want 2", n)
+	}
+	doReq(t, s, http.MethodPost, id+"/stop", "")
+	if n := updates(func() { doReq(t, s, http.MethodPost, id+"/start", "") }); n != 2 {
+		t.Errorf("a start took %d writes, want 2", n)
 	}
 }

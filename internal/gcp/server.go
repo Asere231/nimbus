@@ -173,6 +173,8 @@ type Server struct {
 	gkeMu sync.Mutex
 	// clusterStarts cancels the start of a cluster being deleted.
 	clusterStarts clusterStarts
+	// starts counts background work still running; see background.
+	starts sync.WaitGroup
 	// vmMu does the same for an instance: a boot or a stop that overtakes
 	// a delete leaves a container running after a destroy reported
 	// success.
@@ -278,10 +280,11 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 // watching what is inside them. The same shape the AWS server has.
 func (s *Server) Start() func() {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Before anything is served, so that a create arriving in the first
+	// moment is not taken for something a restart found.
+	saved := s.savedWork()
 	go func() {
-		reattachCtx, done := context.WithTimeout(ctx, 2*time.Minute)
-		s.reattach(reattachCtx)
-		done()
+		s.adoptWhenDockerAnswers(ctx, saved)
 		s.k3s.Watch(ctx)
 	}()
 	// A subscription's backlog to disk, on a timer rather than on every
@@ -575,23 +578,37 @@ func lastSegment(s string) string {
 // Synchronous, and called from the goroutine rather than being one, so a
 // test can put the system in the state it means to assert about instead of
 // racing a background adoption.
-func (s *Server) reattach(ctx context.Context) {
+func (s *Server) reattach(ctx context.Context) { s.adopt(ctx, s.savedWork()) }
+
+// adopt does nothing when Docker is not answering: containers that cannot be
+// asked about are not gone.
+func (s *Server) adopt(ctx context.Context, w work) {
+	// A delete the last process did not finish is finished first, so the
+	// adoption below does not bring its cluster back.
+	s.finishInterruptedClusterDeletes(ctx)
+	s.finishInterruptedDeletes(ctx)
+	if s.k3s.Docker().Available(ctx) != nil {
+		return
+	}
 	// Only this cloud's own, here and below: the store and every engine's
 	// role label are shared across clouds. A cluster is `server`, a Cloud
 	// Function and a Lambda are both `function`, and a Cloud Run service
 	// and a container app are both `service`, so with Exists each cloud
 	// adopted the others' and wrote its own status onto them.
-	mine := s.store.OwnedBy("gcp")
-	// A delete the last process did not finish is finished first, so the
-	// adoption below does not bring its cluster back.
-	s.finishInterruptedClusterDeletes(ctx)
-	s.finishInterruptedDeletes(ctx)
-	for _, found := range s.k3s.Reattach(ctx, mine) {
+	s.finishInstances(w, s.vms.Reattach(ctx, w.mine))
+	s.services.Reattach(ctx, w.mine)
+	s.functions.Reattach(ctx, w.mine)
+	s.finishDeploys(w)
+	// Clusters last, because adopting one waits for its API, and one still
+	// being created not at all: starting it again adopts what it finds.
+	s.finishClusters(w)
+	for _, found := range s.k3s.Reattach(ctx, func(id string) bool { return w.mine(id) && w.clusters[id] == nil }) {
 		s.setGKEStatus(found)
+		// A pool's change of size is saved before it is carried out, so a
+		// count that does not add up is one that was cut short.
+		if r, err := s.store.Get(found.Cluster.ResourceID); err == nil && found.Ready &&
+			found.RunningAgents+1 != s.wantedNodes(r.ID) {
+			s.background(func() { s.rescale(r.Location, r.Name) })
+		}
 	}
-	// Each engine's adoption decides what the resources it found are
-	// settled to -- see restart_interrupted.go.
-	s.settleInstances(s.vms.Reattach(ctx, mine))
-	s.settleServices(s.services.Reattach(ctx, mine))
-	s.settleFunctions(s.functions.Reattach(ctx, mine))
 }

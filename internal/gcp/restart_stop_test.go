@@ -21,6 +21,7 @@ func TestARestartFinishesAnInterruptedStop(t *testing.T) {
 			id := putInstance(t, s, f, store, "vm-stop", "STOPPING", container)
 
 			s.reattach(context.Background())
+			s.waitForStarts()
 
 			if got := storedField(t, store, id, "status"); got != "TERMINATED" {
 				t.Errorf("status = %q, want TERMINATED", got)
@@ -35,8 +36,7 @@ func TestARestartFinishesAnInterruptedStop(t *testing.T) {
 }
 
 // A start or a reset a restart interrupted is FINISHED: the instance boots
-// again and reads RUNNING, and with nothing to boot it reads TERMINATED
-// with a reason.
+// again and reads RUNNING, container or none.
 //
 // Measured 2026-12-11 against a --persist server: a SIGTERM 0.2 s after
 // `POST .../instances/gs1/reset` answered left the instance STAGING at +5 s
@@ -59,6 +59,7 @@ func TestARestartFinishesAnInterruptedStartOrReset(t *testing.T) {
 			f.Calls = nil
 
 			s.reattach(context.Background())
+			s.waitForStarts()
 
 			// A container still RUNNING must be stopped and started again,
 			// not merely started. Measured live 2026-12-11: the settle's
@@ -75,27 +76,17 @@ func TestARestartFinishesAnInterruptedStartOrReset(t *testing.T) {
 				t.Errorf("a running container was not stopped and started again; calls:\n  %s", strings.Join(f.Calls, "\n  "))
 			}
 
+			// With no container there is nothing to resume, so it is
+			// booted from the start.
 			want := "RUNNING"
-			if container == "" {
-				want = "TERMINATED"
-			}
 			if got := storedField(t, store, id, "status"); got != want {
 				t.Errorf("status = %q, want %q", got, want)
 			}
-			reason := storedField(t, store, id, "nimbusStateReason")
-			if want == "TERMINATED" && reason == "" {
-				t.Error("an instance that could not be booted records no nimbusStateReason")
-			}
-			if want == "RUNNING" {
-				if reason != "" {
-					t.Errorf("a finished boot carries a reason: %q", reason)
-				}
-				// The container the instance now records: a boot may replace
-				// the stand-in (its image is not the one the body implies).
-				name := storedField(t, store, id, "nimbusContainer")
-				if c, err := f.Inspect(context.Background(), name); err != nil || !c.Running {
-					t.Errorf("container %q is not running after the boot was finished (%v)", name, err)
-				}
+			// The container the instance now records: a boot may replace
+			// the stand-in (its image is not the one the body implies).
+			name := storedField(t, store, id, "nimbusContainer")
+			if c, err := f.Inspect(context.Background(), name); err != nil || !c.Running {
+				t.Errorf("container %q is not running after the boot was finished (%v)", name, err)
 			}
 		})
 	}

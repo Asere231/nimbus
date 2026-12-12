@@ -122,12 +122,12 @@ type Server struct {
 	webhookDir      string
 	webhookEndpoint string
 
-	// eksStarts counts EKS clusters' background starts still running.
+	// starts counts EKS clusters' background starts still running.
 	// Nothing in production waits on it -- Shutdown is unchanged, since a
 	// real start may take minutes -- it exists so a test can wait for a
 	// start to finish, including the save that follows its last status
-	// change. See waitForEKSStarts.
-	eksStarts sync.WaitGroup
+	// change. See waitForStarts.
+	starts sync.WaitGroup
 
 	// deletes gives each function's deletes their turn; see lambda_delete.go.
 	deletes inflight.Group
@@ -275,10 +275,12 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 // what is inside them.
 func (s *Server) Start() func() {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Before anything is served, so that a create arriving in the first
+	// moment is not taken for something a restart found.
+	saved := s.savedWork()
 	go func() {
-		reattachCtx, done := context.WithTimeout(ctx, 2*time.Minute)
-		s.reattach(reattachCtx)
-		done()
+		s.restoreIndexes()
+		s.adoptWhenDockerAnswers(ctx, saved)
 		s.k3s.Watch(ctx)
 	}()
 	// TTL is a BACKGROUND deletion, not a read-time filter: an expired
@@ -368,22 +370,13 @@ func (s *Server) startLogFlusher(ctx context.Context) {
 // test can put the system in the state it means to assert about instead of
 // racing a background adoption.
 func (s *Server) reattach(ctx context.Context) {
-	// Only this cloud's own, here and below: the store and every engine's
-	// role label are shared across clouds. A cluster is `server` and a
-	// Lambda and a Cloud Function are both `function`, so with Exists each
-	// cloud adopted the others' and wrote its own status onto them.
-	mine := s.store.OwnedBy("aws")
-	s.finishInterruptedEKSClusterDeletes(ctx)
-	s.finishInterruptedLambdaDeletes(ctx)
-	for _, found := range s.k3s.Reattach(ctx, mine) {
-		s.setClusterStatus(found.Cluster.ResourceID, found)
-	}
-	s.finishInterruptedNodegroupDeletes(ctx)
-	// Settled from what the adoption found, because a --persist restart
-	// abandons whatever goroutine was bringing a resource up and nothing
-	// records how far it got. See restart_interrupted.go.
-	s.settleInstances(s.vms.Reattach(ctx, mine))
-	s.settleFunctions(s.lambda.Reattach(ctx, mine))
+	s.restoreIndexes()
+	s.adopt(ctx, s.savedWork())
+}
+
+// restoreIndexes rebuilds what this process keeps beside the store. None of
+// it needs Docker.
+func (s *Server) restoreIndexes() {
 	s.reattachLogGroups()
 	// AFTER the index is rebuilt, because a group's events are only
 	// restored for a group that still exists -- see logStore.load.
@@ -396,6 +389,33 @@ func (s *Server) reattach(ctx context.Context) {
 	// mapping reading Enabled and delivering nothing is the log-group
 	// index's bug in another costume.
 	s.reattachPollers()
+}
+
+// adopt is the part of a reattach that needs Docker, and does nothing when it
+// is not answering: containers that cannot be asked about are not gone.
+func (s *Server) adopt(ctx context.Context, w work) {
+	// Deletes first, so the adoption does not bring back what is going. With
+	// Docker down they say what is waiting.
+	s.finishInterruptedEKSClusterDeletes(ctx)
+	s.finishInterruptedLambdaDeletes(ctx)
+	if s.k3s.Docker().Available(ctx) != nil {
+		return
+	}
+	// Only this cloud's own, here and below: the store and every engine's
+	// role label are shared across clouds. A cluster is `server` and a
+	// Lambda and a Cloud Function are both `function`, so with Exists each
+	// cloud adopted the others' and wrote its own status onto them.
+	s.lambda.Reattach(ctx, w.mine)
+	s.finishInstances(w, s.vms.Reattach(ctx, w.mine))
+	s.finishFunctions(w)
+	// Clusters last, because adopting one waits for its API, and one still
+	// being created not at all: starting it again adopts what it finds.
+	s.finishClusters(w)
+	for _, found := range s.k3s.Reattach(ctx, func(id string) bool { return w.mine(id) && !w.clusters[id] }) {
+		s.setClusterStatus(found.Cluster.ResourceID, found)
+	}
+	s.finishInterruptedNodegroupDeletes(ctx)
+	s.finishNodegroups(w)
 }
 
 // reattachLogGroups rebuilds the in-memory index of log groups from the

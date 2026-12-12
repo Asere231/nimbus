@@ -1133,20 +1133,22 @@ func (s *Server) zipDeploy(w http.ResponseWriter, r *http.Request, svc *run.Serv
 		writeError(w, 400, "MissingDependencies", "%v", err)
 		return "zipdeploy: no vendored dependencies"
 	}
-	// The unpack replaced the directory, which took the Dockerfile with
-	// it. Writing it again is what makes the rebuild possible at all.
-	if err := prepareDeployDir(dir, svc.BuildBase); err != nil {
-		writeError(w, 500, "DeploymentFailed", "preparing the deploy directory: %v", err)
-		return "zipdeploy: " + err.Error()
+	// Provisioning the app again writes the Dockerfile the unpack took with
+	// it, rebuilds the image and replaces the container, which is what a
+	// deployment IS here. The site is unfinished meanwhile, so that a restart
+	// in the middle finishes it: measured 2026-12-12, a kill 0.6 s in left a
+	// site reading Succeeded with no container.
+	t, _ := parseTarget(svc.ResourceID)
+	var body map[string]any
+	if res, err := s.store.Get(svc.ResourceID); err == nil {
+		_ = json.Unmarshal(res.Body, &body)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
-	defer cancel()
-	// Start rebuilds the image and replaces the container, which is what
-	// a deployment IS here.
-	if err := s.funcapps.Start(ctx, svc); err != nil {
-		writeError(w, 500, "DeploymentFailed", "%v", err)
-		return "zipdeploy: " + err.Error()
+	s.setProvisioningState(t.ID, stateCreating)
+	op := s.ops.start(t.ID)
+	s.provision(s.hookFor(typeFunctionApp), t, body, op)
+	if op = s.ops.get(op.ID); op != nil && op.Err != nil {
+		writeError(w, 500, "DeploymentFailed", "%s", op.Err.Message)
+		return "zipdeploy: " + op.Err.Message
 	}
 	w.WriteHeader(200)
 	return "zipdeploy: " + svc.Name + " redeployed"

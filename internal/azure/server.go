@@ -392,12 +392,14 @@ func (s *Server) useDocker(d docker.Client) {
 
 func (s *Server) Start() func() {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Before anything is served, so that a create arriving in the first
+	// moment is not taken for something a restart found.
+	s.failInterruptedDeployments()
+	saved := s.savedWork()
 	go func() {
-		// Reattach first, so a restart with --persist picks up existing
+		// Adopt first, so a restart with --persist picks up existing
 		// containers before the watcher starts asking about them.
-		reattachCtx, done := context.WithTimeout(ctx, 2*time.Minute)
-		s.reattach(reattachCtx)
-		done()
+		s.adoptWhenDockerAnswers(ctx, saved)
 		s.k3s.Watch(ctx)
 	}()
 	// Container app consoles into their workspaces. Its own goroutine
@@ -697,62 +699,69 @@ func (s *Server) reattach(ctx context.Context) {
 	// First, and before any engine: nothing an engine does depends on it,
 	// and a deployment's state is wrong from the moment the server starts.
 	s.failInterruptedDeployments()
+	s.adopt(ctx, s.savedWork())
+}
+
+// adopt is the part of a reattach that needs Docker, and does nothing when it
+// is not answering: containers that cannot be asked about are not gone.
+func (s *Server) adopt(ctx context.Context, w work) {
 	// Before any adoption, which would otherwise bring back a resource whose
-	// delete was cut short.
+	// delete was cut short. With Docker down this says what is waiting.
 	s.finishInterruptedDeletes(ctx)
-	s.reattachRegistries(ctx)
-	// After the adoption, as for clusters below: a registry still Creating
-	// had no container to adopt.
-	s.failInterrupted(typeRegistry, "registry", nil)
-	// A cluster whose container is gone or unreachable is Failed: the
-	// resource is what Terraform reads, so it has to say so.
+	if s.docker.Available(ctx) != nil {
+		return
+	}
+	s.reattachRegistries(ctx, w.mine)
 	// Only this cloud's own, here and below: the store and every engine's
 	// role label are shared across clouds. A cluster is `server` and a
 	// container app and a Cloud Run service are both `service`, so with
 	// Exists each cloud adopted the others' and wrote its own status onto
-	// them. (Registries and function apps carry labels no other cloud uses.)
-	mine := s.store.OwnedBy("azure")
-	for _, found := range s.k3s.Reattach(ctx, mine) {
+	// them.
+	s.vms.Reattach(ctx, w.mine)
+	s.apps.Reattach(ctx, w.mine)
+	// EVERY engine, which this forgot at first: without it a function app
+	// came back unregistered, so requests to it 404'd while its container
+	// was plainly Up and a delete could not reach it.
+	s.funcapps.Reattach(ctx, w.mine)
+	s.finishSiteStops(w.mine)
+	// Everything unfinished is provisioned again, except a pool of a cluster
+	// that is finished: that one needs its cluster adopted first. Clusters
+	// are adopted last, because each waits for its API, and an unfinished
+	// one not at all: provisioning it again adopts what it finds.
+	unfinished, pools := map[string]bool{}, map[string][]string{}
+	for _, id := range w.unfinished {
+		if t, ok := parseTarget(id); ok && eq(t.Type, typeAgentPool) {
+			cluster := strings.ToLower(t.ParentID)
+			pools[cluster] = append(pools[cluster], id)
+			continue
+		}
+		unfinished[strings.ToLower(id)] = true
+	}
+	for id := range unfinished {
+		s.finishUnfinished(append([]string{id}, pools[id]...)...)
+		delete(pools, id)
+	}
+	for _, found := range s.k3s.Reattach(ctx, func(id string) bool {
+		return w.mine(id) && !unfinished[strings.ToLower(id)]
+	}) {
 		id := found.Cluster.ResourceID
 		if !found.Ready {
 			s.setProvisioningState(id, "Failed")
 			continue
 		}
-		// An API that answers is not a cluster with its nodes. Measured
-		// 2026-12-11: a SIGTERM after a 3-node cluster's server started
-		// and before any agent did read Succeeded with ONE node of 3 after
-		// the restart, for good. The server is a node too, so the count is
-		// its agents plus one -- RUNNING agents: measured 2026-12-11, an
-		// agent stopped with `docker stop` was counted, and the cluster read
-		// Succeeded with that node NotReady.
-		if have, want := found.RunningAgents+1, s.desiredNodeCount(id); have < want {
+		// An API that answers is not a cluster with its nodes. The server is
+		// a node too, so the count is its agents plus one -- RUNNING agents:
+		// measured 2026-12-11, an agent stopped with `docker stop` was
+		// counted, and the cluster read Succeeded with that node NotReady. A
+		// pool still to be finished brings its own nodes.
+		have, want := found.RunningAgents+1, s.desiredNodeCount(id)
+		if have < want && len(pools[strings.ToLower(id)]) == 0 {
 			s.failShortCluster(id, have, want)
 			continue
 		}
 		s.setProvisioningState(id, "Succeeded")
 	}
-	// After the loop, which has just set every adopted cluster Succeeded
-	// or Failed: whatever is still Creating had no container to adopt.
-	s.failInterruptedClusters()
-	// The three below once discarded what they found, so a VM, container
-	// app or function app a restart interrupted stayed Creating for ever,
-	// container or none (restart_interrupted.go).
-	var found []adopted
-	for _, f := range s.vms.Reattach(ctx, mine) {
-		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
+	for _, ids := range pools {
+		s.finishUnfinished(ids...)
 	}
-	for _, f := range s.apps.Reattach(ctx, mine) {
-		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
-	}
-	// EVERY engine, which this forgot at first: without it a function app
-	// came back unregistered, so requests to it 404'd while its container
-	// was plainly Up and a delete could not reach it.
-	for _, f := range s.funcapps.Reattach(ctx, s.store.Exists) {
-		found = append(found, adopted{f.ResourceID, f.Running, f.Status})
-	}
-	s.settleAdopted(found)
-	s.failInterrupted(typeVirtualMachine, "virtual machine", nil)
-	s.failInterrupted(typeContainerApp, "container app", nil)
-	s.failInterrupted(typeFunctionApp, "function app", isFunctionApp)
-	s.failInterrupted(typeFunctionApp, "web app", isContainerSite)
 }

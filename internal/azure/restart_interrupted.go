@@ -1,97 +1,116 @@
 package azure
 
 import (
+	"context"
+	"encoding/json"
+	"log"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
 
-// Settling, after a --persist restart, what a creation left unfinished.
+// What a --persist restart does about work the last process had accepted and
+// not finished.
 //
-// With --persist, Azure's Shutdown returns before anything else, so a
-// Provision goroutine in flight is abandoned where it stands and nothing
-// records how far it got. Each type's reattach adopts the containers it
-// finds; these two helpers then settle every resource that is still
-// Creating, from what was found:
+// It finishes it. A resource is saved as Creating before anything runs, for a
+// create and for an update, and reads Succeeded or Failed only once that is
+// over; so whatever a restart finds Creating is provisioned again, from the
+// body that was saved. Provisioning replaces what it finds, so it does not
+// matter how far the last process got.
 //
-//   - a container that is running: Succeeded;
-//   - a container that is stopped or restarting: Failed;
-//   - no container at all: Failed, with ProvisioningInterrupted.
+// This replaces the rule of 2026-12-06, which settled such a resource from
+// the container it found: running was Succeeded, anything else Failed. Bryan
+// changed it on 2026-12-12, after an audit of every type. An accepted create
+// was lost to a restart on every type. Worse, an accepted UPDATE read
+// Succeeded with the old version still running, because the old container was
+// up; so did an app that had never answered, because its container was.
 //
-// That is Bryan's rule (2026-12-06, option A), the shape clusters and
-// registries already had. A restarting container counts as NOT running:
-// Docker reports one as Status "restarting" with Running still true
-// (measured on Docker Desktop 4.98.0), so Running alone would call a
-// function app crash-looping on its host Succeeded.
-//
-// Only Creating is touched. A Succeeded VM somebody stopped has a stopped
-// container, and that is not a failed creation.
+// A deployment is not provisioned again: see failInterruptedDeployments.
 
-// adopted is one container reattach found for a resource.
-type adopted struct {
-	id      string
-	running bool
-	status  string
+// work is what the store held when this Nimbus started: which resources were
+// there, and which were unfinished. It is taken before the first request, so
+// nothing this process creates is mistaken for something a restart found.
+type work struct {
+	mine       func(id string) bool
+	unfinished []string
 }
 
-// up reports whether an adopted container is really running.
-func (a adopted) up() bool {
-	if a.status == "" {
-		return a.running
-	}
-	return a.running && a.status == "running"
-}
-
-// settleAdopted moves every adopted resource still Creating to Succeeded
-// when its container is up and to Failed when it is not. It must run
-// BEFORE failInterrupted, which fails whatever is still Creating after it.
-func (s *Server) settleAdopted(found []adopted) {
-	for _, a := range found {
-		state := "Failed"
-		if a.up() {
-			state = "Succeeded"
-		}
-		_ = s.store.Update(a.id, func(body map[string]any) error {
-			props, _ := body["properties"].(map[string]any)
-			if props == nil || str(props["provisioningState"]) != "Creating" {
-				return errNoChange
-			}
-			props["provisioningState"] = state
-			return nil
-		})
-	}
-}
-
-// failInterrupted fails every resource of one type that a restart found
-// still Creating. Call it only AFTER that type's adoption has settled what
-// it found, so a resource still Creating is exactly one with no container.
-// match, when not nil, narrows the type by body: a plain web app shares the
-// function app's ARM type and never had a container to lose.
-//
-// State and reason go in one Update, as failProvision's do, so no reader
-// sees one without the other.
-func (s *Server) failInterrupted(typ, noun string, match func(body map[string]any) bool) {
-	// The ARM type alone keeps this to Azure's resources: EKS and GKE store
-	// their own types in the shared store, and an injection dropping a
-	// separate cloud check broke nothing.
+func (s *Server) savedWork() work {
+	w := work{mine: s.store.OwnedNow("azure")}
 	for _, r := range s.store.List(func(r *core.Resource) bool {
-		return strings.EqualFold(r.Type, typ)
+		return r.Cloud == "azure" && !strings.EqualFold(r.Type, typeDeployment) &&
+			s.hookFor(r.Type).Provision != nil && provisioningStateOf(r) == stateCreating
 	}) {
-		_ = s.store.Update(r.ID, func(body map[string]any) error {
-			props, _ := body["properties"].(map[string]any)
-			if props == nil || str(props["provisioningState"]) != "Creating" {
-				return errNoChange
-			}
-			if match != nil && !match(body) {
-				return errNoChange
-			}
-			props["provisioningState"] = "Failed"
-			props["error"] = map[string]any{
-				"code": "ProvisioningInterrupted",
-				"message": "Nimbus restarted before this " + noun + "'s container was created, and a restart does not resume a creation. " +
-					"Delete the " + noun + " and create it again (Nimbus's wording).",
-			}
-			return nil
-		})
+		w.unfinished = append(w.unfinished, r.ID)
 	}
+	return w
+}
+
+func provisioningStateOf(r *core.Resource) string {
+	var body struct {
+		Properties struct {
+			ProvisioningState string `json:"provisioningState"`
+		} `json:"properties"`
+	}
+	_ = json.Unmarshal(r.Body, &body)
+	return body.Properties.ProvisioningState
+}
+
+// finishUnfinished provisions again what the last process left unfinished, one
+// after another: a cluster, and then its pools. It answers at once; the work
+// is in the background, as a PUT's is.
+func (s *Server) finishUnfinished(ids ...string) {
+	s.provisions.Add(1)
+	go func() {
+		defer s.provisions.Done()
+		for _, id := range ids {
+			res, err := s.store.Get(id)
+			if err != nil || res.Deleting || provisioningStateOf(res) != stateCreating {
+				continue // deleted, or written again, since
+			}
+			t, ok := parseTarget(res.ID)
+			var body map[string]any
+			if !ok || json.Unmarshal(res.Body, &body) != nil {
+				continue
+			}
+			log.Printf("nimbus: %s was unfinished when Nimbus stopped; finishing it", res.Name)
+			s.provision(s.hookFor(res.Type), t, body, s.ops.start(id))
+		}
+	}()
+}
+
+// settleState is setProvisioningState for a resource a restart has looked at,
+// and leaves an unfinished one alone: that is finishUnfinished's to settle.
+func (s *Server) settleState(id, state string) {
+	if res, err := s.store.Get(id); err == nil && provisioningStateOf(res) != stateCreating {
+		s.setProvisioningState(id, state)
+	}
+}
+
+// dockerPoll is how often a restart asks for Docker again when it is not
+// there. A variable so a test need not wait for it.
+var dockerPoll = 5 * time.Second
+
+// adoptWhenDockerAnswers waits for Docker, saying so once, and then adopts.
+// Nothing is settled meanwhile. Until 2026-12-12 a restart with Docker down
+// took "could not ask" for "no container" and marked running registries, VMs
+// and updates Failed.
+func (s *Server) adoptWhenDockerAnswers(ctx context.Context, w work) {
+	for said := false; s.docker.Available(ctx) != nil; said = true {
+		if !said {
+			s.finishInterruptedDeletes(ctx) // which names what is waiting
+			if n := len(w.unfinished); n > 0 {
+				log.Printf("nimbus: Docker is not answering, so %d unfinished Azure resource(s) wait for it", n)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(dockerPoll):
+		}
+	}
+	actx, done := context.WithTimeout(ctx, 2*time.Minute)
+	defer done()
+	s.adopt(actx, w)
 }

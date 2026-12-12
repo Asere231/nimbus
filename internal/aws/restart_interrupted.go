@@ -1,164 +1,198 @@
 package aws
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
-	"github.com/Asere231/nimbus/internal/engines/funcs"
 	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
-// Settling, after a --persist restart, what a creation left unfinished.
+// What a --persist restart does about work the last process had accepted and
+// not finished.
 //
-// With --persist the containers outlive the process deliberately, so a
-// goroutine that was bringing something up is abandoned where it stands
-// and nothing records how far it got. Each engine's reattach adopts the
-// containers it finds; these helpers then settle every resource still in a
-// state that means "coming up", from what was found:
+// It finishes it, from the saved record: a create, a change, a stop, a reboot,
+// a terminate and a delete alike. Each is recorded before anything runs, in
+// the state a client reads where there is one, so whatever a restart finds
+// still on its way is carried out again.
 //
-//   - a container that is running: the work finished;
-//   - a container that is stopped or restarting: it failed;
-//   - no container at all: it was interrupted before one was made.
-//
-// That is Azure's rule (internal/azure/restart_interrupted.go, 2026-12-06),
-// approved for AWS on 2026-12-10. A restarting container counts as NOT
-// running, because Docker reports one as Running with Status "restarting".
-//
-// Measured 2026-12-10, a Lambda whose start was in flight at SIGTERM: the
-// function read `Pending` after the restart and stayed there, with its
-// container running. Reattach adopts that container, so lambda.Get is not
-// nil and the Pending gate in the invoke path is bypassed -- `aws lambda
-// invoke` answered `ServiceException ... EOF` after four retries, having
-// reached a container that never finished starting. Settling the state is
-// where that is fixed; a guard around the invoke would leave the state
-// lying.
-//
-// Only a transient state is touched. A stopped instance somebody switched
-// off has no container running and that is not a failed create.
+// This replaces the rule of 2026-12-10, which settled a create from the
+// container it found: running was finished, anything else had failed. Bryan
+// changed it on 2026-12-12, after an audit of every type. Accepted creates
+// were lost; a function that had never answered read Active because its
+// container was up; an environment change cut short left a function Active with
+// no container; and a cluster or a node group stayed CREATING for good. Azure
+// and GCP have the same rule (restart_interrupted.go in each).
 
 // errNoChange abandons a store.Update without storing anything, for the
 // case where the body turned out not to be the shape the caller needs.
 // Azure's arm.go has the same sentinel for the same reason.
 var errNoChange = errors.New("nothing to change")
 
-// containerUp reports whether an adopted container is really up. Docker
-// reports a container in a restart loop as Running with Status
-// "restarting", so Running alone would call a crash loop a success.
-func containerUp(running bool, status string) bool {
-	if status == "" {
-		return running
-	}
-	return running && status == "running"
+// work is what the store held when this Nimbus started: which resources were
+// there, and which were unfinished. It is taken before the first request, so
+// nothing this process creates is mistaken for something a restart found.
+type work struct {
+	mine       func(id string) bool
+	instances  map[string]string // id to the action that finishes it
+	functions  []string
+	clusters   map[string]bool // by ARN
+	nodegroups []string
 }
 
-// settleInstances settles every instance a restart left mid-creation.
-func (s *Server) settleInstances(found []vm.Found) {
-	up := make(map[string]bool, len(found))
-	for _, f := range found {
-		up[f.ResourceID] = containerUp(f.Running, f.Status)
+func (s *Server) savedWork() work {
+	w := work{mine: s.store.OwnedNow("aws"), instances: map[string]string{}, clusters: map[string]bool{}}
+	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Cloud == "aws" && !r.Deleting }) {
+		var body struct {
+			InstanceState    instanceState `json:"instanceState"`
+			Rebooting        bool          `json:"nimbusRebooting"`
+			State            string        `json:"State"`
+			LastUpdateStatus string        `json:"LastUpdateStatus"`
+			Status           string        `json:"status"`
+		}
+		if json.Unmarshal(r.Body, &body) != nil {
+			continue
+		}
+		switch r.Type {
+		case typeInstance:
+			action := map[string]string{
+				statePending:      "StartInstances",
+				stateStopping:     "StopInstances",
+				stateShuttingDown: "TerminateInstances",
+				stateTerminated:   "TerminateInstances",
+			}[body.InstanceState.Name]
+			if body.Rebooting && action == "" {
+				action = "RebootInstances"
+			}
+			if action != "" {
+				w.instances[r.ID] = action
+			}
+		case typeLambdaFunction:
+			if body.State == statePendingLambda || body.LastUpdateStatus == updateInProgress {
+				w.functions = append(w.functions, r.Name)
+			}
+		case typeEKSCluster:
+			if body.Status == "CREATING" {
+				w.clusters[r.ID] = true
+			}
+		case typeEKSNodegroup:
+			if body.Status == "CREATING" {
+				w.nodegroups = append(w.nodegroups, r.ID)
+			}
+		}
 	}
-	// A stop or terminate the restart interrupted is FINISHED rather than
-	// left in its transient state. Measured 2026-12-11 with aws-cli
-	// 1.40.33: a SIGTERM 0.3 s after stop-instances answered left the
-	// instance `stopping` for good with its container exited, and one the
-	// instant terminate-instances answered left it `shutting-down` with its
-	// container gone. The user asked for it and the cloud accepted it, so
-	// applyInstanceChange does what the abandoned goroutine would have:
-	// stops or removes a container that is still there, and records the
-	// state either way -- Bryan's choice over reporting a still-running
-	// container as running, which would bring back a machine somebody
-	// deliberately stopped. After the loop, because it takes s.vmMu and
-	// does container work.
-	var finish [][2]string
-	defer func() {
-		for _, f := range finish {
-			s.applyInstanceChange(f[0], f[1])
+	return w
+}
+
+func (w work) unfinished() int {
+	return len(w.instances) + len(w.functions) + len(w.clusters) + len(w.nodegroups)
+}
+
+// dockerPoll is how often a restart asks for Docker again when it is not
+// there. A variable so a test need not wait for it.
+var dockerPoll = 5 * time.Second
+
+// adoptWhenDockerAnswers waits for Docker, saying so once, and then adopts.
+// Nothing is settled meanwhile: until 2026-12-12 a restart with Docker down
+// took "could not ask" for "no container", and stopped a pending instance
+// whose container was up.
+func (s *Server) adoptWhenDockerAnswers(ctx context.Context, w work) {
+	for said := false; s.k3s.Docker().Available(ctx) != nil; said = true {
+		if !said {
+			s.finishInterruptedEKSClusterDeletes(ctx) // these name what is waiting
+			s.finishInterruptedLambdaDeletes(ctx)
+			if n := w.unfinished(); n > 0 {
+				log.Printf("nimbus: Docker is not answering, so %d unfinished AWS resource(s) wait for it", n)
+			}
 		}
-	}()
-	for _, r := range s.store.List(func(r *core.Resource) bool {
-		return r.Cloud == "aws" && r.Type == typeInstance
-	}) {
-		id := r.ID
-		if b := instanceStateOf(r.Body); b == stateStopping {
-			finish = append(finish, [2]string{id, "StopInstances"})
-			continue
-		} else if b == stateShuttingDown {
-			finish = append(finish, [2]string{id, "TerminateInstances"})
-			continue
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(dockerPoll):
 		}
-		_ = s.store.Update(id, func(body map[string]any) error {
-			state, _ := body["instanceState"].(map[string]any)
-			if state == nil || str(state["name"]) != statePending {
-				return errNoChange
+	}
+	actx, done := context.WithTimeout(ctx, 2*time.Minute)
+	defer done()
+	s.adopt(actx, w)
+}
+
+// finishInstances carries out again what each unfinished instance was asked
+// to do. A launch is the one that looks first: an instance whose container is
+// up has been launched, since nothing has to answer for it to be running; one
+// whose container stopped was being started, and keeps its filesystem; and
+// anything else never ran, and is booted from the start.
+func (s *Server) finishInstances(w work, found []vm.Found) {
+	byID := map[string]vm.Found{}
+	for _, f := range found {
+		byID[f.ResourceID] = f
+	}
+	for id, action := range w.instances {
+		f := byID[id]
+		s.background(func() {
+			if action != "StartInstances" {
+				s.applyInstanceChange(id, action)
+				return
 			}
-			if up[id] {
-				body["instanceState"] = map[string]any{
-					"code": stateCode(stateRunning), "name": stateRunning,
-				}
-				delete(body, "stateReason")
-				return nil
+			switch f.Status {
+			case "running":
+				_ = s.store.Update(id, func(body map[string]any) error {
+					if st, _ := body["instanceState"].(map[string]any); st == nil || st["name"] != statePending {
+						return errNoChange // asked for something else since
+					}
+					body["instanceState"] = map[string]any{"code": stateCode(stateRunning), "name": stateRunning}
+					body["nimbusContainer"] = f.Container
+					delete(body, "stateReason")
+					return nil
+				})
+			case "exited":
+				s.applyInstanceChange(id, action)
+			default:
+				s.vmMu.Lock()
+				defer s.vmMu.Unlock()
+				s.retryBoot(id)
 			}
-			// Stopped rather than terminated, the same divergence a
-			// failed launch already takes: real EC2 would say terminated,
-			// and Nimbus keeps a machine that never came up startable --
-			// which since 2026-12-10 boots it again.
-			body["instanceState"] = map[string]any{
-				"code": stateCode(stateStopped), "name": stateStopped,
-			}
-			body["stateReason"] = map[string]any{
-				"code": "Server.InternalError",
-				"message": "Server.InternalError: Nimbus restarted while this instance was starting, " +
-					"and a restart does not resume one. Start it again (Nimbus's wording).",
-			}
-			return nil
 		})
 	}
 }
 
-// settleFunctions settles every function a restart left mid-start.
-func (s *Server) settleFunctions(found []funcs.Found) {
-	up := make(map[string]bool, len(found))
-	for _, f := range found {
-		up[f.ResourceID] = containerUp(f.Running, f.Status)
+// finishFunctions starts again every function that was being created or
+// changed. Its container, if it has one, is replaced: it may hold the code or
+// the environment from before the change, and it may never have answered.
+func (s *Server) finishFunctions(w work) {
+	for _, name := range w.functions {
+		s.background(func() { s.startFunction(name) })
 	}
-	for _, r := range s.store.List(func(r *core.Resource) bool {
-		return r.Cloud == "aws" && r.Type == typeLambdaFunction
-	}) {
-		arn := r.ID
-		_ = s.store.Update(arn, func(body map[string]any) error {
-			if str(body["State"]) != "Pending" {
-				return errNoChange
-			}
-			if up[arn] {
-				body["State"] = "Active"
-				body["LastUpdateStatus"] = "Successful"
-				delete(body, "StateReason")
-				delete(body, "StateReasonCode")
-				return nil
-			}
-			// State and reason in one write, so no reader sees a Failed
-			// function with no reason -- the invariant failProvision needed
-			// and CI's -race leg found.
-			body["State"] = "Failed"
-			body["StateReasonCode"] = "InternalError"
-			body["StateReason"] = "Nimbus restarted while this function was starting, and a restart " +
-				"does not resume one. Update the function, or re-apply it, to start it again " +
-				"(Nimbus's wording)."
-			return nil
+}
+
+// finishClusters starts again every cluster that was being created, and then
+// its node groups.
+func (s *Server) finishClusters(w work) {
+	for arn := range w.clusters {
+		r, err := s.store.Get(arn)
+		if err != nil {
+			continue
+		}
+		s.background(func() {
+			s.provisionEKSCluster(r.Name)
+			s.finishNodegroupsOf(w, arn, r.Name)
 		})
 	}
 }
 
-// instanceStateOf reads an instance body's state name, or "" if it has none.
-func instanceStateOf(raw []byte) string {
-	var body struct {
-		InstanceState struct {
-			Name string `json:"name"`
-		} `json:"instanceState"`
+// finishNodegroups is for the node groups of clusters that were finished.
+func (s *Server) finishNodegroups(w work) {
+	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Type == typeEKSCluster && !w.clusters[r.ID] }) {
+		s.background(func() { s.finishNodegroupsOf(w, r.ID, r.Name) })
 	}
-	if json.Unmarshal(raw, &body) != nil {
-		return ""
+}
+
+func (s *Server) finishNodegroupsOf(w work, clusterARN, cluster string) {
+	for _, id := range w.nodegroups {
+		if r, err := s.store.Get(id); err == nil && r.ParentID == clusterARN {
+			s.provisionNodegroup(cluster, r.Name)
+		}
 	}
-	return body.InstanceState.Name
 }

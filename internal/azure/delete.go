@@ -41,6 +41,10 @@ var deleteWait = 20 * time.Second
 // deleteTimeout bounds the work behind one delete.
 const deleteTimeout = 3 * time.Minute
 
+// stateCreating is a resource whose last accepted write is still being carried
+// out, a create and an update alike.
+const stateCreating = "Creating"
+
 // stateDeleting is a resource whose delete has been accepted.
 const stateDeleting = "Deleting"
 
@@ -163,7 +167,7 @@ func (s *Server) finishInterruptedDeletes(ctx context.Context) {
 		// back with it, and this is all that says whose they are. A later
 		// restart, or another delete, finishes the job.
 		if err := s.finishDelete(ctx, r.ID, false); err != nil {
-			log.Printf("nimbus: %s was being deleted when Nimbus stopped, and cannot be finished: %v", r.Name, err)
+			log.Printf("nimbus: %s was being deleted when Nimbus stopped, and has to wait: %v", r.Name, err)
 		}
 	}
 }

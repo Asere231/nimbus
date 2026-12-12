@@ -176,3 +176,29 @@ func TestShutdownStopsEveryRegisteredServiceAndItsBuiltImage(t *testing.T) {
 		t.Error("the service is still registered after shutdown")
 	}
 }
+
+// A delete finds nothing registered for a service still starting, so it has to
+// call the start off and wait for what that makes. Measured 2026-12-12: a
+// service deleted 0.05 to 0.4 s after its create came up after the delete, and
+// stayed up.
+func TestADeleteCallsOffAStartInFlight(t *testing.T) {
+	e, f := newShutdownEngine(t)
+	f.Answer = true
+	defer f.Shut()
+	f.BlockRun = make(chan struct{})
+	svc := &Service{ResourceID: "/subscriptions/x/sites/app", Name: "app", Image: fnImage}
+	f.Images[fnImage] = true
+	started := make(chan error, 1)
+	go func() { started <- e.Start(context.Background(), svc) }()
+	waitStarting(t, e, 1)
+	time.AfterFunc(50*time.Millisecond, func() { close(f.BlockRun) })
+	if err := e.Delete(context.Background(), svc.ResourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-started; err == nil {
+		t.Error("the start of a deleted service succeeded")
+	}
+	if left := serviceContainers(f); len(left) != 0 || e.Get(svc.ResourceID) != nil {
+		t.Errorf("left %v", left)
+	}
+}

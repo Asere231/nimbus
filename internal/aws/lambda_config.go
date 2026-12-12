@@ -1,13 +1,10 @@
 package aws
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
-	"github.com/Asere231/nimbus/internal/engines/funcs"
 )
 
 // Reading a function back, and changing it.
@@ -117,23 +114,17 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 	}
 	fn.LastModified = lambdaTime()
 	fn.RevisionId = uuidLike()
-	fn.State = "Pending"
-	fn.LastUpdateStatus = "InProgress"
+	fn.State = statePendingLambda
+	fn.LastUpdateStatus = updateInProgress
+	if !fn.isImage() {
+		if err := s.lambda.Stage(fn.FunctionArn, code); err != nil {
+			return &apiError{Status: 500, Code: "ServiceException", Message: "storing the code: " + err.Error()}
+		}
+	}
 	if aerr := s.saveFunction(fn); aerr != nil {
 		return aerr
 	}
-
-	// The container is replaced rather than reloaded: its bind mount points
-	// at the code, and a runtime that has already imported the old module
-	// would keep serving it.
-	go func(name, image string, code []byte) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		if running := s.lambda.Get(s.lambdaARN(name)); running != nil {
-			s.lambda.Stop(ctx, running)
-		}
-		s.startFunction(name, image, code)
-	}(fn.FunctionName, image, code)
+	s.background(func() { s.startFunction(fn.FunctionName) })
 
 	writeJSON(w, 200, fn)
 	return nil
@@ -223,61 +214,22 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 	}
 	fn.LastModified = lambdaTime()
 	fn.RevisionId = uuidLike()
+	if restart {
+		// As real Lambda reports it, and what a restart finishes from. It
+		// said Successful throughout until 2026-12-12, so a change cut short
+		// left a function Active with no container.
+		fn.LastUpdateStatus = updateInProgress
+	}
 	if aerr := s.saveFunction(fn); aerr != nil {
 		return aerr
 	}
 	if restart {
 		// Only a change the CONTAINER carries needs one: a timeout is read
 		// per invocation, an environment variable is not.
-		go s.restartFunction(fn.FunctionName)
+		s.background(func() { s.startFunction(fn.FunctionName) })
 	}
 	writeJSON(w, 200, fn)
 	return nil
-}
-
-// restartFunction brings a function's container back with the configuration
-// it has now, reusing the code already on disk.
-func (s *Server) restartFunction(name string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	fn, aerr := s.loadFunction(name)
-	if aerr != nil {
-		return
-	}
-	image := fn.NimbusImage
-	if image == "" {
-		image, aerr = lambdaImage(fn.Runtime, "")
-		if aerr != nil {
-			return
-		}
-	}
-	if running := s.lambda.Get(fn.FunctionArn); running != nil {
-		s.lambda.Stop(ctx, running)
-	}
-	entrypoint, command, workdir := fn.containerShape()
-	// The layer tree is rebuilt, not reused: the configuration may name a
-	// different set now, and the mount is start-time.
-	layerDir, aerr := s.unpackLayers(fn)
-	if aerr != nil {
-		_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {
-			body["State"] = "Failed"
-			body["StateReason"] = aerr.Message
-			return nil
-		})
-		return
-	}
-	running := &funcs.Function{
-		ResourceID: fn.FunctionArn, Name: fn.FunctionName, Image: image,
-		Command: command, Entrypoint: entrypoint, WorkDir: workdir, Dir: s.codeDirFor(fn),
-		LayerDir: layerDir, Env: s.lambdaEnv(fn),
-	}
-	if err := s.lambda.Start(ctx, running); err != nil {
-		_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {
-			body["State"] = "Failed"
-			body["StateReason"] = err.Error()
-			return nil
-		})
-	}
 }
 
 func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name string) *apiError {

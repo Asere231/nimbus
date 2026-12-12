@@ -520,13 +520,9 @@ func (s *Server) failShortCluster(id string, have, want int) {
 		props["provisioningState"] = "Failed"
 		props["error"] = map[string]any{
 			"code": "ProvisioningInterrupted",
-			"message": fmt.Sprintf("Nimbus restarted and found %d of %d nodes for this cluster; a restart does not "+
-				"resume a creation or a scale. Delete the cluster and create it again (Nimbus's wording).", have, want),
+			"message": fmt.Sprintf("Nimbus restarted and found %d of %d nodes running for this cluster. "+
+				"Delete the cluster and create it again (Nimbus's wording).", have, want),
 		}
 		return nil
 	})
-}
-
-func (s *Server) failInterruptedClusters() {
-	s.failInterrupted(typeManagedCluster, "cluster", nil)
 }

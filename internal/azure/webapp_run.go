@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -139,6 +140,19 @@ func (s *Server) stopSiteContainer(id string) {
 	s.funcapps.Forget(id)
 }
 
+// finishSiteStops removes the container of every site whose stop was saved and
+// cut short before the container went. Measured 2026-12-12: a restart adopted
+// it, so a Stopped web app had its container running.
+func (s *Server) finishSiteStops(mine func(string) bool) {
+	for _, r := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeFunctionApp) }) {
+		var body map[string]any
+		if mine(r.ID) && json.Unmarshal(r.Body, &body) == nil && siteStopped(body) && s.funcapps.Get(r.ID) != nil {
+			log.Printf("nimbus: web app %s was being stopped when Nimbus stopped; finishing it", r.Name)
+			s.stopSiteContainer(r.ID)
+		}
+	}
+}
+
 // reprovisionSite re-runs a container site in the background, recording the
 // outcome on the site the way a PUT's Provision does.
 func (s *Server) reprovisionSite(siteID string) {
@@ -155,13 +169,12 @@ func (s *Server) reprovisionSite(siteID string) {
 		return
 	}
 	h := s.hookFor(typeFunctionApp)
-	op := s.ops.start(siteID)
-	s.setProvisioningState(siteID, "Creating")
-	s.provisions.Add(1)
-	go func() {
-		defer s.provisions.Done()
-		s.provision(h, t, body, op)
-	}()
+	if provisioningStateOf(res) != stateCreating {
+		// A start and a config change say so in the write that asks for it,
+		// or a Nimbus killed between the two would forget it was asked.
+		s.setProvisioningState(siteID, stateCreating)
+	}
+	s.provisionLater(h, t, body)
 }
 
 // foldSiteConfig writes a config child into the site it belongs to.
@@ -224,6 +237,9 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 		}
 		after = containerSiteSpec(site)
 		container = isContainerSite(site)
+		if container && before != after && !siteStopped(site) {
+			sp["provisioningState"] = stateCreating
+		}
 		return nil
 	})
 	if container && before != after {
@@ -278,6 +294,9 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 				return errNoChange
 			}
 			sp["state"] = state
+			if state == "Running" {
+				sp["provisioningState"] = stateCreating
+			}
 			return nil
 		})
 	}

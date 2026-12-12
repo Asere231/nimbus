@@ -147,13 +147,11 @@ func (s *Server) finishInterruptedNodegroupDeletes(ctx context.Context) {
 			_, _ = s.store.Delete(res.ID)
 			continue
 		}
-		s.eksStarts.Add(1)
-		go func() {
-			defer s.eksStarts.Done()
+		s.background(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), eksDeleteTimeout)
 			defer cancel()
 			s.finishNodegroupDelete(ctx, cluster.Name, res.ID)
-		}()
+		})
 	}
 }
 

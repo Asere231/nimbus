@@ -147,7 +147,7 @@ func (s *Server) createNodePool(w http.ResponseWriter, r *http.Request, location
 		return aerr
 	}
 
-	go s.rescale(location, cluster)
+	s.background(func() { s.rescale(location, cluster) })
 
 	writeJSON(w, http.StatusOK, s.newGKEOperation(location, "CREATE_NODE_POOL",
 		s.nodePoolLink(location, cluster, name)))
@@ -323,7 +323,7 @@ func (s *Server) setPoolSize(location, cluster, name string, count int) *apiErro
 	if aerr := s.mirrorPool(location, cluster, name, updated); aerr != nil {
 		return aerr
 	}
-	go s.rescale(location, cluster)
+	s.background(func() { s.rescale(location, cluster) })
 	return nil
 }
 
@@ -356,7 +356,7 @@ func (s *Server) deleteNodePool(w http.ResponseWriter, location, cluster, name s
 	if aerr := s.mirrorPool(location, cluster, name, nil); aerr != nil {
 		return aerr
 	}
-	go s.rescale(location, cluster)
+	s.background(func() { s.rescale(location, cluster) })
 
 	writeJSON(w, http.StatusOK, s.newGKEOperation(location, "DELETE_NODE_POOL", id))
 	return nil

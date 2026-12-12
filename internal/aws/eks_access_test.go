@@ -715,7 +715,7 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	// and t.TempDir's cleanup then reported "directory not empty" --
 	// measured at 79 of 800 runs under eight concurrent copies, and seen
 	// on CI's Windows and oldest-Go legs. Wait for the goroutine itself.
-	s.waitForEKSStarts()
+	s.waitForStarts()
 	s.Shutdown(context.Background())
 
 	s = open()
@@ -728,7 +728,7 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 	}
 }
 
-// waitForEKSStarts must not return while a cluster's background start is
+// waitForStarts must not return while a cluster's background start is
 // still running: it is what makes "the start has settled" exact for a test,
 // where polling a status cannot see the save that follows it. The start is
 // held inside its container run, so the cluster is provably still CREATING
@@ -750,10 +750,10 @@ func TestWaitingForEKSStartsWaitsForTheBackgroundStart(t *testing.T) {
 	makeAccessCluster(t, s, "nimbus", "held", `{"authenticationMode":"API"}`)
 
 	done := make(chan struct{})
-	go func() { s.waitForEKSStarts(); close(done) }()
+	go func() { s.waitForStarts(); close(done) }()
 	select {
 	case <-done:
-		t.Fatal("waitForEKSStarts returned while the cluster's background start was still running")
+		t.Fatal("waitForStarts returned while the cluster's background start was still running")
 	case <-time.After(200 * time.Millisecond):
 	}
 	if c, aerr := s.loadEKSCluster("held"); aerr != nil || c.Status != "CREATING" {
@@ -764,7 +764,7 @@ func TestWaitingForEKSStartsWaitsForTheBackgroundStart(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(30 * time.Second):
-		t.Fatal("waitForEKSStarts never returned after the background start was released")
+		t.Fatal("waitForStarts never returned after the background start was released")
 	}
 }
 

@@ -353,9 +353,37 @@ func (c *CLI) runArgsFor(opts RunOptions) []string {
 	return runArgs(opts)
 }
 
+// How long Run waits for a name another `docker run` is still taking, and how
+// long between tries. Variables so a test need not wait.
+var (
+	nameWait  = 30 * time.Second
+	namePause = 200 * time.Millisecond
+)
+
 // Run starts a detached container.
 func (c *CLI) Run(ctx context.Context, opts RunOptions) (string, error) {
 	out, err := c.run(ctx, c.runArgsFor(opts)...)
+	// The name is this resource's own, so whatever has it is left over, and
+	// a caller that had looked would have removed it. It can appear after
+	// the look: a killed Nimbus's `docker run` outlives it, and makes its
+	// container while the next Nimbus is starting the same resource.
+	//
+	// It waits rather than counts: the daemon holds the name while that run
+	// is still making its container, with nothing yet to remove.
+	for end := time.Now().Add(nameWait); err != nil && time.Now().Before(end) &&
+		strings.Contains(err.Error(), "is already in use by container"); {
+		if err := c.Remove(ctx, opts.Name); err != nil {
+			return "", err
+		}
+		if out, err = c.run(ctx, c.runArgsFor(opts)...); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(namePause):
+		}
+	}
 	if err != nil {
 		return "", err
 	}

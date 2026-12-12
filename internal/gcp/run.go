@@ -183,7 +183,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, location 
 	// before the container answers would report a service as ready while
 	// nothing is listening.
 	op := s.newLRO(location, metadataTypeURL, false)
-	go s.provisionService(location, name, op.Name)
+	s.background(func() { s.provisionService(location, name, op.Name) })
 
 	writeJSON(w, http.StatusOK, op)
 	return nil
@@ -433,7 +433,7 @@ func (s *Server) patchService(w http.ResponseWriter, r *http.Request, location, 
 	}
 
 	op := s.newLRO(location, metadataTypeURL, false)
-	go s.provisionService(location, name, op.Name)
+	s.background(func() { s.provisionService(location, name, op.Name) })
 	writeJSON(w, http.StatusOK, op)
 	return nil
 }

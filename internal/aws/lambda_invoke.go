@@ -89,6 +89,10 @@ func (s *Server) invokeFunction(w http.ResponseWriter, r *http.Request, name str
 		// Active` in one sentence -- and tells you to wait for something
 		// that will never happen. Measured in Milestone 19 by removing a
 		// function's container and restarting.
+		if fn.LastUpdateStatus == updateInProgress {
+			return &apiError{Status: 409, Code: "ResourceNotReadyException",
+				Message: "The function " + fn.FunctionName + " is still being updated."}
+		}
 		if fn.State == "Active" {
 			return &apiError{Status: 409, Code: "ResourceNotReadyException",
 				Message: "The function " + fn.FunctionName + " has no running container. " +

@@ -21,6 +21,7 @@ package funcs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -171,6 +172,36 @@ func (e *Engine) All() []*Function {
 func (e *Engine) CodeDir(resourceID string) string {
 	return filepath.Join(e.cfg.Dir, docker.SanitiseName(hashOf(resourceID)))
 }
+
+// Stage keeps a deployment package beside the function's code until it has
+// been unpacked. The caller stages it before it records the write that brought
+// it, so a process that dies between the two has either nothing to finish or
+// everything it needs.
+func (e *Engine) Stage(resourceID string, archive []byte) error {
+	if err := os.MkdirAll(e.cfg.Dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(e.stagedPath(resourceID), archive, 0o600)
+}
+
+// UnpackStaged unpacks what Stage kept, if there is anything, replacing the
+// code that was there. With nothing staged the code is already unpacked.
+func (e *Engine) UnpackStaged(resourceID string) error {
+	archive, err := os.ReadFile(e.stagedPath(resourceID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = Unpack(archive, e.CodeDir(resourceID))
+	// After the unpack, which starts again from this if it is interrupted.
+	// An archive that cannot be unpacked is not worth trying twice.
+	_ = os.Remove(e.stagedPath(resourceID))
+	return err
+}
+
+func (e *Engine) stagedPath(resourceID string) string { return e.CodeDir(resourceID) + ".staged.zip" }
 
 // volumesFor is what the container gets, all of it read-only.
 //
@@ -518,6 +549,7 @@ func (e *Engine) RemoveCode(resourceID string) {
 	// root-owned files could not be removed, the destroy reported success
 	// anyway, and the next apply of that function failed on a directory
 	// nothing said was still there.
+	_ = os.Remove(e.stagedPath(resourceID))
 	if err := os.RemoveAll(dir); err != nil {
 		log.Printf("nimbus: could not remove the code for %s: %v", resourceID, err)
 	}

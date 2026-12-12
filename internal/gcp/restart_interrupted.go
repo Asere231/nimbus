@@ -1,168 +1,199 @@
 package gcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
-// Settling, after a --persist restart, what a creation left unfinished.
+// What a --persist restart does about work the last process had accepted and
+// not finished.
 //
-// With --persist the containers outlive the process deliberately, so a
-// goroutine that was bringing something up is abandoned where it stands and
-// nothing records how far it got. Each engine's reattach adopts the
-// containers it finds; these helpers then settle every resource still in a
-// state that means "coming up", from what was found:
+// It finishes it, from the saved record: a create, a change, a stop, a start,
+// a reset and a delete alike. This replaces the rule of 2026-12-10, which
+// settled a create from the container it found: running was finished, anything
+// else had failed. Bryan changed it on 2026-12-12, after an audit of every
+// type; the reasons are in AWS's restart_interrupted.go, and Azure has the
+// same rule.
 //
-//   - a container that is running: the work finished;
-//   - a container that is stopped or restarting: it failed;
-//   - no container at all: it was interrupted before one was made.
-//
-// That is Azure's rule (internal/azure/restart_interrupted.go, 2026-12-06),
-// applied to AWS on 2026-12-10 (internal/aws/restart_interrupted.go) and
-// approved for GCP the same day. A restarting container counts as NOT
-// running, because Docker reports one as Running with Status "restarting".
-//
-// Measured 2026-12-10 with gcloud 592.0.0 against a --persist scratch
-// server. A GCE instance created with a non-local image and SIGTERMed
-// during the pull, so no container was ever made, read PROVISIONING
-// immediately after the restart and PROVISIONING sixty seconds later, with
-// no container -- `gcloud compute instances list` showing it beside a
-// healthy RUNNING one. Cloud Run and Cloud Functions are in
-// restart_interrupted_run.go, which records their own measurements.
-//
-// Only a transient state is touched. A TERMINATED instance somebody
-// switched off has no container running and that is not a failed create;
-// measured in the same run, it read TERMINATED before the restart and
-// TERMINATED after it.
+// Cloud Run and GKE say on the resource that they are on their way, and
+// Compute does too. A Cloud Function does not: it reads ACTIVE from the create
+// onwards, so functionDeployedField says whether that is true yet.
 
-// errSettled abandons a store.Update without storing anything, for a
-// resource that turned out not to need settling. Azure's arm.go and AWS's
-// restart_interrupted.go have the same sentinel for the same reason.
-var errSettled = errors.New("nothing to settle")
+// functionDeployedField marks a function whose last deploy finished. An update
+// clears it and provisionFunction writes it.
+//
+// Top-level and Nimbus-named, the convention nimbusContainer, nimbusSSHPort
+// and nimbusSubscriptions follow: an extra field there is ignored by every
+// client measured, where one invented under `buildConfig` or `serviceConfig`
+// would sit among fields the Cloud Functions API defines.
+const functionDeployedField = "nimbusDeployed"
 
-// containerUp reports whether an adopted container is really up. Docker
-// reports a container in a restart loop as Running with Status
-// "restarting", so Running alone would call a crash loop a success.
-func containerUp(running bool, status string) bool {
-	if status == "" {
-		return running
-	}
-	return running && status == "running"
+// errNoChange abandons a store.Update without storing anything. Azure's arm.go
+// and AWS's restart_interrupted.go have the same sentinel.
+var errNoChange = errors.New("nothing to change")
+
+// work is what the store held when this Nimbus started: which resources were
+// there, and which were unfinished. It is taken before the first request, so
+// nothing this process creates is mistaken for something a restart found.
+type work struct {
+	mine      func(id string) bool
+	instances map[string]string // id to the status it was left in
+	services  []*core.Resource
+	functions []*core.Resource
+	clusters  map[string]*core.Resource
 }
 
-// instanceSettleReason is what a settled failure records. GCE has no status
-// for "the create failed" -- the states are PROVISIONING, STAGING, RUNNING,
-// STOPPING, TERMINATED and a few more, none of them a failure -- so the
-// reason is a field of Nimbus's own, named like nimbusContainer and
-// nimbusSSHPort, which clients ignore. The wording is AWS's, because the
-// advice is the same: a failed instance is startable here and starting it
-// boots it again.
-// bootSettleReason is what an interrupted start or reset reads when it
-// could not be finished (Nimbus's wording).
-const bootSettleReason = "Nimbus restarted while this instance was starting, and could not start it " +
-	"again. Start it again (Nimbus's wording)."
-
-const instanceSettleReason = "Nimbus restarted while this instance was starting, and a restart does not " +
-	"resume one. Start it again (Nimbus's wording)."
-
-// settleInstances settles every instance a restart left mid-creation.
-//
-// PROVISIONING is settled from the container: it is what a create writes, the
-// GCE twin of EC2's `pending`. STOPPING (a stop) and STAGING (a start or a
-// reset) are finished below, both measured 2026-12-11.
-func (s *Server) settleInstances(found []vm.Found) {
-	up := make(map[string]bool, len(found))
-	for _, f := range found {
-		up[f.ResourceID] = containerUp(f.Running, f.Status)
+func (s *Server) savedWork() work {
+	w := work{mine: s.store.OwnedNow("gcp"), instances: map[string]string{}, clusters: map[string]*core.Resource{}}
+	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Cloud == "gcp" && !r.Deleting }) {
+		var body struct {
+			Status      string `json:"status"`
+			State       string `json:"state"`
+			Reconciling bool   `json:"reconciling"`
+			Deployed    bool   `json:"nimbusDeployed"`
+		}
+		if json.Unmarshal(r.Body, &body) != nil {
+			continue
+		}
+		switch r.Type {
+		case TypeInstance:
+			switch body.Status {
+			case "PROVISIONING", "STAGING", "STOPPING":
+				w.instances[r.ID] = body.Status
+			}
+		case TypeRunService:
+			if body.Reconciling {
+				w.services = append(w.services, r)
+			}
+		case TypeFunction:
+			if body.State == "ACTIVE" && !body.Deployed {
+				w.functions = append(w.functions, r)
+			}
+		case TypeGKECluster:
+			if body.Status == "PROVISIONING" {
+				w.clusters[r.ID] = r
+			}
+		}
 	}
-	// A stop the restart interrupted is FINISHED rather than left STOPPING.
-	// Measured 2026-12-11: a SIGTERM 0.3 s after `POST .../stop` answered
-	// left the instance STOPPING for good with its container exited. The
-	// user asked for it and the cloud accepted it, so the stop is
-	// completed -- a container still running is stopped -- Bryan's choice,
-	// as for EC2. applyInstanceVerb alone would not do: with no container
-	// registered it returns without recording anything. After the loop,
-	// because it takes s.vmMu and does container work.
-	//
-	// A start or a reset (STAGING) is finished the same way, by booting
-	// again. Measured 2026-12-11: a SIGTERM 0.2 s after `POST .../reset`
-	// answered left the instance STAGING for good with its container
-	// exited. With no container there is nothing to boot, so it reads
-	// TERMINATED with a reason, as a failed create does; a boot that fails
-	// is given the reason too, since bootAgain records none.
-	var stopping, booting []string
-	defer func() {
-		for _, link := range stopping {
-			if s.vms.Get(link) == nil {
-				s.setInstanceStatus(link, "TERMINATED", "")
-				continue
+	return w
+}
+
+func (w work) unfinished() int {
+	return len(w.instances) + len(w.services) + len(w.functions) + len(w.clusters)
+}
+
+// dockerPoll is how often a restart asks for Docker again when it is not
+// there. A variable so a test need not wait for it.
+var dockerPoll = 5 * time.Second
+
+// adoptWhenDockerAnswers waits for Docker, saying so once, and then adopts.
+// Nothing is settled meanwhile: "could not ask" is not "no container".
+func (s *Server) adoptWhenDockerAnswers(ctx context.Context, w work) {
+	for said := false; s.k3s.Docker().Available(ctx) != nil; said = true {
+		if !said {
+			s.finishInterruptedClusterDeletes(ctx) // these name what is waiting
+			s.finishInterruptedDeletes(ctx)
+			if n := w.unfinished(); n > 0 {
+				log.Printf("nimbus: Docker is not answering, so %d unfinished GCP resource(s) wait for it", n)
 			}
-			s.applyInstanceVerb(link, "stop", "")
 		}
-		for _, link := range booting {
-			if s.vms.Get(link) != nil {
-				// A container still running is stopped and started again
-				// -- a reset -- rather than merely started. Measured
-				// 2026-12-11: a plain start was a no-op on the running
-				// container, and the OLD process's orphaned `docker stop`
-				// (the reset it had begun; a docker CLI child outlives its
-				// parent) finished seconds later and left it Exited under
-				// RUNNING. Stopping it here waits that stop out. An
-				// interrupted START whose container is already up is
-				// rebooted too, which costs a boot and tells no lie.
-				verb := "start"
-				if up[link] {
-					verb = "reset"
-				}
-				s.applyInstanceVerb(link, verb, "")
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(dockerPoll):
+		}
+	}
+	actx, done := context.WithTimeout(ctx, 2*time.Minute)
+	defer done()
+	s.adopt(actx, w)
+}
+
+// finishInstances carries out again what each unfinished instance was asked to
+// do. An insert looks at what is there: an instance whose container is up has
+// been made, since nothing has to answer for it to be running; one whose
+// container stopped is started, and keeps its filesystem; and anything else
+// never ran, and is booted from the start.
+//
+// A start or a reset whose container is up is reset, not left. Measured
+// 2026-12-11: the old process's orphaned `docker stop`, from a reset it had
+// begun, finished seconds later and left the container exited under RUNNING.
+// Stopping it here waits that stop out.
+func (s *Server) finishInstances(w work, found []vm.Found) {
+	byID := map[string]vm.Found{}
+	for _, f := range found {
+		byID[f.ResourceID] = f
+	}
+	for id, status := range w.instances {
+		f := byID[id]
+		s.background(func() {
+			switch {
+			case status == "STOPPING":
+				s.applyInstanceVerb(id, "stop", "")
+			case f.Status == "running" && status == "PROVISIONING":
+				_ = s.store.Update(id, func(body map[string]any) error {
+					if str(body["status"]) != "PROVISIONING" {
+						return errNoChange // asked for something else since
+					}
+					body["status"] = "RUNNING"
+					body["nimbusContainer"] = f.Container
+					return nil
+				})
+			case f.Status == "running":
+				s.applyInstanceVerb(id, "reset", "")
+			case f.Status == "exited":
+				s.applyInstanceVerb(id, "start", "")
+			default:
+				s.vmMu.Lock()
+				defer s.vmMu.Unlock()
+				s.bootFromStore(id, "")
 			}
-			_ = s.store.Update(link, func(body map[string]any) error {
-				if str(body["status"]) == "RUNNING" {
-					return errSettled
-				}
-				body["status"] = "TERMINATED"
-				body["nimbusStateReason"] = bootSettleReason
-				return nil
-			})
-		}
-	}()
-	for _, r := range s.store.List(func(r *core.Resource) bool {
-		return r.Cloud == "gcp" && r.Type == TypeInstance
-	}) {
-		id := r.ID
-		var peek struct {
-			Status string `json:"status"`
-		}
-		if json.Unmarshal(r.Body, &peek) == nil && peek.Status == "STOPPING" {
-			stopping = append(stopping, id)
-			continue
-		}
-		if peek.Status == "STAGING" {
-			booting = append(booting, id)
-			continue
-		}
-		_ = s.store.Update(id, func(body map[string]any) error {
-			if str(body["status"]) != "PROVISIONING" {
-				return errSettled
-			}
-			if up[id] {
-				body["status"] = "RUNNING"
-				delete(body, "nimbusStateReason")
-				return nil
-			}
-			// TERMINATED rather than a status GCE does not have. It is what
-			// a machine that is not running reads as, and it keeps the
-			// instance startable, which is the state the retry decision
-			// needs. The status and the reason go in ONE write, so no
-			// reader sees a stopped instance with no explanation -- the
-			// invariant Azure's failProvision needed and CI's -race leg
-			// found.
-			body["status"] = "TERMINATED"
-			body["nimbusStateReason"] = instanceSettleReason
-			return nil
 		})
 	}
 }
+
+// finishDeploys deploys again every service and function whose last deploy did
+// not finish. Each replaces the container it finds, which may be the version
+// before, or one that never answered.
+func (s *Server) finishDeploys(w work) {
+	for _, r := range w.services {
+		s.background(func() {
+			// The revision is stored after the service, so it may be what
+			// was cut off.
+			if body, aerr := s.loadService(r.Location, r.Name); aerr == nil && !s.store.Exists(str(body["latestCreatedRevision"])) {
+				_ = s.putRevision(r.Location, r.Name, body)
+			}
+			s.provisionService(r.Location, r.Name, s.newLRO(r.Location, metadataTypeURL, false).Name)
+		})
+	}
+	for _, r := range w.functions {
+		s.background(func() {
+			s.provisionFunction(r.Location, r.Name, s.newLRO(r.Location, functionMetadataTypeURL, false).Name)
+		})
+	}
+}
+
+// finishClusters starts again every cluster that was being created.
+func (s *Server) finishClusters(w work) {
+	for _, r := range w.clusters {
+		s.background(func() { s.provisionCluster(r.Location, r.Name) })
+	}
+}
+
+// background runs work that outlives the request it came from.
+func (s *Server) background(work func()) {
+	s.starts.Add(1)
+	go func() {
+		defer s.starts.Done()
+		work()
+	}()
+}
+
+// waitForStarts waits for all background work to finish, for tests: a
+// goroutine's last save lands after its result can be read.
+func (s *Server) waitForStarts() { s.starts.Wait() }

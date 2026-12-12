@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -418,6 +419,11 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		// digest, which Nimbus does not resolve.
 		fn.CodeSha256 = sha256Base64([]byte(image))
 	}
+	if !isImage {
+		if err := s.lambda.Stage(fn.FunctionArn, code); err != nil {
+			return &apiError{Status: 500, Code: "ServiceException", Message: "storing the code: " + err.Error()}
+		}
+	}
 	if aerr := s.saveFunction(fn); aerr != nil {
 		return aerr
 	}
@@ -443,7 +449,7 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 	// Starting a container takes seconds and a first pull takes minutes, so
 	// the create answers now with State: Pending and the provider waits for
 	// Active -- the same shape as an EKS cluster.
-	go s.startFunction(fn.FunctionName, image, code)
+	s.background(func() { s.startFunction(fn.FunctionName) })
 
 	writeJSON(w, 201, answer)
 	return nil
@@ -492,61 +498,33 @@ func (s *Server) lambdaCode(zipB64, bucket, key string) ([]byte, *apiError) {
 		Message: "Code must contain either ZipFile or S3Bucket and S3Key"}
 }
 
-// startFunction unpacks the code and brings the container up, moving the
-// function to Active or to Failed with the reason attached.
-func (s *Server) startFunction(name, image string, code []byte) {
+// startFunction brings a function's container up as its saved record
+// describes it, and records how that went. It is what follows a create, a
+// change of code and a change of configuration, and what a restart runs again
+// for one that was cut short: everything it needs is in the record, in the
+// package staged beside the code, or in the code itself.
+func (s *Server) startFunction(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-
-	fail := func(reason string) {
-		_ = s.store.Update(s.lambdaARN(name), func(body map[string]any) error {
-			body["State"] = "Failed"
-			body["StateReason"] = reason
-			body["StateReasonCode"] = "InternalError"
-			return nil
-		})
-	}
 
 	fn, aerr := s.loadFunction(name)
 	if aerr != nil {
 		return
 	}
-	// An Image function brings its code in the image, so nothing is
-	// unpacked and nothing is mounted over /var/task.
-	dir := ""
-	if !fn.isImage() {
-		dir = s.lambda.CodeDir(fn.FunctionArn)
-		if err := funcs.Unpack(code, dir); err != nil {
-			fail(err.Error())
-			return
-		}
-	}
-	// Every layer merges into ONE tree, in the order the function listed
-	// them, because /opt is a single path -- see funcs.UnpackAll. A
-	// function with no layers gets no tree and nothing mounted there, so
-	// the image's own /opt is left alone.
-	layerDir, aerr := s.unpackLayers(fn)
-	if aerr != nil {
-		fail(aerr.Message)
-		return
-	}
-	entrypoint, command, workdir := fn.containerShape()
-	running := &funcs.Function{
-		ResourceID: fn.FunctionArn,
-		Name:       fn.FunctionName,
-		Image:      image,
-		Command:    command,
-		Entrypoint: entrypoint,
-		WorkDir:    workdir,
-		Dir:        dir,
-		LayerDir:   layerDir,
-		Env:        s.lambdaEnv(fn),
-	}
-	if err := s.lambda.Start(ctx, running); err != nil {
+	if err := s.runFunction(ctx, fn); err != nil {
 		if !s.store.Wanted(fn.FunctionArn) {
 			s.lambda.RemoveCode(fn.FunctionArn) // unpacked behind the delete
 		}
-		fail(err.Error())
+		// State and reason in one write, so no reader sees one alone.
+		_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {
+			body["State"] = "Failed"
+			body["StateReason"] = err.Error()
+			body["StateReasonCode"] = "InternalError"
+			if body["LastUpdateStatus"] == updateInProgress {
+				body["LastUpdateStatus"] = "Failed"
+			}
+			return nil
+		})
 		return
 	}
 	_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {
@@ -555,6 +533,59 @@ func (s *Server) startFunction(name, image string, code []byte) {
 		delete(body, "StateReason")
 		delete(body, "StateReasonCode")
 		return nil
+	})
+}
+
+// updateInProgress is a function whose last accepted change is still being
+// carried out; statePendingLambda is one still being created, or whose code is
+// being replaced.
+const (
+	updateInProgress   = "InProgress"
+	statePendingLambda = "Pending"
+)
+
+// runFunction starts a function's container, replacing the one it has.
+func (s *Server) runFunction(ctx context.Context, fn *lambdaFunction) error {
+	image := fn.NimbusImage
+	if image == "" {
+		var aerr *apiError
+		if image, aerr = lambdaImage(fn.Runtime, ""); aerr != nil {
+			return errors.New(aerr.Message)
+		}
+	}
+	// The container is replaced rather than reloaded: its bind mount points
+	// at the code, and a runtime that has already imported the old module
+	// would keep serving it.
+	if running := s.lambda.Get(fn.FunctionArn); running != nil {
+		s.lambda.Stop(ctx, running)
+	}
+	// An Image function brings its code in the image, so nothing is
+	// unpacked and nothing is mounted over /var/task.
+	if !fn.isImage() {
+		if err := s.lambda.UnpackStaged(fn.FunctionArn); err != nil {
+			return err
+		}
+	}
+	// Every layer merges into ONE tree, in the order the function listed
+	// them, because /opt is a single path -- see funcs.UnpackAll. A
+	// function with no layers gets no tree and nothing mounted there, so
+	// the image's own /opt is left alone. The tree is rebuilt, not reused:
+	// the configuration may name a different set now.
+	layerDir, aerr := s.unpackLayers(fn)
+	if aerr != nil {
+		return errors.New(aerr.Message)
+	}
+	entrypoint, command, workdir := fn.containerShape()
+	return s.lambda.Start(ctx, &funcs.Function{
+		ResourceID: fn.FunctionArn,
+		Name:       fn.FunctionName,
+		Image:      image,
+		Command:    command,
+		Entrypoint: entrypoint,
+		WorkDir:    workdir,
+		Dir:        s.codeDirFor(fn),
+		LayerDir:   layerDir,
+		Env:        s.lambdaEnv(fn),
 	})
 }
 

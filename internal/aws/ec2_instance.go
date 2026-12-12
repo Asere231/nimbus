@@ -57,6 +57,7 @@ const (
 	statePending      = "pending"
 	stateRunning      = "running"
 	stateShuttingDown = "shutting-down"
+	stateTerminated   = "terminated"
 	stateStopping     = "stopping"
 	stateStopped      = "stopped"
 )
@@ -69,7 +70,7 @@ func stateCode(name string) int {
 		return 16
 	case stateShuttingDown:
 		return 32
-	case "terminated":
+	case stateTerminated:
 		return 48
 	case stateStopping:
 		return 64
@@ -321,7 +322,7 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 		if err := s.save(i, typeInstance, nameOf(i), subnetID); err != nil {
 			return errorf(500, "InternalError", "storing the instance: %v", err)
 		}
-		go s.bootInstance(i, keys)
+		s.background(func() { s.bootInstance(i, keys) })
 		out = append(out, *i)
 	}
 
@@ -552,10 +553,12 @@ func (s *Server) changeInstances(w http.ResponseWriter, p params, action string)
 			InstanceID: id, PreviousState: i.State,
 			CurrentState: instanceState{Code: stateCode(next), Name: next},
 		})
-		if action != "RebootInstances" {
+		if action == "RebootInstances" {
+			s.setRebooting(id, true)
+		} else {
 			s.setInstanceState(id, next)
 		}
-		go s.applyInstanceChange(id, action)
+		s.background(func() { s.applyInstanceChange(id, action) })
 	}
 
 	// RebootInstances answers with a bare return flag, not a state set.
@@ -602,6 +605,8 @@ func (s *Server) applyInstanceChange(id, action string) {
 			s.setInstanceState(id, stateStopped)
 		case "TerminateInstances":
 			s.retireInstance(id)
+		case "RebootInstances":
+			s.setRebooting(id, false)
 		}
 		return
 	}
@@ -622,7 +627,9 @@ func (s *Server) applyInstanceChange(id, action string) {
 	case "RebootInstances":
 		if err := s.vms.Restart(ctx, m); err != nil {
 			log.Printf("nimbus: rebooting instance %s: %v", id, err)
+			s.setInstanceState(id, stateStopped)
 		}
+		s.setRebooting(id, false)
 	case "TerminateInstances":
 		if err := s.vms.Delete(ctx, m); err != nil {
 			log.Printf("nimbus: terminating instance %s: %v", id, err)
@@ -630,6 +637,23 @@ func (s *Server) applyInstanceChange(id, action string) {
 		s.retireInstance(id)
 	}
 }
+
+// setRebooting marks a reboot that has been accepted and not finished. EC2
+// reports an instance as running throughout one, so the state cannot say so,
+// and a restart needs to know: measured 2026-12-12, one cut short left the
+// instance reading running with its container exited. No client sees the field.
+func (s *Server) setRebooting(id string, on bool) {
+	_ = s.store.Update(id, func(body map[string]any) error {
+		if on {
+			body[rebootingField] = true
+		} else {
+			delete(body, rebootingField)
+		}
+		return nil
+	})
+}
+
+const rebootingField = "nimbusRebooting"
 
 // privateIPFor derives an address inside the subnet. Deterministic, so it
 // is the same on every read, and above .3 because EC2 reserves the first
@@ -818,11 +842,12 @@ func defaultCredits(instanceType string) string {
 // So the record outlives the container, and is swept afterwards rather
 // than kept for an hour: long enough for any waiter, short enough that a
 // destroyed instance does not sit in the graph.
-const terminatedRetention = 2 * time.Minute
+// A variable so a test need not wait for it.
+var terminatedRetention = 2 * time.Minute
 
 // retireInstance puts an instance in its final state and schedules the
 // record's removal.
 func (s *Server) retireInstance(id string) {
-	s.setInstanceState(id, "terminated")
+	s.setInstanceState(id, stateTerminated)
 	time.AfterFunc(terminatedRetention, func() { _, _ = s.store.Delete(id) })
 }

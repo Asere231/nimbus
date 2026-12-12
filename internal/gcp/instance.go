@@ -218,7 +218,7 @@ func (s *Server) insertInstance(w http.ResponseWriter, r *http.Request, scope st
 	// -- which every other Compute write here does -- would hand back a
 	// RUNNING instance with nothing running in it.
 	op := s.newPendingOperation(scope, "insert", link)
-	go s.bootInstance(link, op.SelfLink, body)
+	s.background(func() { s.bootInstance(link, op.SelfLink, body) })
 
 	writeJSON(w, http.StatusOK, op)
 	return "instance " + name
@@ -420,6 +420,20 @@ func sourceImageOf(body map[string]any) string {
 func (s *Server) bootInstance(link, opLink string, body map[string]any) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
+	s.bootInstanceLocked(link, opLink, body)
+}
+
+// bootFromStore boots an instance that has no container, as its record
+// describes it. Called with vmMu held.
+func (s *Server) bootFromStore(link, opLink string) {
+	var body map[string]any
+	if r, err := s.store.Get(link); err == nil && json.Unmarshal(r.Body, &body) == nil {
+		s.bootInstanceLocked(link, opLink, body)
+	}
+}
+
+// bootInstanceLocked is bootInstance's body, with vmMu already held.
+func (s *Server) bootInstanceLocked(link, opLink string, body map[string]any) {
 	if !s.store.Wanted(link) {
 		return // deleted before it finished booting
 	}
@@ -553,7 +567,7 @@ func (s *Server) instanceVerb(w http.ResponseWriter, scope, name, verb string) s
 		s.setInstanceStatus(link, "STAGING", "")
 	}
 	op := s.newPendingOperation(scope, verb, link)
-	go s.applyInstanceVerb(link, verb, op.SelfLink)
+	s.background(func() { s.applyInstanceVerb(link, verb, op.SelfLink) })
 	writeJSON(w, http.StatusOK, op)
 	return "instance " + name + " " + verb
 }
@@ -831,6 +845,13 @@ func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 
 	m := s.vms.Get(link)
 	if m == nil {
+		// Its launch failed, or its container is gone. The status has
+		// already been moved, so it has to be moved on.
+		if verb == "stop" {
+			s.setInstanceStatus(link, "TERMINATED", "")
+		} else {
+			s.bootFromStore(link, "")
+		}
 		return
 	}
 	switch verb {

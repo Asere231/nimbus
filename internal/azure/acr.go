@@ -192,9 +192,15 @@ func registerACRHooks(s *Server) {
 			if err != nil {
 				return err
 			}
-			reg := s.registries.get(t.ID)
-			if reg == nil || !s.store.Wanted(t.ID) {
-				return fmt.Errorf("no registry recorded for %s", t.ID)
+			// Registered by the PUT, or here when a restart finishes a create
+			// whose container it did not find.
+			reg, aerr := s.ensureRegistry(t, body)
+			if aerr != nil {
+				return errors.New(aerr.Message)
+			}
+			if !s.store.Wanted(t.ID) {
+				s.registries.remove(t.ID)
+				return errors.New("the registry was deleted before it started")
 			}
 			if err := s.startRegistry(ctx, reg); err != nil {
 				return err
@@ -276,7 +282,17 @@ func (s *Server) startRegistry(ctx context.Context, reg *registry) error {
 
 	if existing, err := d.Inspect(ctx, reg.Container); err == nil {
 		if !existing.Running {
-			return fmt.Errorf("container %s exists but is not running; remove it and apply again", reg.Container)
+			// Started rather than replaced: its pushed images are in it.
+			// Only one that never ran is worth nothing.
+			if err := d.Start(ctx, reg.Container); err != nil && existing.Status != "created" {
+				return fmt.Errorf("starting the registry container again: %w", err)
+			} else if err != nil {
+				_ = d.Remove(ctx, reg.Container)
+				return s.startRegistry(ctx, reg)
+			}
+			if existing, err = d.Inspect(ctx, reg.Container); err != nil {
+				return err
+			}
 		}
 		// A container left over from a previous run may be published on a
 		// different port than the one this registry's login server names --
@@ -397,29 +413,29 @@ func (s *Server) waitForRegistry(ctx context.Context, reg *registry) error {
 // reattachRegistries adopts registry containers left running by a previous
 // process, for the same reasons clusters are reattached: otherwise a later
 // delete leaves them running forever.
-func (s *Server) reattachRegistries(ctx context.Context) {
-	if err := s.docker.Available(ctx); err != nil {
-		return
-	}
+//
+// One whose create is unfinished is adopted but not settled: its start is run
+// again.
+func (s *Server) reattachRegistries(ctx context.Context, mine func(id string) bool) {
 	found, err := s.docker.List(ctx, docker.LabelRole+"=registry")
 	if err != nil {
 		return
 	}
 	for _, c := range found {
 		id := c.Labels[docker.LabelResource]
-		if id == "" || !s.store.Exists(id) {
+		if id == "" || !mine(id) || s.registries.get(id) != nil {
 			continue
 		}
 		port := containerPort(c, "5000/tcp")
 		if port == 0 || !c.Running {
-			s.setProvisioningState(id, "Failed")
+			s.settleState(id, "Failed")
 			continue
 		}
 		s.registries.put(&registry{
 			ResourceID: id, Name: c.Labels[docker.LabelRegistry],
 			Container: c.Name, Port: port,
 		})
-		s.setProvisioningState(id, "Succeeded")
+		s.settleState(id, "Succeeded")
 	}
 }
 

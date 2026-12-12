@@ -239,7 +239,7 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request, location
 	// the opposite of GKE. Marking it done before the container answers
 	// would report a function as deployed while nothing is listening.
 	op := s.newLRO(location, functionMetadataTypeURL, false)
-	go s.provisionFunction(location, name, op.Name)
+	s.background(func() { s.provisionFunction(location, name, op.Name) })
 
 	writeJSON(w, http.StatusOK, op)
 	return nil
@@ -345,11 +345,12 @@ func (s *Server) patchFunction(w http.ResponseWriter, r *http.Request, location,
 		existing[field] = value
 	}
 	s.fillFunction(existing, location, name)
+	delete(existing, functionDeployedField) // until this deploy finishes
 	if aerr := s.saveFunction(location, existing); aerr != nil {
 		return aerr
 	}
 	op := s.newLRO(location, functionMetadataTypeURL, false)
-	go s.provisionFunction(location, name, op.Name)
+	s.background(func() { s.provisionFunction(location, name, op.Name) })
 	writeJSON(w, http.StatusOK, op)
 	return nil
 }
@@ -434,9 +435,10 @@ func (s *Server) provisionFunction(location, name, opName string) {
 	// Function's state is ACTIVE from the create onwards and the operation
 	// lives in memory, so without this there is nothing a restart can read
 	// to tell a finished deploy from an interrupted one -- see
-	// restart_interrupted_run.go, which is the only reader.
+	// restart_interrupted.go, which is the only reader.
 	_ = s.store.Update(id, func(b map[string]any) error {
 		b[functionDeployedField] = true
+		delete(b, "stateMessages") // of a deploy before this one
 		return nil
 	})
 	if finished, aerr := s.loadFunction(location, name); aerr == nil {

@@ -98,6 +98,23 @@ func (s *Store) OwnedBy(cloud string) func(id string) bool {
 	}
 }
 
+// OwnedNow is OwnedBy as things stand at this moment: it goes on answering
+// for what existed when it was called. A resource deleted since, or being
+// deleted, is out.
+//
+// It is for a restart's adoption, which runs while requests are already being
+// served. Asking the live store there made it settle resources created a
+// moment earlier by this very process: measured 2026-12-12, a create sent as
+// soon as Nimbus answered read Failed, and then Succeeded, on every type but
+// EKS and GKE clusters.
+func (s *Store) OwnedNow(cloud string) func(id string) bool {
+	then := map[string]bool{}
+	for _, r := range s.List(func(r *Resource) bool { return r.Cloud == cloud }) {
+		then[key(r.ID)] = true
+	}
+	return func(id string) bool { return then[key(id)] && s.Wanted(id) }
+}
+
 // Put creates or replaces a resource and publishes a create/update event.
 // It returns true if the resource was newly created.
 func (s *Store) Put(r *Resource) bool {

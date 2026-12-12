@@ -295,24 +295,29 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 	// Starting a cluster takes a minute or two, and the provider polls
 	// DescribeCluster until it reports ACTIVE -- so answer now and finish
 	// in the background, as the ARM side does with its Provision hook.
-	s.eksStarts.Add(1)
-	go func(name string) {
-		defer s.eksStarts.Done()
-		s.provisionEKSCluster(name)
-	}(c.Name)
+	s.background(func() { s.provisionEKSCluster(c.Name) })
 
 	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 
-// waitForEKSStarts waits for every cluster's background start to finish.
+// background runs work that outlives the request it came from.
+func (s *Server) background(work func()) {
+	s.starts.Add(1)
+	go func() {
+		defer s.starts.Done()
+		work()
+	}()
+}
+
+// waitForStarts waits for all background work to finish.
 //
 // It exists for tests. A start's last act is a save, and Store.Put makes the
 // new status visible BEFORE it writes state.json -- so a test that polls for
 // FAILED or ACTIVE can see it while that write is still queued, and then
 // return with the write landing in its deleted temp directory. Waiting for
 // the goroutine itself is the only signal that covers the write.
-func (s *Server) waitForEKSStarts() { s.eksStarts.Wait() }
+func (s *Server) waitForStarts() { s.starts.Wait() }
 
 // provisionEKSCluster starts the k3s container and moves the cluster to
 // ACTIVE, or to FAILED with the reason attached.
@@ -479,7 +484,7 @@ func (s *Server) createNodegroup(w http.ResponseWriter, r *http.Request, cluster
 	if aerr := s.saveNodegroup(ng); aerr != nil {
 		return aerr
 	}
-	go s.provisionNodegroup(cluster, ng.NodegroupName)
+	s.background(func() { s.provisionNodegroup(cluster, ng.NodegroupName) })
 
 	writeJSON(w, 200, map[string]any{"nodegroup": ng})
 	return nil

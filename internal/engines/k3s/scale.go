@@ -108,6 +108,32 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 	return nil
 }
 
+// adoptAgents takes over the agents a cluster that is already there has, so a
+// scale counts them instead of starting others beside them. A stopped one is
+// switched back on; one that will not start is removed, and the scale that
+// follows makes another.
+func (e *Engine) adoptAgents(ctx context.Context, cl *Cluster) error {
+	all, err := e.docker.List(ctx, docker.LabelRole+"=agent")
+	if err != nil {
+		return fmt.Errorf("listing the cluster's agents: %w", err)
+	}
+	cl.Agents = nil
+	for _, a := range all {
+		if !strings.EqualFold(a.Labels[docker.LabelResource], cl.ResourceID) {
+			continue
+		}
+		if !a.Running && e.docker.Start(ctx, a.Name) != nil {
+			if err := e.docker.Remove(ctx, a.Name); err != nil {
+				return fmt.Errorf("removing agent %s: %w", a.Name, err)
+			}
+			continue
+		}
+		cl.Agents = append(cl.Agents, a.Name)
+	}
+	e.rememberAgents(cl)
+	return nil
+}
+
 // rememberAgents writes the agent list into the registry, which hands out
 // copies -- so a scale that only changed the caller's own cluster would be
 // invisible to everything that later asks how many nodes there are.

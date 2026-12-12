@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +65,11 @@ type Fake struct {
 	// Remove is called on it, before it goes: what a test needs to say what
 	// the record said at that moment. Set it before anything runs.
 	OnRemove func(Container)
+	// Answer, when set, makes every container answer HTTP on the ports it
+	// publishes for as long as it runs, so an engine's readiness probe
+	// succeeds and a start can be driven to its end.
+	Answer  bool
+	servers map[string][]fakeServer
 	// FailRunNext makes the next Runs fail, one error per call, in order,
 	// and then Run behaves normally again. It is how a test puts the
 	// daemon in the state where a port Nimbus judged free was taken
@@ -174,6 +181,7 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	for host, container := range opts.Ports {
 		ports[container+"/tcp"] = host
 	}
+	f.listen(opts.Name, ports)
 	id := fmt.Sprintf("fake%08x", len(f.containers)+1)
 	f.containers[opts.Name] = &Container{
 		// Docker's default hostname is the ID's first 12 characters,
@@ -183,6 +191,54 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 		Labels: opts.Labels, Ports: ports,
 	}
 	return id, nil
+}
+
+// fakeServer is one port a fake container answers on.
+type fakeServer struct {
+	*http.Server
+	l net.Listener
+}
+
+// listen answers 200 on a container's host ports, when Answer asks for it.
+// The caller holds the lock.
+func (f *Fake) listen(name string, ports map[string]string) {
+	if !f.Answer {
+		return
+	}
+	for _, host := range ports {
+		l, err := net.Listen("tcp", host)
+		if err != nil {
+			continue
+		}
+		if f.servers == nil {
+			f.servers = map[string][]fakeServer{}
+		}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name) })}
+		f.servers[name] = append(f.servers[name], fakeServer{srv, l})
+		go func() { _ = srv.Serve(l) }()
+	}
+}
+
+func (f *Fake) hangUp(name string) {
+	// The connections too, not the listener alone: one kept alive would go on
+	// answering for a container that has gone.
+	// And the listener as well as the server: closed before its goroutine has
+	// reached Serve, a server lets go of the port only when that goroutine
+	// runs, and the container started again could not have it.
+	for _, srv := range f.servers[name] {
+		_ = srv.Close()
+		_ = srv.l.Close()
+	}
+	delete(f.servers, name)
+}
+
+// Shut closes everything Answer opened, for a test that makes many Fakes.
+func (f *Fake) Shut() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name := range f.servers {
+		f.hangUp(name)
+	}
 }
 
 // Stop marks a container stopped.
@@ -195,6 +251,7 @@ func (f *Fake) Stop(ctx context.Context, name string) error {
 	}
 	if c, ok := f.containers[name]; ok {
 		c.Running, c.Status = false, "exited"
+		f.hangUp(name)
 	}
 	return nil // already gone is not an error, as with the real client
 }
@@ -224,6 +281,7 @@ func (f *Fake) Start(ctx context.Context, name string) error {
 		return &NotFoundError{Name: name}
 	}
 	c.Running, c.Status = true, "running"
+	f.listen(name, c.Ports)
 	return nil
 }
 
@@ -238,6 +296,7 @@ func (f *Fake) Remove(ctx context.Context, name string) error {
 	if c, ok := f.containers[name]; ok && f.OnRemove != nil {
 		f.OnRemove(*c)
 	}
+	f.hangUp(name)
 	delete(f.containers, name)
 	return nil
 }

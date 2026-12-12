@@ -101,15 +101,13 @@ func (s *Server) userOf(link string, all []*core.Resource) *core.Resource {
 // is only the first one's. Its status does not matter: Google's page says to
 // delete the instances, so a stopped one still holds its subnetwork.
 //
-// A cluster already being deleted holds nothing. That is Nimbus's own
-// divergence, and Terraform depends on it: measured on gcp-gke, it deletes
-// the subnetwork 7 ms after the cluster's delete is answered, while the k3s
-// container is still stopping.
+// Nor does a cluster's, one being deleted included: its record is what a
+// restart finds its containers by, so the network may not take it. See
+// gke_delete.go.
 func (s *Server) networkRefs(res *core.Resource) []string {
 	var body struct {
 		Network           string `json:"network"`
 		Subnetwork        string `json:"subnetwork"`
-		Status            string `json:"status"`
 		NetworkInterfaces []struct {
 			Network    string `json:"network"`
 			Subnetwork string `json:"subnetwork"`
@@ -126,9 +124,6 @@ func (s *Server) networkRefs(res *core.Resource) []string {
 		}
 		return refs
 	case TypeGKECluster:
-		if body.Status == clusterStopping {
-			return nil
-		}
 		return []string{s.linkFor(body.Network), s.clusterSubnetwork(body.Subnetwork, res.Location)}
 	}
 	return []string{s.linkFor(body.Network)}

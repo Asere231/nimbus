@@ -414,9 +414,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
-	for _, cl := range s.k3s.All() {
-		s.k3s.Stop(ctx, cl)
-	}
+	s.k3s.Shutdown(ctx)
 	// Container apps too: a container holding a published port outlives
 	// the process that started it, and the next run would either collide
 	// with it or pick a different port. Through the engine's Shutdown, so

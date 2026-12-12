@@ -254,30 +254,32 @@ func heldClusterServer(t *testing.T) *Server {
 	return s
 }
 
-// Measured on examples/terraform/gcp-gke: Terraform deletes the cluster and
-// then, 7 ms later, its subnetwork, while the container is still stopping.
-// The cluster's delete has been accepted, so it no longer holds them.
-func TestAClusterBeingDeletedHoldsNothing(t *testing.T) {
+// A cluster's delete answers once its containers are gone (gke_delete_test.go),
+// so Terraform no longer asks for the network before then, and a cluster
+// still stopping holds its network like any other user. Letting it go was
+// how a --persist stop could strand the containers: the network's delete
+// took the only record of them.
+func TestAClusterBeingDeletedStillHoldsItsNetwork(t *testing.T) {
 	s := heldClusterServer(t)
 	makeNetwork(t, s, "n")
 	makeSubnet(t, s, "a", "n")
 	makeCluster(t, s, "c", "n", "a")
-	must(t, s, http.MethodDelete, clusterPath+"/c", "")
-	if c := must(t, s, http.MethodGet, clusterPath+"/c", ""); c["status"] != "STOPPING" {
-		t.Fatalf("status %v, want STOPPING: the test needs a delete still in flight", c["status"])
-	}
-	must(t, s, http.MethodDelete, inUseRegion+"subnetworks/a", "")
-	must(t, s, http.MethodDelete, computeBase+"global/networks/n", "")
+	deleteClusterPending(t, s, "c")
+	wantInUse(t, s, inUseRegion+"subnetworks/a",
+		inUseMessage("subnetwork", "regions/us-central1/subnetworks/a", "locations/us-central1-a/clusters/c"))
+	wantInUse(t, s, computeBase+"global/networks/n",
+		inUseMessage("network", "global/networks/n", "locations/us-central1-a/clusters/c"))
+	must(t, s, http.MethodGet, clusterPath+"/c", "")
 }
 
 // A cluster deleted while it is starting must stay STOPPING when the start
-// finishes or fails, or it takes hold of its network again for as long as
-// the delete has left to run.
+// finishes or fails, or a restart would bring it back instead of finishing
+// the delete.
 func TestAStartThatEndsDoesNotUndoADelete(t *testing.T) {
 	s := heldClusterServer(t)
 	makeNetwork(t, s, "n")
 	makeCluster(t, s, "c", "n", "")
-	must(t, s, http.MethodDelete, clusterPath+"/c", "")
+	deleteClusterPending(t, s, "c")
 	id := s.clusterLink("us-central1-a", "c")
 	settle := func(status string) {
 		_ = s.store.Update(id, settleCluster(status, func(b map[string]any) { b["statusMessage"] = "from " + status }))

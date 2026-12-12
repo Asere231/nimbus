@@ -288,9 +288,9 @@ func (s *Server) fillCluster(body map[string]any, location, name string) {
 	if netCfg == nil {
 		netCfg = map[string]any{}
 	}
-	netCfg["network"] = relativeName(str(body["network"]))
+	netCfg["network"] = relativeName(s.linkFor(str(body["network"])))
 	if sub := str(body["subnetwork"]); sub != "" {
-		netCfg["subnetwork"] = relativeName(sub)
+		netCfg["subnetwork"] = relativeName(s.clusterSubnetwork(sub, location))
 	}
 	body["networkConfig"] = netCfg
 	if str(body["loggingService"]) == "" {
@@ -363,6 +363,14 @@ func (s *Server) provisionCluster(location, name string) {
 	s.gkeMu.Lock()
 	defer s.gkeMu.Unlock()
 
+	// Deleted before this got to run, or from here on: a delete cancels the
+	// start, which nobody is waiting for any more.
+	ctx, done := s.clusterStarts.begin(ctx, id)
+	defer done()
+	if !s.store.Exists(id) || s.clusterIsStopping(id) {
+		return
+	}
+
 	cl, err := s.k3s.NewCluster(id, name)
 	if err != nil {
 		fail(err.Error())
@@ -400,25 +408,6 @@ func (s *Server) provisionCluster(location, name string) {
 	})); err != nil {
 		// The cluster was deleted while it was starting.
 		s.k3s.Stop(ctx, cl)
-	}
-}
-
-// clusterStopping is a cluster whose delete has been accepted.
-const clusterStopping = "STOPPING"
-
-// settleCluster records how a start ended, unless the cluster has been
-// deleted meanwhile. The delete waits for the start to finish before it
-// stops the container; a status written over STOPPING in that gap would
-// bring the cluster back as a user of its network, and refuse the network's
-// own delete. See compute_inuse.go.
-func settleCluster(status string, change func(body map[string]any)) func(map[string]any) error {
-	return func(body map[string]any) error {
-		if body["status"] == clusterStopping {
-			return nil
-		}
-		body["status"] = status
-		change(body)
-		return nil
 	}
 }
 
@@ -550,42 +539,6 @@ func (s *Server) updateCluster(w http.ResponseWriter, r *http.Request, location,
 	return nil
 }
 
-func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *apiError {
-	id := s.clusterLink(location, name)
-	if _, aerr := s.loadCluster(location, name); aerr != nil {
-		return aerr
-	}
-	// The container goes in the background; the API answers now. The
-	// provider GETs the cluster afterwards and reads a 404 as "gone",
-	// which is what the delete below produces.
-	_ = s.store.Update(id, func(body map[string]any) error {
-		body["status"] = clusterStopping
-		return nil
-	})
-	// The webhook files go NOW, not after the container: k3s read them
-	// when it started and never again, and the provider can be done --
-	// and Nimbus stopped -- before a background stop finishes. Measured:
-	// a destroy followed at once by a SIGTERM left the pair behind.
-	s.removeGKEWebhooks(location, name)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
-		defer cancel()
-		// Under gkeMu, so a node pool's rescale cannot start an agent
-		// behind the stop; see rescale in gke_nodepool.go.
-		s.gkeMu.Lock()
-		defer s.gkeMu.Unlock()
-		cl := s.k3s.Remove(id)
-		if cl == nil {
-			cl = s.k3s.ClusterFor(id, name)
-		}
-		s.k3s.Stop(ctx, cl)
-		_, _ = s.store.Delete(id)
-	}()
-
-	writeJSON(w, http.StatusOK, s.newGKEOperation(location, "DELETE_CLUSTER", id))
-	return nil
-}
-
 // --- operations -----------------------------------------------------------
 
 func (s *Server) gkeOperationLink(location, name string) string {
@@ -594,10 +547,25 @@ func (s *Server) gkeOperationLink(location, name string) string {
 
 // newGKEOperation builds the container API's operation, which is Compute's
 // shape rather than the longrunning one -- `status: "DONE"`, not
-// `done: true`. Nothing polls it (the provider polls the cluster), but
-// gcloud does, and an operation it cannot find must 404 rather than be
-// invented.
+// `done: true`. Answered DONE, the provider does not poll it, and waits on
+// the cluster's own status after a create. Answered RUNNING, both it and
+// gcloud poll.
 func (s *Server) newGKEOperation(location, opType, targetLink string) *operation {
+	op := s.buildGKEOperation(location, opType, targetLink)
+	s.operations.put(op)
+	return op
+}
+
+// newRunningGKEOperation is one that finishes later. It is stored RUNNING,
+// since the registry keeps a copy of what it is given.
+func (s *Server) newRunningGKEOperation(location, opType, targetLink string) *operation {
+	op := s.buildGKEOperation(location, opType, targetLink)
+	op.Status, op.EndTime = "RUNNING", ""
+	s.operations.put(op)
+	return op
+}
+
+func (s *Server) buildGKEOperation(location, opType, targetLink string) *operation {
 	name := "operation-" + hexID(16)
 	op := &operation{
 		Name:          name,
@@ -612,7 +580,6 @@ func (s *Server) newGKEOperation(location, opType, targetLink string) *operation
 		SelfLink:   s.gkeOperationLink(location, name),
 		Zone:       location,
 	}
-	s.operations.put(op)
 	return op
 }
 
@@ -620,18 +587,21 @@ func (s *Server) newGKEOperation(location, opType, targetLink string) *operation
 // A container that is gone or unreachable means an ERROR cluster: the
 // resource is what the provider reads, so it has to say so rather than
 // keep claiming RUNNING.
+//
+// Not over a delete accepted while the adoption was waiting for the
+// cluster to answer: requests are served throughout, and the delete would
+// find a RUNNING cluster that was not its to remove.
 func (s *Server) setGKEStatus(found k3s.Found) {
-	_ = s.store.Update(found.Cluster.ResourceID, func(body map[string]any) error {
-		if !found.Ready {
-			body["status"] = "ERROR"
-			body["statusMessage"] = "the cluster's container is not running"
-			return nil
-		}
-		body["status"] = "RUNNING"
-		body["endpoint"] = fmt.Sprintf("127.0.0.1:%d", found.Cluster.Port)
-		body["masterAuth"] = map[string]any{
-			"clusterCaCertificate": base64.StdEncoding.EncodeToString(found.Cluster.CA),
-		}
-		return nil
+	settle := settleCluster("ERROR", func(body map[string]any) {
+		body["statusMessage"] = "the cluster's container is not running"
 	})
+	if found.Ready {
+		settle = settleCluster("RUNNING", func(body map[string]any) {
+			body["endpoint"] = fmt.Sprintf("127.0.0.1:%d", found.Cluster.Port)
+			body["masterAuth"] = map[string]any{
+				"clusterCaCertificate": base64.StdEncoding.EncodeToString(found.Cluster.CA),
+			}
+		})
+	}
+	_ = s.store.Update(found.Cluster.ResourceID, settle)
 }

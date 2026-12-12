@@ -115,6 +115,8 @@ func (e *Engine) WaitForNodes(ctx context.Context, cl *Cluster, want int) error 
 	if client == nil {
 		return fmt.Errorf("no client for cluster %s", cl.Name)
 	}
+	ctx, cancel := e.untilClosing(ctx)
+	defer cancel()
 	deadline := time.Now().Add(e.cfg.Timeout)
 	var last int
 	for {

@@ -408,11 +408,7 @@ func (s *Server) deleteEKSCluster(w http.ResponseWriter, name string) *apiError 
 	go func(arn, name string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		cl := s.k3s.Remove(arn)
-		if cl == nil {
-			cl = s.k3s.ClusterFor(arn, name)
-		}
-		s.k3s.Stop(ctx, cl)
+		_ = s.k3s.Delete(ctx, arn, name)
 		s.removeAccessWebhooks(name)
 		_, _ = s.store.Delete(arn)
 	}(c.Arn, c.Name)

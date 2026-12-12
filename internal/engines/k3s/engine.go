@@ -14,6 +14,8 @@
 package k3s
 
 import (
+	"context"
+	"sync"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -107,6 +109,11 @@ type Engine struct {
 	// cloud is written onto every mirrored Kubernetes object, so the
 	// visualizer files a pod under the tab its cluster belongs to.
 	cloud string
+
+	// The shutdown gate; see shutdown.go. closing is closed under gate.
+	gate    sync.Mutex
+	closing chan struct{}
+	working int
 }
 
 // New builds an engine. cloud is "azure" or "aws".
@@ -117,6 +124,7 @@ func New(cfg Config, d docker.Client, store *core.Store, cloud string) *Engine {
 		store:    store,
 		clusters: newRegistry(),
 		cloud:    cloud,
+		closing:  make(chan struct{}),
 	}
 }
 
@@ -141,6 +149,22 @@ func (e *Engine) Put(cl *Cluster) { e.clusters.put(cl) }
 
 // Remove unregisters a cluster and returns it.
 func (e *Engine) Remove(resourceID string) *Cluster { return e.clusters.remove(resourceID) }
+
+// Delete unregisters a cluster and removes its containers, whether this
+// process started them or an earlier one did. It returns an error only when
+// Docker could not be asked what there is, so that a caller holding the one
+// record of those containers can keep it.
+func (e *Engine) Delete(ctx context.Context, resourceID, name string) error {
+	e.beginRemoval()
+	defer e.end()
+	cl := e.Remove(resourceID)
+	if cl == nil {
+		cl = e.ClusterFor(resourceID, name)
+	}
+	err := e.docker.Available(ctx)
+	e.Stop(ctx, cl)
+	return err
+}
 
 // All returns every registered cluster, in a stable order.
 func (e *Engine) All() []*Cluster { return e.clusters.all() }

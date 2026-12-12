@@ -9,9 +9,13 @@ import (
 	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
-// scaleAgents brings the number of agent containers to want-1: the k3s server
+// ScaleAgents brings the number of agent containers to want-1: the k3s server
 // container is itself a node, so a cluster of N nodes needs N-1 agents.
 func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
+	if !e.begin() {
+		return errShuttingDown
+	}
+	defer e.end()
 	if want < 1 {
 		want = 1
 	}
@@ -31,7 +35,10 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		// no kubelet would ever confirm a termination, so every such scale
 		// would sit out the whole timeout for pods that are not running.
 		if node != "" && running {
-			e.drainNode(ctx, cl, node)
+			// A shutdown does not wait out a drain: every pod is going.
+			dctx, cancel := e.untilClosing(ctx)
+			e.drainNode(dctx, cl, node)
+			cancel()
 		}
 		if err := e.docker.Remove(ctx, last); err != nil {
 			return fmt.Errorf("removing agent %s: %w", last, err)
@@ -55,12 +62,20 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 	}
 
 	for len(cl.Agents) < target {
+		if e.isClosing() {
+			return errShuttingDown
+		}
+		if ctx.Err() != nil { // its cluster is being deleted
+			return ctx.Err()
+		}
 		name := fmt.Sprintf("%s-agent-%d", cl.Container, len(cl.Agents)+1)
 		token, err := e.docker.Exec(ctx, cl.Container, "cat", "/var/lib/rancher/k3s/server/node-token")
 		if err != nil {
 			return fmt.Errorf("reading the cluster join token: %w", err)
 		}
-		if _, err := e.docker.Run(ctx, docker.RunOptions{
+		// Uncancelled, for the reason in start.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.Timeout)
+		_, err = e.docker.Run(rctx, docker.RunOptions{
 			Name:       name,
 			Image:      e.cfg.Image,
 			Privileged: true,
@@ -76,7 +91,9 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 			},
 			Args:  []string{"agent"},
 			TmpFS: []string{"/run", "/var/run"},
-		}); err != nil {
+		})
+		cancel()
+		if err != nil {
 			return fmt.Errorf("starting agent %s: %w", name, err)
 		}
 		cl.Agents = append(cl.Agents, name)

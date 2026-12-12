@@ -54,7 +54,7 @@ type operation struct {
 	User       string `json:"user"`
 	InsertTime string `json:"insertTime"`
 	StartTime  string `json:"startTime"`
-	EndTime    string `json:"endTime"`
+	EndTime    string `json:"endTime,omitempty"`
 	SelfLink   string `json:"selfLink"`
 	Region     string `json:"region,omitempty"`
 	Zone       string `json:"zone,omitempty"`
@@ -180,7 +180,11 @@ func (o *operations) finish(selfLink string) {
 	defer o.mu.Unlock()
 	if op := o.byURL[selfLink]; op != nil {
 		op.Status = "DONE"
-		op.Progress = 100
+		// Compute's is a number and the container API's an object, so a
+		// GKE operation carries none; it has no `kind` either.
+		if op.Kind != "" {
+			op.Progress = 100
+		}
 		op.EndTime = timestamp()
 	}
 }

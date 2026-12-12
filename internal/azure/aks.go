@@ -161,15 +161,9 @@ func registerAKSHooks(s *Server) {
 		},
 
 		Deprovision: func(s *Server, t target) {
-			cl := s.k3s.Remove(t.ID)
-			if cl == nil {
-				// Nothing registered -- it may predate this process. Remove by
-				// the name we would have used, so a restart still cleans up.
-				cl = s.k3s.ClusterFor(t.ID, t.Name)
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			s.k3s.Stop(ctx, cl)
+			_ = s.k3s.Delete(ctx, t.ID, t.Name)
 		},
 	})
 

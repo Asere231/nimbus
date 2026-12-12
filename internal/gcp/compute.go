@@ -90,6 +90,9 @@ var computeKinds = []computeKind{
 			body["direction"] = orDefault(body["direction"], "INGRESS")
 			body["priority"] = orDefault(body["priority"], float64(1000))
 			body["disabled"] = orDefault(body["disabled"], false)
+			if str(body["network"]) == "" {
+				body["network"] = defaultNetwork
+			}
 		},
 		parent: func(s *Server, body map[string]any) string {
 			return s.linkFor(str(body["network"]))
@@ -118,6 +121,12 @@ var computeKinds = []computeKind{
 		},
 	},
 }
+
+// defaultNetwork is what an instance or a firewall rule that names no network
+// is on: "the default network global/networks/default is used", in the v1
+// schema's words for both. Real Compute refuses an instance when the project
+// has no such network; Nimbus, which starts without one, does not.
+const defaultNetwork = "global/networks/default"
 
 func kindFor(collection string) *computeKind {
 	for i := range computeKinds {
@@ -440,7 +449,7 @@ func (s *Server) putCompute(kind *computeKind, selfLink, name, scope string, bod
 	}
 	parent := s.projectSelfLink()
 	if kind.parent != nil {
-		if p := kind.parent(s, body); p != "" {
+		if p := kind.parent(s, body); p != "" && s.store.Exists(p) {
 			parent = p
 		}
 	}
@@ -492,9 +501,11 @@ func (s *Server) mirrorIntoNetwork(kind *computeKind, body map[string]any, add b
 	})
 }
 
-// linkFor turns any of the three spellings of a reference into the self
-// link Nimbus uses as an id: a bare name, a `projects/...` relative name,
-// or a full URL that may point at a different host than this one.
+// linkFor turns any spelling of a reference into the self link Nimbus uses
+// as an id: a bare name, a partial URL with the project (`projects/p/...`)
+// or without it (`global/networks/n`, `regions/r/subnetworks/s`), or a full
+// URL that may point at a different host than this one. Compute's schema
+// lists the partial ones as valid; see shortlink_test.go.
 func (s *Server) linkFor(ref string) string {
 	if ref == "" {
 		return ""
@@ -502,6 +513,12 @@ func (s *Server) linkFor(ref string) string {
 	rel := relativeName(ref)
 	if strings.HasPrefix(rel, "projects/") {
 		return s.base() + "/compute/v1/" + rel
+	}
+	switch scope, rest, _ := strings.Cut(rel, "/"); scope {
+	case "global", "regions", "zones":
+		if rest != "" {
+			return s.computeProjectLink() + "/" + rel
+		}
 	}
 	// A bare name can only be a network: it is the only reference the
 	// provider ever sends unqualified.

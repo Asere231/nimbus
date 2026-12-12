@@ -232,6 +232,9 @@ func (s *Server) rescale(location, cluster string) {
 	if cl == nil {
 		return // not started yet, or already gone
 	}
+	if s.clusterIsStopping(id) {
+		return // its delete is waiting for this lock
+	}
 	want := s.wantedNodes(id)
 	if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
 		_ = s.store.Update(id, func(body map[string]any) error {

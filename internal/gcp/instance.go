@@ -299,6 +299,8 @@ func (s *Server) fillInstance(body map[string]any, scope, zone, name, link strin
 			}
 		} else if net := str(nic["network"]); net != "" {
 			nic["network"] = s.linkFor(net)
+		} else {
+			nic["network"] = s.linkFor(defaultNetwork)
 		}
 		// Derived from the instance's own link, so it is the same on every
 		// read: a value that differed between reads is a permanent diff.
@@ -349,11 +351,10 @@ func (s *Server) instanceParent(body map[string]any) string {
 	nics, _ := body["networkInterfaces"].([]any)
 	for _, n := range nics {
 		if nic, ok := n.(map[string]any); ok {
-			if sub := str(nic["subnetwork"]); sub != "" {
-				return sub
-			}
-			if net := str(nic["network"]); net != "" {
-				return net
+			for _, on := range []string{str(nic["subnetwork"]), str(nic["network"])} {
+				if on != "" && s.store.Exists(on) {
+					return on
+				}
 			}
 		}
 	}

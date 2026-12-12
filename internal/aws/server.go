@@ -455,9 +455,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
-	for _, cl := range s.k3s.All() {
-		s.k3s.Stop(ctx, cl)
-	}
+	s.k3s.Shutdown(ctx)
 	s.shutdownLambdas(ctx)
 	// Instances LAST: nothing depends on one, removing one is quick, and
 	// the vm engine's wait for boots still in flight then cannot spend the

@@ -168,6 +168,8 @@ type Server struct {
 	// gkeMu serialises everything that starts or stops a cluster's
 	// containers. See rescale in gke_nodepool.go for the race it closes.
 	gkeMu sync.Mutex
+	// clusterStarts cancels the start of a cluster being deleted.
+	clusterStarts clusterStarts
 	// vmMu does the same for an instance: a boot or a stop that overtakes
 	// a delete leaves a container running after a destroy reported
 	// success.
@@ -325,9 +327,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
-	for _, cl := range s.k3s.All() {
-		s.k3s.Stop(ctx, cl)
-	}
+	s.k3s.Shutdown(ctx)
 	// Cloud Functions and Cloud Run services, through the engine's
 	// Shutdown, so one still STARTING is waited for and removes what it
 	// made -- a function its built image too. Until 2026-12-05 these
@@ -576,6 +576,9 @@ func (s *Server) reattach(ctx context.Context) {
 	// and a container app are both `service`, so with Exists each cloud
 	// adopted the others' and wrote its own status onto them.
 	mine := s.store.OwnedBy("gcp")
+	// A delete the last process did not finish is finished first, so the
+	// adoption below does not bring its cluster back.
+	s.finishInterruptedClusterDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setGKEStatus(found)
 	}

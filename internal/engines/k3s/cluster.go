@@ -203,9 +203,29 @@ const (
 	ServerCAPath  = "/var/lib/rancher/k3s/server/tls/server-ca.crt"
 )
 
-// startCluster brings up the k3s server container and waits until the API
-// answers through the published port.
+// Start brings up the k3s server container and waits until the API answers
+// through the published port. Once Shutdown has begun it refuses, or removes
+// what it had made.
 func (e *Engine) Start(ctx context.Context, cl *Cluster) error {
+	if !e.begin() {
+		return errShuttingDown
+	}
+	defer e.end()
+	sctx, stop := e.untilClosing(ctx)
+	defer stop()
+	err := e.start(sctx, cl)
+	if !e.isClosing() {
+		return err
+	}
+	// A context of its own: the caller unregisters a cluster that failed to
+	// start, so nothing after this would find the container.
+	rctx, cancel := context.WithTimeout(context.Background(), discardTimeout)
+	defer cancel()
+	e.Stop(rctx, cl)
+	return errShuttingDown
+}
+
+func (e *Engine) start(ctx context.Context, cl *Cluster) error {
 	d := e.docker
 
 	if err := d.Available(ctx); err != nil {
@@ -254,7 +274,12 @@ func (e *Engine) Start(ctx context.Context, cl *Cluster) error {
 		if !errors.As(err, &nf) {
 			return err
 		}
-		if _, err := d.Run(ctx, docker.RunOptions{
+		// Not ctx, which a shutdown or the cluster's delete cancels: that
+		// kills the docker client, and the daemon makes the container
+		// anyway, after whoever cancelled has looked for it.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.Timeout)
+		defer cancel()
+		if _, err := d.Run(rctx, docker.RunOptions{
 			Name:       cl.Container,
 			Image:      e.cfg.Image,
 			Privileged: true, // k3s needs it; inside Docker's VM on macOS and Windows this is contained
@@ -437,12 +462,33 @@ users:
 
 // --- teardown ---------------------------------------------------------------
 
-// stopCluster removes the cluster's containers and its network.
+// Stop removes the cluster's containers and its network.
+//
+// Found by label as well as by name. An agent left by an earlier Nimbus is in
+// nobody's list: measured, a cluster created again over a stranded pair
+// adopted the server container, and its delete left the agent running.
+// Agents go first, so a stop cut short leaves the server to be found by.
 func (e *Engine) Stop(ctx context.Context, cl *Cluster) {
-	for _, agent := range cl.Agents {
-		_ = e.docker.Remove(ctx, agent)
+	agents := append([]string(nil), cl.Agents...)
+	servers := []string{cl.Container}
+	if cl.ResourceID != "" {
+		found, _ := e.docker.List(ctx, docker.LabelResource+"="+cl.ResourceID)
+		for _, c := range found {
+			switch c.Labels[docker.LabelRole] {
+			case "agent":
+				agents = append(agents, c.Name)
+			case "server":
+				servers = append(servers, c.Name)
+			}
+		}
 	}
-	_ = e.docker.Remove(ctx, cl.Container)
+	done := map[string]bool{"": true}
+	for _, name := range append(agents, servers...) {
+		if !done[name] {
+			done[name] = true
+			_ = e.docker.Remove(ctx, name)
+		}
+	}
 	// The network only exists for this cluster, so it goes too. Removing one
 	// still in use fails harmlessly and is ignored.
 	_ = e.docker.RemoveNetwork(ctx, cl.Network)

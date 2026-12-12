@@ -217,6 +217,19 @@ func (s *Store) Delete(id string) ([]*Resource, error) {
 // is there to be taken by the cascade. Like Update's fn, check must not call
 // back into the store, and it must not change what it is handed.
 func (s *Store) DeleteIf(id string, check func(all []*Resource) error) ([]*Resource, error) {
+	return s.remove(id, check, nil)
+}
+
+// DeleteKeeping is Delete, except that keep may let a resource nested under id
+// outlive it: it is given a copy of each and returns true after giving that
+// copy a ParentID outside id, and whatever else has changed. Under the same
+// lock as the removal, so nobody sees the one without the other. Like
+// Update's fn, keep must not call back into the store.
+func (s *Store) DeleteKeeping(id string, keep func(r *Resource) bool) ([]*Resource, error) {
+	return s.remove(id, nil, keep)
+}
+
+func (s *Store) remove(id string, check func(all []*Resource) error, keep func(r *Resource) bool) ([]*Resource, error) {
 	s.mu.Lock()
 	if _, ok := s.resources[key(id)]; !ok {
 		s.mu.Unlock()
@@ -235,11 +248,19 @@ func (s *Store) DeleteIf(id string, check func(all []*Resource) error) ([]*Resou
 	}
 	// Collect the resource and its descendants by ID prefix.
 	prefix := key(id) + "/"
-	var doomed []*Resource
+	var doomed, kept []*Resource
 	for k, r := range s.resources {
 		if k == key(id) || strings.HasPrefix(k, prefix) || s.isDescendantLocked(r, key(id)) {
+			if c := *r; keep != nil && k != key(id) && keep(&c) {
+				c.UpdatedAt = time.Now().UTC()
+				kept = append(kept, &c)
+				continue
+			}
 			doomed = append(doomed, r)
 		}
+	}
+	for _, r := range kept {
+		s.resources[key(r.ID)] = r
 	}
 	// Deepest first, so the visualizer removes leaves before parents.
 	sort.Slice(doomed, func(i, j int) bool { return len(doomed[i].ID) > len(doomed[j].ID) })
@@ -248,6 +269,10 @@ func (s *Store) DeleteIf(id string, check func(all []*Resource) error) ([]*Resou
 	}
 	s.mu.Unlock()
 
+	// What stays has moved before its old parent goes.
+	for _, r := range kept {
+		s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+	}
 	for _, r := range doomed {
 		s.bus.Publish(Event{Kind: "resource", Action: "delete", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
 	}

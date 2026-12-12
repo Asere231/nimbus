@@ -133,6 +133,10 @@ func (s *Server) putPubSub(w http.ResponseWriter, r *http.Request, collection, n
 		body = map[string]any{}
 	}
 	resourceName := nameFor(name)
+	// Held from the check that the topic exists to the write, or a topic
+	// deleted in between leaves a subscription naming a topic that is gone.
+	s.pubsubMu.Lock()
+	defer s.pubsubMu.Unlock()
 	if s.store.Exists(resourceName) {
 		return errorf(http.StatusConflict, "alreadyExists", "ALREADY_EXISTS",
 			"Resource already exists in the project (resource=%s).", name)
@@ -263,7 +267,10 @@ func (s *Server) deletePubSub(w http.ResponseWriter, collection, name string) *a
 		return aerr
 	}
 	resourceName := nameFor(name)
-	if _, err := s.store.Delete(resourceName); err != nil {
+	s.pubsubMu.Lock()
+	_, err := s.store.DeleteKeeping(resourceName, s.releaseSubscription)
+	s.pubsubMu.Unlock()
+	if err != nil {
 		return internalError(err)
 	}
 	if collection == "subscriptions" {
@@ -271,6 +278,32 @@ func (s *Server) deletePubSub(w http.ResponseWriter, collection, name string) *a
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
 	return nil
+}
+
+// deletedTopic is what a subscription's topic reads once the topic is gone.
+const deletedTopic = "_deleted-topic_"
+
+// releaseSubscription keeps a subscription when its topic is deleted.
+//
+// Google's reference for projects.topics.delete (read 2026-12-12): "Existing
+// subscriptions to this topic are not deleted, but their `topic` field is set
+// to `_deleted-topic_`". What was published before can still be pulled, and a
+// topic created again under the name is a new one, which publish() finds no
+// subscription for. `detached` is a different state and is left alone.
+//
+// The graph nested it under the topic, so it moves to the project.
+func (s *Server) releaseSubscription(r *core.Resource) bool {
+	var body map[string]any
+	if r.Type != TypeSubscription || json.Unmarshal(r.Body, &body) != nil {
+		return false
+	}
+	body["topic"] = deletedTopic
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return false
+	}
+	r.Body, r.ParentID = raw, s.projectSelfLink()
+	return true
 }
 
 // --- the verbs ------------------------------------------------------------

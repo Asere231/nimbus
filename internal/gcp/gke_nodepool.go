@@ -207,41 +207,28 @@ func (s *Server) mirrorPool(location, cluster, name string, pool map[string]any)
 	return nil
 }
 
-// rescale brings the cluster's agent containers in line with what its
-// pools now add up to. One node is the k3s server container itself, so a
-// cluster of N nodes needs N-1 agents -- which ScaleAgents handles.
-//
-// It holds gkeMu for the whole operation, and so does the cluster's
-// delete. Without that, a destroy LEAVES CONTAINERS RUNNING: Terraform
-// deletes the node pool, whose rescale runs in the background, then
-// deletes the cluster, whose stop removes the containers -- and the
-// rescale, already past its check that the cluster exists, starts a fresh
-// agent behind it. Measured: a clean `terraform destroy` with nothing left
-// in the store and two k3s containers still up.
-//
-// This is the engine-level cousin of the lost update core.Store.Update
-// exists for. The check and the act have to be one step.
+// rescale brings the cluster's nodes in line with what its pools now add up
+// to. The engine does one at a time, and a delete of the cluster calls one
+// off.
 func (s *Server) rescale(location, cluster string) {
+	// A cluster still starting has nothing to scale yet, and its start holds
+	// this throughout.
+	s.gkeMu.Lock()
+	s.gkeMu.Unlock() //nolint:staticcheck // waiting for it is the point
+	id := s.clusterLink(location, cluster)
+	if s.k3s.Get(id) == nil || s.clusterIsStopping(id) {
+		return // its start failed, or it is going
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 	defer cancel()
-	s.gkeMu.Lock()
-	defer s.gkeMu.Unlock()
-
-	id := s.clusterLink(location, cluster)
-	cl := s.k3s.Get(id)
-	if cl == nil {
-		return // not started yet, or already gone
-	}
-	if s.clusterIsStopping(id) {
-		return // its delete is waiting for this lock
-	}
-	want := s.wantedNodes(id)
-	if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
+	if err := s.k3s.Scale(ctx, id, func() int { return s.wantedNodes(id) }); err != nil {
 		_ = s.store.Update(id, func(body map[string]any) error {
 			body["statusMessage"] = "scaling the cluster failed: " + err.Error()
 			return nil
 		})
+		return
 	}
+	s.markPoolsRunning(id)
 }
 
 func (s *Server) getNodePool(w http.ResponseWriter, location, cluster, name string) *apiError {

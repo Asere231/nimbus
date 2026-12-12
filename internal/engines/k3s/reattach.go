@@ -77,6 +77,7 @@ func (e *Engine) Reattach(ctx context.Context, keep func(resourceID string) bool
 				}
 			}
 		}
+		sortAgents(cl.Agents)
 		e.clusters.put(cl)
 		ready := e.waitReady(ctx, cl) == nil
 		// A restart is where a cluster from before 2026-12-11 comes back, so

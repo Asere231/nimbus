@@ -169,7 +169,7 @@ type Server struct {
 	// instances use.
 	vms *vm.Engine
 	// gkeMu serialises everything that starts or stops a cluster's
-	// containers. See rescale in gke_nodepool.go for the race it closes.
+	// containers, scales aside. See finishClusterDelete in gke_delete.go.
 	gkeMu sync.Mutex
 	// clusterStarts cancels the start of a cluster being deleted.
 	clusterStarts clusterStarts

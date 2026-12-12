@@ -92,12 +92,10 @@ func (s *Server) deleteNodegroup(w http.ResponseWriter, cluster, name string) *a
 	return nil
 }
 
-// finishNodegroupDelete shrinks the cluster back to its server node alone --
-// the cluster itself stays -- and drops the node group's record.
+// finishNodegroupDelete takes a node group's nodes out of the cluster, which
+// keeps its server node and the other groups', and drops its record.
 func (s *Server) finishNodegroupDelete(ctx context.Context, cluster, arn string) {
-	if cl := s.k3s.Get(s.eksClusterARN(cluster)); cl != nil {
-		_ = s.k3s.ScaleAgents(ctx, cl, 1)
-	}
+	_ = s.scaleEKSCluster(ctx, cluster)
 	_, _ = s.store.Delete(arn)
 }
 

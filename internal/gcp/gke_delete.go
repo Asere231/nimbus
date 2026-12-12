@@ -126,8 +126,8 @@ func (c *clusterStarts) cancel(id string) {
 // deletes twice, and by the time the second gets here the name may belong to
 // a new one.
 //
-// Under gkeMu, so a node pool's rescale cannot start an agent behind it; see
-// rescale in gke_nodepool.go.
+// Under gkeMu, which a start holds. A scale does not: the engine's delete
+// calls it off, waits for it, and refuses any that comes later.
 func (s *Server) finishClusterDelete(ctx context.Context, location, name string) {
 	s.gkeMu.Lock()
 	defer s.gkeMu.Unlock()

@@ -1,13 +1,68 @@
 package k3s
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
 )
+
+// Scale brings a cluster to the number of nodes want says, and waits until
+// they have joined.
+//
+// Every pool and node group of a cluster changes the one set of agents, so
+// their changes take turns, and want is asked when a turn comes rather than
+// when it was joined: whichever is last sees them all. With each passing its
+// own number, EKS groups of 2 and 3 made three nodes between them and deleting
+// one took the other's (measured 2026-12-12).
+func (e *Engine) Scale(ctx context.Context, id string, want func() int) error {
+	ctx, end, err := e.begin(ctx, id) // a delete calls it off, waiting or not
+	if err != nil {
+		return err
+	}
+	defer end()
+	ctx, next, err := e.scales.Begin(ctx, id)
+	defer next()
+	if err != nil {
+		return err
+	}
+	cl := e.clusters.get(id)
+	if cl == nil {
+		return errDeleted
+	}
+	n := max(want(), 1)
+	if err := e.ScaleAgents(ctx, cl, n); err != nil {
+		return err
+	}
+	return e.WaitForNodes(ctx, cl, n)
+}
+
+// agentName is the lowest-numbered name no agent of the cluster has. Counting
+// the agents instead gave a name already taken once a restart had adopted them
+// in Docker's order, newest first: a scale from 4 to 2 then removed the older
+// two, and the scale back to 4 failed on agent-3 (measured 2026-12-12).
+func (cl *Cluster) agentName() string {
+	for n := 1; ; n++ {
+		if name := fmt.Sprintf("%s-agent-%d", cl.Container, n); !slices.Contains(cl.Agents, name) {
+			return name
+		}
+	}
+}
+
+// sortAgents puts them in the order they were made, so that a scale removes
+// the newest first, before a restart and after it.
+func sortAgents(names []string) {
+	slices.SortFunc(names, func(a, b string) int {
+		if c := cmp.Compare(len(a), len(b)); c != 0 { // agent-9, agent-10
+			return c
+		}
+		return cmp.Compare(a, b)
+	})
+}
 
 // ScaleAgents brings the number of agent containers to want-1: the k3s server
 // container is itself a node, so a cluster of N nodes needs N-1 agents.
@@ -69,7 +124,7 @@ func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
 		if ctx.Err() != nil { // its cluster is being deleted
 			return ctx.Err()
 		}
-		name := fmt.Sprintf("%s-agent-%d", cl.Container, len(cl.Agents)+1)
+		name := cl.agentName()
 		token, err := e.docker.Exec(ctx, cl.Container, "cat", "/var/lib/rancher/k3s/server/node-token")
 		if err != nil {
 			return fmt.Errorf("reading the cluster join token: %w", err)
@@ -130,6 +185,7 @@ func (e *Engine) adoptAgents(ctx context.Context, cl *Cluster) error {
 		}
 		cl.Agents = append(cl.Agents, a.Name)
 	}
+	sortAgents(cl.Agents)
 	e.rememberAgents(cl)
 	return nil
 }

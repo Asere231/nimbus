@@ -385,12 +385,12 @@ func (s *Server) provisionCluster(location, name string) {
 		return
 	}
 	// Any pool the create asked for beyond the first node.
-	if want := s.wantedNodes(id); want > 1 {
-		if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
-			fail(err.Error())
-			return
-		}
+	if err := s.k3s.Scale(ctx, id, func() int { return s.wantedNodes(id) }); err != nil {
+		fail(err.Error())
+		return
 	}
+
+	s.markPoolsRunning(id) // first, so a RUNNING cluster's pools are too
 
 	// Store.Update rather than read-change-write: a node pool's own create
 	// may be writing this same body, and the loser of that race silently
@@ -404,7 +404,6 @@ func (s *Server) provisionCluster(location, name string) {
 		body["masterAuth"] = map[string]any{
 			"clusterCaCertificate": base64.StdEncoding.EncodeToString(cl.CA),
 		}
-		markPoolsRunning(body)
 	})); err != nil {
 		// The cluster was deleted while it was starting.
 		s.k3s.Stop(ctx, cl)
@@ -478,13 +477,29 @@ func asInt(v any) int {
 	return 0
 }
 
-func markPoolsRunning(body map[string]any) {
-	pools, _ := body["nodePools"].([]any)
-	for _, p := range pools {
-		if pool, ok := p.(map[string]any); ok {
-			pool["status"] = "RUNNING"
-		}
+// markPoolsRunning records that a cluster's pools have their nodes, on each
+// pool and in the cluster's copy of it. Only the copy was marked until
+// 2026-12-12, so a change of size, which copies the pool again, left the
+// default pool reading PROVISIONING for good.
+func (s *Server) markPoolsRunning(id string) {
+	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeGKENodePool && r.ParentID == id }) {
+		_ = s.store.Update(r.ID, func(body map[string]any) error {
+			if body["status"] == "RUNNING" {
+				return errNoChange
+			}
+			body["status"] = "RUNNING"
+			return nil
+		})
 	}
+	_ = s.store.Update(id, func(body map[string]any) error {
+		pools, _ := body["nodePools"].([]any)
+		for _, p := range pools {
+			if pool, ok := p.(map[string]any); ok {
+				pool["status"] = "RUNNING"
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Server) getCluster(w http.ResponseWriter, location, name string) *apiError {

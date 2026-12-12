@@ -163,6 +163,9 @@ func (s *Server) finishInterruptedDeletes(ctx context.Context) {
 		if s.isDeleting(r.ParentID) {
 			continue // its parent's turn takes it
 		}
+		if isPool(r) {
+			continue // after its cluster is adopted: finishUnfinished
+		}
 		// The record stays when Docker is down: the containers may come
 		// back with it, and this is all that says whose they are. A later
 		// restart, or another delete, finishes the job.

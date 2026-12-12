@@ -20,6 +20,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 )
 
 // Defaults are pinned rather than :latest so a machine that pre-pulled the
@@ -116,7 +117,9 @@ type Engine struct {
 	// inFlight is the starts and scales under way, by lower-cased resource
 	// id, also under gate.
 	inFlight map[string][]*work
-	working  int
+	// scales is the changes of size asked for, one at a time per cluster.
+	scales  inflight.Group
+	working int
 }
 
 // New builds an engine. cloud is "azure" or "aws".

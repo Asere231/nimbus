@@ -40,12 +40,17 @@ func (s *Server) savedWork() work {
 	w := work{mine: s.store.OwnedNow("azure")}
 	for _, r := range s.store.List(func(r *core.Resource) bool {
 		return r.Cloud == "azure" && !strings.EqualFold(r.Type, typeDeployment) &&
-			s.hookFor(r.Type).Provision != nil && provisioningStateOf(r) == stateCreating
+			s.hookFor(r.Type).Provision != nil &&
+			(provisioningStateOf(r) == stateCreating || isPool(r) && beingDeleted(r))
 	}) {
 		w.unfinished = append(w.unfinished, r.ID)
 	}
 	return w
 }
+
+// isPool reports a node pool, whose delete is finished with its cluster's
+// other work: it scales the cluster, which has to be there first.
+func isPool(r *core.Resource) bool { return eq(r.Type, typeAgentPool) }
 
 func provisioningStateOf(r *core.Resource) string {
 	var body struct {
@@ -66,6 +71,14 @@ func (s *Server) finishUnfinished(ids ...string) {
 		defer s.provisions.Done()
 		for _, id := range ids {
 			res, err := s.store.Get(id)
+			if err == nil && isPool(res) && beingDeleted(res) {
+				ctx, cancel := context.WithTimeout(context.Background(), deleteTimeout)
+				if err := s.finishDelete(ctx, id, false); err != nil {
+					log.Printf("nimbus: node pool %s was being deleted when Nimbus stopped, and has to wait: %v", res.Name, err)
+				}
+				cancel()
+				continue
+			}
 			if err != nil || res.Deleting || provisioningStateOf(res) != stateCreating {
 				continue // deleted, or written again, since
 			}

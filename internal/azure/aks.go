@@ -135,22 +135,14 @@ func registerAKSHooks(s *Server) {
 				return err
 			}
 
-			props, _ := body["properties"].(map[string]any)
-			want := totalNodeCount(props)
-			if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
-				return err
-			}
-			// Wait for the nodes to actually REGISTER, not just for their
+			// This waits for the nodes to actually REGISTER, not just for their
 			// containers to start. Real AKS finishes provisioning when the
 			// cluster is usable, and anyone who runs kubectl straight after
 			// `terraform apply` -- which the example tells them to do --
 			// would otherwise see fewer nodes than they asked for, or none.
-			if err := s.k3s.WaitForNodes(ctx, cl, want); err != nil {
+			if err := s.scaleCluster(ctx, t.ID); err != nil {
 				return err
 			}
-			// Registries that already exist have to be mirrored into the new
-			// cluster's nodes, or a pod referring to one cannot pull.
-			s.mirrorRegistries(ctx, cl)
 			s.recordClusterEndpoint(t, cl)
 			return nil
 		},
@@ -194,17 +186,12 @@ func registerAKSHooks(s *Server) {
 			s.updateClusterPools(t.ParentID, t.Name, nil)
 		},
 		Provision: func(s *Server, t target, body map[string]any) error {
-			cl := s.k3s.Get(t.ParentID)
-			if cl == nil {
+			if s.k3s.Get(t.ParentID) == nil {
 				return fmt.Errorf("the cluster for agent pool %q is not running", t.Name)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
 			defer cancel()
-			want := s.desiredNodeCount(t.ParentID)
-			if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
-				return err
-			}
-			// Wait for the nodes to REGISTER, as the cluster's own create
+			// This waits for the nodes to REGISTER, as the cluster's own create
 			// does. Without this the pool read Succeeded as soon as the
 			// containers started: measured 2026-12-11 with azurerm 4.x, a
 			// scale from 3 to 5 finished with 3 of 5 nodes registered, and
@@ -216,17 +203,39 @@ func registerAKSHooks(s *Server) {
 			// the same half-second sample. Correct after a scale-DOWN only
 			// because ScaleAgents now deletes the removed nodes: before,
 			// their NotReady ghosts would have counted as joined.
-			if err := s.k3s.WaitForNodes(ctx, cl, want); err != nil {
+			return s.scaleCluster(ctx, t.ParentID)
+		},
+		// The nodes go before the pool's record. Until 2026-12-12 they never
+		// went: a cluster of two pools of 2 kept four nodes after one of the
+		// pools was deleted, across a restart too.
+		Teardown: func(ctx context.Context, s *Server, t target) error {
+			if err := s.docker.Available(ctx); err != nil {
 				return err
 			}
-			// New agents start with no registry configuration of their own.
-			s.mirrorRegistries(ctx, cl)
-			return nil
+			s.updateClusterPools(t.ParentID, t.Name, nil)
+			if s.k3s.Get(t.ParentID) == nil {
+				return nil // no cluster running, or it is being deleted too
+			}
+			return s.scaleCluster(ctx, t.ParentID)
 		},
 	})
 }
 
 // --- cluster helpers --------------------------------------------------------
+
+// scaleCluster brings a cluster to the nodes its pools add up to, and waits
+// for them to join.
+func (s *Server) scaleCluster(ctx context.Context, id string) error {
+	if err := s.k3s.Scale(ctx, id, func() int { return s.desiredNodeCount(id) }); err != nil {
+		return err
+	}
+	// A new node starts with no registry configuration of its own, and a pod
+	// on it could not pull from a registry that is already there.
+	if cl := s.k3s.Get(id); cl != nil {
+		s.mirrorRegistries(ctx, cl)
+	}
+	return nil
+}
 
 // ensureNodeResourceGroup creates the MC_* resource group Azure makes
 // alongside a cluster.
@@ -482,35 +491,11 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 	}
 }
 
-// failInterruptedClusters fails every AKS cluster a restart found still
-// Creating with no container behind it.
-//
-// With --persist, Shutdown returns before anything else (KeepClusters), so
-// a cluster still provisioning is abandoned wherever its goroutine stands,
-// and operations are not persisted. reattach then revisits only the
-// clusters k3s.Reattach finds a container for; one abandoned BEFORE its
-// container existed has nothing that will ever move it. Measured
-// 2026-12-06 with az 2.90.0: a SIGTERM the instant the create answered,
-// and `az aks show` read Creating for almost seven minutes after the
-// restart, past the cluster timeout, with no container (2 of 2). A
-// SIGTERM once `docker run` had been invoked recovered: the old process's
-// docker CLI finished the container and reattach adopted it.
-//
-// Failed, with a reason, is Bryan's choice over resuming the creation: it
-// leaves how a cluster is created untouched. State and reason go in one
-// Update, as failProvision's do, so no reader sees one without the other.
-//
-// It needs no list of what was adopted: reattach calls it after setting
-// every adopted cluster Succeeded or Failed, so a cluster still Creating is
-// by then exactly one with no container. An explicit "skip the adopted"
-// filter was written first and an injection removing it broke nothing.
 // failShortCluster marks an adopted cluster Failed because fewer nodes came
-// back from a restart than its pools ask for -- most often a restart that
-// interrupted the create after the server started and before the agents
-// did. Failed rather than resumed, Bryan's choice for the interrupted create
-// too: a restart does not resume a creation, and starting agents here would
-// bless a half-built cluster. State and reason in one Update, as
-// failInterrupted's are, so no reader sees one without the other.
+// back from a restart than its pools ask for, and none of them was being
+// scaled: work cut short is recorded as such and finished
+// (restart_interrupted.go), so here something else took or stopped an agent.
+// State and reason in one Update, so no reader sees one without the other.
 func (s *Server) failShortCluster(id string, have, want int) {
 	_ = s.store.Update(id, func(body map[string]any) error {
 		props, _ := body["properties"].(map[string]any)

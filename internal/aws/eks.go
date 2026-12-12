@@ -504,23 +504,30 @@ func (s *Server) provisionNodegroup(cluster, name string) {
 	if aerr != nil {
 		return
 	}
-	cl := s.k3s.Get(s.eksClusterARN(cluster))
-	if cl == nil {
-		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
-		return
-	}
-	// The server node counts towards the total, the way an AKS pool's
-	// count does: a node group of one on a one-node cluster adds nothing.
-	want := ng.ScalingConfig.DesiredSize
-	if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
-		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
-		return
-	}
-	if err := s.k3s.WaitForNodes(ctx, cl, want); err != nil {
+	if err := s.scaleEKSCluster(ctx, cluster); err != nil {
 		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
 		return
 	}
 	s.settleNodegroup(ng.NodegroupArn, "ACTIVE")
+}
+
+// scaleEKSCluster brings a cluster to the nodes its groups add up to, those
+// being deleted left out. The server node counts towards the total, the way it
+// does for AKS pools: a node group of one on a one-node cluster adds nothing.
+func (s *Server) scaleEKSCluster(ctx context.Context, cluster string) error {
+	arn := s.eksClusterARN(cluster)
+	return s.k3s.Scale(ctx, arn, func() int {
+		total := 0
+		for _, res := range s.store.List(func(r *core.Resource) bool {
+			return r.Type == typeEKSNodegroup && r.ParentID == arn
+		}) {
+			var ng eksNodegroup
+			if json.Unmarshal(res.Body, &ng) == nil && ng.Status != eksDeleting {
+				total += ng.ScalingConfig.DesiredSize
+			}
+		}
+		return total
+	})
 }
 
 func (s *Server) describeNodegroup(w http.ResponseWriter, cluster, name string) *apiError {

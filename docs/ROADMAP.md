@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **103 entries under Shipped** (each saying what it
+three subsections: **104 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**4 under Intake** -- one list of the residual gaps inside shipped
+**3 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -3456,6 +3456,45 @@ this file is worth re-measuring before it is believed, including ours.
   shifts the next page; `returnPartialSuccess` and `includeAllScopes` are
   not read; `GET global/images` is still not a list Nimbus serves.
 
+- **Compute's batch endpoint is served, writes included (2026-12-11).**
+  gcloud 592.0.0 sends one `POST /batch/compute/v1` whenever a command
+  makes two or more calls, and Nimbus answered 404 "Nimbus does not emulate
+  POST /batch/compute/v1 yet" -- 403 under `--enforce-iam`. Found with
+  `instances list --zones=us-central1-a,us-central1-b`, and wider than that
+  when measured: `delete` of two networks, firewall rules, subnetworks or
+  instances, `instances stop a b`, and `instances create a b`, which
+  batches its waits and its reads too. All of them failed at once having
+  done nothing; a command making one call never batches. Each part now goes
+  through the ordinary handlers as a request of its own, so it is
+  authorized as the batch's caller (gcloud's token is on the outer request
+  only), answered, and shown in the activity feed, with one more line for
+  the batch. The batch itself needs no permission. The format is from
+  Google's Cloud Storage and Gmail batch pages (read 2026-12-11), because
+  Compute's own page now redirects to an index: 200 even when parts fail,
+  each part with its own status, headers and body, in request order, under
+  `response-` and the part's Content-ID. Every part is parsed before any
+  runs, so a batch that cannot be read is a 400 and NOTHING in it runs: no
+  parts, a part cut short, a full URL, a path outside Compute, more than
+  1000 parts (gcloud's own cap) or more than 10 MB (Cloud Storage's
+  documented bound; none was found for Compute). The waits in one batch
+  share one 30-second bound. Bryan's choices, 2026-12-11. Proven live with
+  gcloud straight at Nimbus: two-zone and two-region lists of instances,
+  subnetworks, routers and operations, filtered and paged; create, stop,
+  start and delete of two instances, their containers coming and going; and
+  `networks subnets delete sub-a sub-zz` deleting one and reporting the
+  other not found. Controls: one scope or one name still sends no batch;
+  under `--enforce-iam` a viewer's two-region list answered and its
+  two-network delete was refused per network, and in one raw batch its list
+  was 200 beside a 403 delete; a good delete beside a full URL, and one in
+  a batch cut short, did not run. Two costs are gcloud's own: it retries a
+  batched 403 five times, so a refused batch takes about 20 s where a
+  refused single call takes 1 s, and a list whose parts were refused still
+  exits 0 with a warning. Leaves out: other APIs' batch endpoints
+  (`/batch/storage/v1` and the rest), not measured; `/batch/compute/beta`,
+  since the beta component was not installed; query parameters on the outer
+  request, which Google applies to every part and Nimbus does not read; and
+  parts run one after another, so a batch takes the sum of its parts.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -3934,14 +3973,6 @@ missing.
   way function apps have one, and a deploy path into it -- bigger than the
   container half, which was built on 2026-12-11 (its entry under
   Shipped). NovaBank's five Python web apps are this case.
-- **`--zones` or `--regions` naming several scopes needs the Compute batch
-  endpoint (measured 2026-12-11).** `gcloud compute instances list
-  --zones=us-central1-a,us-central1-b` (gcloud 592.0.0) sends one `POST
-  /batch/compute/v1`, a `multipart/mixed` body of `application/http` parts
-  each holding a GET of one zone's list, and Nimbus answers 404 "Nimbus
-  does not emulate POST /batch/compute/v1 yet", which gcloud prints as an
-  error. Loud rather than wrong, and one scope or none works. Found during
-  the Compute-lists job; its own job, not built.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

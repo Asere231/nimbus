@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### gcloud commands over several zones or names work
+
+- **`gcloud compute instances list --zones=a,b`**, and any delete, stop,
+  start or create naming two or more resources, now work. gcloud sends
+  those as one `POST /batch/compute/v1`, which Nimbus did not serve, so
+  they failed at once having done nothing.
+- A part that fails reports its own error and the rest are served. A batch
+  that cannot be read is refused before anything in it runs.
+- With `--enforce-iam`, each part is authorized on its own as the caller.
+
 ### Compute lists honour filter, order and paging
 
 - **`gcloud compute networks list --filter=name=net1`** prints net1 only.

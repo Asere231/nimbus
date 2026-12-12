@@ -144,7 +144,7 @@ func (s *Server) serveInstances(w http.ResponseWriter, r *http.Request, scope st
 	case name == "" && r.Method == http.MethodPost:
 		return s.insertInstance(w, r, scope)
 	case name == "" && r.Method == http.MethodGet:
-		return s.listInstances(w, scope)
+		return s.listInstances(w, r, scope)
 	case verb == "setMetadata" && r.Method == http.MethodPost:
 		return s.setInstanceMetadata(w, r, scope, name)
 	case verb == "setLabels" && r.Method == http.MethodPost:
@@ -493,24 +493,16 @@ func (s *Server) getInstance(w http.ResponseWriter, scope, name string) string {
 	return ""
 }
 
-func (s *Server) listInstances(w http.ResponseWriter, scope string) string {
+func (s *Server) listInstances(w http.ResponseWriter, r *http.Request, scope string) string {
 	prefix := s.instanceLink(scope, "")
-	items := []any{}
+	var rows []listRow
 	for _, res := range s.store.List(func(r *core.Resource) bool {
 		return r.Cloud == "gcp" && r.Type == TypeInstance && strings.HasPrefix(r.ID, prefix)
 	}) {
-		var body map[string]any
-		if json.Unmarshal(res.Body, &body) == nil {
-			items = append(items, body)
-		}
+		rows = append(rows, rowOf(res, scope))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kind":     "compute#instanceList",
-		"id":       "projects/" + s.cfg.ProjectID + "/zones/" + strings.TrimPrefix(scope, "zones/") + "/instances",
-		"items":    items,
-		"selfLink": s.instanceLink(scope, ""),
-	})
-	return ""
+	return s.answerList(w, r, rows, "compute#instance",
+		"projects/"+s.cfg.ProjectID+"/"+scope+"/instances", prefix)
 }
 
 func (s *Server) deleteInstance(w http.ResponseWriter, scope, name string) string {
@@ -988,7 +980,7 @@ func (s *Server) serveAggregatedInstances(w http.ResponseWriter, r *http.Request
 		return "aggregated instances " + r.Method
 	}
 
-	byZone := map[string][]any{}
+	var rows []listRow
 	for _, res := range s.store.List(func(res *core.Resource) bool {
 		return res.Cloud == "gcp" && res.Type == TypeInstance
 	}) {
@@ -1000,30 +992,7 @@ func (s *Server) serveAggregatedInstances(w http.ResponseWriter, r *http.Request
 		if zone == "" {
 			zone = res.Location
 		}
-		byZone["zones/"+zone] = append(byZone["zones/"+zone], body)
+		rows = append(rows, rowOf(res, "zones/"+zone))
 	}
-
-	items := map[string]any{}
-	for scope, instances := range byZone {
-		items[scope] = map[string]any{"instances": instances}
-	}
-	// A scope with nothing in it carries a warning rather than an empty
-	// list, which is what real Compute answers and what gcloud prints as
-	// "Listed 0 items".
-	if len(items) == 0 {
-		items["zones/"+s.cfg.Zone] = map[string]any{
-			"warning": map[string]any{
-				"code":    "NO_RESULTS_ON_PAGE",
-				"message": "There are no results for scope 'zones/" + s.cfg.Zone + "' on this page.",
-			},
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kind":     "compute#instanceAggregatedList",
-		"id":       "projects/" + s.cfg.ProjectID + "/aggregated/instances",
-		"items":    items,
-		"selfLink": s.base() + "/compute/v1/projects/" + s.cfg.ProjectID + "/aggregated/instances",
-	})
-	return ""
+	return s.answerAggregated(w, r, rows, "compute#instance", "instances", "zones/"+s.cfg.Zone)
 }

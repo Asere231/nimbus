@@ -3,7 +3,6 @@ package gcp
 import (
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -151,7 +150,7 @@ func (s *Server) serveCompute(w http.ResponseWriter, r *http.Request, parts []st
 	scope, collection, name := splitComputeScope(rest)
 	if collection == "" {
 		// A bare scope listing: /regions, /zones, /global.
-		return s.computeScopeList(w, rest)
+		return s.computeScopeList(w, r, rest)
 	}
 
 	switch collection {
@@ -184,7 +183,7 @@ func (s *Server) serveCompute(w http.ResponseWriter, r *http.Request, parts []st
 		// scope splitter cannot tell those apart on its own, because
 		// `regions` is also the first half of a regional SCOPE.
 		if name == "" {
-			return s.computeScopeList(w, []string{collection})
+			return s.computeScopeList(w, r, []string{collection})
 		}
 		if collection == "regions" {
 			return s.describeRegion(w, name)
@@ -239,7 +238,7 @@ func (s *Server) serveCompute(w http.ResponseWriter, r *http.Request, parts []st
 
 	switch {
 	case name == "" && r.Method == http.MethodGet:
-		return s.listCompute(w, kind, scope)
+		return s.listCompute(w, r, kind, scope)
 	case name == "" && r.Method == http.MethodPost:
 		return s.insertCompute(w, r, kind, scope)
 	case name != "" && r.Method == http.MethodGet:
@@ -356,25 +355,16 @@ func (s *Server) getCompute(w http.ResponseWriter, kind *computeKind, scope, nam
 	return ""
 }
 
-func (s *Server) listCompute(w http.ResponseWriter, kind *computeKind, scope string) string {
+func (s *Server) listCompute(w http.ResponseWriter, r *http.Request, kind *computeKind, scope string) string {
 	prefix := s.computeLink(scope, kind.collection, "")
-	var items []json.RawMessage
+	var rows []listRow
 	for _, res := range s.store.List(func(r *core.Resource) bool {
 		return r.Type == kind.resourceType && strings.HasPrefix(strings.ToLower(r.ID), strings.ToLower(prefix))
 	}) {
-		items = append(items, json.RawMessage(res.Body))
+		rows = append(rows, rowOf(res, scope))
 	}
-	sort.Slice(items, func(i, j int) bool { return string(items[i]) < string(items[j]) })
-	if items == nil {
-		items = []json.RawMessage{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kind":     kind.kind + "List",
-		"id":       "projects/" + s.cfg.ProjectID + "/" + kind.collection,
-		"items":    items,
-		"selfLink": strings.TrimSuffix(prefix, "/"),
-	})
-	return ""
+	return s.answerList(w, r, rows, kind.kind,
+		"projects/"+s.cfg.ProjectID+"/"+kind.collection, strings.TrimSuffix(prefix, "/"))
 }
 
 // patchCompute applies an update mask.
@@ -547,30 +537,28 @@ func (s *Server) computeProject(w http.ResponseWriter, project string) string {
 	return ""
 }
 
-func (s *Server) computeScopeList(w http.ResponseWriter, rest []string) string {
+func (s *Server) computeScopeList(w http.ResponseWriter, r *http.Request, rest []string) string {
+	// No `created` on these rows: a region's creationTimestamp is the moment
+	// it is read, so ordering by it would reshuffle between two pages.
+	var rows []listRow
+	add := func(doc map[string]any) {
+		raw, _ := json.Marshal(doc)
+		rows = append(rows, listRow{name: str(doc["name"]), body: raw})
+	}
+	project := "projects/" + s.cfg.ProjectID
 	switch rest[0] {
 	case "regions":
-		var items []any
 		for _, name := range regions {
-			items = append(items, s.regionDoc(name))
+			add(s.regionDoc(name))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"kind": "compute#regionList", "id": "projects/" + s.cfg.ProjectID + "/regions",
-			"items": items, "selfLink": s.base() + "/compute/v1/projects/" + s.cfg.ProjectID + "/regions",
-		})
-		return ""
+		return s.answerList(w, r, rows, "compute#region", project+"/regions", s.base()+"/compute/v1/"+project+"/regions")
 	case "zones":
-		var items []any
 		for _, region := range regions {
 			for _, zone := range zonesIn(region) {
-				items = append(items, s.zoneDoc(zone, region))
+				add(s.zoneDoc(zone, region))
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"kind": "compute#zoneList", "id": "projects/" + s.cfg.ProjectID + "/zones",
-			"items": items, "selfLink": s.base() + "/compute/v1/projects/" + s.cfg.ProjectID + "/zones",
-		})
-		return ""
+		return s.answerList(w, r, rows, "compute#zone", project+"/zones", s.base()+"/compute/v1/"+project+"/zones")
 	}
 	writeError(w, notFound("Nimbus does not implement %q yet", strings.Join(rest, "/")))
 	return "compute " + strings.Join(rest, "/")
@@ -714,7 +702,7 @@ func (s *Server) serveAggregatedCompute(w http.ResponseWriter, r *http.Request, 
 		scopeField, scopePrefix, emptyScope = "region", "regions/", "regions/"+s.cfg.Region
 	}
 
-	byScope := map[string][]any{}
+	var rows []listRow
 	for _, res := range s.store.List(func(res *core.Resource) bool {
 		return res.Cloud == "gcp" && res.Type == kind.resourceType
 	}) {
@@ -733,32 +721,7 @@ func (s *Server) serveAggregatedCompute(w http.ResponseWriter, r *http.Request, 
 		default:
 			scope = "global"
 		}
-		byScope[scope] = append(byScope[scope], body)
+		rows = append(rows, rowOf(res, scope))
 	}
-
-	items := map[string]any{}
-	for scope, list := range byScope {
-		items[scope] = map[string]any{collection: list}
-	}
-	// A scope with nothing in it carries a warning rather than an empty
-	// list, which is what real Compute answers and what gcloud prints as
-	// "Listed 0 items". An empty `items` would make "none exist" and "not
-	// implemented" produce the same output.
-	if len(items) == 0 {
-		items[emptyScope] = map[string]any{
-			"warning": map[string]any{
-				"code":    "NO_RESULTS_ON_PAGE",
-				"message": "There are no results for scope '" + emptyScope + "' on this page.",
-			},
-		}
-	}
-
-	path := "/compute/v1/projects/" + s.cfg.ProjectID + "/aggregated/" + collection
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kind":     kind.kind + "AggregatedList",
-		"id":       "projects/" + s.cfg.ProjectID + "/aggregated/" + collection,
-		"items":    items,
-		"selfLink": s.base() + path,
-	})
-	return ""
+	return s.answerAggregated(w, r, rows, kind.kind, collection, emptyScope)
 }

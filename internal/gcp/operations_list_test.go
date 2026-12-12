@@ -271,7 +271,7 @@ func TestPagingWalksWithoutRepeatsOrGaps(t *testing.T) {
 	if l := listOps(t, s, "global/operations"); len(l.Items) != 5 || l.NextPageToken != "" {
 		t.Errorf("the default page held %d with token %q, want all 5 and no token", len(l.Items), l.NextPageToken)
 	}
-	for _, q := range []string{"maxResults=501", "maxResults=-1", "maxResults=many", "pageToken=garbage", "pageToken=" + url.QueryEscape(opsPageToken(99))} {
+	for _, q := range []string{"maxResults=501", "maxResults=-1", "maxResults=many", "pageToken=garbage", "pageToken=" + url.QueryEscape(listPageToken(99))} {
 		rec, _ := call(t, s, http.MethodGet, opsBase+"global/operations?"+q, "")
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("?%s answered %d, want 400: %s", q, rec.Code, rec.Body)
@@ -285,7 +285,8 @@ func TestPagingWalksWithoutRepeatsOrGaps(t *testing.T) {
 // honoured or refused, never ignored. Both of Google's forms are taken:
 // the regex form gcloud sends (`field eq|ne literal`, the literal an RE2
 // match on the WHOLE field, one expression or several in brackets) and
-// AIP-160's `=` and `!=` on a top-level field. Anything else is a 400
+// AIP-160's `=` and `!=`. The filter is the one every Compute list uses
+// (compute_list.go), so compute_list_test.go covers the fields it reads. Anything else is a 400
 // naming what was not understood (Bryan's choice, 2026-12-11).
 func TestAFilterNarrowsOrIsRefused(t *testing.T) {
 	s := newTestServer(t)
@@ -322,6 +323,12 @@ func TestAFilterNarrowsOrIsRefused(t *testing.T) {
 		// targetLink~instances": brackets side by side, and a bracket INSIDE
 		// a quoted regex, which must not close the expression.
 		`(operationType eq ".*\binsert\b.*")(targetLink eq ".*(instances).*")`: sorted(zone),
+		// Three clauses: gcloud nests the brackets. Refused as "nested"
+		// until 2026-12-11, so gcloud printed "Listed 0 items" and a warning.
+		`(operationType eq ".*\binsert\b.*")((status eq DONE)(targetLink eq ".*(vm1).*"))`: sorted(zone),
+		`((operationType eq insert))`:                             sorted(zone, region),
+		`error.code = 3`:                                          nil, // a field no operation here has
+		`progress = 100`:                                          sorted(zone, region, global),
 		`operationType eq insert`:                                 sorted(zone, region),
 		`operationType eq 'del.*'`:                                sorted(global),
 		`operationType eq ins`:                                    nil, // the whole field must match
@@ -344,12 +351,10 @@ func TestAFilterNarrowsOrIsRefused(t *testing.T) {
 	for filter, named := range map[string]string{
 		`progress > 50`: ">",
 		`(operationType = insert) OR (status = DONE)`: "OR",
-		`error.code = 3`: "error.code",
-		`(operationType eq insert) (status = DONE)`: "mixed",
-		`operationType = ins*`:                      "*",
-		`operationType`:                             "operationType",
-		`(operationType eq insert`:                  "(",
-		`((operationType eq insert))`:               "nested",
+		`(operationType eq insert) (status = DONE)`:   "mixed",
+		`operationType = ins*`:                        "*",
+		`operationType`:                               "operationType",
+		`(operationType eq insert`:                    "(",
 	} {
 		rec, doc := call(t, s, http.MethodGet, opsBase+"aggregated/operations?filter="+url.QueryEscape(filter), "")
 		msg, _ := doc["error"].(map[string]any)["message"].(string)

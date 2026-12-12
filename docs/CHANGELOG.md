@@ -10,6 +10,17 @@
   clusters on it and left their containers running.
 - Delete the instances and clusters first; stopping an instance is not
   enough. `terraform destroy` already works in that order.
+- Deleting a GKE cluster now answers when its containers are gone, so
+  `terraform destroy` of one takes a few seconds longer and an apply
+  straight after it works. Stopping Nimbus part way no longer strands them
+  with `--persist`: the next start finishes the delete.
+- A network given as `global/networks/n`, or not given at all on an
+  instance or firewall rule, is understood as Google documents.
+
+### A cluster still starting when Nimbus stops leaves nothing behind
+
+- On GKE, AKS and EKS, stopping Nimbus just after creating a cluster could
+  leave its container, without `--persist`.
 
 ### gcloud commands over several zones or names work
 

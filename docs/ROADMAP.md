@@ -3514,10 +3514,26 @@ this file is worth re-measuring before it is believed, including ours.
   is Nimbus's choice. A stopped instance holds its subnetwork, since that
   page says to delete the instances and no page found says stopping is
   enough. The check and the removal are one step under the store's lock
-  (`core.Store.DeleteIf`). **A cluster whose delete has been accepted holds
-  nothing, which is a divergence**: Terraform deletes the subnetwork 7 ms
-  after the cluster, while the container is still stopping, and refusing
-  it would fail the destroy of `examples/terraform/gcp-gke`. Bryan's
+  (`core.Store.DeleteIf`). A cluster being deleted still holds its
+  network. Its delete is answered once its containers are gone, or after
+  20 s with a RUNNING operation that terraform and gcloud both poll, and it
+  cancels a start still in flight. For part of 2026-12-11 the delete
+  answered at once and a stopping cluster held nothing, so that Terraform
+  could go on to the network; the network's delete then took the cluster's
+  record, and a `--persist` Nimbus stopped at that moment stranded two k3s
+  containers for good. Holding the answer takes `terraform destroy` of
+  `examples/terraform/gcp-gke` from about 1 s to 2 to 7 s. A restart now
+  finishes a delete it finds under way instead of adopting the cluster as
+  RUNNING, and keeps the cluster STOPPING if Docker is down. The partial
+  URLs Compute's v1 schema lists as valid (`global/networks/n`,
+  `regions/r/subnetworks/s`; revision 20261204, read 2026-12-11) are stored
+  in full, where Nimbus used to take one for the name of a network and the
+  guard missed it; and an instance or a firewall rule that names no network
+  is on `global/networks/default`, in the same schema's words. Nimbus does
+  not require that network to exist, as real Compute does of an instance.
+  **The k3s engine now waits for a cluster still starting when Nimbus
+  stops**, on all three clouds: before, a stop 0.1 s after the create left
+  the container behind on GKE, AKS and EKS, with no `--persist`. Bryan's
   choices, 2026-12-11. Proven live with gcloud 592.0.0: every case above
   refused with the instance or cluster and its container still there;
   instance, then subnetwork, then network all deleted; in one batch an
@@ -3526,15 +3542,20 @@ this file is worth re-measuring before it is believed, including ours.
   gcp-instance and gcp-gke examples applied and destroyed with no container
   left. Leaves out: a Cloud NAT, which Google's page says holds a
   subnetwork and Nimbus only records; containers already stranded by an
-  older Nimbus, which need `docker rm`; a reference spelled
-  `global/networks/n`, which Nimbus resolves to a link that does not exist
-  at create, so the guard cannot see it (the instance survives that delete,
-  pointing at nothing); and **one way to strand a container that is still
-  open**: with `--persist`, a GKE cluster and its network deleted and
-  Nimbus stopped at once, before the containers finish stopping. The
-  network's delete takes the cluster's record, so a restart has nothing to
-  adopt them by. Without the network's delete a restart adopts the
-  cluster again, and without `--persist` the containers go.
+  older Nimbus, which need `docker rm`, except that deleting a cluster
+  created again under the same name now takes them too; links an older
+  `--persist` Nimbus already stored wrongly; and **the same interrupted
+  delete on AKS and EKS, which is still open**. With `--persist` and a
+  `kill -9` 0.1 s or 0.2 s after the delete was answered, 2 of 2 each:
+  AKS (answered 202) had already dropped the cluster's record, so the
+  restart listed no cluster and both its containers stayed up with nothing
+  referring to them; EKS (answered 200) had saved the cluster as DELETING,
+  and the restart adopted it and reported it ACTIVE again. There is no sweep for stray containers at startup, because
+  nothing tells a stranded one from another Nimbus's.
+  Killed live with `kill -9` and `--persist`: 0.1 s into a cluster's
+  delete, two containers were left and the restart alone removed them; at
+  four points of a `terraform destroy`, a restart and at most one more
+  destroy left nothing.
 
 ### Known limits
 
@@ -4019,7 +4040,10 @@ missing.
   `instances list` straight after prints STOPPING, for one instance or two,
   because the stop's operation is DONE while the container is still
   stopping. It read TERMINATED when looked at again 12 s later. Not fixed
-  and not sized. It shares no code with the in-use guard found beside it.
+  and not sized. It shares no code with the in-use guard found beside it. The
+  likely cause, from reading: `newPendingOperation` marks its own copy
+  RUNNING after the registry has stored a DONE one, so a poll is told DONE
+  at once.
 - **Deleting a Pub/Sub topic deletes its subscriptions (found
   2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
   subscription that read from it is then a 404: a subscription's parent in

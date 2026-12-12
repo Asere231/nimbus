@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **106 entries under Shipped** (each saying what it
+three subsections: **109 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**6 under Intake**, one of them the list of residual gaps inside shipped
+**3 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -500,6 +500,68 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **An instance's operation is DONE when the instance is (2026-12-12).**
+  Measured first, with gcloud 592.0.0 and the google provider 6.x: a create,
+  stop, start or reset answered an operation that said RUNNING and stored
+  one that said DONE (`put` keeps a copy, and the status was set after it),
+  so `instances stop` returned at STOPPING with the container up, create at
+  PROVISIONING, reset at STAGING, and a create whose image does not exist
+  exited 0. Terraform saved `current_status = "RUNNING"` after a stop and
+  its next plan stopped the instance again. Both clients wait for the
+  operation and neither for the state; Google's lifecycle page has the stop
+  complete when the instance enters TERMINATED. Now the operation is stored
+  RUNNING and finished with the state, so gcloud returns at TERMINATED or
+  RUNNING and the plan after a Terraform stop and start is clean. A boot
+  that fails puts its error on the operation and a delete ends the
+  operations waiting for the instance. **A create that fails leaves no
+  instance**: the provider drops it from its state, and one left behind
+  answered 409 to the next apply and held its subnetwork against the
+  destroy. One finished by a restart and failing keeps its record, reading
+  TERMINATED, because nobody is waiting for that operation. Leaves out:
+  operations do not survive a restart, so a client waiting through one gets
+  a 404 while the stop itself finishes (measured: gcloud exits 1, the
+  instance reads TERMINATED); and the error code (`INTERNAL_ERROR`, 500) is
+  Nimbus's choice.
+- **A Pub/Sub subscription outlives its topic (2026-12-12).** Google's
+  reference for `projects.topics.delete` says existing subscriptions are
+  not deleted, their `topic` reads `_deleted-topic_`, and a topic created
+  again under the name is a new one with none of the old subscriptions; the
+  delete-topic guide says the backlog stays available. Nimbus deleted the
+  subscription and its messages, because the graph nests it under its topic
+  and a delete takes what is nested. It now moves to the project in the
+  same step that removes the topic (`core.Store.DeleteKeeping`). Proven with
+  gcloud across a `--persist` restart: the message published before the
+  delete is pulled, the one published to the new topic is not delivered.
+  `detached`, which is another state with no backlog, is not touched.
+  Leaves out: `topics.detachSubscription`, and the brief error real Pub/Sub
+  gives when a name is created again at once.
+- **A Cloud Run revision takes over once it answers (2026-12-12).** Found
+  as one more container and sidecar left running by every deploy; measuring
+  it found two more faults in the same place. An update answered 503 for
+  0.6 s, because the traffic moved before the new container was up, and a
+  FAILED update answered 503 for good beside the old container, still
+  running. Now the revisions serving go on serving until the new ones
+  answer, then requests move, then the other containers go; a failed deploy
+  leaves what was serving alone and removes what it started, putting that
+  container's last lines in the error. `trafficStatuses`,
+  `latestReadyRevision` and `observedGeneration` say what is serving, as
+  Google's reference has them do, and the proxy routes by them. Measured
+  after: 25 requests through an update all 200, and 200 after a failed one.
+  A revision with any share keeps its container and is not restarted. The
+  service reads `reconciling` until the old containers are gone, so a
+  `--persist` restart finishes a takeover cut short: eight `kill -9` from
+  0.02 to 1.0 s after the request, on both sides of the takeover, each ended
+  with the new revision serving and its two containers alone. A revision
+  that can receive traffic, or is the latest, can no longer be deleted;
+  deleting one that was serving left a container not even the service's
+  delete found. **Nimbus's choices, both stated:** the old container goes
+  at once, where Cloud Run may keep an idle instance up to 15 minutes and
+  lets a request in progress finish, so a request still running on it is
+  cut (measured: a 502 naming the service); and the refusal's status is 400, which Google's page does not give.
+  Leaves out: `minInstanceCount`, tag URLs and the idle wait; a revision's
+  own `Ready` condition still says SUCCEEDED when its container failed, and
+  only the service and the operation say otherwise; and a traffic-only
+  update still makes a new revision record.
 - **AKS node counts tell the truth (2026-12-11).** Measured first with
   azurerm 4.x against a `--persist` scratch server, sampling the cluster,
   the agent containers and `kubectl get nodes` about every half second.
@@ -4099,31 +4161,6 @@ missing.
   way function apps have one, and a deploy path into it -- bigger than the
   container half, which was built on 2026-12-11 (its entry under
   Shipped). NovaBank's five Python web apps are this case.
-- **A stopped GCE instance still reads STOPPING when its stop is done
-  (found 2026-12-11).** `gcloud compute instances stop` returns and an
-  `instances list` straight after prints STOPPING, for one instance or two,
-  because the stop's operation is DONE while the container is still
-  stopping. It read TERMINATED when looked at again 12 s later. Not fixed
-  and not sized. It shares no code with the in-use guard found beside it. The
-  likely cause, from reading: `newPendingOperation` marks its own copy
-  RUNNING after the registry has stored a DONE one, so a poll is told DONE
-  at once.
-- **A Cloud Run redeploy leaves the old revision's container running
-  (found 2026-12-12).** A PATCH that changes the template starts the new
-  revision's container and sidecar and never stops the old ones, though no
-  traffic reaches them: one container and one sidecar before, two of each
-  after, with nothing interrupted, and the same before and after a
-  restart. Each redeploy adds one more. The new revision serves, and
-  deleting the service removes all of them. It is the same on the commit
-  before the interrupt audit that found it, so it is not that family. Not
-  fixed and not sized; the likely place is `provisionService`, which starts
-  a container per serving revision and stops none.
-- **Deleting a Pub/Sub topic deletes its subscriptions (found
-  2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
-  subscription that read from it is then a 404: a subscription's parent in
-  the store is its topic, so the cascade takes it, as it took a
-  subnetwork's instances. No container is involved. What real Pub/Sub
-  answers was not checked, and that comes first.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### GCP: stops that are finished, topics without casualties, deploys without gaps
+
+- **`gcloud compute instances stop`, `start`, `reset` and `create`** return
+  when the instance is stopped or running, not before. They take as long as
+  the container does.
+- An instance that cannot start now fails its create, in gcloud and in
+  Terraform, with the reason, and leaves no instance behind. Before, gcloud
+  exited 0.
+- After a Terraform stop, the state says `TERMINATED` and the next plan is
+  clean.
+- **Deleting a Pub/Sub topic keeps its subscriptions.** Their topic reads
+  `_deleted-topic_`, and messages already there can still be pulled.
+- **A Cloud Run update has no gap.** The old revision serves until the new
+  one answers, then its containers are removed. Before, each update left one
+  more container running.
+- A Cloud Run update that fails leaves the old revision serving. Before, the
+  service answered 503 until the next good deploy.
+- A request still running on the old revision when the new one takes over is
+  cut. Cloud Run would let it finish.
+- Deleting a Cloud Run revision that can receive traffic, or the latest one,
+  is refused.
+
 ### Stopping Nimbus part way no longer loses or strands anything
 
 - With `--persist`, whatever Nimbus had accepted and not finished when it

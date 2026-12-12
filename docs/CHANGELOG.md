@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A subnetwork or network in use is not deleted
+
+- **`gcloud compute networks subnets delete`** and **`networks delete`**
+  are refused while something uses the subnetwork or network, naming one
+  user. Before, they answered success, deleted the instances and GKE
+  clusters on it and left their containers running.
+- Delete the instances and clusters first; stopping an instance is not
+  enough. `terraform destroy` already works in that order.
+
 ### gcloud commands over several zones or names work
 
 - **`gcloud compute instances list --zones=a,b`**, and any delete, stop,

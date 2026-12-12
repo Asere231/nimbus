@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **104 entries under Shipped** (each saying what it
+three subsections: **105 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**3 under Intake** -- one list of the residual gaps inside shipped
+**5 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -3495,6 +3495,47 @@ this file is worth re-measuring before it is believed, including ours.
   request, which Google applies to every part and Nimbus does not read; and
   parts run one after another, so a batch takes the sum of its parts.
 
+- **A subnetwork or a network in use is not deleted (2026-12-11).**
+  `gcloud compute networks subnets delete` answered 200 with an instance on
+  the subnetwork, took the instance out of the store and left its container
+  running; a running, a stopped and a just-created instance were all
+  measured. `networks delete` was wider: it took every subnetwork, firewall
+  rule, route, router, instance and GKE cluster on the network, two k3s
+  containers included. With `--persist` a stranded container outlived every
+  later start and stop. Both deletes now answer 400
+  `resourceInUseByAnotherResource`, "The subnetwork resource 'projects/...'
+  is already being used by 'projects/...'", and change nothing. A
+  subnetwork is held by an instance on any of its interfaces and by a GKE
+  cluster; a network by those and by its subnetworks, firewall rules,
+  routes and routers. One user is named, instances and clusters first. What
+  must go first is from Google's "Create and manage VPC networks" page
+  (read 2026-12-11); the error's code, reason and text are from field
+  reports, because no Google page found carries them, and the `status` enum
+  is Nimbus's choice. A stopped instance holds its subnetwork, since that
+  page says to delete the instances and no page found says stopping is
+  enough. The check and the removal are one step under the store's lock
+  (`core.Store.DeleteIf`). **A cluster whose delete has been accepted holds
+  nothing, which is a divergence**: Terraform deletes the subnetwork 7 ms
+  after the cluster, while the container is still stopping, and refusing
+  it would fail the destroy of `examples/terraform/gcp-gke`. Bryan's
+  choices, 2026-12-11. Proven live with gcloud 592.0.0: every case above
+  refused with the instance or cluster and its container still there;
+  instance, then subnetwork, then network all deleted; in one batch an
+  empty subnetwork deleted beside a used one refused; the refusal and the
+  instance both survived a `--persist` restart; and the gcp-basic,
+  gcp-instance and gcp-gke examples applied and destroyed with no container
+  left. Leaves out: a Cloud NAT, which Google's page says holds a
+  subnetwork and Nimbus only records; containers already stranded by an
+  older Nimbus, which need `docker rm`; a reference spelled
+  `global/networks/n`, which Nimbus resolves to a link that does not exist
+  at create, so the guard cannot see it (the instance survives that delete,
+  pointing at nothing); and **one way to strand a container that is still
+  open**: with `--persist`, a GKE cluster and its network deleted and
+  Nimbus stopped at once, before the containers finish stopping. The
+  network's delete takes the cluster's record, so a restart has nothing to
+  adopt them by. Without the network's delete a restart adopts the
+  cluster again, and without `--persist` the containers go.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -3973,6 +4014,18 @@ missing.
   way function apps have one, and a deploy path into it -- bigger than the
   container half, which was built on 2026-12-11 (its entry under
   Shipped). NovaBank's five Python web apps are this case.
+- **A stopped GCE instance still reads STOPPING when its stop is done
+  (found 2026-12-11).** `gcloud compute instances stop` returns and an
+  `instances list` straight after prints STOPPING, for one instance or two,
+  because the stop's operation is DONE while the container is still
+  stopping. It settles to TERMINATED a few seconds later. Not fixed and not
+  sized. It shares no code with the in-use guard found beside it.
+- **Deleting a Pub/Sub topic deletes its subscriptions (found
+  2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
+  subscription that read from it is then a 404: a subscription's parent in
+  the store is its topic, so the cascade takes it, as it took a
+  subnetwork's instances. No container is involved. What real Pub/Sub
+  answers was not checked, and that comes first.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

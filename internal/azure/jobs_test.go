@@ -159,6 +159,31 @@ func TestExecutionsAreListedNewestFirstAndAreNotResources(t *testing.T) {
 	}
 }
 
+// Two starts can have one time: on Windows they did, in CI.
+func TestExecutionsOfOneInstantKeepTheirOrder(t *testing.T) {
+	srv, s, f := newJobServer(t, nil)
+	ends(f, 0)
+	names := []string{startJob(t, srv, nil), startJob(t, srv, nil), startJob(t, srv, nil)}
+	s.waitForJobs()
+	// Loaded into another store in the wrong order, all at one time.
+	store, _ := core.NewStore(core.NewBus(10), "")
+	at := time.Now()
+	for _, i := range []int{1, 2, 0} {
+		r, err := s.store.Get(jobID + "/executions/" + names[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.CreatedAt = at
+		store.Put(r)
+	}
+	s.store = store
+	for i, r := range s.executionsOf(jobID) {
+		if want := names[2-i]; r.Name != want {
+			t.Errorf("number %d is %s, want %s", i, r.Name, want)
+		}
+	}
+}
+
 func TestAFailedExecutionSaysWhyAndHasUsedItsRetries(t *testing.T) {
 	srv, s, f := newJobServer(t, func(cfg, _ map[string]any) { cfg["replicaRetryLimit"] = 2 })
 	ends(f, 3)
@@ -394,7 +419,7 @@ func TestHistoryIsKeptToAHundred(t *testing.T) {
 	srv, s, f := newJobServer(t, nil)
 	ends(f, 0)
 	for i := range 103 {
-		x := execution{ID: fmt.Sprintf("%s/executions/old-%d", jobID, i)}
+		x := execution{ID: fmt.Sprintf("%s/executions/old-%d", jobID, i), Number: i + 1}
 		x.Properties.Status = executionSucceeded
 		s.store.Put(&core.Resource{Cloud: "azure", ID: x.ID, Type: typeJobExecution, Name: fmt.Sprintf("old-%d", i),
 			ParentID: jobID, Body: mustJSON(x)})

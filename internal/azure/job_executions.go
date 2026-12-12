@@ -63,6 +63,10 @@ type execution struct {
 	// Unfinished is true until what Status says is so: a Running execution
 	// has to end, and a Stopped one's containers have to have stopped.
 	Unfinished bool `json:"nimbusUnfinished,omitempty"`
+	// Number counts a job's executions from 1, and is their order. The time
+	// is not: Windows's clock moves in steps that two starts fit in, and any
+	// clock can be set back.
+	Number int `json:"nimbusNumber"`
 	// Replicas and Limits are what a restart goes on from. The limits are
 	// the job's as they were: updating a job does not change what is running.
 	Replicas []batch.Replica `json:"nimbusReplicas"`
@@ -101,7 +105,11 @@ func (s *Server) updateExecution(id string, change func(x *execution) error) err
 // executionsOf is a job's executions, newest first.
 func (s *Server) executionsOf(jobID string) []*core.Resource {
 	list := s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeJobExecution) && eq(r.ParentID, jobID) })
-	sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAt.After(list[j].CreatedAt) })
+	number := make(map[*core.Resource]int, len(list))
+	for _, r := range list {
+		number[r] = readExecution(r).Number
+	}
+	sort.Slice(list, func(i, j int) bool { return number[list[i]] > number[list[j]] })
 	return list
 }
 
@@ -162,6 +170,10 @@ func (s *Server) startExecution(job *core.Resource, name string, template map[st
 	}
 	if s.store.Exists(x.ID) {
 		return nil, fmt.Errorf("the job '%s' has an execution '%s' already", job.Name, name)
+	}
+	x.Number = 1
+	if before := s.executionsOf(job.ID); len(before) > 0 {
+		x.Number = readExecution(before[0]).Number + 1
 	}
 	s.store.Put(&core.Resource{
 		Cloud: "azure", ID: x.ID, Type: typeJobExecution, Name: name, ParentID: job.ID,

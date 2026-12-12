@@ -156,6 +156,9 @@ func (s *Server) serveCompute(w http.ResponseWriter, r *http.Request, parts []st
 
 	switch collection {
 	case "operations":
+		if r.Method == http.MethodGet && name == "" {
+			return s.listOperations(w, r, scope)
+		}
 		if r.Method == http.MethodGet && name != "" {
 			return s.getOperation(w, s.computeLink(scope, "operations", name))
 		}
@@ -217,6 +220,9 @@ func (s *Server) serveCompute(w http.ResponseWriter, r *http.Request, parts []st
 	// instances and stopped there, so everything else fell through to the
 	// error below -- which named `aggregated` as the collection, itself the
 	// clue that the path was never being read properly.
+	if collection == "aggregated" && name == "operations" && r.Method == http.MethodGet {
+		return s.listOperations(w, r, "")
+	}
 	if collection == "aggregated" && name != "" {
 		return s.serveAggregatedCompute(w, r, name)
 	}

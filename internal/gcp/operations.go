@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -117,7 +118,12 @@ func (o *operations) get(selfLink string) *operation {
 // polled from: a regional resource's operation is NOT at the global URL,
 // and a client given the wrong one polls a 404 forever.
 func (s *Server) newOperation(scope, opType, targetLink string) *operation {
-	name := "operation-" + hexID(16)
+	// Google's operation names begin with the epoch milliseconds --
+	// `operation-1458856416788-52ed27a803e22-1c3bd86a-9e95017b`, from the
+	// api-requests-responses how-to page (read 2026-12-11) -- which is what
+	// makes a list's documented name order its time order as well. A random
+	// name made that order random (operations_list.go).
+	name := fmt.Sprintf("operation-%d-%s-%s-%s", time.Now().UnixMilli(), hexID(13), hexID(8), hexID(8))
 	op := &operation{
 		Kind:          "compute#operation",
 		ID:            numericID(name),

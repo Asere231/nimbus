@@ -209,8 +209,9 @@ func (s *Server) getOperation(w http.ResponseWriter, selfLink string) string {
 // most two minutes whether the operation finished or not, and the client
 // then calls wait again -- so a bound here is the behaviour, not a
 // shortcut. Nothing Nimbus starts takes anywhere near that long; this is
-// short enough that a stuck operation does not look like a hung client.
-const waitOperationTimeout = 30 * time.Second
+// short enough that a stuck operation does not look like a hung client. A
+// variable so a test need not sit through it.
+var waitOperationTimeout = 30 * time.Second
 
 // waitForOperation blocks until the operation is DONE, then answers it.
 //

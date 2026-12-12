@@ -401,6 +401,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		return "empty path"
 	}
 
+	// A batch asks for nothing itself. Its parts come back through here one
+	// by one, and each is authorized as it does; see compute_batch.go.
+	if r.URL.Path == computeBatchPath && r.Method == http.MethodPost {
+		return s.serveComputeBatch(w, r)
+	}
+
 	// Authorization, in one place in front of every API.
 	//
 	// After routeNimbusOwn above, because the GKE token-review webhook and

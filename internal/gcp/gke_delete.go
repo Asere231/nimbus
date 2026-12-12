@@ -72,7 +72,7 @@ func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *ap
 		ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 		defer cancel()
 		s.finishClusterDelete(ctx, location, name)
-		s.operations.finish(op.SelfLink)
+		s.operations.finish(op.SelfLink, nil)
 	}()
 	select {
 	case <-done:

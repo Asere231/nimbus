@@ -34,7 +34,16 @@ func newTestServer(t *testing.T) *Server {
 	f := docker.NewFake()
 	f.Unavailable = true
 	s.UseDocker(f)
+	s.vms.SetDocker(bootingFake())
 	return s
+}
+
+// bootingFake is where an instance can start. Tests about something else make
+// instances too, and with Docker down a create fails and leaves none.
+func bootingFake() *docker.Fake {
+	f := docker.NewFake()
+	f.ExecAny = true
+	return f
 }
 
 // call replays one request. The `alt=json&prettyPrint=false` the clients

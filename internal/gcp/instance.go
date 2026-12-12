@@ -420,22 +420,41 @@ func sourceImageOf(body map[string]any) string {
 func (s *Server) bootInstance(link, opLink string, body map[string]any) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
-	s.bootInstanceLocked(link, opLink, body)
+	err := s.bootInstanceLocked(link, body)
+	if err != nil && s.store.Wanted(link) {
+		// A create that failed made nothing. The provider drops the instance
+		// from its state when the operation fails, so one left behind
+		// answered 409 to every apply after it and kept its subnetwork from
+		// being destroyed (measured 2026-12-12). A create finished by a
+		// RESTART that fails keeps its record instead: nobody is waiting for
+		// that operation, so TERMINATED is the only thing left to say it.
+		_, _ = s.store.Delete(link)
+	}
+	s.operations.finish(opLink, err)
 }
+
+// errInstanceDeleted ends the operation of an instance that was deleted
+// before its turn came. Without an end its client would wait for ever.
+var errInstanceDeleted = errors.New("the instance was deleted before this operation could finish")
 
 // bootFromStore boots an instance that has no container, as its record
 // describes it. Called with vmMu held.
-func (s *Server) bootFromStore(link, opLink string) {
-	var body map[string]any
-	if r, err := s.store.Get(link); err == nil && json.Unmarshal(r.Body, &body) == nil {
-		s.bootInstanceLocked(link, opLink, body)
+func (s *Server) bootFromStore(link string) error {
+	r, err := s.store.Get(link)
+	if err != nil {
+		return errInstanceDeleted
 	}
+	var body map[string]any
+	if err := json.Unmarshal(r.Body, &body); err != nil {
+		return err
+	}
+	return s.bootInstanceLocked(link, body)
 }
 
 // bootInstanceLocked is bootInstance's body, with vmMu already held.
-func (s *Server) bootInstanceLocked(link, opLink string, body map[string]any) {
+func (s *Server) bootInstanceLocked(link string, body map[string]any) error {
 	if !s.store.Wanted(link) {
-		return // deleted before it finished booting
+		return errInstanceDeleted
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
@@ -472,12 +491,10 @@ func (s *Server) bootInstanceLocked(link, opLink string, body map[string]any) {
 	if err := s.vms.Start(ctx, m); err != nil {
 		log.Printf("nimbus: instance %s failed to start: %v", name, err)
 		s.setInstanceStatus(link, "TERMINATED", "")
-		s.lros.fail(opLink, err.Error())
-		s.operations.finish(opLink)
-		return
+		return err
 	}
 	s.setInstanceStatus(link, "RUNNING", m.Container)
-	s.operations.finish(opLink)
+	return nil
 }
 
 // setInstanceStatus moves the status along, through Store.Update so the
@@ -835,10 +852,19 @@ func (s *Server) instanceWrite(w http.ResponseWriter, r *http.Request, scope, na
 	return "instance " + name + " " + verb
 }
 
+// applyInstanceVerb stops, starts or resets an instance, then finishes the
+// operation: in the same breath, so DONE is never said before the instance
+// reads TERMINATED or RUNNING.
 func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
-	defer s.operations.finish(opLink)
+	s.operations.finish(opLink, s.instanceVerbLocked(link, verb))
+}
+
+func (s *Server) instanceVerbLocked(link, verb string) error {
+	if !s.store.Wanted(link) {
+		return errInstanceDeleted
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 	defer cancel()
@@ -849,20 +875,19 @@ func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 		// already been moved, so it has to be moved on.
 		if verb == "stop" {
 			s.setInstanceStatus(link, "TERMINATED", "")
-		} else {
-			s.bootFromStore(link, "")
+			return nil
 		}
-		return
+		return s.bootFromStore(link)
 	}
-	switch verb {
-	case "stop":
-		if err := s.vms.Stop(ctx, m); err != nil {
+	if verb == "stop" {
+		err := s.vms.Stop(ctx, m)
+		if err != nil {
 			log.Printf("nimbus: stopping instance: %v", err)
 		}
 		s.setInstanceStatus(link, "TERMINATED", "")
-	case "start", "reset":
-		s.bootAgain(ctx, link, verb, m)
+		return err
 	}
+	return s.bootAgain(ctx, link, verb, m)
 }
 
 // bootAgain is `start` and `reset`: a boot AFTER the first, which has to
@@ -893,14 +918,14 @@ func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 // an ordinary stop/start keeps the instance's disk. The script is applied
 // by exec instead, so a boot that only changed the script keeps everything
 // the instance had written.
-func (s *Server) bootAgain(ctx context.Context, link, verb string, m *vm.Instance) {
+func (s *Server) bootAgain(ctx context.Context, link, verb string, m *vm.Instance) error {
 	res, err := s.store.Get(link)
 	if err != nil {
-		return
+		return errInstanceDeleted
 	}
 	var body map[string]any
-	if json.Unmarshal(res.Body, &body) != nil {
-		return
+	if err := json.Unmarshal(res.Body, &body); err != nil {
+		return err
 	}
 	script := metadataValue(body, "startup-script")
 	wanted := metadataValue(body, instanceImageKey)
@@ -922,13 +947,13 @@ func (s *Server) bootAgain(ctx context.Context, link, verb string, m *vm.Instanc
 		if err := s.vms.Start(ctx, &fresh); err != nil {
 			log.Printf("nimbus: %sing instance on its new image: %v", verb, err)
 			s.setInstanceStatus(link, "TERMINATED", "")
-			return
+			return err
 		}
 		// A fresh container gets a fresh SSH port, and `nimbus ssh` is a
 		// separate process that reads it from the store.
 		s.sshRecord(link, fresh.SSHPort)
 		s.setInstanceStatus(link, "RUNNING", fresh.Container)
-		return
+		return nil
 	}
 
 	m.UserData = script
@@ -939,9 +964,10 @@ func (s *Server) bootAgain(ctx context.Context, link, verb string, m *vm.Instanc
 	if err := boot(ctx, m); err != nil {
 		log.Printf("nimbus: %sing instance: %v", verb, err)
 		s.setInstanceStatus(link, "TERMINATED", "")
-		return
+		return err
 	}
 	s.setInstanceStatus(link, "RUNNING", m.Container)
+	return nil
 }
 
 // internalIPFor derives an address from the instance's link, so it is the

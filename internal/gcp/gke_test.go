@@ -28,6 +28,7 @@ func newGKETestServer(t *testing.T) *Server {
 	f := docker.NewFake()
 	f.Unavailable = true
 	s.UseDocker(f)
+	s.vms.SetDocker(bootingFake())
 	return s
 }
 

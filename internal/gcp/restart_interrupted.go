@@ -151,7 +151,7 @@ func (s *Server) finishInstances(w work, found []vm.Found) {
 			default:
 				s.vmMu.Lock()
 				defer s.vmMu.Unlock()
-				s.bootFromStore(id, "")
+				_ = s.bootFromStore(id)
 			}
 		})
 	}

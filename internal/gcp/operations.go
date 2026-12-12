@@ -58,6 +58,22 @@ type operation struct {
 	SelfLink   string `json:"selfLink"`
 	Region     string `json:"region,omitempty"`
 	Zone       string `json:"zone,omitempty"`
+
+	// What a failed operation carries, named as Compute's own Operation
+	// schema names them (discovery document 20261204). A client waiting for
+	// an operation looks nowhere else for a failure.
+	Error               *operationError `json:"error,omitempty"`
+	HTTPErrorStatusCode int             `json:"httpErrorStatusCode,omitempty"`
+	HTTPErrorMessage    string          `json:"httpErrorMessage,omitempty"`
+}
+
+type operationError struct {
+	Errors []operationErrorItem `json:"errors"`
+}
+
+type operationErrorItem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // operations remembers the recent ones, bounded so a long session cannot
@@ -118,6 +134,13 @@ func (o *operations) get(selfLink string) *operation {
 // polled from: a regional resource's operation is NOT at the global URL,
 // and a client given the wrong one polls a 404 forever.
 func (s *Server) newOperation(scope, opType, targetLink string) *operation {
+	op := s.makeOperation(scope, opType, targetLink)
+	s.operations.put(op)
+	return op
+}
+
+// makeOperation is a finished operation nobody has recorded yet.
+func (s *Server) makeOperation(scope, opType, targetLink string) *operation {
 	// Google's operation names begin with the epoch milliseconds --
 	// `operation-1458856416788-52ed27a803e22-1c3bd86a-9e95017b`, from the
 	// api-requests-responses how-to page (read 2026-12-11) -- which is what
@@ -151,13 +174,12 @@ func (s *Server) newOperation(scope, opType, targetLink string) *operation {
 	case scope != "global":
 		op.Region = s.base() + "/compute/v1/projects/" + s.cfg.ProjectID + "/" + scope
 	}
-	s.operations.put(op)
 	return op
 }
 
 // newPendingOperation is an operation that is NOT finished yet, for the one
-// kind of Compute write that really is slow: starting an instance's
-// container, which includes pulling its image.
+// kind of Compute write that really is slow: an instance's create, stop,
+// start and reset.
 //
 // Everything else here answers DONE on the spot, because nothing else is
 // slow and claiming otherwise would only add a poll. An instance is the
@@ -165,17 +187,28 @@ func (s *Server) newOperation(scope, opType, targetLink string) *operation {
 // it polls this operation until DONE and only then reads the instance.
 // Answering DONE before the container is up would hand back a RUNNING
 // instance with nothing running in it.
+//
+// It is RECORDED unfinished, not only answered that way. put stores a copy,
+// and this used to change its own after the put, so the answer said RUNNING
+// and every poll said DONE. Measured 2026-12-12: `gcloud compute instances
+// stop` returned with the instance STOPPING and its container up, and
+// Terraform saved the status from before the stop.
 func (s *Server) newPendingOperation(scope, opType, targetLink string) *operation {
-	op := s.newOperation(scope, opType, targetLink)
+	op := s.makeOperation(scope, opType, targetLink)
 	op.Status = "RUNNING"
 	op.Progress = 0
 	op.EndTime = ""
+	s.operations.put(op)
 	return op
 }
 
-// finish marks an operation DONE. The pointer is the one in the registry,
-// so a poll already in flight sees the change.
-func (o *operations) finish(selfLink string) {
+// finish marks an operation DONE, and failed when err is not nil. The pointer
+// is the one in the registry, so a poll already in flight sees the change.
+//
+// INTERNAL_ERROR and 500 are Nimbus's choice: what went wrong is Docker's
+// answer, and no Compute code says that. The message is what both clients
+// print.
+func (o *operations) finish(selfLink string, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if op := o.byURL[selfLink]; op != nil {
@@ -186,6 +219,11 @@ func (o *operations) finish(selfLink string) {
 			op.Progress = 100
 		}
 		op.EndTime = timestamp()
+		if err != nil {
+			op.Error = &operationError{Errors: []operationErrorItem{{Code: "INTERNAL_ERROR", Message: err.Error()}}}
+			op.HTTPErrorStatusCode = http.StatusInternalServerError
+			op.HTTPErrorMessage = "INTERNAL SERVER ERROR"
+		}
 	}
 }
 

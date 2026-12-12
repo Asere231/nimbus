@@ -257,7 +257,7 @@ func TestAnAdoptionDoesNotUndoADelete(t *testing.T) {
 func TestAFinishedComputeOperationIsAllTheWayThere(t *testing.T) {
 	o := newOperations()
 	o.put(&operation{Kind: "compute#operation", SelfLink: "x", Status: "RUNNING"})
-	o.finish("x")
+	o.finish("x", nil)
 	if op := o.get("x"); op.Progress != 100 || op.Status != "DONE" || op.EndTime == "" {
 		t.Errorf("finished as %+v", op)
 	}

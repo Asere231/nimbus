@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Compute operations are listed
+
+- **`gcloud compute operations list`** shows the operations Nimbus
+  recorded, for the zone, region, global and aggregated lists. Before, all
+  four answered 404 and gcloud printed "Listed 0 items" with a warning.
+- **`--filter`** narrows on the server, in the regex form gcloud sends and
+  AIP-160 `=`/`!=`; anything else is refused with a 400 naming it, never
+  ignored. **`--page-size`** pages with `maxResults` (up to 500) and
+  `pageToken`. Results are in name order, which is now time order:
+  operations carry Google's `operation-<epoch ms>-...` names.
+- Other Compute lists still ignore `filter`, and gcloud does not re-check
+  them: its own job (ROADMAP, Intake).
+
 ### A scale-in drains the node first
 
 - **AKS, GKE and EKS scale-ins cordon and drain the node** before removing

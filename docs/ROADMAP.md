@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **101 entries under Shipped** (each saying what it
+three subsections: **102 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **4 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3154,9 +3154,9 @@ this file is worth re-measuring before it is believed, including ours.
   wait and all four lists went from 403 to allowed, `roles/compute.viewer`
   was unchanged (the control), and a `roles/storage.objectViewer` member
   is refused naming `compute.regionOperations.list`. Leaves out: the
-  collection itself is not served -- an allowed list answers 404 "Nimbus
-  does not implement the Compute collection "operations" yet",
-  recorded under Intake as its own job.
+  collection itself was not served -- an allowed list answered 404
+  "Nimbus does not implement the Compute collection "operations" yet"
+  (served since 2026-12-11, its own entry below).
 - **An Image Lambda honours its ImageConfig, and Terraform plans it clean
   (2026-12-11).** `--image-config Command=app.other,WorkingDirectory=/tmp`
   was dropped (aws-cli 1.40.33): `ImageConfigResponse` came back null and
@@ -3352,6 +3352,61 @@ this file is worth re-measuring before it is believed, including ours.
   a scale is unsourced; GKE and EKS are covered by the engine's unit
   tests, not run live; and a restart mid-drain leaves the node cordoned
   with its container (not measured).
+
+- **Compute operations are listed, with filter, paging and order
+  (2026-12-11).** `GET .../zones/{z}/operations`, `.../regions/{r}/operations`,
+  `.../global/operations` and `.../aggregated/operations` answered 404
+  "Nimbus does not implement the Compute collection "operations" yet",
+  while their permissions were already Google's: under `--enforce-iam` a
+  `roles/compute.viewer` member reached the 404 on all four and a member
+  with no role was refused 403 naming
+  `compute.{zone,region,global}Operations.list`. `gcloud compute
+  operations list` (gcloud 592.0.0) printed "WARNING: Some requests did
+  not succeed" and "Listed 0 items" with exit 0 rather than failing
+  outright. gcloud reads `aggregated/operations?maxResults=500` by
+  default, the zone, region and global paths for `--zones`, `--regions`
+  and `--global`, `maxResults=N` for `--page-size`/`--limit`, and sends a
+  `--filter` it can express to the server in the regex form
+  (`operationType eq ".*\binsert\b.*"`). The four paths now serve the
+  operations already recorded, from Google's reference pages and the
+  Compute discovery document (read 2026-12-11): a scoped list is
+  `compute#operationList` (the discovery document's default; the page's
+  prose says `compute#operations`), the aggregated one
+  `compute#operationAggregatedList` keyed by scope, and each entry is
+  byte-for-byte the single read. Each scope lists its own operations --
+  zone, region and global are parallel scopes and aggregated spans them;
+  the global list's description says "within the specified project",
+  which alone is ambiguous (Bryan's reading). A `filter` is honoured or
+  refused, never ignored, because gcloud does not re-check the rows (the
+  Compute-lists entry under Intake): the regex form (`field eq|ne
+  literal`, an RE2 match on the whole field, one expression or several
+  bracketed side by side, brackets inside quotes skipped -- gcloud sends
+  `(targetLink eq ".*(instances).*")`) and AIP-160 `=`/`!=` are taken;
+  other operators, OR, nested fields, `*`, mixed forms and nested or
+  unbalanced brackets are a 400 naming them. `maxResults` is 0 to 500,
+  default 500, outside refused; `pageToken` is an opaque offset, refused
+  when unreadable or past the end. Results are in name order as
+  documented, and operations now carry Google's name shape
+  (`operation-<epoch ms>-<hex>-<hex>-<hex>`, from the
+  api-requests-responses how-to page) so name order is time order;
+  `orderBy=creationTimestamp desc` gives newest first by `insertTime`, and
+  any other `orderBy` is refused. Bryan's choices, 2026-12-11. Proven live
+  with gcloud: network, firewall, subnet and instance creates listed in
+  the right scopes, the default and `--zones`/`--regions`/`--global` lists
+  exit 0, `--filter=targetLink~firewalls` and `--filter="operationType=insert
+  AND targetLink~instances"` narrowed to one, `--filter=operationType=stop`
+  found the stop, and `--page-size=1` walked four pages with no repeat.
+  Controls: a member with no role refused 403 on all four paths, the
+  viewer listing (200) and refused `compute.networks.create`, describe
+  and a raw wait unchanged, `testIamPermissions` unchanged, and an empty
+  zone listing 200 with `items: []` (gcloud "Listed 0 items", exit 0).
+  Leaves out: the aggregated list holds only scopes with operations and
+  one `NO_RESULTS_ON_PAGE` warning when none do, where real Compute lists
+  every visible scope with a warning each (a stated divergence); two
+  operations in one millisecond are ordered by their random part;
+  operations are still in memory, capped at 512 and lost on a restart;
+  `returnPartialSuccess` and `includeAllScopes` are not read; and the
+  other Compute lists still ignore `filter` (Intake).
 
 ### Known limits
 
@@ -3831,15 +3886,18 @@ missing.
   way function apps have one, and a deploy path into it -- bigger than the
   container half, which was built on 2026-12-11 (its entry under
   Shipped). NovaBank's five Python web apps are this case.
-- **Listing Compute operations, its own job (measured 2026-12-11).**
-  `GET .../zones/{z}/operations`, `.../regions/{r}/operations`,
-  `.../global/operations` and `.../aggregated/operations` answer 404
-  "Nimbus does not implement the Compute collection "operations" yet".
-  Authorization is ready for it -- the permissions are Google's since
-  2026-12-11, and under `--enforce-iam` an allowed caller reaches the 404
-  while a refused one gets 403 naming the right permission. What is left
-  is the collection: its shape, `filter`, `maxResults`/`pageToken` paging,
-  and the aggregated form keyed by scope.
+- **Compute lists ignore `filter`, and gcloud trusts them (measured
+  2026-12-11).** `gcloud compute networks list --filter=name=net1`
+  (gcloud 592.0.0) sent `GET .../global/networks?filter=name eq
+  ".*\bnet1\b.*"&maxResults=500` and printed BOTH net1 and net2: gcloud
+  rewrites a filter it can express server-side into the regex form and
+  does not re-check the rows that come back, and `listCompute` ignores
+  `filter` (and `maxResults`/`pageToken`) for every collection in the
+  kinds table. So every `gcloud compute ... list --filter` that gcloud
+  pushes to the server can print wrong rows with no warning. The
+  operations lists honour filter since 2026-12-11 (`compileOpsFilter`,
+  `operations_list.go`), which is the shape to reuse. Found during the
+  operations-listing job; its own job, not built.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.

@@ -113,7 +113,10 @@ type Engine struct {
 	// The shutdown gate; see shutdown.go. closing is closed under gate.
 	gate    sync.Mutex
 	closing chan struct{}
-	working int
+	// inFlight is the starts and scales under way, by lower-cased resource
+	// id, also under gate.
+	inFlight map[string][]*work
+	working  int
 }
 
 // New builds an engine. cloud is "azure" or "aws".
@@ -125,6 +128,7 @@ func New(cfg Config, d docker.Client, store *core.Store, cloud string) *Engine {
 		clusters: newRegistry(),
 		cloud:    cloud,
 		closing:  make(chan struct{}),
+		inFlight: map[string][]*work{},
 	}
 }
 
@@ -161,6 +165,7 @@ func (e *Engine) Delete(ctx context.Context, resourceID, name string) error {
 	if cl == nil {
 		cl = e.ClusterFor(resourceID, name)
 	}
+	e.endWork(ctx, resourceID)
 	err := e.docker.Available(ctx)
 	e.Stop(ctx, cl)
 	return err

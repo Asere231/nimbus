@@ -261,3 +261,107 @@ func (e *Engine) gateWorking() int {
 	defer e.gate.Unlock()
 	return e.working
 }
+
+// Measured 2026-12-12 on AKS and EKS: a cluster deleted 0.05 s after its
+// create left a Created container, because the delete looked for containers
+// while the `docker run` making one was still in flight.
+func TestADeleteWaitsForTheContainerBeingMade(t *testing.T) {
+	for _, what := range []string{"start", "scale"} {
+		t.Run(what, func(t *testing.T) {
+			e, f := shutdownEngine(t)
+			f.ExecAny = true
+			cl, _ := e.NewCluster("ID-c", "c")
+			other, _ := e.NewCluster("id-other", "other")
+			octx, oend, err := e.begin(context.Background(), other.ResourceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer oend()
+			if what == "scale" {
+				if _, err := f.Fake.Run(context.Background(), docker.RunOptions{Name: cl.Container, Image: "i",
+					Labels: map[string]string{docker.LabelResource: "ID-c", docker.LabelRole: "server"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.BlockRun = make(chan struct{})
+			errs := make(chan error, 1)
+			go func() {
+				if what == "start" {
+					errs <- e.Start(context.Background(), cl)
+				} else {
+					errs <- e.ScaleAgents(context.Background(), cl, 4)
+				}
+			}()
+			<-f.entered
+			time.AfterFunc(50*time.Millisecond, func() { close(f.BlockRun) })
+			within(t, 10*time.Second, "Delete", func() {
+				// Another casing, as ARM resolves ids without one.
+				if err := e.Delete(context.Background(), "id-C", "c"); err != nil {
+					t.Errorf("Delete = %v", err)
+				}
+			})
+			if left := f.Containers(); len(left) != 0 {
+				t.Errorf("containers left: %v", left)
+			}
+			// Already over: the delete waited for it rather than leaving
+			// it to make a container afterwards.
+			select {
+			case err := <-errs:
+				if err == nil {
+					t.Errorf("the %s of a deleted cluster succeeded", what)
+				}
+			case <-time.After(time.Second):
+				t.Errorf("the delete returned with the %s still going", what)
+			}
+			if left := f.Containers(); len(left) != 0 {
+				t.Errorf("containers left once the %s ended: %v", what, left)
+			}
+			if octx.Err() != nil {
+				t.Error("another cluster's work was cancelled")
+			}
+			if len(e.inFlight) != 1 {
+				t.Errorf("%d clusters still have work in flight, want only the other one", len(e.inFlight))
+			}
+		})
+	}
+}
+
+// The provisioning goroutine may not have reached Start when the delete runs.
+func TestNothingStartsAfterADelete(t *testing.T) {
+	e, f := shutdownEngine(t)
+	cl, _ := e.NewCluster("id-c", "c")
+	if err := e.Delete(context.Background(), "id-c", "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(context.Background(), cl); !errors.Is(err, errDeleted) {
+		t.Errorf("Start = %v", err)
+	}
+	if err := e.ScaleAgents(context.Background(), cl, 3); !errors.Is(err, errDeleted) {
+		t.Errorf("ScaleAgents = %v", err)
+	}
+	if len(f.Runs) != 0 {
+		t.Errorf("%d containers were started", len(f.Runs))
+	}
+	// The name is free again.
+	if again, _ := e.NewCluster("id-c", "c"); again == nil {
+		t.Error("the cluster cannot be created again")
+	} else if _, end, err := e.begin(context.Background(), "id-c"); err != nil {
+		t.Errorf("work on the new cluster: %v", err)
+	} else {
+		end()
+	}
+}
+
+// A delete gives up waiting when its own time is spent.
+func TestADeleteIsBoundedByItsContext(t *testing.T) {
+	e, _ := shutdownEngine(t)
+	cl, _ := e.NewCluster("id-c", "c")
+	_, end, err := e.begin(context.Background(), cl.ResourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	within(t, 5*time.Second, "Delete", func() { _ = e.Delete(ctx, "id-c", "c") })
+}

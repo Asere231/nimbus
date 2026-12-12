@@ -113,6 +113,8 @@ type Server struct {
 	// exists so a test can wait for one to finish, including the save that
 	// follows its last state change. See waitForProvisions.
 	provisions sync.WaitGroup
+	// aksDeleteMu serialises finishing AKS deletes; see aks_delete.go.
+	aksDeleteMu sync.Mutex
 
 	cfg   Config
 	store *core.Store
@@ -698,6 +700,9 @@ func (s *Server) reattach(ctx context.Context) {
 	// Exists each cloud adopted the others' and wrote its own status onto
 	// them. (Registries and function apps carry labels no other cloud uses.)
 	mine := s.store.OwnedBy("azure")
+	// Before the adoption, which would otherwise bring back a cluster whose
+	// delete was cut short.
+	s.finishInterruptedClusterDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		id := found.Cluster.ResourceID
 		if !found.Ready {

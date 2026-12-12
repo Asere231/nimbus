@@ -127,6 +127,8 @@ type Server struct {
 	// start to finish, including the save that follows its last status
 	// change. See waitForEKSStarts.
 	eksStarts sync.WaitGroup
+	// eksDeleteMu serialises finishing cluster deletes; see eks_delete.go.
+	eksDeleteMu sync.Mutex
 
 	cfg     Config
 	store   *core.Store
@@ -366,9 +368,11 @@ func (s *Server) reattach(ctx context.Context) {
 	// Lambda and a Cloud Function are both `function`, so with Exists each
 	// cloud adopted the others' and wrote its own status onto them.
 	mine := s.store.OwnedBy("aws")
+	s.finishInterruptedEKSClusterDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
+	s.finishInterruptedNodegroupDeletes(ctx)
 	// Settled from what the adoption found, because a --persist restart
 	// abandons whatever goroutine was bringing a resource up and nothing
 	// records how far it got. See restart_interrupted.go.
@@ -424,6 +428,9 @@ func (s *Server) reattachLogGroups() {
 // provider reads, so it has to say so rather than claim ACTIVE.
 func (s *Server) setClusterStatus(clusterARN string, found k3s.Found) {
 	_ = s.store.Update(clusterARN, func(body map[string]any) error {
+		if body["status"] == eksDeleting {
+			return errEKSDeleting // accepted while the adoption was waiting
+		}
 		if found.Ready {
 			body["status"] = "ACTIVE"
 			body["endpoint"] = fmt.Sprintf("https://127.0.0.1:%d", found.Cluster.Port)

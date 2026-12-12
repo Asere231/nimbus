@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ func registerAKSHooks(s *Server) {
 		CreateStatus: 201,
 
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
+			if aerr := s.refuseWhileDeleting(t.ID); aerr != nil {
+				return aerr
+			}
 			props, _ := body["properties"].(map[string]any)
 			if props == nil {
 				props = map[string]any{}
@@ -120,6 +124,12 @@ func registerAKSHooks(s *Server) {
 			if err != nil {
 				return err
 			}
+			// After registering, so that a delete either finds the cluster
+			// there to unregister or is seen here.
+			if !s.store.Exists(t.ID) || s.clusterIsDeleting(t.ID) {
+				s.k3s.Remove(t.ID)
+				return errors.New("the cluster was deleted before it started")
+			}
 			if s.aksHasWebhooks(t.ID) {
 				cl.ServerArgs = append(cl.ServerArgs, aksAccessWebhookArgs(aksWebhookStem(t.ID))...)
 			}
@@ -149,21 +159,11 @@ func registerAKSHooks(s *Server) {
 		},
 
 		// The node resource group is Azure's, not the user's: AKS creates
-		// it and AKS removes it. Synchronously here rather than in
-		// Deprovision, because it is bookkeeping rather than engine work --
-		// so a destroy that has returned has really taken it with it.
+		// it and AKS removes it. The containers are gone by now; see
+		// aks_delete.go.
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			s.deleteNodeResourceGroup(t, body)
-			// Gone when the delete answers, not when the container
-			// stops: a destroy followed at once by a shutdown otherwise
-			// leaves the pair behind (measured on GKE).
 			s.removeAKSWebhooks(t.ID)
-		},
-
-		Deprovision: func(s *Server, t target) {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			_ = s.k3s.Delete(ctx, t.ID, t.Name)
 		},
 	})
 
@@ -172,6 +172,9 @@ func registerAKSHooks(s *Server) {
 	s.registerHook(typeAgentPool, Hook{
 		Backing: "real",
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
+			if aerr := s.refuseWhileDeleting(t.ParentID); aerr != nil {
+				return aerr
+			}
 			props, _ := body["properties"].(map[string]any)
 			if props == nil {
 				props = map[string]any{}
@@ -515,7 +518,7 @@ func (s *Server) deleteNodeResourceGroup(t target, body map[string]any) {
 func (s *Server) failShortCluster(id string, have, want int) {
 	_ = s.store.Update(id, func(body map[string]any) error {
 		props, _ := body["properties"].(map[string]any)
-		if props == nil {
+		if props == nil || props["provisioningState"] == stateDeleting {
 			return errNoChange
 		}
 		props["provisioningState"] = "Failed"

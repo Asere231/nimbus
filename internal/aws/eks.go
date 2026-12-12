@@ -209,6 +209,9 @@ func (s *Server) setEKSClusterFields(id string, fields map[string]any) {
 	// goroutine recording an outcome, and the store's own error path has
 	// already said what went wrong.
 	_ = s.store.Update(id, func(body map[string]any) error {
+		if body["status"] == eksDeleting {
+			return errEKSDeleting // a start that ended too late
+		}
 		for k, v := range fields {
 			body[k] = v
 		}
@@ -338,6 +341,12 @@ func (s *Server) provisionEKSCluster(name string) {
 		fail(err.Error())
 		return
 	}
+	// After registering, so that a delete either finds the cluster there to
+	// unregister or is seen here.
+	if c, aerr = s.loadEKSCluster(name); aerr != nil || c.Status == eksDeleting {
+		s.k3s.Remove(s.eksClusterARN(name))
+		return
+	}
 	// The cluster's own OIDC issuer, which only this cluster knows. See
 	// eks_irsa.go for what the arguments do and why the issuer is the one
 	// that cannot be engine-level.
@@ -393,27 +402,6 @@ func (s *Server) listEKSClusters(w http.ResponseWriter) *apiError {
 		names = append(names, res.Name)
 	}
 	writeJSON(w, 200, map[string]any{"clusters": names})
-	return nil
-}
-
-func (s *Server) deleteEKSCluster(w http.ResponseWriter, name string) *apiError {
-	c, aerr := s.loadEKSCluster(name)
-	if aerr != nil {
-		return aerr
-	}
-	// The container goes in the background; the API answers now with the
-	// cluster in DELETING, which is what the provider polls on.
-	s.setEKSClusterFields(c.Arn, map[string]any{"status": "DELETING"})
-	c.Status = "DELETING" // the body this call answers with
-	go func(arn, name string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		_ = s.k3s.Delete(ctx, arn, name)
-		s.removeAccessWebhooks(name)
-		_, _ = s.store.Delete(arn)
-	}(c.Arn, c.Name)
-
-	writeJSON(w, 200, map[string]any{"cluster": c.public()})
 	return nil
 }
 
@@ -513,30 +501,21 @@ func (s *Server) provisionNodegroup(cluster, name string) {
 	}
 	cl := s.k3s.Get(s.eksClusterARN(cluster))
 	if cl == nil {
-		ng.Status = "CREATE_FAILED"
-		_ = s.saveNodegroup(ng)
+		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
 		return
 	}
 	// The server node counts towards the total, the way an AKS pool's
 	// count does: a node group of one on a one-node cluster adds nothing.
 	want := ng.ScalingConfig.DesiredSize
 	if err := s.k3s.ScaleAgents(ctx, cl, want); err != nil {
-		ng.Status = "CREATE_FAILED"
-		_ = s.saveNodegroup(ng)
+		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
 		return
 	}
 	if err := s.k3s.WaitForNodes(ctx, cl, want); err != nil {
-		ng.Status = "CREATE_FAILED"
-		_ = s.saveNodegroup(ng)
+		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
 		return
 	}
-	ng, aerr = s.loadNodegroup(cluster, name)
-	if aerr != nil {
-		return
-	}
-	ng.Status = "ACTIVE"
-	ng.ModifiedAt = epoch()
-	_ = s.saveNodegroup(ng)
+	s.settleNodegroup(ng.NodegroupArn, "ACTIVE")
 }
 
 func (s *Server) describeNodegroup(w http.ResponseWriter, cluster, name string) *apiError {
@@ -560,27 +539,6 @@ func (s *Server) listNodegroups(w http.ResponseWriter, cluster string) *apiError
 		names = append(names, res.Name)
 	}
 	writeJSON(w, 200, map[string]any{"nodegroups": names})
-	return nil
-}
-
-func (s *Server) deleteNodegroup(w http.ResponseWriter, cluster, name string) *apiError {
-	ng, aerr := s.loadNodegroup(cluster, name)
-	if aerr != nil {
-		return aerr
-	}
-	ng.Status = "DELETING"
-	_ = s.saveNodegroup(ng)
-	go func(arn string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		// Shrink back to the server node alone; the cluster itself stays.
-		if cl := s.k3s.Get(s.eksClusterARN(cluster)); cl != nil {
-			_ = s.k3s.ScaleAgents(ctx, cl, 1)
-		}
-		_, _ = s.store.Delete(arn)
-	}(ng.NodegroupArn)
-
-	writeJSON(w, 200, map[string]any{"nodegroup": ng})
 	return nil
 }
 

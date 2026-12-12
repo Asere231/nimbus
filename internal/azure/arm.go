@@ -341,13 +341,15 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 	case http.MethodPatch:
 		return s.put(w, r, t, true)
 	case http.MethodDelete:
-		deleted, err := s.store.Delete(t.ID)
-		if err != nil {
+		if clusters := s.clustersUnder(t.ID); len(clusters) > 0 {
+			s.deleteWithClusters(w, t, clusters)
+			return ""
+		}
+		deleted, ok := s.removeResource(t.ID)
+		if !ok {
 			w.WriteHeader(204) // ARM: deleting something absent is a no-op
 			return "already absent"
 		}
-		s.runDeleteHooks(deleted)
-		s.runDeprovision(deleted)
 		if h := s.hookFor(t.Type); h.DeleteStatus != 0 {
 			if h.DeleteReturnsBody && len(deleted) > 0 {
 				writeRaw(w, h.DeleteStatus, deleted[len(deleted)-1].Body)
@@ -669,6 +671,9 @@ func (s *Server) failProvision(t target, op *operation, aerr *armError) {
 		if props == nil {
 			props = map[string]any{}
 		}
+		if props["provisioningState"] == stateDeleting {
+			return errNoChange // the failure is the delete's own doing
+		}
 		props["provisioningState"] = "Failed"
 		props["error"] = map[string]any{"code": aerr.Code, "message": aerr.Message}
 		body["properties"] = props
@@ -691,6 +696,9 @@ func (s *Server) setProvisioningState(id, state string) {
 		props, _ := body["properties"].(map[string]any)
 		if props == nil {
 			props = map[string]any{}
+		}
+		if props["provisioningState"] == stateDeleting {
+			return errNoChange // a start or an adoption that ended too late
 		}
 		props["provisioningState"] = state
 		body["properties"] = props

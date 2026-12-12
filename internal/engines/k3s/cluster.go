@@ -205,15 +205,17 @@ const (
 
 // Start brings up the k3s server container and waits until the API answers
 // through the published port. Once Shutdown has begun it refuses, or removes
-// what it had made.
+// what it had made. A delete of the cluster cancels it, and removes what it
+// had made.
 func (e *Engine) Start(ctx context.Context, cl *Cluster) error {
-	if !e.begin() {
-		return errShuttingDown
+	ctx, end, err := e.begin(ctx, cl.ResourceID)
+	if err != nil {
+		return err
 	}
-	defer e.end()
+	defer end()
 	sctx, stop := e.untilClosing(ctx)
 	defer stop()
-	err := e.start(sctx, cl)
+	err = e.start(sctx, cl)
 	if !e.isClosing() {
 		return err
 	}

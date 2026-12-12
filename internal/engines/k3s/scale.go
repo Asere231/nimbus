@@ -12,10 +12,11 @@ import (
 // ScaleAgents brings the number of agent containers to want-1: the k3s server
 // container is itself a node, so a cluster of N nodes needs N-1 agents.
 func (e *Engine) ScaleAgents(ctx context.Context, cl *Cluster, want int) error {
-	if !e.begin() {
-		return errShuttingDown
+	ctx, end, err := e.begin(ctx, cl.ResourceID)
+	if err != nil {
+		return err
 	}
-	defer e.end()
+	defer end()
 	if want < 1 {
 		want = 1
 	}

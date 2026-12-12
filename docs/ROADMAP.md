@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **100 entries under Shipped** (each saying what it
+three subsections: **101 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**5 under Intake** -- one list of the residual gaps inside shipped
+**4 under Intake** -- one list of the residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -536,10 +536,10 @@ this file is worth re-measuring before it is believed, including ours.
   REGISTER where Microsoft's scale-cluster page (read 2026-12-11) says AKS
   waits until nodes are Ready before scheduling pods on them -- Ready came
   within the same half-second sample at create, and a node that registers
-  and never readies cannot hang the hook; a scale-in deletes the Node
+  and never readies cannot hang the hook; a scale-in deleted the Node
   without cordoning or draining it, where Microsoft says nodes are
-  "cordoned and drained" (recorded under Intake as its own job,
-  2026-12-11); and the engine change applies to GKE and EKS scale-downs
+  "cordoned and drained" (drained since 2026-12-11, its own entry
+  below); and the engine change applies to GKE and EKS scale-downs
   too, covered by the engine's unit test and not measured live on those
   clouds. A stopped agent counting as a node, and ghost Nodes left by a
   scale-down before this change, are both fixed since 2026-12-11 (below).
@@ -3299,6 +3299,60 @@ this file is worth re-measuring before it is believed, including ours.
   credentials are not used to pull; and stop, start and restart on any
   other kind of site still answer 200 and change nothing.
 
+- **A scale-in drains the node first (2026-12-11).** The shared k3s
+  engine's `ScaleAgents` removed an agent container and deleted its Node
+  with no cordon and no drain, where Microsoft's scale-cluster page (read
+  2026-12-11) says scale-in nodes are "cordoned and drained". Measured on
+  AKS with azurerm, six nginx pods and a pool scaled from 3 to 2:
+  Terraform reported done at +3.4 s, the node was gone at +4.1 s, and its
+  two pods read `Running` with `readyReplicas` at 6/6 until +60.4 s --
+  56 seconds of a workload claiming replicas on a node that no longer
+  existed. A running agent is now drained in the server container before
+  it is removed, with `kubectl drain --ignore-daemonsets
+  --delete-emptydir-data --force --timeout=60s`, which cordons the node
+  and evicts through the Eviction API, so a PodDisruptionBudget is
+  respected: a budget that would be violated answers 429 "Cannot evict
+  pod as it would violate the pod's disruption budget" and drain retries
+  until the timeout (measured against k3s v1.34.12). Each of the three
+  other flags stops drain refusing outright, measured the same day: a
+  DaemonSet pod (it dies with its node), an emptyDir (k3s's own
+  metrics-server has one, so almost every node), and a pod no controller
+  owns (deleted, not recreated). The drain finishes when the evicted pods
+  are gone, not when replacements are Ready, which no cloud documents.
+  Sixty seconds, because the clouds' windows cannot be copied -- AKS's
+  upgrade drain defaults to 30 minutes and "the upgrade operation stops"
+  on expiry (upgrade-aks-node-pools-rolling, read 2026-12-11), GKE
+  respects a budget "for up to one hour" (resizing-a-cluster), EKS
+  terminates the node after 15 minutes "regardless" (managed-node-groups)
+  -- and Azure's cluster timeout is 5 minutes. On expiry the scale does not
+  fail: the pods still on the node are force-deleted, the node is removed
+  anyway, and the override is logged and published as a 504 naming the
+  pods. Bryan's choices, 2026-12-11. Two things only the live run showed:
+  removing the node with budget-blocked pods still on it brought the lie
+  back (both read `Running`, 6/6, after the node went), which is why they
+  are deleted first; and a force-deleted DaemonSet pod is put back on a
+  node that still exists and was left `ContainerCreating` on the deleted
+  one, which is why whatever is bound to the node is force-deleted again
+  once the Node is gone. And the docker client reports only the first line
+  of a failed command's stderr, which was drain's DaemonSet warning rather
+  than the 429, so the drain runs under `sh` with pipefail and the warning
+  filtered. A stopped agent is not drained. After, same setup: cordon at
+  +2.7 s, `readyReplicas` 4/6 and back to 6/6 at +4.1 s with the node gone
+  and no pod left on it, `plan -detailed-exitcode` 0; with a budget of
+  minAvailable 6, the apply took 64 s, the blocked pods went at +63.1 s,
+  the node at +63.8 s, and `readyReplicas` (4/6, then 6/6 by +65.1 s) never
+  counted a pod on a dead node. Controls: scale-up took 5 s with no drain,
+  a hand-made ghost Node was removed by the next scale, and a destroy left
+  no container. Leaves out: EKS documents that a desired-count reduction
+  does NOT respect budgets ("Pod disruption budgets aren't respected"),
+  where Nimbus respects them on all three clouds; the 60 s is fixed,
+  where AKS has a per-pool `upgradeSettings.drainTimeoutInMinutes`
+  (documented for upgrades); a bare pod is lost rather than refused; the
+  pool reads `Creating` while it drains, and what real AKS reports during
+  a scale is unsourced; GKE and EKS are covered by the engine's unit
+  tests, not run live; and a restart mid-drain leaves the node cordoned
+  with its container (not measured).
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -3768,16 +3822,6 @@ missing.
   answers. Sized at 1 - 2 sessions; split out of the grouped-bugs job on
   2026-12-11 with Bryan's approval, to be built when a study design needs
   it.
-- **Drain on AKS scale-in, its own job (measured 2026-12-11).** A
-  scale-in deletes the Node without cordoning or draining it, where
-  Microsoft's scale-cluster page says nodes are "cordoned and drained".
-  Measured with six nginx pods and a pool scaled from 3 to 2: the node
-  went at +2 s, but the two pods bound to it read `Running` and the
-  deployment's `readyReplicas` stayed 6 for about 40 s, until Kubernetes'
-  pod garbage collection removed them and replacements started. A drain
-  needs a cordon (PATCH `spec.unschedulable`), the node's pods listed, the
-  Eviction API, PodDisruptionBudget handling and a timeout. Sized at 0.5 -
-  0.75 sessions; the shared k3s engine means GKE and EKS get it too.
 - **Code-runtime web apps, its own job (measured 2026-12-11).** A site
   whose `linuxFxVersion` is a code runtime (`PYTHON|3.11`, `NODE|20-lts`,
   `DOTNETCORE|8.0`) round-trips and serves 404, whether azurerm or

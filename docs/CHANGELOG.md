@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### A scale-in drains the node first
+
+- **AKS, GKE and EKS scale-ins cordon and drain the node** before removing
+  it, through the Eviction API, so a PodDisruptionBudget is respected.
+  Before, the node vanished in about 2 seconds while its pods read
+  Running and `readyReplicas` counted them for about 56 seconds.
+- **A drain that does not finish in 60 seconds** removes the node anyway,
+  after force-deleting the pods still on it, and says so in the log and
+  the activity feed, naming them.
+- Pods left bound to a removed node (DaemonSet pods) are deleted once the
+  node is gone, so none reads Running on a node that does not exist.
+
 ### A container web app runs
 
 - **A `DOCKER|image` web app runs** and answers on its hostname, created

@@ -44,6 +44,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
 	"github.com/Asere231/nimbus/internal/engines/run"
 	"github.com/Asere231/nimbus/internal/engines/vm"
@@ -134,8 +135,10 @@ type Server struct {
 	gkeWebhookDir      string
 	gkeWebhookEndpoint string
 	store              *core.Store
-	bus                *core.Bus
-	objects            *objectStore
+	// deletes gives each resource's deletes their turn; see delete.go.
+	deletes inflight.Group
+	bus     *core.Bus
+	objects *objectStore
 	// tokens are the access tokens minted at the OAuth endpoint. In
 	// memory on purpose -- see tokens.go: the authority lives in the
 	// service-account key, which persists, so a restart costs a client
@@ -237,6 +240,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-run",
 		PortBase:     cfg.ServicePortBase,
 		StartTimeout: cfg.ClusterTimeout,
+		Wanted:       store.Wanted,
 	}, docker.NewCLI())
 
 	s.functions = run.New(run.Config{
@@ -249,6 +253,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		PortBase:     cfg.FunctionPortBase,
 		StartTimeout: cfg.ClusterTimeout,
 		Role:         "function",
+		Wanted:       store.Wanted,
 	}, docker.NewCLI())
 
 	s.vms = vm.New(vm.Config{
@@ -327,6 +332,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
+	s.deletes.Wait(ctx)
 	s.k3s.Shutdown(ctx)
 	// Cloud Functions and Cloud Run services, through the engine's
 	// Shutdown, so one still STARTING is waited for and removes what it
@@ -579,6 +585,7 @@ func (s *Server) reattach(ctx context.Context) {
 	// A delete the last process did not finish is finished first, so the
 	// adoption below does not bring its cluster back.
 	s.finishInterruptedClusterDeletes(ctx)
+	s.finishInterruptedDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setGKEStatus(found)
 	}

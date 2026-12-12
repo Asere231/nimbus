@@ -52,6 +52,7 @@ func provisionedRun(t *testing.T, containers []any, image string) docker.RunOpti
 		"template":      map[string]any{"containers": containers},
 		"configuration": map[string]any{"ingress": map[string]any{"targetPort": float64(80)}},
 	}}
+	store.Put(&core.Resource{Cloud: "azure", ID: cmdAppID, Body: []byte(`{}`)})
 	_ = provisionContainerApp(s, tgt, body)
 
 	for _, c := range f.Containers() {

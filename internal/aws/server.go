@@ -29,6 +29,7 @@ import (
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/engines/funcs"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
 	"github.com/Asere231/nimbus/internal/engines/vm"
 )
@@ -127,6 +128,9 @@ type Server struct {
 	// start to finish, including the save that follows its last status
 	// change. See waitForEKSStarts.
 	eksStarts sync.WaitGroup
+
+	// deletes gives each function's deletes their turn; see lambda_delete.go.
+	deletes inflight.Group
 	// eksDeleteMu serialises finishing cluster deletes; see eks_delete.go.
 	eksDeleteMu sync.Mutex
 
@@ -212,6 +216,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-lambda",
 		PortBase:     orZero(cfg.FunctionPortBase, DefaultFunctionPortBase),
 		StartTimeout: cfg.ClusterTimeout,
+		Wanted:       store.Wanted,
 		Dir:          lambdaDir(cfg.DataDir),
 	}, docker.NewCLI())
 	s.vms = vm.New(vm.Config{
@@ -369,6 +374,7 @@ func (s *Server) reattach(ctx context.Context) {
 	// cloud adopted the others' and wrote its own status onto them.
 	mine := s.store.OwnedBy("aws")
 	s.finishInterruptedEKSClusterDeletes(ctx)
+	s.finishInterruptedLambdaDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
@@ -462,6 +468,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
+	s.deletes.Wait(ctx)
 	s.k3s.Shutdown(ctx)
 	s.shutdownLambdas(ctx)
 	// Instances LAST: nothing depends on one, removing one is quick, and

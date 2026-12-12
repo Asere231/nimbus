@@ -353,7 +353,7 @@ func (s *Server) provisionService(location, name, opName string) {
 			s.lros.fail(opName, err.Error())
 			return
 		}
-		if rev == latest {
+		if rev == latest && s.store.Wanted(id) {
 			// The same record under the service's own id, so every path
 			// written before splitting existed still works unchanged.
 			alias := *svc
@@ -444,25 +444,7 @@ func (s *Server) deleteService(w http.ResponseWriter, location, name string) *ap
 	if aerr != nil {
 		return aerr
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*20*1e9)
-	// EVERY revision's container, not just the service's own record.
-	// Since traffic splitting there is one container per serving
-	// revision, and stopping only the service id would leave a canary's
-	// container running after a destroy reported success -- the
-	// `--persist`-leak shape, by a new route.
-	//
-	// Collected from the STORE rather than from what this process
-	// started, for the same reason a sidecar is swept by label: after a
-	// restart the registry knows nothing about revisions it did not
-	// start, and a redeploy may have moved traffic since.
-	s.stopEveryRevision(ctx, location, name)
-	if svc := s.services.Get(id); svc != nil {
-		s.services.Stop(ctx, svc)
-	}
-	cancel()
-	if _, err := s.store.Delete(id); err != nil {
-		return internalError(err)
-	}
+	s.deleteRunning(id)
 
 	// Delete is long-running too, and finished by the time it answers --
 	// the container is already gone. Done immediately is honest here,

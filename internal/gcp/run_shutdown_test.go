@@ -70,6 +70,7 @@ func TestAServiceStillStartingAtShutdownLeavesNothing(t *testing.T) {
 
 			svc := &run.Service{ResourceID: "projects/nimbus-local/locations/us-central1/x/slow",
 				Name: "slow", Image: "nginx:alpine", ContainerPort: 80}
+			s.store.Put(&core.Resource{Cloud: "gcp", ID: svc.ResourceID, Body: []byte(`{}`)})
 			started := make(chan error, 1)
 			go func() { started <- e.Start(context.Background(), svc) }()
 			select {

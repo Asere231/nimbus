@@ -113,19 +113,12 @@ func registerVMHooks(s *Server) {
 		Provision: func(s *Server, t target, body map[string]any) error {
 			return s.bootVM(t.ID, body)
 		},
-		Deprovision: func(s *Server, t target) {
-			s.deleteVMContainer(t.ID)
-		},
-		// AfterDelete as well as Deprovision, and deliberately: this one
-		// runs SYNCHRONOUSLY, before the delete is answered, so a
-		// `terraform destroy` cannot return with the container still up.
-		// Measured on GCE, where doing it in the background did exactly
-		// that -- the GKE node pool's lesson. Removing a container is
-		// fast; only a create is slow, because it pulls an image.
-		// Deprovision then has nothing left to do, which is why it is
-		// idempotent.
-		AfterDelete: func(s *Server, t target, body map[string]any) {
-			s.deleteVMContainer(t.ID)
+		// The delete is answered once this has returned, so a `terraform
+		// destroy` cannot finish with the container still up.
+		Teardown: func(ctx context.Context, s *Server, t target) error {
+			s.vmMu.Lock()
+			defer s.vmMu.Unlock()
+			return s.vms.DeleteFor(ctx, t.ID, t.Name)
 		},
 		Backing: "real",
 	})
@@ -180,7 +173,7 @@ func (s *Server) fillVM(t target, body map[string]any) {
 func (s *Server) bootVM(id string, body map[string]any) error {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
-	if !s.store.Exists(id) {
+	if !s.store.Wanted(id) {
 		return nil // deleted before it finished booting
 	}
 
@@ -238,18 +231,6 @@ func (s *Server) bootVM(id string, body map[string]any) error {
 		stored["nimbusContainer"] = m.Container
 		return nil
 	})
-}
-
-func (s *Server) deleteVMContainer(id string) {
-	s.vmMu.Lock()
-	defer s.vmMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), vmStartTimeout)
-	defer cancel()
-	if m := s.vms.Get(id); m != nil {
-		if err := s.vms.Delete(ctx, m); err != nil {
-			log.Printf("nimbus: deleting the virtual machine's container: %v", err)
-		}
-	}
 }
 
 // vmPublicKeys reads the keys out of linuxConfiguration.ssh.publicKeys,

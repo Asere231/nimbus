@@ -20,6 +20,7 @@ import (
 	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
 	"github.com/Asere231/nimbus/internal/engines/run"
 	"github.com/Asere231/nimbus/internal/engines/vm"
@@ -113,8 +114,11 @@ type Server struct {
 	// exists so a test can wait for one to finish, including the save that
 	// follows its last state change. See waitForProvisions.
 	provisions sync.WaitGroup
-	// aksDeleteMu serialises finishing AKS deletes; see aks_delete.go.
-	aksDeleteMu sync.Mutex
+	// deletes gives each resource's deletes their turn, and registryStarts is
+	// the registries coming up, which have no engine to keep track of them;
+	// see delete.go and acr.go.
+	deletes        inflight.Group
+	registryStarts inflight.Group
 
 	cfg   Config
 	store *core.Store
@@ -272,6 +276,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-aca",
 		PortBase:     DefaultContainerAppPortBase,
 		StartTimeout: cfg.ClusterTimeout,
+		Wanted:       store.Wanted,
 	}, s.docker)
 	s.funcapps = run.New(run.Config{
 		NamePrefix:   "nimbus-fnapp",
@@ -279,7 +284,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		StartTimeout: cfg.ClusterTimeout,
 		// Its own role, so the container-app engine above cannot adopt
 		// its containers on a restart and vice versa.
-		Role: roleFunctionApp,
+		Role:   roleFunctionApp,
+		Wanted: store.Wanted,
 	}, s.docker)
 	s.logs = newLogStore()
 	// The challenge a Key Vault client gets points at our own login endpoint,
@@ -416,6 +422,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s.cfg.KeepClusters {
 		return
 	}
+	s.deletes.Wait(ctx)
 	s.k3s.Shutdown(ctx)
 	// Container apps too: a container holding a published port outlives
 	// the process that started it, and the next run would either collide
@@ -433,7 +440,9 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// Registries too. A registry container that outlives Nimbus is worse than
 	// an orphaned cluster: it holds the port its login server names, so the
 	// next run either collides with it or picks a different port and leaves
-	// pushed images unreachable.
+	// pushed images unreachable. One still starting is called off first:
+	// measured 2026-12-12, a SIGTERM 0.1 s after a create left it Up.
+	s.registryStarts.Close(ctx)
 	for _, reg := range s.registries.all() {
 		_ = s.docker.Stop(ctx, reg.Container)
 		_ = s.docker.Remove(ctx, reg.Container)
@@ -688,6 +697,9 @@ func (s *Server) reattach(ctx context.Context) {
 	// First, and before any engine: nothing an engine does depends on it,
 	// and a deployment's state is wrong from the moment the server starts.
 	s.failInterruptedDeployments()
+	// Before any adoption, which would otherwise bring back a resource whose
+	// delete was cut short.
+	s.finishInterruptedDeletes(ctx)
 	s.reattachRegistries(ctx)
 	// After the adoption, as for clusters below: a registry still Creating
 	// had no container to adopt.
@@ -700,9 +712,6 @@ func (s *Server) reattach(ctx context.Context) {
 	// Exists each cloud adopted the others' and wrote its own status onto
 	// them. (Registries and function apps carry labels no other cloud uses.)
 	mine := s.store.OwnedBy("azure")
-	// Before the adoption, which would otherwise bring back a cluster whose
-	// delete was cut short.
-	s.finishInterruptedClusterDeletes(ctx)
 	for _, found := range s.k3s.Reattach(ctx, mine) {
 		id := found.Cluster.ResourceID
 		if !found.Ready {

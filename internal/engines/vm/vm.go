@@ -352,6 +352,21 @@ func (e *Engine) Delete(ctx context.Context, i *Instance) error {
 	return e.docker.Remove(ctx, i.Container)
 }
 
+// DeleteFor is Delete by resource id, for an instance that may not be
+// registered: one whose boot failed, or whose container no restart adopted.
+// It returns an error only when Docker could not be asked.
+func (e *Engine) DeleteFor(ctx context.Context, resourceID, name string) error {
+	i := e.Get(resourceID)
+	if i == nil {
+		i = &Instance{ResourceID: resourceID, Name: name, Container: docker.Name(e.cfg.NamePrefix, resourceID, name)}
+	}
+	err := e.docker.Available(ctx)
+	if rmErr := e.Delete(ctx, i); rmErr != nil && err == nil {
+		log.Printf("nimbus: removing instance %s: %v", name, rmErr)
+	}
+	return err
+}
+
 // Logs is the instance's console output: what its boot script and anything
 // it started have printed.
 func (e *Engine) Logs(ctx context.Context, i *Instance, since time.Time) ([]byte, error) {

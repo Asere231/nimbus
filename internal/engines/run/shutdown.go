@@ -74,6 +74,25 @@ func (e *Engine) isClosing() bool {
 	return e.closing
 }
 
+// beginRemoval counts a delete in, so a shutdown waits for it. Unlike a start
+// it is never refused.
+func (e *Engine) beginRemoval() {
+	e.mu.Lock()
+	e.starting++
+	e.mu.Unlock()
+}
+
+// uncancelled is ctx without its cancellation, for a `docker run`. Killing the
+// docker client does not stop the daemon, which would make the container after
+// the delete that cancelled the start had looked for it.
+func (e *Engine) uncancelled(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), e.cfg.StartTimeout)
+}
+
+func errDeleted(svc *Service) error {
+	return fmt.Errorf("service %s was not started: it was deleted", svc.Name)
+}
+
 // waitForStarts returns once no start is in flight or ctx is done.
 func (e *Engine) waitForStarts(ctx context.Context) {
 	t := time.NewTicker(shutdownPoll)

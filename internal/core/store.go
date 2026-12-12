@@ -28,6 +28,11 @@ type Resource struct {
 	Body      json.RawMessage `json:"body"`      // the API representation
 	CreatedAt time.Time       `json:"createdAt"` //
 	UpdatedAt time.Time       `json:"updatedAt"` //
+	// Deleting says the resource's delete has been accepted and what runs
+	// behind it is still being removed. It is kept on the record rather than
+	// in Body, so a client never sees it, and it is saved, so a restart
+	// finishes what a stop cut short. See MarkDeleting.
+	Deleting bool `json:"deleting,omitempty"`
 }
 
 // ErrNotFound is returned when a resource does not exist.
@@ -101,6 +106,8 @@ func (s *Store) Put(r *Resource) bool {
 	existing, found := s.resources[key(r.ID)]
 	if found {
 		r.CreatedAt = existing.CreatedAt
+		// A write that overlaps a delete does not call it off.
+		r.Deleting = r.Deleting || existing.Deleting
 	} else {
 		r.CreatedAt = now
 	}
@@ -229,6 +236,32 @@ func (s *Store) DeleteIf(id string, check func(all []*Resource) error) ([]*Resou
 	}
 	s.save()
 	return doomed, nil
+}
+
+// MarkDeleting records that a resource, and everything Delete would take with
+// it, is being deleted. Call it before removing what runs behind a resource
+// and Delete after: a process that dies in between leaves a record a restart
+// can finish from, rather than containers no record accounts for or a record
+// of something that is no longer running.
+func (s *Store) MarkDeleting(id string) {
+	s.mu.Lock()
+	prefix := key(id) + "/"
+	for k, r := range s.resources {
+		if k == key(id) || strings.HasPrefix(k, prefix) || s.isDescendantLocked(r, key(id)) {
+			c := *r
+			c.Deleting = true
+			s.resources[k] = &c
+		}
+	}
+	s.mu.Unlock()
+	s.save()
+}
+
+// Wanted reports whether a resource exists and is not being deleted, which
+// is what an engine asks before starting something for it.
+func (s *Store) Wanted(id string) bool {
+	r, err := s.Get(id)
+	return err == nil && !r.Deleting
 }
 
 // isDescendantLocked follows ParentID links (for resources whose IDs are not

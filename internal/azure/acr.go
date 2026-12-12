@@ -187,8 +187,13 @@ func registerACRHooks(s *Server) {
 		Provision: func(s *Server, t target, body map[string]any) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
+			ctx, end, err := s.registryStarts.Begin(ctx, t.ID)
+			defer end()
+			if err != nil {
+				return err
+			}
 			reg := s.registries.get(t.ID)
-			if reg == nil {
+			if reg == nil || !s.store.Wanted(t.ID) {
 				return fmt.Errorf("no registry recorded for %s", t.ID)
 			}
 			if err := s.startRegistry(ctx, reg); err != nil {
@@ -203,15 +208,14 @@ func registerACRHooks(s *Server) {
 			return nil
 		},
 
-		AfterDelete: func(s *Server, t target, body map[string]any) {
+		Teardown: func(ctx context.Context, s *Server, t target) error {
+			s.registryStarts.Cancel(ctx, t.ID)
 			s.registries.remove(t.ID)
-		},
-		Deprovision: func(s *Server, t target) {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
+			err := s.docker.Available(ctx)
 			name := registryContainerName(t.ID, t.Name)
 			_ = s.docker.Stop(ctx, name)
 			_ = s.docker.Remove(ctx, name)
+			return err
 		},
 	})
 }
@@ -309,7 +313,11 @@ func (s *Server) startRegistry(ctx context.Context, reg *registry) error {
 		},
 	}
 	s.applyRegistryAuth(&opts)
-	if _, err := d.Run(ctx, opts); err != nil {
+	// Without the cancellation a delete brings: killing the docker client
+	// does not stop the daemon making the container.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if _, err := d.Run(rctx, opts); err != nil {
 		return fmt.Errorf("starting the registry container: %w", err)
 	}
 	return nil

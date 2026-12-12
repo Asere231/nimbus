@@ -65,6 +65,8 @@ func (e *Engine) runPublished(ctx context.Context, held *[]int,
 		return 0, err
 	}
 	*held = append(*held, port)
+	ctx, cancel := e.uncancelled(ctx)
+	defer cancel()
 	o := opts(port)
 	_, err = e.docker.Run(ctx, o)
 	if err == nil || !portTaken(err) {

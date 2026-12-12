@@ -1,13 +1,10 @@
 package gcp
 
 import (
-	"context"
 	"fmt"
 	"math/rand"
 	"sort"
 	"strings"
-
-	"github.com/Asere231/nimbus/internal/core"
 )
 
 // Splitting traffic across revisions.
@@ -217,27 +214,6 @@ func revisionSummary(targets []trafficTarget) string {
 		parts = append(parts, fmt.Sprintf("%d%% %s", t.Percent, t.Revision))
 	}
 	return strings.Join(parts, ", ")
-}
-
-// stopEveryRevision stops the container of every revision of a service.
-//
-// Walks the STORE, not the engine's registry: a revision started by a
-// previous process is in the store and not in the registry until a
-// reattach adopts it, and a revision that has lost its traffic still has
-// a container until something stops it.
-//
-// The service's own record is stopped by the caller. Stopping a
-// revision that has no container is a no-op, so this needs no
-// "is it running" question of its own.
-func (s *Server) stopEveryRevision(ctx context.Context, location, service string) {
-	parent := s.serviceName(location, service)
-	for _, res := range s.store.List(func(r *core.Resource) bool {
-		return r.Type == TypeRunRevision && r.ParentID == parent
-	}) {
-		if svc := s.services.Get(res.ID); svc != nil {
-			s.services.Stop(ctx, svc)
-		}
-	}
 }
 
 // checkTraffic refuses an illegible split before anything is stored.

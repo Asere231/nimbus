@@ -426,8 +426,8 @@ func registerFunctionAppHooks(s *Server) {
 		// than an operation for Container Apps, and the same is expected
 		// here -- without Provision the apply would finish while the
 		// build was still going and a curl would find nothing.
-		Provision:   provisionFunctionApp,
-		AfterDelete: deprovisionFunctionApp,
+		Provision: provisionFunctionApp,
+		Teardown:  teardownFunctionApp,
 	})
 }
 
@@ -686,19 +686,10 @@ func canonicalConnKey(lower string) string {
 	return lower
 }
 
-func deprovisionFunctionApp(s *Server, t target, body map[string]any) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
-	defer cancel()
-
-	// Swept by label even when nothing is registered: a container whose
-	// start never reached readiness is never registered, and a delete that
-	// asked only the registry would leave it running.
-	svc := s.funcapps.Get(t.ID)
-	if svc == nil {
-		svc = &run.Service{ResourceID: t.ID}
-	}
-	s.funcapps.Stop(ctx, svc)
-	s.funcapps.Forget(t.ID)
+func teardownFunctionApp(ctx context.Context, s *Server, t target) error {
+	// By label as well as from the registry: a container whose start never
+	// reached readiness is never registered.
+	err := s.funcapps.Delete(ctx, t.ID)
 	// The image, ALWAYS, by its derived tag.
 	//
 	// The engine removes an image it remembers building, and after a
@@ -716,6 +707,7 @@ func deprovisionFunctionApp(s *Server, t target, body map[string]any) {
 
 	// The deploy directory is this resource's own too.
 	_ = os.RemoveAll(s.functionAppDir(t.ID))
+	return err
 }
 
 // --- serving ---------------------------------------------------------------

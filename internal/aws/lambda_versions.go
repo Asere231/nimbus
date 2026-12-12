@@ -571,22 +571,6 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 	return nil
 }
 
-// stopLambdaQualifiers stops and forgets everything a function's versions
-// left running, and removes their code.
-//
-// Called when the function goes. A version's container is parented to the
-// function in the STORE, so the cascade removes the records -- but a
-// container and a code directory are not store resources and nothing
-// would reach them. The same rule that found the AKS node resource group:
-// anything created as a side effect has to be removed by the thing that
-// made it.
-func (s *Server) stopLambdaQualifiers(ctx context.Context, name string) {
-	for _, v := range s.lambdaVersions(name) {
-		s.stopLambdaContainer(ctx, v.FunctionArn)
-		s.lambda.RemoveCode(v.FunctionArn)
-	}
-}
-
 // --- copying the code -----------------------------------------------------
 
 // copyTree copies a directory, replacing the destination.

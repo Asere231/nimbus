@@ -72,6 +72,12 @@ func (e *Engine) isClosing() bool {
 	return e.closing
 }
 
+// uncancelled is ctx without its cancellation, for a `docker run`: killing the
+// docker client does not stop the daemon making the container.
+func (e *Engine) uncancelled(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), e.cfg.StartTimeout)
+}
+
 // waitForStarts returns once no start is in flight or ctx is done.
 func (e *Engine) waitForStarts(ctx context.Context) {
 	t := time.NewTicker(shutdownPoll)

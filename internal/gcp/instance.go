@@ -420,7 +420,7 @@ func sourceImageOf(body map[string]any) string {
 func (s *Server) bootInstance(link, opLink string, body map[string]any) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
-	if _, err := s.store.Get(link); err != nil {
+	if !s.store.Wanted(link) {
 		return // deleted before it finished booting
 	}
 
@@ -508,10 +508,6 @@ func (s *Server) listInstances(w http.ResponseWriter, r *http.Request, scope str
 
 func (s *Server) deleteInstance(w http.ResponseWriter, scope, name string) string {
 	link := s.instanceLink(scope, name)
-	if _, err := s.store.Get(link); err != nil {
-		writeError(w, notFound("The resource '%s' was not found", link))
-		return "no such instance"
-	}
 	// The container is removed SYNCHRONOUSLY, before the operation is
 	// answered, and the operation is DONE when it is.
 	//
@@ -525,24 +521,12 @@ func (s *Server) deleteInstance(w http.ResponseWriter, scope, name string) strin
 	//
 	// The create has to be asynchronous because it pulls an image. A delete
 	// has nothing slow in it: `docker rm -f` takes well under a second.
-	s.deleteInstanceContainer(link)
-	_, _ = s.store.Delete(link)
+	if !s.deleteRunning(link) {
+		writeError(w, notFound("The resource '%s' was not found", link))
+		return "no such instance"
+	}
 	writeJSON(w, http.StatusOK, s.newOperation(scope, "delete", link))
 	return "instance " + name + " deleted"
-}
-
-// deleteInstanceContainer removes the container and waits for it. Under
-// s.vmMu, so a boot still in flight cannot start one behind the delete.
-func (s *Server) deleteInstanceContainer(link string) {
-	s.vmMu.Lock()
-	defer s.vmMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
-	defer cancel()
-	if m := s.vms.Get(link); m != nil {
-		if err := s.vms.Delete(ctx, m); err != nil {
-			log.Printf("nimbus: deleting instance container: %v", err)
-		}
-	}
 }
 
 // instanceVerb is stop, start and reset: trailing path segments, not colon

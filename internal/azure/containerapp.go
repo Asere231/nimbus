@@ -88,7 +88,7 @@ func registerContainerAppHooks(s *Server) {
 		// Deleting an environment takes its apps with it, which the
 		// store's cascade already does by ID prefix -- an app's ParentID
 		// is its resource group, not its environment, so the apps are
-		// stopped by their own Deprovision rather than by this.
+		// stopped by their own Teardown rather than by this.
 	})
 
 	s.registerHook(typeContainerApp, Hook{
@@ -99,8 +99,8 @@ func registerContainerAppHooks(s *Server) {
 		// curl against the fqdn finds nothing -- the lesson the VM
 		// learned, where `nimbus ssh` right after a successful apply
 		// found no container.
-		Provision:   provisionContainerApp,
-		Deprovision: deprovisionContainerApp,
+		Provision: provisionContainerApp,
+		Teardown:  teardownContainerApp,
 	})
 }
 
@@ -317,15 +317,8 @@ func provisionContainerApp(s *Server, t target, body map[string]any) error {
 	return nil
 }
 
-func deprovisionContainerApp(s *Server, t target) {
-	svc := s.apps.Get(t.ID)
-	if svc == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
-	defer cancel()
-	s.apps.Stop(ctx, svc)
-	s.apps.Forget(t.ID)
+func teardownContainerApp(ctx context.Context, s *Server, t target) error {
+	return s.apps.Delete(ctx, t.ID)
 }
 
 // --- the data plane --------------------------------------------------------

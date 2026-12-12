@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 )
 
 // DefaultContainerPort is what a container is assumed to listen on, and
@@ -52,6 +53,11 @@ const (
 
 // Config is how a cloud sets the engine up.
 type Config struct {
+	// Wanted reports whether a resource should still be running: it exists
+	// and is not being deleted. Asked once a start is under way, so a delete
+	// that came first is seen; one that comes later cancels the start. Nil
+	// means always.
+	Wanted func(resourceID string) bool
 	// NamePrefix starts every container name, so one cloud's containers
 	// are recognisable and another cloud's are left alone.
 	NamePrefix string
@@ -206,8 +212,9 @@ type Sidecar struct {
 
 // Engine starts, proxies to and stops services for one cloud.
 type Engine struct {
-	cfg    Config
-	docker docker.Client
+	inFlight inflight.Group // starts a delete can call off
+	cfg      Config
+	docker   docker.Client
 
 	mu    sync.Mutex
 	svcs  map[string]*Service
@@ -274,7 +281,15 @@ func (e *Engine) Start(ctx context.Context, svc *Service) error {
 		return errShuttingDown(svc)
 	}
 	defer e.endStart()
-	err := e.start(ctx, svc)
+	ctx, end, err := e.inFlight.Begin(ctx, svc.ResourceID)
+	defer end()
+	if err != nil {
+		return err
+	}
+	if e.cfg.Wanted != nil && !e.cfg.Wanted(svc.ResourceID) {
+		return errDeleted(svc)
+	}
+	err = e.start(ctx, svc)
 	if e.isClosing() {
 		e.discard(svc)
 		return errShuttingDown(svc)
@@ -621,6 +636,26 @@ func (e *Engine) Stop(ctx context.Context, svc *Service) {
 	e.removeBuiltImage(ctx, svc)
 }
 
+// Delete removes everything a service runs, whether it is registered, still
+// starting, or left by a start that failed or a process that is gone. It
+// returns an error only when Docker could not be asked to remove anything.
+func (e *Engine) Delete(ctx context.Context, resourceID string) error {
+	e.beginRemoval()
+	defer e.endStart()
+	e.inFlight.Cancel(ctx, resourceID)
+	err := e.docker.Available(ctx)
+	if svc := e.Get(resourceID); svc != nil {
+		e.Stop(ctx, svc)
+		return err
+	}
+	// Every container of a service carries its resource id, sidecars too.
+	found, _ := e.docker.List(ctx, docker.LabelResource+"="+resourceID)
+	for _, c := range found {
+		_ = e.docker.Remove(ctx, c.Name)
+	}
+	return err
+}
+
 // Forget drops a service from the registry without touching its container.
 func (e *Engine) Forget(resourceID string) {
 	e.mu.Lock()
@@ -709,7 +744,8 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 			env["PORT"] = fmt.Sprintf("%d", svc.ContainerPort)
 		}
 
-		if _, err := e.docker.Run(ctx, docker.RunOptions{
+		rctx, cancel := e.uncancelled(ctx)
+		_, err := e.docker.Run(rctx, docker.RunOptions{
 			Name:       s.Container,
 			Image:      s.Image,
 			Entrypoint: entrypointOf(s.Command),
@@ -721,7 +757,9 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 				docker.LabelResource: svc.ResourceID,
 				docker.LabelRole:     "sidecar",
 			},
-		}); err != nil {
+		})
+		cancel()
+		if err != nil {
 			// Named, because "the app did not start" when the app's own
 			// container is fine is the most confusing version of this.
 			return nil, fmt.Errorf("starting the %q sidecar of %s: %w", s.Name, svc.Name, err)

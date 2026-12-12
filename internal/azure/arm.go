@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,10 +70,13 @@ type Hook struct {
 	// Running, Succeeded, Failed and Canceled, and a deployment read
 	// "Creating" here for as long as it ran (measured with az 2.90.0).
 	RunningState string
-	// Deprovision is the teardown counterpart, run in the background on
-	// delete. AfterDelete still runs synchronously for bookkeeping; this is
-	// for stopping engines, which can be slow.
-	Deprovision func(s *Server, t target)
+	// Teardown removes what a resource of this type runs. It is called with
+	// the record still there, marked as being deleted, and the record goes
+	// once it returns; see delete.go. It must remove what an unfinished or a
+	// failed start left as well as what is registered, and it returns an
+	// error only when Docker could not be asked. AfterDelete still runs
+	// after the record has gone, for bookkeeping.
+	Teardown func(ctx context.Context, s *Server, t target) error
 	// PatchCreates lets a PATCH create the resource instead of 404ing.
 	//
 	// Refusing a PATCH of something absent is right for an ordinary
@@ -341,8 +345,8 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 	case http.MethodPatch:
 		return s.put(w, r, t, true)
 	case http.MethodDelete:
-		if clusters := s.clustersUnder(t.ID); len(clusters) > 0 {
-			s.deleteWithClusters(w, t, clusters)
+		if running := s.runningUnder(t.ID); len(running) > 0 {
+			s.deleteRunning(w, t, running)
 			return ""
 		}
 		deleted, ok := s.removeResource(t.ID)
@@ -395,6 +399,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 			return ""
 		}
 		writeError(w, 404, "ParentResourceNotFound", "Can not perform requested operation on nested resource. Parent resource '%s' not found.", t.ParentID)
+		return ""
+	}
+
+	if aerr := s.refuseWhileDeleting(t); aerr != nil {
+		writeError(w, aerr.Status, aerr.Code, "%s", aerr.Message)
 		return ""
 	}
 
@@ -579,27 +588,6 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		return "accepted (state only): " + t.Type
 	}
 	return ""
-}
-
-// runDeprovision starts background teardown for every removed resource that
-// has something real behind it. The ARM delete has already been answered, as
-// Azure does: the resource is gone from the API immediately while the engine
-// winds down.
-func (s *Server) runDeprovision(deleted []*core.Resource) {
-	for _, res := range deleted {
-		h := s.hookFor(res.Type)
-		if h.Deprovision == nil {
-			continue
-		}
-		dt, ok := parseTarget(res.ID)
-		if !ok {
-			dt = target{Kind: "resource", ID: res.ID, Type: res.Type, Name: res.Name, ParentID: res.ParentID}
-		}
-		go func(h Hook, dt target) {
-			defer func() { _ = recover() }() // teardown must never crash the server
-			h.Deprovision(s, dt)
-		}(h, dt)
-	}
 }
 
 // provision runs a type's Provision hook and records the outcome on both the

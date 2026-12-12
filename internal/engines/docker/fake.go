@@ -59,6 +59,10 @@ type Fake struct {
 	// Read outside the lock on purpose: holding it while waiting would
 	// deadlock anything else the test does with this Fake.
 	BlockRun chan struct{}
+	// OnRemove, when set, is told about each container that is there when
+	// Remove is called on it, before it goes: what a test needs to say what
+	// the record said at that moment. Set it before anything runs.
+	OnRemove func(Container)
 	// FailRunNext makes the next Runs fail, one error per call, in order,
 	// and then Run behaves normally again. It is how a test puts the
 	// daemon in the state where a port Nimbus judged free was taken
@@ -230,6 +234,9 @@ func (f *Fake) Remove(ctx context.Context, name string) error {
 	f.record("remove %s", name)
 	if err := f.check(); err != nil {
 		return err
+	}
+	if c, ok := f.containers[name]; ok && f.OnRemove != nil {
+		f.OnRemove(*c)
 	}
 	delete(f.containers, name)
 	return nil

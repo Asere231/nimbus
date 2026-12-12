@@ -29,9 +29,6 @@ func registerAKSHooks(s *Server) {
 		CreateStatus: 201,
 
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
-			if aerr := s.refuseWhileDeleting(t.ID); aerr != nil {
-				return aerr
-			}
 			props, _ := body["properties"].(map[string]any)
 			if props == nil {
 				props = map[string]any{}
@@ -126,7 +123,7 @@ func registerAKSHooks(s *Server) {
 			}
 			// After registering, so that a delete either finds the cluster
 			// there to unregister or is seen here.
-			if !s.store.Exists(t.ID) || s.clusterIsDeleting(t.ID) {
+			if !s.store.Wanted(t.ID) {
 				s.k3s.Remove(t.ID)
 				return errors.New("the cluster was deleted before it started")
 			}
@@ -158,9 +155,11 @@ func registerAKSHooks(s *Server) {
 			return nil
 		},
 
+		Teardown: func(ctx context.Context, s *Server, t target) error {
+			return s.k3s.Delete(ctx, t.ID, t.Name)
+		},
 		// The node resource group is Azure's, not the user's: AKS creates
-		// it and AKS removes it. The containers are gone by now; see
-		// aks_delete.go.
+		// it and AKS removes it. The containers are gone by now.
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			s.deleteNodeResourceGroup(t, body)
 			s.removeAKSWebhooks(t.ID)
@@ -172,9 +171,6 @@ func registerAKSHooks(s *Server) {
 	s.registerHook(typeAgentPool, Hook{
 		Backing: "real",
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
-			if aerr := s.refuseWhileDeleting(t.ParentID); aerr != nil {
-				return aerr
-			}
 			props, _ := body["properties"].(map[string]any)
 			if props == nil {
 				props = map[string]any{}

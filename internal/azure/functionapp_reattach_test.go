@@ -132,9 +132,9 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsContainer(t *testing.T) {
 	}
 	s.reattach(ctx)
 
-	deprovisionFunctionApp(s, target{ID: siteID, Name: "fn2"}, map[string]any{
-		"kind": "functionapp,linux",
-	})
+	if err := teardownFunctionApp(ctx, s, target{ID: siteID, Name: "fn2"}); err != nil {
+		t.Fatal(err)
+	}
 
 	if left := f.Containers(); len(left) != 0 {
 		t.Errorf("deleting an adopted function app left %d container(s) running", len(left))
@@ -179,8 +179,9 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsImage(t *testing.T) {
 	// about having built the image.
 	s.reattach(ctx)
 
-	deprovisionFunctionApp(s, target{ID: siteID, Name: "fn3"},
-		map[string]any{"kind": "functionapp,linux"})
+	if err := teardownFunctionApp(ctx, s, target{ID: siteID, Name: "fn3"}); err != nil {
+		t.Fatal(err)
+	}
 
 	if present, _ := f.ImagePresent(ctx, tag); present {
 		t.Errorf("the built image %s survived the delete; nothing in docker ps would show it", tag)

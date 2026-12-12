@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/inflight"
 )
 
 // The path the Runtime Interface Emulator serves. The literal "function" in
@@ -41,6 +42,11 @@ const invokePath = "/2015-03-31/functions/function/invocations"
 
 // Config is how a cloud sets the engine up.
 type Config struct {
+	// Wanted reports whether a resource should still be running: it exists
+	// and is not being deleted. Asked once a start is under way, so a delete
+	// that came first is seen; one that comes later cancels the start. Nil
+	// means always.
+	Wanted func(resourceID string) bool
 	// NamePrefix starts every container name, so one cloud's containers are
 	// recognisable and another cloud's are left alone.
 	NamePrefix string
@@ -106,8 +112,9 @@ type Function struct {
 
 // Engine starts, invokes and stops functions for one cloud.
 type Engine struct {
-	cfg    Config
-	docker docker.Client
+	inFlight inflight.Group // starts a delete can call off
+	cfg      Config
+	docker   docker.Client
 
 	mu    sync.Mutex
 	funcs map[string]*Function
@@ -207,6 +214,14 @@ func (e *Engine) Start(ctx context.Context, fn *Function) error {
 		return errShuttingDown(fn)
 	}
 	defer e.endStart()
+	ctx, end, err := e.inFlight.Begin(ctx, fn.ResourceID)
+	defer end()
+	if err != nil {
+		return err
+	}
+	if e.cfg.Wanted != nil && !e.cfg.Wanted(fn.ResourceID) {
+		return fmt.Errorf("function %s was not started: it was deleted", fn.Name)
+	}
 	if err := e.docker.Available(ctx); err != nil {
 		return fmt.Errorf("%w\n\nNimbus runs functions as containers, so Docker must be "+
 			"running. Start Docker Desktop (or your runtime) and try again.", err)
@@ -442,6 +457,23 @@ func (e *Engine) RemoveFor(ctx context.Context, resourceID string) {
 			_ = e.docker.Remove(ctx, c.Name)
 		}
 	}
+}
+
+// Delete removes whatever a function runs, whether it is registered, still
+// starting, or left by a start that failed. It returns an error only when
+// Docker could not be asked to remove anything.
+func (e *Engine) Delete(ctx context.Context, resourceID string) error {
+	e.mu.Lock()
+	e.starting++ // so a shutdown waits for this
+	e.mu.Unlock()
+	defer e.endStart()
+	e.inFlight.Cancel(ctx, resourceID)
+	err := e.docker.Available(ctx)
+	if fn := e.Get(resourceID); fn != nil {
+		e.Stop(ctx, fn)
+	}
+	e.RemoveFor(ctx, resourceID)
+	return err
 }
 
 // RemoveOwned removes every function container whose resource id owned

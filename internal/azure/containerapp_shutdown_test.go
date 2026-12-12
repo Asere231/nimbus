@@ -57,6 +57,7 @@ func TestAContainerAppStillStartingAtShutdownLeavesNothing(t *testing.T) {
 		Image:         "nginx:alpine",
 		ContainerPort: 80,
 	}
+	store.Put(&core.Resource{Cloud: "azure", ID: svc.ResourceID, Body: []byte(`{}`)})
 	started := make(chan error, 1)
 	go func() { started <- s.apps.Start(context.Background(), svc) }()
 	select {

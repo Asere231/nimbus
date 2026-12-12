@@ -42,6 +42,7 @@ func TestAFunctionAppIsRestartedWhenItsHostExits(t *testing.T) {
 	const siteID = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Web/sites/fnr"
 	tg := target{Kind: "resource", ID: siteID, Name: "fnr", Type: typeFunctionApp}
 	body := map[string]any{"kind": "functionapp,linux"}
+	store.Put(&core.Resource{Cloud: "azure", ID: siteID, Body: []byte(`{}`)})
 	_ = provisionFunctionApp(s, tg, body)
 
 	started := 0

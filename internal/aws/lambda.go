@@ -543,6 +543,9 @@ func (s *Server) startFunction(name, image string, code []byte) {
 		Env:        s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {
+		if !s.store.Wanted(fn.FunctionArn) {
+			s.lambda.RemoveCode(fn.FunctionArn) // unpacked behind the delete
+		}
 		fail(err.Error())
 		return
 	}

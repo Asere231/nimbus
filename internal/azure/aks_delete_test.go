@@ -2,7 +2,6 @@ package azure
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,13 +113,13 @@ func TestAGroupDeletedWithAClusterTakesItsRegistryContainer(t *testing.T) {
 // Past the wait the client is told the delete is running, and the cluster
 // says Deleting throughout, whatever a start or an adoption writes meanwhile.
 func TestASlowAKSDeleteIsPolledToSucceeded(t *testing.T) {
-	old := aksDeleteWait
-	aksDeleteWait = 20 * time.Millisecond
-	defer func() { aksDeleteWait = old }()
+	old := deleteWait
+	deleteWait = 20 * time.Millisecond
+	defer func() { deleteWait = old }()
 	for _, path := range []string{delCluster, delRG} {
 		srv, s, f := newAKSTestServer(t)
 		seedCluster(t, s, f, "Succeeded")
-		s.aksDeleteMu.Lock()
+		_, release, _ := s.deletes.Begin(context.Background(), delCluster)
 		res := del(t, srv, path)
 		if got := pollDelete(t, srv, res); res.StatusCode != 202 || got != "InProgress" {
 			t.Errorf("%s: %d, operation %s, want 202 and InProgress", path, res.StatusCode, got)
@@ -138,7 +137,7 @@ func TestASlowAKSDeleteIsPolledToSucceeded(t *testing.T) {
 				t.Errorf("PUT %s while deleting = %d %v, want 409", p, code, body)
 			}
 		}
-		s.aksDeleteMu.Unlock()
+		release()
 		for i := 0; pollDelete(t, srv, res) != "Succeeded"; i++ {
 			if i > 200 {
 				t.Fatal("the operation never finished")
@@ -156,10 +155,8 @@ func TestASlowAKSDeleteIsPolledToSucceeded(t *testing.T) {
 func TestALateAKSDeleteLeavesANewClusterAlone(t *testing.T) {
 	_, s, f := newAKSTestServer(t)
 	seedCluster(t, s, f, "Creating")
-	for _, c := range s.clustersUnder(delCluster) {
-		if err := s.finishClusterDelete(context.Background(), c, true); err != nil {
-			t.Fatal(err)
-		}
+	if err := s.finishDelete(context.Background(), delCluster, true); err != nil {
+		t.Fatal(err)
 	}
 	if !s.store.Exists(delCluster) || len(f.Containers()) != 2 {
 		t.Errorf("exists %v, containers %v", s.store.Exists(delCluster), f.Containers())
@@ -167,14 +164,14 @@ func TestALateAKSDeleteLeavesANewClusterAlone(t *testing.T) {
 }
 
 // Only clusters at or beneath the id, on a whole segment.
-func TestADeleteFindsOnlyTheClustersItWouldTake(t *testing.T) {
+func TestADeleteFindsOnlyWhatItWouldTake(t *testing.T) {
 	_, s, f := newAKSTestServer(t)
 	seedCluster(t, s, f, "Succeeded")
 	s.store.Put(&core.Resource{Cloud: "azure", ID: strings.Replace(delCluster, "/rg/", "/rg-two/", 1), Type: typeManagedCluster, Name: "c"})
 	for id, want := range map[string]int{delRG: 1, strings.ToUpper(delRG): 1, delCluster: 1, delCluster + "/agentPools/p": 0,
 		sub + "/resourceGroups/r": 0, "": 2} {
-		if got := len(s.clustersUnder(id)); got != want {
-			t.Errorf("clustersUnder(%q) = %d, want %d", id, got, want)
+		if got := len(s.runningUnder(id)); got != want {
+			t.Errorf("runningUnder(%q) = %d, want %d", id, got, want)
 		}
 	}
 }
@@ -251,7 +248,7 @@ func TestAnAKSStartThatFindsItsClusterDeletedDoesNothing(t *testing.T) {
 		}
 	}
 	provision() // gone
-	body, _ := json.Marshal(map[string]any{"properties": map[string]any{"provisioningState": stateDeleting}})
-	s.store.Put(&core.Resource{Cloud: "azure", ID: delCluster, Type: typeManagedCluster, Name: "c", Body: body})
+	s.store.Put(&core.Resource{Cloud: "azure", ID: delCluster, Type: typeManagedCluster, Name: "c", Body: []byte(`{}`)})
+	s.store.MarkDeleting(delCluster)
 	provision() // on its way out
 }

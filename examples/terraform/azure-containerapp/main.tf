@@ -43,8 +43,8 @@
 #     tolerates an empty answer, so this never failed -- but Nimbus
 #     answered the generic `{}` and put a red "unimplemented action" line
 #     in the activity feed for something that was working, which is how
-#     people learn to ignore the colour. It answers an empty secrets list
-#     now.
+#     people learn to ignore the colour. It answers the app's secrets now,
+#     and a plain read of the app never has their values in it.
 
 terraform {
   required_version = ">= 1.5"
@@ -167,6 +167,51 @@ resource "azurerm_container_app" "web" {
     traffic_weight {
       percentage      = 100
       latest_revision = true
+    }
+  }
+}
+
+# A JOB: containers that run to an end, where the app above runs until it is
+# taken away. Applying it starts nothing. Start it, and see how it went, with
+#
+#   az containerapp job start -n report -g rg-nimbus-app
+#   az containerapp job execution list -n report -g rg-nimbus-app -o table
+#
+# schedule_trigger_config, with a cron_expression in UTC, starts a job by
+# itself instead. An event-based one is stored and never fires: Nimbus
+# evaluates no scale rules.
+resource "azurerm_container_app_job" "report" {
+  name                         = "report"
+  location                     = azurerm_resource_group.rg.location
+  container_app_environment_id = azurerm_container_app_environment.env.id
+  resource_group_name          = azurerm_resource_group.rg.name
+  replica_timeout_in_seconds   = 60
+  replica_retry_limit          = 1
+
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+
+  # In the container's environment, and in no plain read of the job.
+  secret {
+    name  = "report-token"
+    value = "not-a-real-token"
+  }
+
+  template {
+    container {
+      name    = "main"
+      image   = var.image
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["/bin/sh", "-c"]
+      args    = ["sleep 5; echo report written with a token of $${#TOKEN} characters"]
+
+      env {
+        name        = "TOKEN"
+        secret_name = "report-token"
+      }
     }
   }
 }

@@ -253,6 +253,7 @@ var armTypes = map[string]string{
 	"azurerm_linux_function_app":           "Microsoft.Web/sites",
 	"azurerm_windows_function_app":         "Microsoft.Web/sites",
 	"azurerm_container_app":                "Microsoft.App/containerApps",
+	"azurerm_container_app_job":            "Microsoft.App/jobs",
 	"azurerm_container_app_environment":    "Microsoft.App/managedEnvironments",
 	"azurerm_key_vault_secret":             "Microsoft.KeyVault/vaults/secrets",
 	"azurerm_key_vault_key":                "Microsoft.KeyVault/vaults/keys",

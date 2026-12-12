@@ -115,6 +115,19 @@ func TestResourceLookup(t *testing.T) {
 	}
 }
 
+// The secrets saved beside a resource are for the cloud that has it.
+func TestAResourcesSecretsAreNotShown(t *testing.T) {
+	srv, store, _ := newUI(t)
+	store.Put(&core.Resource{Cloud: "azure", ID: "/s/app", Name: "app", Secrets: map[string]string{"pw": "hunter2"}})
+	for _, path := range []string{"/api/resources", "/api/resource?id=/s/app"} {
+		var got any
+		getJSON(t, srv.URL+path, &got)
+		if raw, _ := json.Marshal(got); strings.Contains(string(raw), "hunter2") || !strings.Contains(string(raw), "app") {
+			t.Errorf("%s answers %s", path, raw)
+		}
+	}
+}
+
 func TestResetIsPostOnly(t *testing.T) {
 	srv, store, _ := newUI(t)
 	seed(store)

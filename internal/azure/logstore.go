@@ -359,6 +359,9 @@ func (s *Server) workspaceForApp(appID string) string {
 	props, _ := body["properties"].(map[string]any)
 	envID := str(props["managedEnvironmentId"])
 	if envID == "" {
+		envID = str(props["environmentId"]) // the only name a job has for it
+	}
+	if envID == "" {
 		return ""
 	}
 

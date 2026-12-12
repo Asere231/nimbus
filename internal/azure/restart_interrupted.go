@@ -34,6 +34,7 @@ import (
 type work struct {
 	mine       func(id string) bool
 	unfinished []string
+	executions []string // of jobs, still to be ended; see job_executions.go
 }
 
 func (s *Server) savedWork() work {
@@ -45,6 +46,7 @@ func (s *Server) savedWork() work {
 	}) {
 		w.unfinished = append(w.unfinished, r.ID)
 	}
+	w.executions = s.unfinishedExecutions()
 	return w
 }
 
@@ -113,7 +115,7 @@ func (s *Server) adoptWhenDockerAnswers(ctx context.Context, w work) {
 	for said := false; s.docker.Available(ctx) != nil; said = true {
 		if !said {
 			s.finishInterruptedDeletes(ctx) // which names what is waiting
-			if n := len(w.unfinished); n > 0 {
+			if n := len(w.unfinished) + len(w.executions); n > 0 {
 				log.Printf("nimbus: Docker is not answering, so %d unfinished Azure resource(s) wait for it", n)
 			}
 		}

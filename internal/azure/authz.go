@@ -185,6 +185,18 @@ func armAction(t target, method string) (action, scope string) {
 
 	switch t.Kind {
 	case "resource", "collection":
+		// The actions the Container Apps jobs page lists for these
+		// (learn.microsoft.com/azure/container-apps/jobs, read
+		// 2026-12-12) are not what their paths spell: reading one
+		// execution is `execution`, and stopping one `stop/execution`,
+		// by either path there is for it.
+		switch {
+		case eq(t.Type, typeJobExecution) && t.Kind == "resource" && verb == "read":
+			return typeJob + "/execution/read", t.ID
+		case eq(t.Type, typeJob+"/stop") && t.Kind == "resource" && verb == "action",
+			eq(t.Type, typeJobExecution+"/stop") && verb == "action":
+			return typeJob + "/stop/execution/action", t.ID
+		}
 		if method == http.MethodPost {
 			// parseTarget puts a POST's verb on the end of Type, so the
 			// action name is that plus "/action" -- exactly how Azure

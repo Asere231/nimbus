@@ -137,6 +137,10 @@ type Container struct {
 	// agent container became -- and inspect still reports it for a stopped
 	// container, which `docker exec hostname` could not.
 	Hostname string
+	// ExitCode is what the container's process ended with. It means
+	// something only when Status is "exited": one that is running, or was
+	// made and never started, reads 0 too.
+	ExitCode int
 }
 
 // ErrUnavailable means no usable Docker daemon. Callers turn this into an ARM
@@ -563,8 +567,9 @@ type inspectJSON struct {
 	ID    string `json:"Id"`
 	Name  string `json:"Name"`
 	State struct {
-		Running bool   `json:"Running"`
-		Status  string `json:"Status"`
+		Running  bool   `json:"Running"`
+		Status   string `json:"Status"`
+		ExitCode int    `json:"ExitCode"`
 	} `json:"State"`
 	Config struct {
 		Image    string            `json:"Image"`
@@ -608,6 +613,7 @@ func toContainer(j inspectJSON) Container {
 		Image:    j.Config.Image,
 		Running:  j.State.Running,
 		Status:   j.State.Status,
+		ExitCode: j.State.ExitCode,
 		Labels:   j.Config.Labels,
 		Ports:    ports,
 		Hostname: j.Config.Hostname,

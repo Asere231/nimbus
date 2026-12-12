@@ -44,7 +44,7 @@ func TestEveryContainerInTheTemplateBecomesASidecar(t *testing.T) {
 		t.Errorf("the main image should still be the first container's, got %q", got)
 	}
 
-	sidecars := containerAppSidecars(props)
+	sidecars := containerAppSidecars(props, nil)
 	if len(sidecars) != 2 {
 		t.Fatalf("expected two sidecars, got %d: %+v", len(sidecars), sidecars)
 	}
@@ -77,7 +77,7 @@ func TestASingleContainerAppHasNoSidecars(t *testing.T) {
 			"containers": []any{map[string]any{"name": "web", "image": "nginx:alpine"}},
 		},
 	}
-	if got := containerAppSidecars(props); len(got) != 0 {
+	if got := containerAppSidecars(props, nil); len(got) != 0 {
 		t.Errorf("expected no sidecars, got %+v", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestAContainerWithNoImageIsNotASidecar(t *testing.T) {
 			},
 		},
 	}
-	if got := containerAppSidecars(props); len(got) != 0 {
+	if got := containerAppSidecars(props, nil); len(got) != 0 {
 		t.Errorf("a container with no image should not become a sidecar: %+v", got)
 	}
 }
@@ -110,7 +110,7 @@ func TestAnUnnamedSidecarGetsAPositionalName(t *testing.T) {
 			},
 		},
 	}
-	got := containerAppSidecars(props)
+	got := containerAppSidecars(props, nil)
 	if len(got) != 2 {
 		t.Fatalf("expected two sidecars, got %+v", got)
 	}

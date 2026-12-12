@@ -82,6 +82,7 @@ export const TYPES = {
   "microsoft.containerinstance/containergroups": ["ACI", "#58a6ff", "Container group"],
   "microsoft.app/managedenvironments": ["ENV", "#1f6feb", "Container Apps environment"],
   "microsoft.app/containerapps": ["CAPP", "#388bfd", "Container app"],
+  "microsoft.app/jobs": ["JOB", "#388bfd", "Container Apps job"],
   "microsoft.logic/workflows": ["FLOW", "#ffa657", "Logic app"],
   "microsoft.authorization/policydefinitions": ["POL", "#8b949e", "Policy definition"],
   "microsoft.authorization/policyassignments": ["PASG", "#8b949e", "Policy assignment"],
@@ -98,8 +99,9 @@ export const ORDER = ["subscriptions", "resourcegroups", "virtualnetworks", "sub
 // them -- but drawing four "default" boxes under every account is noise.
 // They are skipped and their children lifted to the grandparent, so a
 // container appears directly under its account, which is how people think
-// about it.
-export const PASSTHROUGH = /\/(blob|queue|table|file)services$/;
+// about it. A job's executions are its history, up to a hundred of them, and
+// are read with `az containerapp job execution list`.
+export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$/;
 
 // The type at the top of the tree, which the toolbar's toggle hides.
 export const ROOT_TYPE = "microsoft.resources/subscriptions";
@@ -122,6 +124,10 @@ export const ROLE_ASSIGNMENT = "microsoft.authorization/roleassignments";
 // than by nesting the app inside the environment, which would make the
 // graph disagree with the resource id.
 export const CONTAINER_APP = "microsoft.app/containerapps";
+
+// CONTAINER_JOB runs in an environment in the same way, under the other name
+// that reference has.
+export const CONTAINER_JOB = "microsoft.app/jobs";
 
 // identityLinks returns the from/to pairs to draw for a set of laid-out
 // nodes -- every non-containment edge, not only the identity ones it was
@@ -157,11 +163,11 @@ export function identityLinks(nodes) {
     out.push({ from, to, label: roleName(props.roleDefinitionId) });
   }
 
-  // A container app to the environment it runs in.
+  // A container app, or a job, to the environment it runs in.
   for (const n of nodes) {
-    if ((n.r.type || "").toLowerCase() !== CONTAINER_APP) continue;
+    if (![CONTAINER_APP, CONTAINER_JOB].includes((n.r.type || "").toLowerCase())) continue;
     const props = (n.r.body && n.r.body.properties) || {};
-    const to = byKey.get(String(props.managedEnvironmentId || "").toLowerCase());
+    const to = byKey.get(String(props.managedEnvironmentId || props.environmentId || "").toLowerCase());
     if (!to || to === n) continue;
     out.push({ from: n, to, label: "environment" });
   }

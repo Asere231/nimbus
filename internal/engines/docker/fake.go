@@ -65,6 +65,10 @@ type Fake struct {
 	// Remove is called on it, before it goes: what a test needs to say what
 	// the record said at that moment. Set it before anything runs.
 	OnRemove func(Container)
+	// ExitOnRun, when set, is asked about each container as it is started:
+	// true means its process has already ended, with that code, by the time
+	// Run returns. It stands in for a command that runs and finishes.
+	ExitOnRun func(opts RunOptions) (code int, exited bool)
 	// Answer, when set, makes every container answer HTTP on the ports it
 	// publishes for as long as it runs, so an engine's readiness probe
 	// succeeds and a start can be driven to its end.
@@ -190,6 +194,12 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 		Running: true, Status: "running",
 		Labels: opts.Labels, Ports: ports,
 	}
+	if f.ExitOnRun != nil {
+		if code, exited := f.ExitOnRun(opts); exited {
+			c := f.containers[opts.Name]
+			c.Running, c.Status, c.ExitCode = false, "exited", code
+		}
+	}
 	return id, nil
 }
 
@@ -265,6 +275,16 @@ func (f *Fake) SetState(name string, running bool, status string) {
 	defer f.mu.Unlock()
 	if c, ok := f.containers[name]; ok {
 		c.Running, c.Status = running, status
+	}
+}
+
+// Exit ends a container's process with a code, as a command finishing does.
+func (f *Fake) Exit(name string, code int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.containers[name]; ok {
+		c.Running, c.Status, c.ExitCode = false, "exited", code
+		f.hangUp(name)
 	}
 }
 

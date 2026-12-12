@@ -159,6 +159,11 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 			"A container app needs properties.template.containers[0].image."}
 	}
 
+	template, _ := props["template"].(map[string]any)
+	if aerr := checkSecretRefs(template, body); aerr != nil {
+		return aerr
+	}
+
 	// An app with no ingress block is not externally reachable in real
 	// Azure and gets no fqdn, so neither the configuration object nor the
 	// ingress one is created here. Inventing them would be the thing
@@ -238,14 +243,14 @@ func containerAppImage(props map[string]any) string {
 // one the app's own image gets. A sidecar's is its own, read the same way
 // by containerAppSidecars -- they are separate containers with separate
 // configuration, and mixing them would hand each the other's variables.
-func containerAppEnv(props map[string]any) map[string]string {
+func containerAppEnv(props map[string]any, secrets map[string]string) map[string]string {
 	template, _ := props["template"].(map[string]any)
 	containers, _ := template["containers"].([]any)
 	if len(containers) == 0 {
 		return map[string]string{}
 	}
 	first, _ := containers[0].(map[string]any)
-	return envFrom(first)
+	return envFrom(first, secrets)
 }
 
 // containerAppCommand reads the FIRST container's `command` or `args`.
@@ -297,15 +302,16 @@ func provisionContainerApp(s *Server, t target, body map[string]any) error {
 		return fmt.Errorf("the container app has no image")
 	}
 
+	secrets := s.secretsOf(t.ID)
 	svc := &run.Service{
 		ResourceID:    t.ID,
 		Name:          t.Name,
 		Image:         image,
 		Command:       containerAppCommand(props, "command"),
 		Args:          containerAppCommand(props, "args"),
-		Env:           containerAppEnv(props),
+		Env:           containerAppEnv(props, secrets),
 		ContainerPort: containerAppPort(props),
-		Sidecars:      containerAppSidecars(props),
+		Sidecars:      containerAppSidecars(props, secrets),
 		Replicas:      containerAppReplicas(props),
 	}
 
@@ -373,24 +379,14 @@ func stripHostPort(host string) string {
 
 // containerAppAction answers the POST actions on a container app.
 //
-// `listSecrets` is the one that matters, and it is measured rather than
-// guessed: azurerm calls it immediately after creating an app, and Nimbus
-// answered the generic `{}` with "unimplemented action" in the activity
-// feed. The apply did not fail -- the provider tolerates a secretless
-// response -- but a red line for something that is working trains people
-// to ignore the colour, which is exactly the argument the S3
-// sub-resources and Key Vault's certificate contacts already made.
-//
-// An app with no secrets has an empty `value` list, not a missing one: a
-// client iterates it without checking.
+// listSecrets, which azurerm calls straight after creating one, is in
+// containerapp_secrets.go.
 func (s *Server) containerAppAction(t target) (any, bool) {
 	res, err := s.store.Get(t.ID)
 	if err != nil || !eq(res.Type, typeContainerApp) {
 		return nil, false
 	}
 	switch {
-	case eq(t.Action, "listSecrets"):
-		return map[string]any{"value": []any{}}, true
 	case eq(t.Action, "getAuthToken"):
 		// `az containerapp logs show` reads properties.token from this
 		// and fails with KeyError: 'properties' on the generic {}.
@@ -411,7 +407,7 @@ func (s *Server) containerAppAction(t target) (any, bool) {
 // The first container is excluded rather than marked: it owns the
 // namespace and the published port, and the engine treats it differently
 // for exactly that reason.
-func containerAppSidecars(props map[string]any) []run.Sidecar {
+func containerAppSidecars(props map[string]any, secrets map[string]string) []run.Sidecar {
 	template, _ := props["template"].(map[string]any)
 	containers, _ := template["containers"].([]any)
 	if len(containers) < 2 {
@@ -439,7 +435,7 @@ func containerAppSidecars(props map[string]any) []run.Sidecar {
 			Image:   image,
 			Command: stringsFrom(c["command"]),
 			Args:    stringsFrom(c["args"]),
-			Env:     envFrom(c),
+			Env:     envFrom(c, secrets),
 		})
 	}
 	return out
@@ -456,20 +452,6 @@ func stringsFrom(v any) []string {
 	for _, item := range raw {
 		if s, ok := item.(string); ok {
 			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// envFrom reads one container's environment. Azure's shape is a list of
-// {name, value} rather than a map, like GCE's metadata items.
-func envFrom(c map[string]any) map[string]string {
-	out := map[string]string{}
-	entries, _ := c["env"].([]any)
-	for _, raw := range entries {
-		e, _ := raw.(map[string]any)
-		if name := str(e["name"]); name != "" {
-			out[name] = str(e["value"])
 		}
 	}
 	return out

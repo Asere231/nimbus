@@ -71,6 +71,11 @@ var logColumns = []queryColumn{
 	{Name: "RevisionName_s", Type: "string"},
 	{Name: "Stream_s", Type: "string"},
 	{Name: "Log_s", Type: "string"},
+	// For Microsoft's own query of a job run's output ("Create a Job",
+	// read 2026-12-12): `where ContainerGroupName_s startswith '{run}' |
+	// order by _timestamp_d asc`. The group is empty for a container app.
+	{Name: "ContainerGroupName_s", Type: "string"},
+	{Name: "_timestamp_d", Type: "real"},
 }
 
 // columnsForTable says what columns a result table has.
@@ -769,6 +774,12 @@ func columnValue(l logLine, column string) string {
 		return l.Stream
 	case "log_s":
 		return l.Message
+	case "_timestamp_d":
+		// Seconds since 1970, which is TimeGenerated again; ten digits
+		// until 2286, so they sort as text in the order they happened.
+		if t, err := time.Parse(time.RFC3339, l.Time); err == nil && l.Fields[column] == "" {
+			return strconv.FormatInt(t.Unix(), 10)
+		}
 	}
 	// A custom table's columns live on the record itself. Matched without
 	// regard to case, as every other column name here is, so a query that

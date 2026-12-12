@@ -33,6 +33,17 @@ type Resource struct {
 	// in Body, so a client never sees it, and it is saved, so a restart
 	// finishes what a stop cut short. See MarkDeleting.
 	Deleting bool `json:"deleting,omitempty"`
+	// Secrets are values the API accepts and never reads back in Body, by
+	// name. They are saved with the resource and Redacted takes them out, so
+	// anything that shows a whole Resource must go through that.
+	Secrets map[string]string `json:"secrets,omitempty"`
+}
+
+// Redacted is the resource without its Secrets.
+func (r *Resource) Redacted() *Resource {
+	c := *r
+	c.Secrets = nil
+	return &c
 }
 
 // ErrNotFound is returned when a resource does not exist.
@@ -125,6 +136,11 @@ func (s *Store) Put(r *Resource) bool {
 		r.CreatedAt = existing.CreatedAt
 		// A write that overlaps a delete does not call it off.
 		r.Deleting = r.Deleting || existing.Deleting
+		// Nor does one that says nothing of the secrets drop them. No
+		// secrets left is an empty map.
+		if r.Secrets == nil {
+			r.Secrets = existing.Secrets
+		}
 	} else {
 		r.CreatedAt = now
 	}

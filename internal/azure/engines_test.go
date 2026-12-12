@@ -37,7 +37,7 @@ func TestEveryEngineGetsTheSwappedDockerClient(t *testing.T) {
 	s := New(Config{PublicURL: "https://localhost:4701"}, store, bus)
 
 	// The engines useDocker is known to swap. Keep in step with it.
-	swapped := []string{"k3s", "vms", "apps", "funcapps"}
+	swapped := []string{"k3s", "vms", "apps", "funcapps", "jobs"}
 
 	// Everything on the Server that has a SetDocker method is an engine
 	// whose client must be swapped.

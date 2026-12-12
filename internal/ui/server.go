@@ -82,6 +82,9 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	mux.HandleFunc("/api/resources", func(w http.ResponseWriter, r *http.Request) {
 		cloud := r.URL.Query().Get("cloud")
 		list := store.List(func(res *core.Resource) bool { return cloud == "" || res.Cloud == cloud })
+		for i, res := range list {
+			list[i] = res.Redacted()
+		}
 		writeJSON(w, list)
 	})
 
@@ -91,7 +94,7 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 			http.Error(w, "not found", 404)
 			return
 		}
-		writeJSON(w, res)
+		writeJSON(w, res.Redacted())
 	})
 
 	// Runs: the activity so far, grouped into bursts. The summaries are what

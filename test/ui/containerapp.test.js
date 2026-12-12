@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { identityLinks, CONTAINER_APP } from "../../internal/ui/static/types-azure.js";
+import { identityLinks, CONTAINER_APP, CONTAINER_JOB, PASSTHROUGH } from "../../internal/ui/static/types-azure.js";
 
 const fixture = JSON.parse(
   readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url), "utf8"),
@@ -108,5 +108,16 @@ test("the panel says so when an app's environment has no workspace", () => {
 
 test("the panel handles a workspace and an app, and nothing else", () => {
   assert.match(inspector, /microsoft\.operationalinsights\/workspaces/);
-  assert.match(inspector, /microsoft\.app\/containerapps/);
+  assert.match(inspector, /type === CONTAINER_APP \|\| type === CONTAINER_JOB/);
+});
+
+// A job has the same reference under its other name, and its executions are
+// history rather than things in the architecture.
+test("a job links to its environment, and its executions are not drawn", () => {
+  const env = fixtureResource("microsoft.app/managedenvironments");
+  const job = { id: "/j", type: "Microsoft.App/jobs", body: { properties: { environmentId: env.id } } };
+  const links = identityLinks([node(job), node(env)]);
+  assert.deepEqual(links.map((l) => [l.from.r.id, l.to.r.id]), [["/j", env.id]]);
+  assert.equal(PASSTHROUGH.test(CONTAINER_JOB), false);
+  assert.equal(PASSTHROUGH.test(CONTAINER_JOB + "/executions"), true);
 });

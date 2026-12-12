@@ -990,7 +990,7 @@ jobs:
           # not evidence either way. Asking for them by name is.
           LOG=/tmp/engines.log
           NIMBUS_DOCKER_TESTS=1 go test ./internal/engines/... -count=1 -v > "$LOG" 2>&1 || { tail -100 "$LOG"; exit 1; }
-          REAL='TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds'
+          REAL='TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds TestARealExecution'
           echo 'the real-daemon tests ran:'
           for t in $REAL; do
             # Printed from the SAME grep that verifies it, so the console
@@ -4127,6 +4127,19 @@ jobs:
           before=$(query '"ContainerAppConsoleLogs | count"')
           echo "before the restart: $before"
 
+          # A JOB's execution is started, and Nimbus restarted under it: it
+          # has to end as it would have, in the one container it started in.
+          JOBURL="https://localhost:4701/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/jobs/report"
+          curl -sk --fail -X POST "$JOBURL/start?api-version=2025-07-01"; echo
+          jobctr=""
+          for i in $(seq 1 30); do
+            jobctr=$(docker ps -q --filter label=nimbus.role=job)
+            if [ -n "$jobctr" ]; then break; fi
+            sleep 0.2
+          done
+          if [ -z "$jobctr" ]; then
+            echo "::error::starting the job ran no container"; exit 1; fi
+
           echo "::group::restarting Nimbus"
           kill "$(cat /tmp/nimbus.pid)"
           for i in $(seq 1 30); do
@@ -4142,6 +4155,28 @@ jobs:
           done
           cd "$GITHUB_WORKSPACE/examples/terraform/azure-containerapp"
           echo "::endgroup::"
+
+          jobstate=""
+          for i in $(seq 1 60); do
+            jobstate=$(curl -sk "$JOBURL/executions?api-version=2025-07-01" | grep -oE '"status": *"[A-Za-z]+"' | head -1 || true)
+            case "$jobstate" in *Running*|"") sleep 1 ;; *) break ;; esac
+          done
+          echo "the execution: $jobstate"
+          docker logs "$jobctr"
+          case "$jobstate" in
+            *Succeeded*) ;;
+            *) echo "::error::the execution did not survive the restart"; exit 1 ;;
+          esac
+          if [ "$(docker ps -aq --filter label=nimbus.role=job)" != "$jobctr" ]; then
+            echo "::error::the execution was run again instead of being taken up"
+            docker ps -a --filter label=nimbus.role=job; exit 1
+          fi
+          out=$(query '"ContainerAppConsoleLogs_CL | where ContainerAppName_s == \"report\" | project Log_s"')
+          echo "$out"
+          case "$out" in
+            *"token of 16 characters"*) ;;
+            *) echo "::error::the job's output, or its secret, is missing from the workspace"; exit 1 ;;
+          esac
 
           after=$(query '"ContainerAppConsoleLogs | count"')
           echo "after the restart: $after"

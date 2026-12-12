@@ -142,6 +142,10 @@ func operationIDFromPath(p string) string {
 	return p[i+len(operationsPath):]
 }
 
+// operationByStatus is the query parameter on the URL a Location header gives:
+// a poll there is answered by its status code, not in a body.
+const operationByStatus = "byStatus"
+
 // handleOperation answers a poll for an operation's state.
 func (s *Server) handleOperation(w http.ResponseWriter, r *http.Request) string {
 	// Opportunistic cleanup: no timer, and cheap at this scale.
@@ -168,6 +172,20 @@ func (s *Server) handleOperation(w http.ResponseWriter, r *http.Request) string 
 		writeError(w, 404, "OperationNotFound",
 			"No operation with ID '%s'. Operations do not survive a restart of Nimbus.", id)
 		return "unknown operation"
+	}
+
+	if r.URL.Query().Has(operationByStatus) {
+		switch {
+		case op.Status == opInProgress:
+			w.Header().Set("Location", s.cfg.PublicURL+r.URL.RequestURI())
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(202)
+		case op.Err != nil:
+			writeError(w, max(op.Err.Status, 400), op.Err.Code, "%s", op.Err.Message)
+		default:
+			w.WriteHeader(204)
+		}
+		return ""
 	}
 
 	body := map[string]any{

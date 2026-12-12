@@ -65,6 +65,14 @@ func TestTheActionAnARMRequestNeedsIsDerivedFromItsPath(t *testing.T) {
 			"Microsoft.Resources/subscriptions/resourceGroups/read", "/subscriptions/sub"},
 		{"GET", "/subscriptions/sub", "Microsoft.Resources/subscriptions/read", "/subscriptions/sub"},
 		{"GET", "/subscriptions", "Microsoft.Resources/subscriptions/read", ""},
+		// A Container Apps job, as Microsoft's jobs page spells them.
+		{"POST", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/start", "Microsoft.App/jobs/start/action", ""},
+		{"POST", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/stop", "Microsoft.App/jobs/stop/action", ""},
+		{"POST", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/stop/j-1", "Microsoft.App/jobs/stop/execution/action", ""},
+		{"POST", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/executions/j-1/stop", "Microsoft.App/jobs/stop/execution/action", ""},
+		{"GET", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/executions", "Microsoft.App/jobs/executions/read", ""},
+		{"GET", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/executions/j-1", "Microsoft.App/jobs/execution/read", ""},
+		{"POST", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/jobs/j/listSecrets", "Microsoft.App/jobs/listSecrets/action", ""},
 	}
 
 	for _, c := range cases {

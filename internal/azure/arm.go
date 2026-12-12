@@ -231,6 +231,11 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return s.handleContainerAppRevisionView(w, t)
 	}
 
+	// A job's executions are stored, and only Nimbus writes them.
+	if isJobExecutionPath(t) {
+		return s.handleJobExecutions(w, r, t)
+	}
+
 	switch t.Kind {
 	case "subscriptions":
 		s.listSubscriptions(w, r)
@@ -286,6 +291,9 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 			}
 			if eq(res.Type, "Microsoft.Resources/resourceGroups") {
 				return false // groups are not listed as resources
+			}
+			if eq(res.Type, typeJobExecution) {
+				return false // history, up to a hundred a job
 			}
 			return want == "" || eq(res.Type, want)
 		})
@@ -362,7 +370,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 			w.WriteHeader(h.DeleteStatus)
 			return ""
 		}
-		s.markAsync(w, t)
+		s.markDelete(w, t, s.ops.done(t.ID))
 		w.WriteHeader(202)
 	default:
 		writeError(w, 405, "MethodNotAllowed", "%s is not supported on %s", r.Method, t.Type)
@@ -521,6 +529,13 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		}
 	}
 
+	// Values a read must not answer with are saved beside the body, in the
+	// same write.
+	var secrets map[string]string
+	if t.Kind == "resource" && hasSecrets(t.Type) {
+		secrets = takeSecrets(body, s.secretsOf(t.ID))
+	}
+
 	// A type that provisions is saved as unfinished from its first write. The
 	// state is what a restart finishes from, so a kill between saving the
 	// resource and marking it would lose the work while the resource read
@@ -551,7 +566,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	}
 	created := s.store.Put(&core.Resource{
 		Cloud: "azure", ID: t.ID, Type: t.Type, Name: t.Name, ParentID: t.ParentID,
-		Location: loc, Backing: backing, Body: raw,
+		Location: loc, Backing: backing, Body: raw, Secrets: secrets,
 	})
 	if h.AfterPut != nil {
 		h.AfterPut(s, t, body)
@@ -794,6 +809,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 	}
 	if out, ok := s.workspaceAction(t); ok {
 		writeJSON(w, 200, out)
+		return ""
+	}
+	if s.secretsAction(w, t) {
 		return ""
 	}
 	if out, ok := s.containerAppAction(t); ok {
@@ -1088,7 +1106,8 @@ func (s *Server) providerJSON(ns string) map[string]any {
 // `az storage account`, `az keyvault` and `az aks show`; on 2026-12-06 `az
 // identity`, `az acr show`, `az eventgrid topic`, `az monitor
 // log-analytics workspace`, `az network traffic-manager profile`, `az
-// apim`, `az role assignment` and `az deployment group`. Nimbus ignores the
+// apim`, `az role assignment` and `az deployment group`; on 2026-12-12 `az
+// containerapp job start`. Nimbus ignores the
 // version a request carries, so the value matters only to the client: az
 // resolves it here, then sends it back. A preview is listed as measured;
 // az's resolver takes it when a type has no stable version.
@@ -1097,6 +1116,7 @@ func (s *Server) providerJSON(ns string) map[string]any {
 // refuses their tenant-scope id client-side (azure.mgmt.core.tools requires
 // /subscriptions/), so no listed version would ever be read.
 var measuredAPIVersions = map[string]string{
+	"microsoft.app/jobs":                               "2025-07-01",
 	"microsoft.network/virtualnetworks":                "2025-07-01",
 	"microsoft.storage/storageaccounts":                "2025-08-01",
 	"microsoft.keyvault/vaults":                        "2026-02-01",

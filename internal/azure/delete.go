@@ -92,7 +92,7 @@ func (s *Server) deleteRunning(w http.ResponseWriter, t target, running []*core.
 	case <-done:
 	case <-time.After(deleteWait):
 	}
-	s.markAsyncOperation(w, t, op)
+	s.markDelete(w, t, op)
 	w.WriteHeader(202)
 }
 

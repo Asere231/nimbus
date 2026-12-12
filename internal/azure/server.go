@@ -19,6 +19,7 @@ import (
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
 	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/engines/batch"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/engines/inflight"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
@@ -171,6 +172,15 @@ type Server struct {
 	// funcRootTemp says funcRoot is a temporary directory this process
 	// made, and so this process removes it at shutdown.
 	funcRootTemp bool
+	// jobs runs the executions of Container Apps jobs; see
+	// job_executions.go for it and for these three. jobMu is held across
+	// check-and-act on a job's history, jobRuns counts the executions this
+	// process is carrying out, and jobLog guards what has been read of
+	// their logs.
+	jobs    *batch.Engine
+	jobMu   sync.Mutex
+	jobRuns sync.WaitGroup
+	jobLog  jobLogCursor
 	// logs is what a Log Analytics workspace actually holds. Bounded and
 	// in memory, like CloudWatch's -- see logstore.go.
 	logs *logStore
@@ -287,6 +297,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		Role:   roleFunctionApp,
 		Wanted: store.Wanted,
 	}, s.docker)
+	s.jobs = batch.New(batch.Config{NamePrefix: "nimbus-job", Wanted: s.executionWanted, Owned: s.store.Exists}, s.docker)
 	s.logs = newLogStore()
 	// The challenge a Key Vault client gets points at our own login endpoint,
 	// and asks for a token for a resource the vault's host ends with -- see
@@ -321,6 +332,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerAuthorizationHooks(s)
 	registerLogAnalyticsHooks(s)
 	registerContainerAppHooks(s)
+	registerJobHooks(s)
+	s.hideStoredSecrets()
 	registerKeyVaultHooks(s)
 	s.warnDuplicateVaults()
 	registerManagementGroupHooks(s)
@@ -388,6 +401,7 @@ func (s *Server) useDocker(d docker.Client) {
 	s.vms.SetDocker(d)
 	s.apps.SetDocker(d)
 	s.funcapps.SetDocker(d)
+	s.jobs.SetDocker(d)
 }
 
 func (s *Server) Start() func() {
@@ -406,6 +420,9 @@ func (s *Server) Start() func() {
 	// rather than a step in the one above, because k3s.Watch blocks for
 	// the life of the process.
 	go s.tailContainerApps(ctx)
+	go s.tailJobs(ctx)
+	s.reportMissedSchedules(time.Now())
+	go s.runSchedules(ctx)
 	go s.tailAKSPods(ctx)
 	go s.rotateKeys(ctx)
 	return func() {
@@ -433,6 +450,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// 2026-12-05 this looped over registered apps only, and an app still
 	// in its readiness probe was left Up after Nimbus exited.
 	s.apps.Shutdown(ctx)
+	s.jobs.Shutdown(ctx)
 	// Function apps, with their built images and any still starting.
 	// Missing until 2026-12-04: a SIGTERM left a function app's container
 	// Up and its 3 GB image behind. Then this run's deploy root, since
@@ -629,6 +647,23 @@ func (s *Server) markAsyncOperation(w http.ResponseWriter, t target, op *operati
 	w.Header().Set("Retry-After", "1")
 }
 
+// markDelete is markAsyncOperation for a delete.
+//
+// az's containerapp commands follow the Location header after a 202 and read
+// no other: without it `az containerapp delete` and `az containerapp job
+// delete` had deleted and then exited 1, "Http response lack of necessary
+// header: 'location'" (az 2.90.0, 2026-12-12). It is what Microsoft.App's
+// spec declares for them, and only that namespace gets it: no other client
+// here has been measured missing it. az reads a 202 as "not yet" and anything
+// else as the end, so the same operation answers differently there; see
+// handleOperation.
+func (s *Server) markDelete(w http.ResponseWriter, t target, op *operation) {
+	s.markAsyncOperation(w, t, op)
+	if strings.HasPrefix(strings.ToLower(t.Type), "microsoft.app/") {
+		w.Header().Set("Location", w.Header().Get("Azure-AsyncOperation")+"&"+operationByStatus+"=true")
+	}
+}
+
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -724,6 +759,7 @@ func (s *Server) adopt(ctx context.Context, w work) {
 	// was plainly Up and a delete could not reach it.
 	s.funcapps.Reattach(ctx, w.mine)
 	s.finishSiteStops(w.mine)
+	s.finishExecutions(ctx, w.executions)
 	// Everything unfinished is provisioned again, except a pool of a cluster
 	// that is finished: that one needs its cluster adopted first. Clusters
 	// are adopted last, because each waits for its API, and an unfinished

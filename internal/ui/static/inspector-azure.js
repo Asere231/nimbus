@@ -7,7 +7,7 @@
 
 import { $ } from "./dom.js";
 import { getBlobs, blobURL, getSecrets, getSecret, getLogs, getResource } from "./api.js";
-import { vaultCount } from "./types-azure.js";
+import { CONTAINER_APP, CONTAINER_JOB, vaultCount } from "./types-azure.js";
 
 // Blobs are not graph nodes -- a container can hold thousands -- so they are
 // fetched for whichever container is selected and listed here instead.
@@ -174,7 +174,7 @@ async function showLogs(r) {
   const panel = $("#i-logs");
   const type = r ? (r.type || "").toLowerCase() : "";
   const isWorkspace = type === "microsoft.operationalinsights/workspaces";
-  const isApp = type === "microsoft.app/containerapps";
+  const isApp = type === CONTAINER_APP || type === CONTAINER_JOB;
   if (!isWorkspace && !isApp) {
     panel.hidden = true;
     return;
@@ -189,7 +189,7 @@ async function showLogs(r) {
     panel.hidden = false;
     $("#i-logs-count").textContent = "no workspace";
     $("#i-logs-list").innerHTML =
-      "<div class='muted'>This app's environment has no Log Analytics workspace, " +
+      "<div class='muted'>Its environment has no Log Analytics workspace, " +
       "so its output stays in the container console only.</div>";
     return;
   }
@@ -213,7 +213,7 @@ async function showLogs(r) {
 
 // workspaceOfApp follows an app to its environment to its workspace.
 async function workspaceOfApp(props) {
-  const envID = props.managedEnvironmentId;
+  const envID = props.managedEnvironmentId || props.environmentId;
   if (!envID) return "";
   try {
     const env = await getResource(envID);

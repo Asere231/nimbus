@@ -72,6 +72,24 @@ func TestPersistence(t *testing.T) {
 	}
 }
 
+// Secrets are saved, and a write that says nothing of them keeps them.
+func TestSecretsAreKept(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := NewStore(NewBus(10), dir)
+	s.Put(&Resource{ID: "/a", Secrets: map[string]string{"pw": "1"}})
+	s.Put(&Resource{ID: "/a", Body: []byte(`{}`)})
+	_ = s.Update("/a", func(body map[string]any) error { body["x"] = 1; return nil })
+	s, _ = NewStore(NewBus(10), dir)
+	r, err := s.Get("/a")
+	if err != nil || r.Secrets["pw"] != "1" || r.Redacted().Secrets != nil || r.Secrets["pw"] != "1" {
+		t.Errorf("got %+v, %v", r, err)
+	}
+	s.Put(&Resource{ID: "/a", Secrets: map[string]string{}})
+	if r, _ := s.Get("/a"); len(r.Secrets) != 0 {
+		t.Errorf("secrets taken away are still there: %v", r.Secrets)
+	}
+}
+
 // Update is the whole point: a read-modify-write that cannot lose a
 // concurrent one. Get-then-Put re-reads and therefore looks safe, but two
 // overlapping writers both read the same copy and the second to write

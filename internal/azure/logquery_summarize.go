@@ -16,14 +16,16 @@ import (
 //
 // # Why sum() and avg() are still refused, and for a better reason
 //
-// Not "unimplemented": **this table has no numeric column**. Every one
-// of them is a string or a datetime --
+// Not "unimplemented": **this table has no numeric column to add up**.
+// Every one of them is a string or a time --
 //
 //	TimeGenerated      datetime
 //	ContainerAppName_s string
 //	RevisionName_s     string
 //	Stream_s           string
 //	Log_s              string
+//	ContainerGroupName_s string
+//	_timestamp_d       real, and only TimeGenerated again
 //
 // -- so there is nothing to add up. The refusal names that, which tells
 // somebody why their query cannot work here rather than leaving them to
@@ -299,8 +301,8 @@ func parseAggregation(text string, cols []queryColumn) (aggregation, error) {
 		// digits out of a log LINE would be inventing a number the
 		// column does not have.
 		return aggregation{}, fmt.Errorf(
-			"%s() needs a numeric column and this table has none -- every column is a "+
-				"string or a datetime (%s), so there is nothing to add up. count(), "+
+			"%s() needs a numeric column and this table has none to add up -- every one is a "+
+				"string or a time (%s), so there is nothing to add up. count(), "+
 				"countif(), dcount(), min() and max() all work here",
 			fn, columnNames(cols))
 	}

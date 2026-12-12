@@ -40,6 +40,7 @@ at each.
 | Type | |
 |---|---|
 | `microsoft.app/containerapps` | **runs** |
+| `microsoft.app/jobs` | **runs** |
 | `microsoft.app/managedenvironments` | hook |
 | `microsoft.authorization/policyassignments` | spec |
 | `microsoft.authorization/policydefinitions` | spec |

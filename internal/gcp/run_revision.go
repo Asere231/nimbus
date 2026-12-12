@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -12,10 +13,8 @@ import (
 // A revision is a real resource in Cloud Run -- it has its own name, it is
 // listed and read, and traffic is split across several of them. Nimbus
 // records one per generation so a redeploy leaves a history the graph can
-// show, but only the latest one has a container behind it: splitting
-// traffic would mean running every revision at once, and nothing a local
-// apply does needs that. The limitation is stated in ROADMAP rather than
-// hidden behind a `traffic` field that looks like it works.
+// show, and only those with a share of the traffic have a container behind
+// them (run_traffic.go, run_takeover.go).
 
 func (s *Server) putRevision(location, service string, svc map[string]any) *apiError {
 	name := lastSegment(str(svc["latestCreatedRevision"]))
@@ -93,9 +92,37 @@ func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name s
 		return notFound("Resource 'projects/%s/locations/%s/services/%s/revisions/%s' was not found",
 			s.cfg.ProjectID, location, service, name)
 	}
+	// Google's managing-revisions page (read 2026-12-12): "You cannot delete a
+	// revision if: it is able to receive traffic, it is the only revision of
+	// the service, it is the latest revision of the service." It gives no
+	// status; 400 is NIMBUS'S CHOICE. Deleting one that was serving left its
+	// container running, which not even the service's own delete then found.
+	// The only revision is always the latest.
+	if body, aerr := s.loadService(location, service); aerr == nil {
+		latest := lastSegment(str(body["latestCreatedRevision"]))
+		asked, _ := trafficTargetsOf(body, latest)
+		why := ""
+		for _, t := range append(asked, servedTargets(body)...) {
+			if t.Revision == name && (t.Percent > 0 || t.Tag != "") {
+				why = "it is able to receive traffic"
+			}
+		}
+		if name == latest {
+			why = "it is the latest revision of the service"
+		}
+		if why != "" {
+			return errorf(http.StatusBadRequest, "failedPrecondition", "FAILED_PRECONDITION",
+				"Revision '%s' cannot be deleted: %s.", name, why)
+		}
+	}
 	if _, err := s.store.Delete(id); err != nil {
 		return internalError(err)
 	}
+	// It should have no container, but one a later deploy has overtaken may
+	// still be starting, and an older Nimbus left them behind.
+	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
+	defer cancel()
+	_ = s.services.Delete(ctx, id)
 	op := s.newLRO(location, metadataTypeURL, true)
 	writeJSON(w, http.StatusOK, op)
 	return nil

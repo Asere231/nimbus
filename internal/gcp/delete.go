@@ -88,6 +88,9 @@ func (s *Server) teardownService(ctx context.Context, r *core.Resource) error {
 	if err := s.services.Delete(ctx, r.ID); err != nil {
 		failed = err
 	}
+	// And any whose revision has no record: an older Nimbus let one that was
+	// serving be deleted.
+	s.retireRevisions(ctx, r.ID, nil)
 	return failed
 }
 

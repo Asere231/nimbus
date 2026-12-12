@@ -135,14 +135,9 @@ func (s *Server) pickRunningRevision(name string) (*run.Service, string, *apiErr
 		if location == "" {
 			location = s.cfg.Region
 		}
-		latest := lastSegment(str(body["latestCreatedRevision"]))
-		targets, aerr := trafficTargetsOf(body, latest)
-		if aerr != nil {
-			// An illegible split is not this path's problem to report:
-			// the WRITE that carried it was refused with a reason, and
-			// the fallback's message is about the service.
-			return nil, "", nil
-		}
+		// What is serving, not what was last asked for: see
+		// run_takeover.go. A service nothing has served for yet has none.
+		targets := servedTargets(body)
 		revision := pickRevision(targets, rollFor())
 		if revision == "" {
 			return nil, "", nil

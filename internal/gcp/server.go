@@ -181,6 +181,8 @@ type Server struct {
 	vmMu sync.Mutex
 	// pubsubMu keeps a subscription's create and its topic's delete apart.
 	pubsubMu sync.Mutex
+	// rollouts holds one lock per Cloud Run service; see rolloutLock.
+	rollouts sync.Map
 }
 
 // New builds the server and makes sure the project exists.

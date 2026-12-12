@@ -208,23 +208,12 @@ func TestARevisionKeepsTheImageItWasDeployedWith(t *testing.T) {
 // client wrote is reported back resolved. A status that always said
 // "100% latest" would contradict a split the same document asked for.
 func TestAServiceReportsItsSplitBack(t *testing.T) {
-	s := newTestServer(t)
-	must(t, s, http.MethodPost,
-		"/v2/projects/nimbus-local/locations/us-central1/services?serviceId=web",
-		`{"template":{"containers":[{"image":"nginx:1.25"}]}}`)
-	first := must(t, s, http.MethodGet,
-		"/v2/projects/nimbus-local/locations/us-central1/services/web", "")
-	rev1 := lastSegment(str(first["latestCreatedRevision"]))
+	s, _ := takeoverServer(t)
+	rev1 := deploy(t, s, "nginx:1.25", "")
+	deploy(t, s, "nginx:1.27", `[{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION","revision":"`+rev1+`","percent":90},`+
+		`{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST","percent":10}]`)
 
-	doc := must(t, s, http.MethodPatch,
-		"/v2/projects/nimbus-local/locations/us-central1/services/web",
-		`{"template":{"containers":[{"image":"nginx:1.27"}]},"traffic":[`+
-			`{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION","revision":"`+rev1+`","percent":90},`+
-			`{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST","percent":10}]}`)
-	_ = doc
-
-	svc := must(t, s, http.MethodGet,
-		"/v2/projects/nimbus-local/locations/us-central1/services/web", "")
+	svc := must(t, s, http.MethodGet, runPath+"/web", "")
 	statuses, _ := svc["trafficStatuses"].([]any)
 	if len(statuses) != 2 {
 		t.Fatalf("trafficStatuses = %v", svc["trafficStatuses"])

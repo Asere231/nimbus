@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,16 +23,32 @@ import (
 
 func interruptedServer(t *testing.T) (*Server, *docker.Fake, *core.Store) {
 	t.Helper()
+	return serverStartingWithin(t, 50*time.Millisecond)
+}
+
+// answersWithin is long enough for a container that answers. The readiness
+// probe waits 250 ms between tries, so with 50 ms a first try that came too
+// early was the only one: measured 2026-12-12, a service that answers read
+// CONDITION_FAILED once in three runs under -race.
+const answersWithin = 2 * time.Second
+
+func serverStartingWithin(t *testing.T, timeout time.Duration) (*Server, *docker.Fake, *core.Store) {
+	t.Helper()
 	bus := core.NewBus(100)
 	store, err := core.NewStore(bus, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{PublicURL: base, ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
+	s := New(Config{PublicURL: base, ClusterTimeout: timeout, KeepClusters: true, ServicePortBase: servicePorts()}, store, bus)
 	f := docker.NewFake()
 	s.UseDocker(f)
 	return s, f, store
 }
+
+// servicePorts is a range of this run's own. The Fake's containers answer on
+// real ports, and another test binary's, on the port this one thinks is its
+// own, answers the readiness probe of a container that should not.
+func servicePorts() int { return 20000 + os.Getpid()%600*40 }
 
 func storedField(t *testing.T, store *core.Store, id, field string) string {
 	t.Helper()
@@ -167,7 +184,7 @@ func localImages(f *docker.Fake) {
 func TestARestartFinishesWhatWasAccepted(t *testing.T) {
 	for _, u := range unfinishedKinds() {
 		for _, left := range []string{"", "running", "exited", "created", "restarting"} {
-			s, f, _ := interruptedServer(t)
+			s, f, _ := serverStartingWithin(t, answersWithin)
 			f.Answer = true
 			localImages(f)
 			u.put(t, s, u.body)

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Stopping Nimbus part way no longer loses or strands anything
+
+- With `--persist`, whatever Nimbus had accepted and not finished when it
+  stopped is finished by the next start: creates, updates, deletes, stops,
+  reboots and node pool changes, on all three clouds. Before, depending on
+  the type, the next start could report a create as `Failed`, serve the old
+  version of an app after an accepted update, show a function as active
+  with nothing running, or leave a container behind for good.
+- **A create cut short no longer reads `Failed`** and needs no delete and
+  recreate. It carries on.
+- Deleting a registry, Container App, web app, function app, VM, Lambda,
+  Cloud Run service, Cloud Function or GCE instance answers when its
+  containers are gone. Most take under a second longer than before.
+- Deleting something still being created leaves nothing behind.
+- A second EKS node group adds its nodes to the first's, and deleting one
+  leaves the other's alone. Deleting an AKS node pool removes its nodes. A
+  cluster can be scaled down and up again after a restart.
+- If Docker is not running when Nimbus starts, Nimbus waits for it instead
+  of marking everything as failed.
+- Containers an older version left behind still need `docker rm -f`.
+
 ### A subnetwork or network in use is not deleted
 
 - **`gcloud compute networks subnets delete`** and **`networks delete`**

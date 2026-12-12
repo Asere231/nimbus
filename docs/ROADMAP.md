@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **105 entries under Shipped** (each saying what it
+three subsections: **106 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **6 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -527,7 +527,8 @@ this file is worth re-measuring before it is believed, including ours.
   adopted nodes (agents plus the server) with the pools' total and marks
   a short cluster `Failed` with `ProvisioningInterrupted`, naming the
   counts -- Bryan's choice, as for a cluster interrupted before its
-  container existed. After, same method: scale 3 to 5 finished at +6.5 s
+  container existed. (Since 2026-12-12 a cluster cut short is finished
+  instead; one whose agents were removed from outside still reads Failed.) After, same method: scale 3 to 5 finished at +6.5 s
   with 5 of 5 registered at +5.4 s; scale 5 to 1 ended with
   `kubectl get nodes` at one node; the second pool took 4 s with its nodes
   registered; the interrupted 3-node cluster read `Failed` ("found 1 of 3
@@ -574,7 +575,8 @@ this file is worth re-measuring before it is believed, including ours.
   modelled, so `az containerapp job create` still fails (recorded under
   Intake as its own job, 2026-12-11).
 - **GCP settles what a restart interrupted, in all three kinds
-  (2026-12-10).** `internal/gcp/server.go`'s reattach adopted every
+  (2026-12-10).** (Replaced on 2026-12-12: a restart finishes what it interrupted, see
+  "Work cut short is finished by the next start".) `internal/gcp/server.go`'s reattach adopted every
   engine's containers and settled no resource -- the shape AWS had until
   2026-12-10 and Azure until 2026-12-06. Recorded as a Known limit from
   reading the code while measuring the AWS half; measured against gcloud
@@ -654,7 +656,8 @@ this file is worth re-measuring before it is believed, including ours.
   `fillFunction` writing ACTIVE at the create is the root cause, left in
   place deliberately for the Terraform-state reason above.
 - **A restart settles what it interrupted, and an instance keeps its
-  metadata port (2026-12-10).** Four restart and lifecycle gaps, three of
+  metadata port (2026-12-10).** (Replaced on 2026-12-12: a restart finishes what it interrupted, see
+  "Work cut short is finished by the next start".) Four restart and lifecycle gaps, three of
   them recorded as "Leaves out" lines on earlier work and one found while
   measuring them. **Starting a failed instance again** was worse than the
   guess recorded for it: `applyInstanceChange` returned early when the
@@ -1991,7 +1994,8 @@ this file is worth re-measuring before it is believed, including ours.
   ran four concurrent copies of 20 runs each under `-race` with 0
   failures and no "directory not empty".
 - **A restart fails an AKS cluster interrupted before its container
-  existed (2026-12-06).** Recorded on 2026-12-05 as seen once: `Creating`
+  existed (2026-12-06).** (Replaced on 2026-12-12: a restart finishes what it interrupted, see
+  "Work cut short is finished by the next start".) Recorded on 2026-12-05 as seen once: `Creating`
   for more than nine minutes after a `--persist` restart. Measured with az
   2.90.0 against a `--persist` scratch server: a managed cluster PUT with
   `az rest`, a SIGTERM at a chosen delay, a restart, and `az aks show`
@@ -2018,7 +2022,8 @@ this file is worth re-measuring before it is believed, including ours.
   same way and probably share the bug (not measured; Bryan scoped this to
   AKS). They did; see the next entry.
 - **A restart settles an interrupted VM, container app, function app or
-  registry (2026-12-06).** Measured with az 2.90.0 against a `--persist`
+  registry (2026-12-06).** (Replaced on 2026-12-12: a restart finishes what it interrupted, see
+  "Work cut short is finished by the next start".) Measured with az 2.90.0 against a `--persist`
   scratch server, the AKS script per type: `az rest` PUT, a SIGTERM, a
   restart, then `az vm show`, `az containerapp show`, a GET of the site
   and `az acr show` every 10 s. A SIGTERM the instant the PUT answered left
@@ -3569,11 +3574,52 @@ this file is worth re-measuring before it is believed, including ours.
   shared engine: a delete 0.05 s after the create left a Created container
   on AKS and EKS that a normal stop did not remove. Leaves out: without
   `--persist`, `kill -9` still leaves containers, because nothing is saved
-  to find them by; a resource group whose delete was cut short is still
-  there with the rest of its contents and must be deleted again; and two
-  node group faults measured in passing and not fixed -- one whose CREATE a
-  restart interrupts reads CREATING for ever, and deleting one of two node
-  groups removes the nodes of both (a cluster of 3 went to 1).
+  to find them by. The two node group faults and the resource group this
+  entry left out are fixed in the next one.
+- **Work cut short is finished by the next start, on every type that runs
+  something (2026-12-12).** An audit killed a `--persist` Nimbus at 0.05,
+  0.1, 0.2 and 0.6 s into each operation, and stopped it at 0.1 and 0.6 s,
+  over fifteen types on three clouds; the whole matrix, before and after,
+  is in `docs/HANDOFF-PROMPT-INTERRUPT-AUDIT.md`. Sixteen faults came out
+  of it. The wide ones: a delete cut short left a container running with no
+  record of it (registry, Container App, web app), or a resource reading
+  Active or SUCCEEDED with no container (Lambda, Cloud Run, Cloud Function,
+  GCE); an accepted update was lost while the resource read Succeeded with
+  the old version serving; an EKS cluster read CREATING, or a GKE one
+  PROVISIONING, for ever; a rebooted EC2 instance read running with its
+  container exited; an app that never answered read Succeeded after a
+  restart; and with Docker down at startup, running things were marked
+  Failed. **There is one rule for all of it now.** A delete is marked and
+  saved, then what runs is removed, then the record goes, then the answer
+  is sent -- or after 20 s a 202 with a running operation, on Azure. A
+  create or a change is recorded as unfinished before it starts, and a
+  restart carries it out again from the saved record. A restart that cannot
+  reach Docker decides nothing and waits for it.
+  Two of the sixteen showed only in the rerun after the fixes: a stopped web
+  app whose container a restart brought back, and a create that lost its
+  container's name to the old process's own `docker run` on a busy machine.
+  **This replaces the rule of 2026-12-06**, which marked a create cut short
+  as Failed and asked the client to delete and create again. Three reasons:
+  the cloud had accepted the work and its client was still waiting for it;
+  Failed was also written over creates whose container came up a moment
+  later, from the old process's own `docker run`; and no rule that reads
+  the container can tell an old version from a new one, so the updates
+  needed finishing anyway. Bryan's choice, 2026-12-12.
+  **Node pools add up.** Two EKS node groups each brought the cluster to
+  their own size, so groups of 2 and 3 made 3 nodes and deleting one took
+  the other's; deleting an AKS pool removed no node; and after a restart a
+  scale from 4 to 2 and back failed on a container name already taken. One
+  scale runs at a time per cluster now, and asks for the total when its
+  turn comes. Deleting something still being created calls the create off
+  and waits for it, on every engine. Leaves out: `kill -9` WITHOUT
+  `--persist` leaves containers, because nothing is saved to find them by;
+  containers an older Nimbus already stranded, which need `docker rm -f`;
+  an ARM deployment cut short stays `Failed` with `DeploymentInterrupted`
+  though the resources it had sent are finished, and deploying again
+  completes it; a zip deploy killed before it was answered, while the
+  archive was being unpacked, is the client's to send again; which node
+  goes when a pool shrinks is not tied to the pool; and a cluster whose
+  agents were removed from outside Nimbus still reads Failed.
 
 ### Known limits
 
@@ -4062,15 +4108,16 @@ missing.
   likely cause, from reading: `newPendingOperation` marks its own copy
   RUNNING after the registry has stored a DONE one, so a poll is told DONE
   at once.
-- **An interrupted container registry delete strands its container (found
-  2026-12-12).** With `--persist` and a `kill -9` 0.1 s after `DELETE
-  .../Microsoft.ContainerRegistry/registries/regintr` answered 202, the
-  restart answers 404 for the registry and its container is left, exited,
-  with nothing referring to it. The registry's record goes before its
-  container, as an AKS cluster's did, but it is a different engine. Every
-  Azure type with a `Deprovision` hook goes through that path, Container
-  Apps included, and none of the others was measured: a job for this
-  measures them first. Not fixed and not sized.
+- **A Cloud Run redeploy leaves the old revision's container running
+  (found 2026-12-12).** A PATCH that changes the template starts the new
+  revision's container and sidecar and never stops the old ones, though no
+  traffic reaches them: one container and one sidecar before, two of each
+  after, with nothing interrupted, and the same before and after a
+  restart. Each redeploy adds one more. The new revision serves, and
+  deleting the service removes all of them. It is the same on the commit
+  before the interrupt audit that found it, so it is not that family. Not
+  fixed and not sized; the likely place is `provisionService`, which starts
+  a container per serving revision and stops none.
 - **Deleting a Pub/Sub topic deletes its subscriptions (found
   2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
   subscription that read from it is then a 404: a subscription's parent in

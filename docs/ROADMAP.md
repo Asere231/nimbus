@@ -4018,8 +4018,8 @@ missing.
   (found 2026-12-11).** `gcloud compute instances stop` returns and an
   `instances list` straight after prints STOPPING, for one instance or two,
   because the stop's operation is DONE while the container is still
-  stopping. It settles to TERMINATED a few seconds later. Not fixed and not
-  sized. It shares no code with the in-use guard found beside it.
+  stopping. It read TERMINATED when looked at again 12 s later. Not fixed
+  and not sized. It shares no code with the in-use guard found beside it.
 - **Deleting a Pub/Sub topic deletes its subscriptions (found
   2026-12-11).** `DELETE /v1/projects/{p}/topics/t` answers 200 and the
   subscription that read from it is then a 404: a subscription's parent in

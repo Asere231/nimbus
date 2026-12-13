@@ -359,9 +359,10 @@ func TestAnEventJobIsKeptAndSaysItWillNotFire(t *testing.T) {
 		cfg["triggerType"] = "Event"
 		cfg["eventTriggerConfig"] = map[string]any{"scale": map[string]any{"rules": []any{}}}
 	}))
+	s.pollEvents(time.Now())
 	said := false
 	for _, e := range s.bus.RecentEvents(50) {
-		said = said || strings.Contains(e.Note, "never started by its events")
+		said = said || strings.Contains(e.Note, "not started by its events")
 	}
 	if !said {
 		t.Error("nothing says that it will not fire")

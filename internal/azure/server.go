@@ -179,10 +179,11 @@ type Server struct {
 	// check-and-act on a job's history, jobRuns counts the executions this
 	// process is carrying out, and jobLog guards what has been read of
 	// their logs.
-	jobs    *batch.Engine
-	jobMu   sync.Mutex
-	jobRuns sync.WaitGroup
-	jobLog  jobLogCursor
+	jobs     *batch.Engine
+	jobMu    sync.Mutex
+	jobPolls jobPolls
+	jobRuns  sync.WaitGroup
+	jobLog   jobLogCursor
 	// logs is what a Log Analytics workspace actually holds. Bounded and
 	// in memory, like CloudWatch's -- see logstore.go.
 	logs *logStore
@@ -425,6 +426,7 @@ func (s *Server) Start() func() {
 	go s.tailJobs(ctx)
 	s.reportMissedSchedules(time.Now())
 	go s.runSchedules(ctx)
+	go s.runEvents(ctx)
 	go s.tailAKSPods(ctx)
 	go s.rotateKeys(ctx)
 	return func() {

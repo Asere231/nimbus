@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/cron"
 	"github.com/Asere231/nimbus/internal/engines/batch"
 )
@@ -122,6 +121,11 @@ func beforeJobPut(s *Server, t target, body, existing map[string]any) *armError 
 			return badJob("%v", err)
 		}
 	}
+	if spec.trigger == "Event" {
+		if aerr := checkJobScale(readJobScale(props)); aerr != nil {
+			return aerr
+		}
+	}
 	// "would be set to 1 by default", of the manual and schedule settings in
 	// the spec. Only where the client sent the object they are in.
 	if trigger, ok := cfg[triggerConfigs[spec.trigger]].(map[string]any); ok {
@@ -154,22 +158,11 @@ func checkJobTemplate(template, job map[string]any) *armError {
 	return checkSecretRefs(template, job)
 }
 
-// afterJobPut says that an event job will not fire. Nothing here evaluates a
-// scale rule, and a job that is accepted and never runs, with nothing saying
-// so, is the state this project is most careful about.
-func afterJobPut(s *Server, t target, body map[string]any) {
-	props, _ := body["properties"].(map[string]any)
-	if readJobSpec(props).trigger != "Event" {
-		return
-	}
-	s.bus.Publish(core.Event{
-		Kind: "resource", Action: "update", Cloud: "azure",
-		ResourceID: t.ID, ResourceType: typeJob, Name: t.Name, Status: 501,
-		Note: "event job stored, and never started by its events: Nimbus evaluates no scale rules. Start it by hand.",
-	})
-}
+// afterJobPut has a job's scale rules read again at once, as written now.
+func afterJobPut(s *Server, t target, body map[string]any) { s.jobPolls.forget(t.ID) }
 
 func teardownJob(ctx context.Context, s *Server, t target) error {
+	s.jobPolls.forget(t.ID)
 	var ids []string
 	for _, r := range s.executionsOf(t.ID) {
 		ids = append(ids, r.ID)

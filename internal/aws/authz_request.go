@@ -59,7 +59,13 @@ type target struct {
 	// what a refusal names and what a resource policy is looked up by,
 	// and every other service names exactly one.
 	Others []string
+	// Also are DIFFERENT permissions the same request needs, each on its own
+	// resource: copying an object is a write to one place and a read of
+	// another, and a write allowed alone would read what the caller may not.
+	Also []permission
 }
+
+type permission struct{ Action, Resource string }
 
 // authorize decides whether a request may proceed. It returns nil when it
 // may, and the service's own refusal when it may not.
@@ -120,11 +126,15 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 	// may -- terminating two instances with access to one terminates
 	// neither -- so the first refusal decides, and it names the resource
 	// that caused it rather than the first in the list.
+	var more []permission
 	for _, other := range tgt.Others {
-		req.Resource = other
-		if d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, other))); !d.Allowed {
-			return accessDenied(service, tgt.Action, c.Principal, d.Reason),
-				"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
+		more = append(more, permission{tgt.Action, other})
+	}
+	for _, p := range append(more, tgt.Also...) {
+		req.Action, req.Resource = p.Action, p.Resource
+		if d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, p.Resource))); !d.Allowed {
+			return accessDenied(service, p.Action, c.Principal, d.Reason),
+				"denied: " + p.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
 		}
 	}
 	return nil, ""

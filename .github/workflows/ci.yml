@@ -3109,6 +3109,56 @@ jobs:
           aws s3 rm s3://presign-ci/ps.txt
           aws s3 rb s3://presign-ci
 
+      # Each of these answered success and lost data until 2026-12-13: a
+      # copy wrote 0 bytes, `s3 mv` then deleted the source, and setting an
+      # object's tags replaced its content with the tag XML.
+      - name: S3 copies, moves and tags keep the bytes
+        env:
+          AWS_ACCESS_KEY_ID: nimbus
+          AWS_SECRET_ACCESS_KEY: nimbus
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:4702
+        run: |
+          set -euo pipefail
+          aws s3 mb s3://copy-ci
+          is() { # key file
+            aws s3 cp "s3://copy-ci/$1" back.bin --quiet
+            cmp back.bin "$2" || { echo "::error::$1 is not what was written"; exit 1; }
+          }
+          head -c 20000000 /dev/urandom > big.bin   # copied in parts
+          printf 'a small object' > small.txt
+          aws s3 cp small.txt s3://copy-ci/small
+          aws s3 cp big.bin s3://copy-ci/big
+
+          aws s3api copy-object --bucket copy-ci --key small2 --copy-source copy-ci/small
+          is small2 small.txt
+          aws s3 cp s3://copy-ci/big s3://copy-ci/big2
+          is big2 big.bin
+          aws s3 mv s3://copy-ci/big2 s3://copy-ci/moved
+          is moved big.bin
+          if aws s3api head-object --bucket copy-ci --key big2 2>/dev/null; then
+            echo "::error::the source of a move is still there"; exit 1
+          fi
+
+          aws s3api put-object-tagging --bucket copy-ci --key small \
+            --tagging 'TagSet=[{Key=team,Value=red}]'
+          is small small.txt
+          got=$(aws s3api get-object-tagging --bucket copy-ci --key small --query 'TagSet[0].Value' --output text)
+          [ "$got" = red ] || { echo "::error::the tag reads back as '$got'"; exit 1; }
+          aws s3api delete-object-tagging --bucket copy-ci --key small
+          is small small.txt
+
+          # One not served is refused by name and changes nothing.
+          if aws s3api put-object-legal-hold --bucket copy-ci --key small --legal-hold Status=ON 2> err.txt; then
+            echo "::error::a legal hold was accepted"; exit 1
+          fi
+          grep -q 'legal-hold' err.txt || { cat err.txt; echo "::error::the refusal names nothing"; exit 1; }
+          if aws s3api put-object --bucket copy-ci --key small --body big.bin --if-none-match '*' 2>/dev/null; then
+            echo "::error::If-None-Match wrote over an object"; exit 1
+          fi
+          is small small.txt
+          aws s3 rb s3://copy-ci --force
+
       # Object versioning as a HISTORY, in both clouds, in one process.
       # The two models are deliberately different -- S3 lays a delete
       # MARKER as a new version, Cloud Storage ARCHIVES the live

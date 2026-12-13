@@ -3,7 +3,6 @@ package aws
 import (
 	"encoding/xml"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,39 +19,39 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, bucketName,
 		return &apiError{Status: 400, Code: "InvalidArgument",
 			Message: "the key is not one this emulator will store", Resource: "/" + bucketName}
 	}
+	// Which operation, before anything is looked at. See s3_request.go.
+	op, aerr := objectOp(r)
+	if aerr != nil {
+		return aerr
+	}
 	b, aerr := s.loadBucket(bucketName)
 	if aerr != nil {
 		return aerr
 	}
-
-	// Multipart upload: five more operations on an object's path, told
-	// apart by query parameters rather than by verb. See s3_multipart.go.
-	q := r.URL.Query()
-	uploadID := q.Get("uploadId")
-	switch {
-	case r.Method == http.MethodPost && hasFlag(r, "uploads"):
+	uploadID := r.URL.Query().Get("uploadId")
+	switch op {
+	case opPutObject:
+		return s.putObject(w, r, b, key)
+	case opCopyObject:
+		return s.copyObject(w, r, b, key)
+	case opGetObject:
+		return s.getObject(w, r, b, key, r.Method == http.MethodGet)
+	case opDeleteObject:
+		return s.deleteObject(w, r, b, key)
+	case opCreateMultipart:
 		return s.createMultipartUpload(w, r, bucketName, key)
-	case r.Method == http.MethodPut && uploadID != "" && q.Get("partNumber") != "":
+	case opUploadPart:
 		return s.uploadPart(w, r, bucketName, key, uploadID)
-	case r.Method == http.MethodPost && uploadID != "":
-		return s.completeMultipartUpload(w, r, bucketName, key, uploadID)
-	case r.Method == http.MethodDelete && uploadID != "":
+	case opUploadPartCopy:
+		return s.uploadPartCopy(w, r, bucketName, key, uploadID)
+	case opCompleteUpload:
+		return s.completeMultipartUpload(w, r, b, key, uploadID)
+	case opAbortUpload:
 		return s.abortMultipartUpload(w, bucketName, key, uploadID)
-	case r.Method == http.MethodGet && uploadID != "":
+	case opListParts:
 		return s.listParts(w, bucketName, key, uploadID)
 	}
-
-	switch r.Method {
-	case http.MethodPut:
-		return s.putObject(w, r, b, key)
-	case http.MethodGet:
-		return s.getObject(w, r, b, key, true)
-	case http.MethodHead:
-		return s.getObject(w, r, b, key, false)
-	case http.MethodDelete:
-		return s.deleteObject(w, r, b, key)
-	}
-	return errorf(405, "MethodNotAllowed", "%s on an object", r.Method)
+	return s.serveObjectSubResource(w, r, op, b, key)
 }
 
 // versioned reports whether a write to this bucket should keep the version
@@ -94,50 +93,47 @@ func writeVersionID(w http.ResponseWriter, b *bucket, versionID string) {
 // Deleting something that is not there succeeds in every case, which is
 // what makes a destroy idempotent.
 func (s *Server) deleteObject(w http.ResponseWriter, r *http.Request, b *bucket, key string) *apiError {
-	if id := r.URL.Query().Get("versionId"); id != "" {
-		if info, ok := s.objects.deleteVersion(b.Name, key, id); ok {
-			if info.DeleteMarker {
-				w.Header().Set("x-amz-delete-marker", "true")
-			}
-			w.Header().Set("x-amz-version-id", id)
+	if aerr := refusedHeader(r); aerr != nil {
+		return aerr
+	}
+	id := r.URL.Query().Get("versionId")
+	info, done, aerr := s.objects.remove(b.Name, key, id, b.Versioning, deleteCondition(r.Header.Get("If-Match")))
+	if aerr != nil {
+		return aerr
+	}
+	if done && (id != "" || b.Versioning != "") {
+		if info.DeleteMarker {
+			w.Header().Set("x-amz-delete-marker", "true")
 		}
-		w.WriteHeader(204)
-		return nil
+		w.Header().Set("x-amz-version-id", info.VersionID)
 	}
-	if b.Versioning == "" {
-		s.objects.deleteKey(b.Name, key)
-		w.WriteHeader(204)
-		return nil
-	}
-	// A marker over nothing at all is not laid: real S3 does create one
-	// for a key that never existed, but it also then reports the bucket as
-	// non-empty for ever, and a destroy that deletes an absent key would
-	// make the bucket undeletable. Only a key with a history gets one.
-	if _, _, ok := s.objects.get(b.Name, key); !ok {
-		w.WriteHeader(204)
-		return nil
-	}
-	marker := s.objects.putMarker(b.Name, key, b.versioned())
-	w.Header().Set("x-amz-delete-marker", "true")
-	w.Header().Set("x-amz-version-id", marker.VersionID)
 	w.WriteHeader(204)
 	return nil
 }
 
 func (s *Server) putObject(w http.ResponseWriter, r *http.Request, b *bucket, key string) *apiError {
+	if aerr := refusedHeader(r); aerr != nil {
+		return aerr
+	}
+	cond, aerr := writeCondition(r)
+	if aerr != nil {
+		return aerr
+	}
+	info, aerr := uploadedInfo(r)
+	if aerr != nil {
+		return aerr
+	}
 	// readS3Body, not io.ReadAll: aws-cli v2 wraps a body in aws-chunked
 	// framing, and storing that framing as content is how a 20 MB file
 	// came back 162 bytes too long. See s3_chunked.go.
-	data, err := readS3Body(r, maxObject)
-	if err != nil {
-		return errorf(400, "IncompleteBody", "reading the body: %v", err)
+	data, aerr := readS3Body(r, maxObject)
+	if aerr != nil {
+		return aerr
 	}
-	info := objectInfo{ContentType: r.Header.Get("Content-Type")}
-	if info.ContentType == "" {
-		info.ContentType = "binary/octet-stream"
+	stored, aerr := s.objects.write(b.Name, key, data, info, b.versioned(), cond)
+	if aerr != nil {
+		return aerr
 	}
-	info.Metadata = objectMetadataOf(r)
-	stored := s.objects.put(b.Name, key, data, info, b.versioned())
 	w.Header().Set("ETag", stored.ETag)
 	writeVersionID(w, b, stored.VersionID)
 	w.WriteHeader(200)
@@ -173,6 +169,15 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 	w.Header().Set("ETag", info.ETag)
 	w.Header().Set("Last-Modified", info.LastModified.Format(http.TimeFormat))
 	w.Header().Set("Accept-Ranges", "bytes")
+	for name, v := range info.Headers {
+		w.Header().Set(name, v)
+	}
+	if storageClass(info) == "STANDARD" {
+		w.Header().Del("x-amz-storage-class") // S3 names every class but this
+	}
+	if n := len(info.Tags); n > 0 {
+		w.Header().Set("x-amz-tagging-count", strconv.Itoa(n))
+	}
 	for k, v := range info.Metadata {
 		// Assigned directly rather than through Set, so the name stays
 		// exactly as it is written: Go would canonicalise it otherwise and
@@ -353,7 +358,7 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request, bucketName 
 			LastModified: info.LastModified.Format(time.RFC3339),
 			ETag:         info.ETag,
 			Size:         info.Size,
-			StorageClass: "STANDARD",
+			StorageClass: storageClass(info),
 		})
 	}
 	doc.KeyCount = len(doc.Contents)
@@ -479,7 +484,7 @@ func (s *Server) listObjectVersions(w http.ResponseWriter, r *http.Request, buck
 			LastModified: info.LastModified.Format(time.RFC3339),
 			ETag:         info.ETag,
 			Size:         info.Size,
-			StorageClass: "STANDARD",
+			StorageClass: storageClass(info),
 		})
 	}
 	writeXML(w, 200, doc)
@@ -492,6 +497,15 @@ type deleteObjectsResult struct {
 	XMLName xml.Name  `xml:"DeleteResult"`
 	Xmlns   string    `xml:"xmlns,attr"`
 	Deleted []deleted `xml:"Deleted"`
+	Errors  []failed  `xml:"Error"`
+}
+
+// failed is an entry whose condition did not hold. The others are deleted.
+type failed struct {
+	Key       string `xml:"Key"`
+	VersionID string `xml:"VersionId,omitempty"`
+	Code      string `xml:"Code"`
+	Message   string `xml:"Message"`
 }
 
 // deleted is one entry in a batch delete's answer. The version fields are
@@ -512,14 +526,19 @@ type deleted struct {
 // retried for ever. The same failure the ?versions listing itself used to
 // cause, one call later.
 func (s *Server) deleteObjects(w http.ResponseWriter, r *http.Request, b *bucket) *apiError {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
-	if err != nil {
-		return errorf(400, "MalformedXML", "reading the request: %v", err)
+	body, aerr := readS3Body(r, 8<<20)
+	if aerr != nil {
+		return aerr
 	}
 	var req struct {
 		Objects []struct {
 			Key       string `xml:"Key"`
 			VersionID string `xml:"VersionId"`
+			// A condition on this entry alone. The other two are for
+			// directory buckets, and are refused below.
+			ETag         string `xml:"ETag"`
+			LastModified string `xml:"LastModifiedTime"`
+			Size         string `xml:"Size"`
 		} `xml:"Object"`
 	}
 	if err := xml.Unmarshal(body, &req); err != nil {
@@ -527,19 +546,21 @@ func (s *Server) deleteObjects(w http.ResponseWriter, r *http.Request, b *bucket
 	}
 	doc := deleteObjectsResult{Xmlns: s3Namespace}
 	for _, o := range req.Objects {
-		entry := deleted{Key: o.Key}
-		switch {
-		case o.VersionID != "":
-			info, ok := s.objects.deleteVersion(b.Name, o.Key, o.VersionID)
-			entry.VersionID = o.VersionID
-			entry.DeleteMarker = ok && info.DeleteMarker
-		case b.Versioning == "":
-			s.objects.deleteKey(b.Name, o.Key)
-		default:
-			if _, _, ok := s.objects.get(b.Name, o.Key); ok {
-				marker := s.objects.putMarker(b.Name, o.Key, b.versioned())
-				entry.DeleteMarker = true
-				entry.DeleteMarkerVersionID = marker.VersionID
+		entry := deleted{Key: o.Key, VersionID: o.VersionID}
+		info, done, aerr := objectInfo{}, false, (*apiError)(nil)
+		if o.LastModified != "" || o.Size != "" {
+			aerr = errorf(400, "NotImplemented", "LastModifiedTime and Size are conditions for a directory bucket, which Nimbus does not have")
+		} else {
+			info, done, aerr = s.objects.remove(b.Name, o.Key, o.VersionID, b.Versioning, deleteCondition(o.ETag))
+		}
+		if aerr != nil {
+			doc.Errors = append(doc.Errors, failed{o.Key, o.VersionID, aerr.Code, aerr.Message})
+			continue
+		}
+		if done && info.DeleteMarker {
+			entry.DeleteMarker = true
+			if o.VersionID == "" {
+				entry.DeleteMarkerVersionID = info.VersionID
 			}
 		}
 		doc.Deleted = append(doc.Deleted, entry)
@@ -562,15 +583,6 @@ func objectMetadataOf(r *http.Request) map[string]string {
 		}
 	}
 	return out
-}
-
-// hasFlag reports whether a valueless query parameter is present. S3's
-// sub-resources carry no value, so Query().Get returns "" for all of them
-// and the raw query has to be inspected -- the same reason subResource
-// exists.
-func hasFlag(r *http.Request, name string) bool {
-	_, ok := r.URL.Query()[name]
-	return ok
 }
 
 // readVersion is the current version, or a named one. One helper rather

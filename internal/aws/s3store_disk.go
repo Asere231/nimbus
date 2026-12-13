@@ -1,10 +1,13 @@
 package aws
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,61 +43,120 @@ func (s *objectStore) pathFor(bucket, key string) string {
 	return filepath.Join(s.dir, fsname.Encode(bucket), filepath.FromSlash(fsname.Encode(key)))
 }
 
+// hashedSuffix ends the name of a file that could not have its key's own.
+//
+// S3 keys are flat and a filesystem is not: "a" and "a/b" are two objects, and
+// "a" cannot be both a file and a directory. Nor can a name pass 255 bytes,
+// where a key may have 1,024. Such an object is kept under a digest of its
+// key, in the bucket's own directory, and its metadata file says what the key
+// is. The trailing "%" keeps it apart from every encoded key, like metaSuffix.
+const hashedSuffix = ".key%"
+
+func (s *objectStore) hashedPathFor(bucket, key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(s.dir, fsname.Encode(bucket), hex.EncodeToString(sum[:])+hashedSuffix)
+}
+
 // writeKey persists a key's whole version history, current version last.
 // Called with the store's lock held.
 func (s *objectStore) writeKey(bucket, key string, versions []storedObject) {
 	if s.dir == "" {
 		return
 	}
-	path := s.pathFor(bucket, key)
+	// Both places, because which one a key is in depends on what else was
+	// there when it was last written.
+	own, hashed := s.pathFor(bucket, key), s.hashedPathFor(bucket, key)
+	clearKey(own)
+	clearKey(hashed)
+	if len(versions) == 0 {
+		return
+	}
+	if writeVersions(own, versions) == nil {
+		return
+	}
+	clearKey(own)
+	// A failed write is REPORTED, not swallowed. It used to return quietly,
+	// so an object whose name the filesystem refused served perfectly from
+	// memory and then was simply gone after a restart, with nothing anywhere
+	// saying why. No name is refused twice, so a failure here means something
+	// real -- a full disk, a permission -- and is worth saying out loud.
+	if err := writeVersions(hashed, versions); err != nil {
+		log.Printf("nimbus: could not persist s3://%s/%s: %v", bucket, key, err)
+	}
+}
 
-	// Clear what was there. Globbing is safe because fsname.Encode emits
-	// only lowercase letters, digits, "-", "_", "." and "%XX" -- none of
-	// which is a glob metacharacter, so no key can smuggle one in.
+// clearKey removes every file of a key, and of that key only: "app.v1" is an
+// ordinary key, and its own files begin the way the old versions of "app" do.
+// Globbing is safe because fsname.Encode emits only lowercase letters, digits,
+// "-", "_", "." and "%XX" -- none of which is a glob metacharacter.
+func clearKey(path string) {
 	_ = os.Remove(path)
 	_ = os.Remove(path + metaSuffix)
 	stale, _ := filepath.Glob(path + versionPrefix + "*%")
 	for _, p := range stale {
-		_ = os.Remove(p)
-	}
-	if len(versions) == 0 {
-		return
-	}
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		log.Printf("nimbus: could not persist s3://%s/%s: %v", bucket, key, err)
-		return
-	}
-	for i, o := range versions {
-		p := path
-		if i < len(versions)-1 {
-			p = path + versionPrefix + strconv.Itoa(i) + "%"
+		if ordinalFile.MatchString(p[len(path+versionPrefix):]) {
+			_ = os.Remove(p)
 		}
-		s.writeVersion(bucket, key, p, o)
 	}
 }
 
-// writeVersion writes one version's bytes and its metadata sidecar.
-//
-// A failed write is REPORTED, not swallowed. It used to return quietly, so
-// an object whose name the filesystem refused served perfectly from memory
-// and then was simply gone after a restart, with nothing anywhere saying
-// why. fsname.Encode should mean this no longer happens for a name's sake,
-// which is exactly why a failure now means something real -- a full disk, a
-// permission -- and is worth saying out loud.
-func (s *objectStore) writeVersion(bucket, key, path string, o storedObject) {
-	// A delete marker has no bytes, and its file is empty. The sidecar is
-	// what says it is a marker, which is why a version with no readable
-	// sidecar is not loaded as one: see load.
-	if err := os.WriteFile(path, o.data, 0o644); err != nil {
-		log.Printf("nimbus: could not persist s3://%s/%s: %v", bucket, key, err)
-		return
+// ordinalFile is what follows versionPrefix in the name of a version's file
+// and of its metadata.
+var ordinalFile = regexp.MustCompile(`^[0-9]+%(` + regexp.QuoteMeta(metaSuffix) + `)?$`)
+
+// versionPath is where version i of n is: the last is the current one, and
+// keeps the plain name.
+func versionPath(path string, i, n int) string {
+	if i == n-1 {
+		return path
 	}
-	meta, err := json.Marshal(o.info)
+	return path + versionPrefix + strconv.Itoa(i) + "%"
+}
+
+func writeVersions(path string, versions []storedObject) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	for i, o := range versions {
+		// A delete marker has no bytes, and its file is empty. The sidecar
+		// is what says it is a marker.
+		p := versionPath(path, i, len(versions))
+		if err := os.WriteFile(p, o.data, 0o644); err != nil {
+			return err
+		}
+		if err := writeSidecar(p, o.info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeSidecar replaces a version's metadata in one step, so that a Nimbus
+// killed here leaves the old one rather than half of the new.
+func writeSidecar(path string, info objectInfo) error {
+	meta, err := json.Marshal(info)
 	if err != nil {
+		return err
+	}
+	next := path + ".next" + metaSuffix // load passes over it, like any sidecar
+	if err := os.WriteFile(next, meta, 0o644); err != nil {
+		_ = os.Remove(next)
+		return err
+	}
+	return os.Rename(next, path+metaSuffix)
+}
+
+// writeInfo persists a change to one version's metadata, leaving its bytes
+// alone. Called with the store's lock held.
+func (s *objectStore) writeInfo(bucket, key string, versions []storedObject, i int) {
+	if s.dir == "" {
 		return
 	}
-	if err := os.WriteFile(path+metaSuffix, meta, 0o644); err != nil {
+	path := s.pathFor(bucket, key)
+	if _, err := os.Stat(s.hashedPathFor(bucket, key)); err == nil {
+		path = s.hashedPathFor(bucket, key)
+	}
+	if err := writeSidecar(versionPath(path, i, len(versions)), versions[i].info); err != nil {
 		log.Printf("nimbus: could not persist metadata for s3://%s/%s: %v", bucket, key, err)
 	}
 }
@@ -143,7 +205,14 @@ func (s *objectStore) load() {
 			return nil
 		}
 		encoded, ordinal := splitVersionSuffix(parts[1])
+		info := objectInfo{VersionID: nullVersionID}
+		meta, err := os.ReadFile(path + metaSuffix)
+		described := err == nil && json.Unmarshal(meta, &info) == nil
 		key, ok := fsname.Decode(encoded)
+		if strings.HasSuffix(encoded, hashedSuffix) {
+			// The name is a digest, so only the metadata knows the key.
+			key, ok = info.Key, described && info.Key != ""
+		}
 		if !ok {
 			ignored++
 			return nil
@@ -153,10 +222,7 @@ func (s *objectStore) load() {
 			ignored++
 			return nil
 		}
-		info := objectInfo{Key: key, Size: int64(len(data)), VersionID: nullVersionID}
-		if meta, err := os.ReadFile(path + metaSuffix); err == nil {
-			_ = json.Unmarshal(meta, &info)
-		}
+		info.Key, info.Size = key, int64(len(data))
 		if found[bucket] == nil {
 			found[bucket] = map[string][]loadedVersion{}
 		}

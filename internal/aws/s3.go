@@ -237,6 +237,16 @@ func subResource(r *http.Request) string {
 func (s *Server) serveBucket(w http.ResponseWriter, r *http.Request, name string) *apiError {
 	sub := subResource(r)
 
+	// A write naming something this does not know is refused. Ignored, the
+	// name left an ordinary PUT or DELETE of the bucket: `aws s3api
+	// delete-bucket-metadata-table-configuration` deleted the bucket.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// "id" picks one of a bucket's several metrics or inventories.
+		if param := unexpectedParam(r.URL.Query(), []string{sub, "id"}); param != "" {
+			return notServed(r, param)
+		}
+	}
+
 	// Create and head come first: they are the only ones that may run
 	// before the bucket exists.
 	if sub == "" {
@@ -522,39 +532,7 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 
 	case "acl":
 		// Always answers: a bucket always has an owner and a grant.
-		type grantee struct {
-			XMLNS       string `xml:"xmlns:xsi,attr"`
-			Type        string `xml:"xsi:type,attr"`
-			ID          string `xml:"ID"`
-			DisplayName string `xml:"DisplayName"`
-		}
-		type grant struct {
-			Grantee    grantee `xml:"Grantee"`
-			Permission string  `xml:"Permission"`
-		}
-		owner := stableID(s.cfg.AccountID, 64)
-		writeXML(w, 200, struct {
-			XMLName xml.Name `xml:"AccessControlPolicy"`
-			Xmlns   string   `xml:"xmlns,attr"`
-			Owner   struct {
-				ID          string `xml:"ID"`
-				DisplayName string `xml:"DisplayName"`
-			} `xml:"Owner"`
-			Grants []grant `xml:"AccessControlList>Grant"`
-		}{
-			Xmlns: s3Namespace,
-			Owner: struct {
-				ID          string `xml:"ID"`
-				DisplayName string `xml:"DisplayName"`
-			}{ID: owner, DisplayName: "nimbus"},
-			Grants: []grant{{
-				Grantee: grantee{
-					XMLNS: "http://www.w3.org/2001/XMLSchema-instance", Type: "CanonicalUser",
-					ID: owner, DisplayName: "nimbus",
-				},
-				Permission: "FULL_CONTROL",
-			}},
-		})
+		writeXML(w, 200, s.objectACL(""))
 		return nil
 
 	case "requestPayment":

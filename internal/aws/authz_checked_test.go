@@ -19,11 +19,15 @@ import (
 
 type checkedCall struct {
 	Service, Request string
-	Body             map[string]any
+	// Headers an S3 request carries that change what it needs.
+	Headers map[string]string
+	Body    map[string]any
 	// Action is null where AWS has no permission for the call, which is
 	// then either open to everybody (sts) or refused (s3).
 	Action    *string
 	Resources []string
+	// Also are the other permissions the same request needs.
+	Also []permission
 }
 
 func checkedAWS(t *testing.T) (calls []checkedCall, policies map[string]any) {
@@ -67,7 +71,11 @@ func (c checkedCall) request() *http.Request {
 		return r
 	}
 	method, path, _ := strings.Cut(c.Request, " ")
-	return httptest.NewRequest(method, path, strings.NewReader(string(body)))
+	r := httptest.NewRequest(method, path, strings.NewReader(string(body)))
+	for name, v := range c.Headers {
+		r.Header.Set(name, v)
+	}
+	return r
 }
 
 // seedChecked makes the things whose ARN a request does not spell out, and
@@ -143,6 +151,9 @@ func TestEveryRequestAsksForWhatAWSDocuments(t *testing.T) {
 		if have := append([]string{got.Resource}, got.Others...); got.Action != *c.Action || !reflect.DeepEqual(have, want) {
 			t.Errorf("%s %s %v\n  asks for %s on %v\n  AWS says %s on %v", c.Service, c.Request, c.Body, got.Action, have, *c.Action, want)
 		}
+		if !reflect.DeepEqual(got.Also, c.Also) {
+			t.Errorf("%s %s %v\n  also asks for %v\n  AWS says %v", c.Service, c.Request, c.Headers, got.Also, c.Also)
+		}
 	}
 }
 
@@ -167,6 +178,26 @@ func TestEveryRoutedActionIsInTheCheckedTable(t *testing.T) {
 		for _, action := range routedActions(t, svc.file, svc.function) {
 			if !seen[svc.service+" "+action] {
 				t.Errorf("%s %s is served and is not in testdata/iam_checked.json: read AWS's page for it and add it", svc.service, action)
+			}
+		}
+	}
+}
+
+// The same for what is done to an S3 object, which no action names.
+func TestEveryObjectOperationIsInTheCheckedTable(t *testing.T) {
+	calls, _ := checkedAWS(t)
+	seen := map[s3Op]bool{}
+	for _, c := range calls {
+		if c.Service == "s3" && strings.Contains(c.Request, " /b/k") {
+			if op, aerr := objectOp(c.request()); aerr == nil {
+				seen[op] = true
+			}
+		}
+	}
+	for _, o := range s3ObjectOps {
+		for _, op := range []s3Op{o.op, o.copied} {
+			if op != "" && !seen[op] {
+				t.Errorf("%s is served and is not in testdata/iam_checked.json: read AWS's page for it and add it", op)
 			}
 		}
 	}

@@ -2,6 +2,8 @@ package aws
 
 import (
 	"bufio"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -49,10 +51,44 @@ func isChunkedBody(r *http.Request) bool {
 }
 
 // readS3Body reads a request body, decoding aws-chunked framing when the
-// request says there is some. limit bounds the DECODED size.
-func readS3Body(r *http.Request, limit int64) ([]byte, error) {
+// request says there is some, and checks the digest the client sent with it.
+// limit bounds the DECODED size.
+//
+// A body over the limit is an error. Reading up to it and stopping stored a
+// 270 MiB upload as its first 256 and answered 200.
+func readS3Body(r *http.Request, limit int64) ([]byte, *apiError) {
+	data, err := readFramedOrPlain(r, limit)
+	if err != nil {
+		// What is left of the upload is read and dropped, or the client sees
+		// its connection break instead of the reason.
+		_, _ = io.Copy(io.Discard, r.Body)
+		if errors.Is(err, errTooLarge) {
+			return nil, errorf(400, "EntityTooLarge",
+				"Your proposed upload exceeds the maximum allowed size, which is %d bytes in Nimbus", limit)
+		}
+		return nil, errorf(400, "IncompleteBody", "reading the body: %v", err)
+	}
+	if sent := r.Header.Get("Content-MD5"); sent != "" {
+		want, err := base64.StdEncoding.DecodeString(sent)
+		if err != nil || len(want) != md5.Size {
+			return nil, errorf(400, "InvalidDigest", "The Content-MD5 you specified is not valid.")
+		}
+		if got := md5.Sum(data); string(want) != string(got[:]) {
+			return nil, errorf(400, "BadDigest", "The Content-MD5 you specified did not match what we received.")
+		}
+	}
+	return data, nil
+}
+
+var errTooLarge = errors.New("the body is larger than this emulator will store")
+
+func readFramedOrPlain(r *http.Request, limit int64) ([]byte, error) {
 	if !isChunkedBody(r) {
-		return io.ReadAll(io.LimitReader(r.Body, limit))
+		data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+		if err == nil && int64(len(data)) > limit {
+			return nil, errTooLarge
+		}
+		return data, err
 	}
 
 	// The framed body is larger than its content, so the raw read is
@@ -114,7 +150,7 @@ func decodeChunked(r io.Reader, limit int64) ([]byte, error) {
 			return out, nil
 		}
 		if int64(len(out))+size > limit {
-			return nil, fmt.Errorf("the body is larger than the %d bytes this emulator will store", limit)
+			return nil, errTooLarge
 		}
 
 		chunk := make([]byte, size)

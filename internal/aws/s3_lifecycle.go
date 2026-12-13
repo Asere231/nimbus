@@ -67,7 +67,12 @@ type lifecycleXML struct {
 				Key string `xml:"Key"`
 			} `xml:"Tag"`
 			And *struct {
-				Prefix string `xml:"Prefix"`
+				Prefix                string `xml:"Prefix"`
+				ObjectSizeGreaterThan *int64 `xml:"ObjectSizeGreaterThan"`
+				ObjectSizeLessThan    *int64 `xml:"ObjectSizeLessThan"`
+				Tags                  []struct {
+					Key string `xml:"Key"`
+				} `xml:"Tag"`
 			} `xml:"And"`
 		} `xml:"Filter"`
 		Expiration *struct {
@@ -117,14 +122,18 @@ func parseLifecycle(body []byte) ([]lifecycleRule, string, *apiError) {
 				"rule %q has status %q; it must be Enabled or Disabled", r.ID, r.Status)
 		}
 		if f := r.Filter; f != nil {
-			if f.Tag != nil || f.ObjectSizeGreaterThan != nil || f.ObjectSizeLessThan != nil {
+			// The same inside And, where leaving a condition out made the rule
+			// delete everything under the prefix.
+			and := f.And
+			if f.Tag != nil || f.ObjectSizeGreaterThan != nil || f.ObjectSizeLessThan != nil ||
+				and != nil && (len(and.Tags) > 0 || and.ObjectSizeGreaterThan != nil || and.ObjectSizeLessThan != nil) {
 				return nil, "", errorf(400, "InvalidArgument",
 					"rule %q filters on tags or object size, which Nimbus does not apply; "+
 						"only a prefix filter is honoured", r.ID)
 			}
 			rule.Prefix = f.Prefix
-			if f.And != nil && f.And.Prefix != "" {
-				rule.Prefix = f.And.Prefix
+			if and != nil && and.Prefix != "" {
+				rule.Prefix = and.Prefix
 			}
 		}
 		if e := r.Expiration; e != nil {

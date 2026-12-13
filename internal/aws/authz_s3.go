@@ -142,54 +142,73 @@ func s3BucketTarget(r *http.Request, name string) (target, bool) {
 	return target{Action: "s3:" + verb + suffix, Resource: arn}, true
 }
 
+// s3ObjectActions is the permission each operation needs on the object. There
+// is no s3:UploadPart: every step of a multipart upload that writes is
+// s3:PutObject. With "%s", a request naming a versionId needs a DIFFERENT
+// permission: s3:GetObject reads the current version and s3:GetObjectVersion
+// reaches into the history, which is what versioning exists to make a choice.
+// There is no PutObjectVersion -- a write of bytes never names a version.
+var s3ObjectActions = map[s3Op]string{
+	opPutObject: "s3:PutObject", opCopyObject: "s3:PutObject",
+	opCreateMultipart: "s3:PutObject", opUploadPart: "s3:PutObject",
+	opUploadPartCopy: "s3:PutObject", opCompleteUpload: "s3:PutObject",
+	opAbortUpload: "s3:AbortMultipartUpload", opListParts: "s3:ListMultipartUploadParts",
+	opGetObject: "s3:GetObject%s", opDeleteObject: "s3:DeleteObject%s",
+	opGetTagging: "s3:GetObject%sTagging", opPutTagging: "s3:PutObject%sTagging",
+	opDeleteTagging: "s3:DeleteObject%sTagging",
+	opGetACL:        "s3:GetObject%sAcl", opPutACL: "s3:PutObject%sAcl",
+	opGetAttributes: "s3:GetObject%sAttributes",
+}
+
 func s3ObjectTarget(r *http.Request, name, key string) (target, bool) {
+	op, aerr := objectOp(r)
+	if aerr != nil {
+		return target{}, false
+	}
 	arn := bucketARN(name) + "/" + key
-	q := r.URL.Query()
-	uploadID := q.Get("uploadId")
-
-	// Multipart upload, told apart by query parameters rather than by
-	// verb. Uploading and completing are both s3:PutObject in IAM --
-	// there is no s3:UploadPart -- while aborting and listing parts have
-	// actions of their own.
-	switch {
-	case uploadID != "" && r.Method == http.MethodDelete:
-		return target{Action: "s3:AbortMultipartUpload", Resource: arn}, true
-	case uploadID != "" && r.Method == http.MethodGet:
-		return target{Action: "s3:ListMultipartUploadParts", Resource: arn}, true
-	case uploadID != "" && (r.Method == http.MethodPut || r.Method == http.MethodPost),
-		r.Method == http.MethodPost && hasFlag(r, "uploads"):
-		// By method, as serveObject has it: a DELETE or a GET carrying one
-		// of these is an ordinary delete or read, and must be judged as one.
-		return target{Action: "s3:PutObject", Resource: arn}, true
-	}
-
-	// A request naming a versionId is a DIFFERENT permission in IAM:
-	// s3:GetObject lets a caller read the current version and
-	// s3:GetObjectVersion lets it reach back into the history, which is
-	// the distinction a bucket with versioning on exists to make. There is
-	// no PutObjectVersion -- a write never names a version.
-	//
-	// Latent until the history was real: every object had one version, so
-	// nothing could usefully ask for an old one. The feature that makes a
-	// path reachable is what activates the authorization gap on it, which
-	// is the shape Key Vault's certificate paths had in Milestone 23.
-	versioned := q.Get("versionId") != ""
-
-	switch r.Method {
-	case http.MethodPut, http.MethodPost:
-		return target{Action: "s3:PutObject", Resource: arn}, true
-	case http.MethodGet, http.MethodHead:
-		if versioned {
-			return target{Action: "s3:GetObjectVersion", Resource: arn}, true
+	versioned := func(action, versionID string) string {
+		if versionID != "" {
+			versionID = "Version"
 		}
-		return target{Action: "s3:GetObject", Resource: arn}, true
-	case http.MethodDelete:
-		if versioned {
-			return target{Action: "s3:DeleteObjectVersion", Resource: arn}, true
-		}
-		return target{Action: "s3:DeleteObject", Resource: arn}, true
+		return strings.Replace(action, "%s", versionID, 1)
 	}
-	return target{}, false
+	versionID := r.URL.Query().Get("versionId")
+	t := target{Action: versioned(s3ObjectActions[op], versionID), Resource: arn}
+	also := func(action, resource string) { t.Also = append(t.Also, permission{action, resource}) }
+
+	// What the request's headers ask for beside the operation itself.
+	ifMatch := r.Header.Get("If-Match")
+	switch op {
+	case opCopyObject, opUploadPartCopy:
+		// Checked before anything says whether the source exists. One that
+		// cannot be read is refused by the handler.
+		if src, aerr := parseCopySource(r); aerr == nil {
+			also(versioned("s3:GetObject%s", src.versionID), bucketARN(src.bucket)+"/"+src.key)
+		}
+	case opGetAttributes:
+		also(versioned("s3:GetObject%s", versionID), arn)
+	case opDeleteObject:
+		// An ETag can be guessed at one request a time; "*" tells nothing.
+		if ifMatch != "" && ifMatch != "*" {
+			also("s3:GetObject", arn)
+		}
+	}
+	switch op {
+	case opPutObject, opCopyObject, opCreateMultipart:
+		if r.Header.Get("x-amz-acl") != "" {
+			also("s3:PutObjectAcl", arn)
+		}
+		if r.Header.Get("x-amz-tagging") != "" {
+			also("s3:PutObjectTagging", arn)
+		}
+	}
+	switch op {
+	case opPutObject, opCopyObject, opCompleteUpload:
+		if ifMatch != "" {
+			also("s3:GetObject", arn)
+		}
+	}
+	return t, true
 }
 
 func s3Verb(method string) (string, bool) {

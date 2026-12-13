@@ -59,6 +59,12 @@ type objectInfo struct {
 	LastModified time.Time         `json:"lastModified"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 
+	// Headers are the ones sent back as they came (see keptHeaders), Tags
+	// the object's own, and ACL a canned one, stored and never evaluated.
+	Headers map[string]string `json:"headers,omitempty"`
+	Tags    []tag             `json:"tags,omitempty"`
+	ACL     string            `json:"acl,omitempty"`
+
 	// VersionID is the id a client deletes by. It is "null" for an object
 	// in a bucket that has never had versioning enabled -- real S3's own
 	// id for one written before versioning, and a real id rather than an
@@ -211,59 +217,56 @@ func (s *objectStore) count(bucket string) int {
 
 // --- writing --------------------------------------------------------------
 
-// put stores a new version of an object and returns its info.
+// put stores a new version of an object, whatever is there.
+func (s *objectStore) put(bucket, key string, data []byte, info objectInfo, versioned bool) objectInfo {
+	stored, _ := s.write(bucket, key, data, info, versioned, nil)
+	return stored
+}
+
+// write stores a new version if cond, which may be nil, allows it. The check
+// and the write are one step, or two writers could both pass the check.
 //
 // The ETag is the MD5 of the content, which is what S3 returns for a
 // single-part upload and what clients compare against to decide whether an
 // upload needs repeating. Unlike Azure's Content-MD5 -- a content setting
 // that must NOT be invented -- this one is always present and always the
-// digest, so computing it is correct rather than a guess.
-func (s *objectStore) put(bucket, key string, data []byte, info objectInfo, versioned bool) objectInfo {
-	sum := md5.Sum(data)
+// digest, so computing it is correct rather than a guess. An ETag already in
+// info is kept: a multipart upload's is the digest of its PARTS' digests.
+//
+// data is kept, not copied. Nothing changes an object's bytes in place.
+func (s *objectStore) write(bucket, key string, data []byte, info objectInfo, versioned bool, cond precondition) (objectInfo, *apiError) {
+	if info.ETag == "" {
+		sum := md5.Sum(data)
+		info.ETag = `"` + hex.EncodeToString(sum[:]) + `"`
+	}
 	info.Key = key
 	info.Size = int64(len(data))
-	info.ETag = `"` + hex.EncodeToString(sum[:]) + `"`
-	info.DeleteMarker = false
-	return s.addVersion(bucket, key, append([]byte(nil), data...), info, versioned)
-}
 
-// putWithETag stores an object whose ETag is already decided, which is the
-// multipart case: that ETag is the digest of the PART digests, not of the
-// bytes, so computing it here from the content would be wrong.
-func (s *objectStore) putWithETag(bucket, key string, data []byte, info objectInfo, versioned bool) objectInfo {
-	etag := info.ETag
-	stored := s.put(bucket, key, data, info, versioned)
-	if etag == "" {
-		return stored
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	vs := s.mem[bucket][key]
-	if len(vs) == 0 {
-		return stored
+	if aerr := s.check(bucket, key, cond); aerr != nil {
+		return objectInfo{}, aerr
 	}
-	vs[len(vs)-1].info.ETag = etag
-	s.writeKey(bucket, key, vs)
-	return vs[len(vs)-1].info
+	return s.addVersion(bucket, key, data, info, versioned), nil
 }
 
-// putMarker lays a delete marker over a key's history. Only ever called
-// for a bucket with versioning configured: without it there is no history
-// to lay anything over and a delete simply removes the object.
-func (s *objectStore) putMarker(bucket, key string, versioned bool) objectInfo {
-	return s.addVersion(bucket, key, nil, objectInfo{
-		Key: key, DeleteMarker: true, ContentType: "",
-	}, versioned)
+// check asks a condition about the current object. Called with the lock held.
+func (s *objectStore) check(bucket, key string, cond precondition) *apiError {
+	if cond == nil {
+		return nil
+	}
+	if vs := s.mem[bucket][key]; len(vs) > 0 && !vs[len(vs)-1].info.DeleteMarker {
+		return cond(&vs[len(vs)-1].info)
+	}
+	return cond(nil)
 }
 
 // addVersion appends a version, replacing the "null" one if this write is
 // not versioned. One function for both, because the replace rule is the
-// only difference between an enabled bucket and a suspended one.
+// only difference between an enabled bucket and a suspended one. Called with
+// the lock held.
 func (s *objectStore) addVersion(bucket, key string, data []byte, info objectInfo, versioned bool) objectInfo {
 	info.LastModified = time.Now().UTC().Truncate(time.Second)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.mem[bucket] == nil {
 		s.mem[bucket] = map[string][]storedObject{}
 	}
@@ -290,11 +293,62 @@ func (s *objectStore) addVersion(bucket, key string, data []byte, info objectInf
 	return info
 }
 
+// update changes what is recorded about one version, and not its bytes. It
+// reports false when the version is gone.
+func (s *objectStore) update(bucket, key, versionID string, change func(*objectInfo)) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vs := s.mem[bucket][key]
+	for i := range vs {
+		if vs[i].info.VersionID == versionID {
+			change(&vs[i].info)
+			s.writeInfo(bucket, key, vs, i)
+			return true
+		}
+	}
+	return false
+}
+
+// remove is a client's delete, in one step with its condition. It answers the
+// version removed or the marker laid, and false when there was nothing to do.
+//
+// versioning is the bucket's: "" removes the object, anything else lays a
+// delete MARKER over the history, unless the delete names a version.
+func (s *objectStore) remove(bucket, key, versionID, versioning string, cond precondition) (objectInfo, bool, *apiError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if aerr := s.check(bucket, key, cond); aerr != nil {
+		return objectInfo{}, false, aerr
+	}
+	vs := s.mem[bucket][key]
+	switch {
+	case versionID != "":
+		info, ok := s.dropVersion(bucket, key, versionID)
+		return info, ok, nil
+	case len(vs) == 0:
+		// A marker over nothing at all is not laid: real S3 does create one
+		// for a key that never existed, but it also then reports the bucket
+		// as non-empty for ever, and a destroy that deletes an absent key
+		// would make the bucket undeletable.
+		return objectInfo{}, false, nil
+	case versioning == "":
+		delete(s.mem[bucket], key)
+		s.writeKey(bucket, key, nil)
+		return vs[len(vs)-1].info, true, nil
+	}
+	marker := objectInfo{Key: key, DeleteMarker: true}
+	return s.addVersion(bucket, key, nil, marker, versioning == "Enabled"), true, nil
+}
+
 // deleteVersion removes one named version permanently. Removing a delete
 // marker is how an object comes back.
 func (s *objectStore) deleteVersion(bucket, key, versionID string) (objectInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.dropVersion(bucket, key, versionID)
+}
+
+func (s *objectStore) dropVersion(bucket, key, versionID string) (objectInfo, bool) {
 	vs := s.mem[bucket][key]
 	for i, o := range vs {
 		if o.info.VersionID != versionID {
@@ -310,20 +364,6 @@ func (s *objectStore) deleteVersion(bucket, key, versionID string) (objectInfo, 
 		return o.info, true
 	}
 	return objectInfo{}, false
-}
-
-// deleteKey removes a key and every version of it. This is an UNVERSIONED
-// bucket's delete, where there is only ever one version anyway, and the
-// path a bucket delete takes.
-func (s *objectStore) deleteKey(bucket, key string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.mem[bucket][key]) == 0 {
-		return false
-	}
-	delete(s.mem[bucket], key)
-	s.writeKey(bucket, key, nil)
-	return true
 }
 
 // deleteBucket removes every object in a bucket.

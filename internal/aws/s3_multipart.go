@@ -161,9 +161,12 @@ type initiateMultipartUploadResult struct {
 }
 
 func (s *Server) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) *apiError {
-	info := objectInfo{ContentType: r.Header.Get("Content-Type"), Metadata: objectMetadataOf(r)}
-	if info.ContentType == "" {
-		info.ContentType = "binary/octet-stream"
+	if aerr := refusedHeader(r); aerr != nil {
+		return aerr
+	}
+	info, aerr := uploadedInfo(r)
+	if aerr != nil {
+		return aerr
 	}
 	up := s.uploads.create(bucket, key, info)
 	writeXML(w, 200, initiateMultipartUploadResult{
@@ -177,16 +180,16 @@ func (s *Server) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key,
 	if up == nil {
 		return noSuchUpload(uploadID, bucket, key)
 	}
-	number, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
-	if err != nil || number < 1 || number > 10000 {
-		return errorf(400, "InvalidArgument", "Part number must be an integer between 1 and 10000")
+	number, aerr := partNumber(r)
+	if aerr != nil {
+		return aerr
 	}
 	// A part body carries the same aws-chunked framing a whole object
 	// does, and this is where CI actually hit it: three framed parts, three
 	// lots of framing stored as content. See s3_chunked.go.
-	data, rerr := readS3Body(r, maxUploadBytes)
-	if rerr != nil {
-		return errorf(400, "IncompleteBody", "reading the part: %v", rerr)
+	data, aerr := readS3Body(r, maxUploadBytes)
+	if aerr != nil {
+		return aerr
 	}
 	etag, aerr := s.uploads.addPart(up, number, data)
 	if aerr != nil {
@@ -198,6 +201,58 @@ func (s *Server) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key,
 	return nil
 }
 
+func partNumber(r *http.Request) (int, *apiError) {
+	n, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
+	if err != nil || n < 1 || n > 10000 {
+		return 0, errorf(400, "InvalidArgument", "Part number must be an integer between 1 and 10000, inclusive")
+	}
+	return n, nil
+}
+
+// listedParts is the parts the client says the object is made of, which is
+// not always every part it uploaded. Putting them all in gave an object with
+// bytes the client had decided against.
+func (m *multipartStore) listedParts(up *multipartUpload, r *http.Request) ([]uploadPartData, *apiError) {
+	var doc struct {
+		Parts []struct {
+			Number int    `xml:"PartNumber"`
+			ETag   string `xml:"ETag"`
+		} `xml:"Part"`
+	}
+	body, aerr := readS3Body(r, 8<<20)
+	if aerr != nil {
+		return nil, aerr
+	}
+	if len(body) > 0 {
+		if err := xml.Unmarshal(body, &doc); err != nil {
+			return nil, errorf(400, "MalformedXML", "parsing the list of parts: %v", err)
+		}
+	}
+	if len(doc.Parts) == 0 {
+		return nil, errorf(400, "InvalidRequest", "You must specify at least one part")
+	}
+	held := map[int]uploadPartData{}
+	for _, p := range m.ordered(up) {
+		held[p.number] = p
+	}
+	var out []uploadPartData
+	last := 0
+	for _, p := range doc.Parts {
+		if p.Number <= last {
+			return nil, errorf(400, "InvalidPartOrder",
+				"The list of parts was not in ascending order. Parts must be ordered by part number.")
+		}
+		last = p.Number
+		part, ok := held[p.Number]
+		if !ok || !sameETag(p.ETag, part.etag) {
+			return nil, errorf(400, "InvalidPart", "One or more of the specified parts could not be found. "+
+				"The part may not have been uploaded, or the specified entity tag may not match the part's entity tag. (part %d)", p.Number)
+		}
+		out = append(out, part)
+	}
+	return out, nil
+}
+
 type completeMultipartUploadResult struct {
 	XMLName  xml.Name `xml:"CompleteMultipartUploadResult"`
 	Xmlns    string   `xml:"xmlns,attr"`
@@ -207,15 +262,19 @@ type completeMultipartUploadResult struct {
 	ETag     string   `xml:"ETag"`
 }
 
-func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) *apiError {
+func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request, b *bucket, key, uploadID string) *apiError {
+	bucket := b.Name
 	up := s.uploads.get(uploadID, bucket, key)
 	if up == nil {
 		return noSuchUpload(uploadID, bucket, key)
 	}
-	parts := s.uploads.ordered(up)
-	if len(parts) == 0 {
-		return errorf(400, "InvalidRequest",
-			"You must specify at least one part")
+	cond, aerr := writeCondition(r)
+	if aerr != nil {
+		return aerr
+	}
+	parts, aerr := s.uploads.listedParts(up, r)
+	if aerr != nil {
+		return aerr
 	}
 
 	// Assembled in PART NUMBER order, which is the only order that means
@@ -241,12 +300,12 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 	info.ETag = etag
 	// A completed multipart upload is a new VERSION like any other write,
 	// so the bucket decides whether it replaces what was there.
-	versioned := false
-	if b, aerr := s.loadBucket(bucket); aerr == nil {
-		versioned = b.versioned()
+	stored, aerr := s.objects.write(bucket, key, data, info, b.versioned(), cond)
+	if aerr != nil {
+		return aerr // the upload stays, to be completed again or aborted
 	}
-	s.objects.putWithETag(bucket, key, data, info, versioned)
 	s.uploads.remove(uploadID)
+	writeVersionID(w, b, stored.VersionID)
 
 	writeXML(w, 200, completeMultipartUploadResult{
 		Xmlns:    s3Namespace,

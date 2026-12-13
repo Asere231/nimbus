@@ -179,7 +179,9 @@ resource "aws_iam_role_policy" "app" {
     Statement = concat(var.grant_read ? [{
       Sid    = "ReadTheBucket"
       Effect = "Allow"
-      Action = ["s3:ListBucket", "s3:GetObject"]
+      # Reading an object does not read its tags, and the provider asks for
+      # them on every refresh of an aws_s3_object.
+      Action = ["s3:ListBucket", "s3:GetObject", "s3:GetObjectTagging"]
       Resource = [
         aws_s3_bucket.data.arn,
         "${aws_s3_bucket.data.arn}/*",

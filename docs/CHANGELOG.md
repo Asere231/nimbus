@@ -23,7 +23,8 @@
   are kept, so `terraform plan` is empty after an apply that sets them.
 
 **With `--enforce-iam`, a copy needs `s3:GetObject` on its source**, and tags and
-ACLs need their own permissions. A bucket's CORS, website, logging and a few
+ACLs need their own permissions. Terraform reads the tags of every
+`aws_s3_object`, so a role that manages one needs `s3:GetObjectTagging` too. A bucket's CORS, website, logging and a few
 other settings are still accepted and forgotten: see `docs/ROADMAP.md`.
 
 ### Permissions match the providers' documentation

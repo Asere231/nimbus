@@ -288,6 +288,23 @@ func (f *Fake) Exit(name string, code int) {
 	}
 }
 
+// SetRestart changes the policy the container was run with.
+func (f *Fake) SetRestart(ctx context.Context, name, policy string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("update --restart %s %s", policy, name)
+	if err := f.check(); err != nil {
+		return err
+	}
+	for i := len(f.Runs) - 1; i >= 0; i-- {
+		if f.Runs[i].Name == name {
+			f.Runs[i].Restart = policy
+			return nil
+		}
+	}
+	return &NotFoundError{Name: name}
+}
+
 // Start runs a stopped container again, keeping it the same container.
 func (f *Fake) Start(ctx context.Context, name string) error {
 	f.mu.Lock()
@@ -570,12 +587,21 @@ func (f *Fake) Build(ctx context.Context, contextDir, tag string) error {
 	return nil
 }
 
-// BuiltImage returns the recorded build for a tag, for assertions.
+// BuildCount is how many builds were recorded, for a test that asks while
+// others may still be building.
+func (f *Fake) BuildCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.Builds)
+}
+
+// BuiltImage returns the newest recorded build for a tag, for assertions: a
+// redeploy builds the same tag again, from somewhere else.
 func (f *Fake) BuiltImage(tag string) (contextDir, builtTag string, ok bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, b := range f.Builds {
-		if b.Tag == tag {
+	for i := len(f.Builds) - 1; i >= 0; i-- {
+		if b := f.Builds[i]; b.Tag == tag {
 			return b.ContextDir, b.Tag, true
 		}
 	}

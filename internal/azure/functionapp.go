@@ -53,6 +53,9 @@ const (
 	typeServicePlan = "Microsoft.Web/serverfarms"
 	typeSiteConfig  = "Microsoft.Web/sites/config"
 	typeSitePublish = "Microsoft.Web/sites/basicPublishingCredentialsPolicies"
+
+	typeSiteDeployStatus = "Microsoft.Web/sites/deploymentStatus"
+	typeSiteExtension    = "Microsoft.Web/sites/extensions"
 )
 
 // FunctionsSuffix is the DNS suffix a function app answers under. Real
@@ -403,8 +406,11 @@ func registerFunctionAppHooks(s *Server) {
 		AfterPut:     afterSiteConfigPut,
 	})
 
+	s.registerHook(typeSiteExtension, Hook{BeforePut: refuseSiteExtension})
+
 	s.registerHook(typeFunctionApp, Hook{
-		Backing: "real",
+		Backing:    "real",
+		NewestOnly: true,
 		// No spec defaults: the generated table invents siteConfig
 		// fields azurerm defaults differently, and a nullable object as
 		// an explicit null, both of which are permanent diffs. See the
@@ -479,9 +485,11 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 	setDefault(props, "httpsOnly", false)
 	setDefault(props, "clientAffinityEnabled", false)
 
+	keepSiteFields(body, existing)
 	if !isFunctionApp(body) {
-		// A web app is a different product. It round-trips and nothing
-		// runs, which is honest rather than half-working.
+		// A web app whose runtime Nimbus has no image for is created all the
+		// same, as anything else that keeps one from running is: its
+		// hostname says so. See webapp_code.go.
 		return nil
 	}
 	// Refused at the PUT rather than at provisioning time, so the apply
@@ -503,7 +511,7 @@ func provisionFunctionApp(s *Server, t target, body map[string]any) error {
 		return provisionContainerSite(s, t, body)
 	}
 	if !isFunctionApp(body) {
-		return nil
+		return provisionCodeSite(s, t, body)
 	}
 	image, err := functionImageFor(body)
 	if err != nil {
@@ -704,9 +712,11 @@ func teardownFunctionApp(ctx context.Context, s *Server, t target) error {
 	// without a registry: it is the same tag the build used, and it
 	// belongs to this resource alone.
 	_ = s.funcapps.Docker().RemoveImage(ctx, docker.ImageTag("nimbus-fnapp", t.ID, t.Name))
+	_ = s.funcapps.Docker().RemoveImage(ctx, codeSiteImageTag(t.ID, t.Name))
 
 	// The deploy directory is this resource's own too.
 	_ = os.RemoveAll(s.functionAppDir(t.ID))
+	_ = os.RemoveAll(s.siteDir(t.ID))
 	return err
 }
 
@@ -721,6 +731,13 @@ func (s *Server) serveFunctionApp(w http.ResponseWriter, r *http.Request, name s
 		writeError(w, 403, "SiteStopped",
 			"The web app %q is stopped. Start it with `az webapp start` (Nimbus's wording).", name)
 		return "web app " + name + ": stopped"
+	}
+	if svc == nil {
+		if _, body := s.siteNamed(name); body != nil && isCodeSite(body) {
+			code, msg := codeSiteDown(body)
+			writeError(w, 503, code, "%s", msg)
+			return "web app " + name + ": " + msg
+		}
 	}
 	if svc == nil {
 		writeError(w, 404, "FunctionAppNotFound",
@@ -1012,6 +1029,9 @@ func (s *Server) siteConfigView(siteID, what string) (map[string]any, bool) {
 // needed to deploy code, so everything else is refused by name rather
 // than answered with something that looks like success.
 func (s *Server) serveScm(w http.ResponseWriter, r *http.Request, app string) string {
+	if res, body := s.siteNamed(app); res != nil && isCodeSite(body) {
+		return s.serveCodeScm(w, r, res.ID, res.Name, body)
+	}
 	svc := s.functionAppByName(app)
 	if svc == nil {
 		writeError(w, 404, "FunctionAppNotFound",
@@ -1060,6 +1080,11 @@ func (s *Server) serveScm(w http.ResponseWriter, r *http.Request, app string) st
 		return ""
 	}
 
+	return scmNotFound(w, r, app)
+}
+
+// scmNotFound refuses a path the deployment site does not have.
+func scmNotFound(w http.ResponseWriter, r *http.Request, app string) string {
 	// 404 and NOT 501.
 	//
 	// This matters more than it looks. azurerm reads a 501 from the

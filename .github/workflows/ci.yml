@@ -3898,6 +3898,111 @@ jobs:
 
           terraform destroy -auto-approve -input=false
 
+      - name: A Python web app, deployed, restarted, broken and destroyed
+        run: |
+          set -euo pipefail
+          # In this job because it is the same engine, hostname and
+          # deployment site as the function app above. About 450 MB.
+          docker pull -q mcr.microsoft.com/appsvc/python:3.11_20261126.1.tuxprod
+          export SSL_CERT_FILE="$HOME/.nimbus/certs/nimbus-ca.pem"
+          W=$(mktemp -d); cp examples/terraform/azure-functions/.terraform.lock.hcl "$W"; cd "$W"
+          cat > main.tf <<'TF'
+          terraform {
+            required_providers {
+              azurerm = { source = "hashicorp/azurerm" }
+            }
+          }
+          provider "azurerm" {
+            features {}
+            subscription_id                 = "00000000-0000-0000-0000-000000000000"
+            tenant_id                       = "00000000-0000-0000-0000-000000000001"
+            client_id                       = "00000000-0000-0000-0000-000000000002"
+            client_secret                   = "nimbus"
+            resource_provider_registrations = "none"
+            metadata_host                   = "localhost:4701"
+          }
+          variable "zip" { default = null }
+          resource "azurerm_resource_group" "rg" {
+            name     = "rg-ci-web"
+            location = "eastus"
+          }
+          resource "azurerm_service_plan" "p" {
+            name                = "plan-ci-web"
+            location            = "eastus"
+            resource_group_name = azurerm_resource_group.rg.name
+            os_type             = "Linux"
+            sku_name            = "B1"
+          }
+          resource "azurerm_linux_web_app" "a" {
+            name                = "ci-code-web"
+            location            = "eastus"
+            resource_group_name = azurerm_resource_group.rg.name
+            service_plan_id     = azurerm_service_plan.p.id
+            zip_deploy_file     = var.zip
+            app_settings        = { GREETING = "hello from CI" }
+            site_config {
+              application_stack { python_version = "3.11" }
+            }
+          }
+          TF
+          mkdir good bad
+          cat > good/app.py <<'PY'
+          import os
+          from flask import Flask
+          app = Flask(__name__)
+          @app.route("/")
+          def index():
+              return os.environ["GREETING"]
+          PY
+          echo 'import nosuchpackage' > bad/app.py
+          (cd good && zip -q ../good.zip app.py); (cd bad && zip -q ../bad.zip app.py)
+
+          URL=https://ci-code-web.azurewebsites.nimbus.localhost:4701/
+          # want STATUS TEXT: the hostname answers with both.
+          want() {
+            local got=""
+            for _ in $(seq 1 60); do
+              got=$(curl -s --cacert "$SSL_CERT_FILE" --max-time 20 -w ' [%{http_code}]' "$URL" || true)
+              if grep -qF "$2" <<<"$got" && grep -qF "[$1]" <<<"$got"; then return 0; fi
+              sleep 1
+            done
+            echo "::error::the web app answered '${got:0:400}', want $1 with '$2'"
+            docker ps -a --filter label=nimbus.service=ci-code-web
+            return 1
+          }
+
+          terraform init -input=false >/dev/null
+          terraform apply -auto-approve -input=false
+          want 200 'App Service'    # Microsoft's page: nothing deployed yet
+          terraform apply -auto-approve -input=false -var zip=good.zip
+          want 200 'hello from CI'
+
+          before=$(docker ps -q --filter label=nimbus.service=ci-code-web)
+          kill "$(cat /tmp/nimbus.pid)"
+          while kill -0 "$(cat /tmp/nimbus.pid)" 2>/dev/null; do sleep 0.2; done
+          "$GITHUB_WORKSPACE/bin/nimbus" start --clouds azure --persist &
+          echo $! > /tmp/nimbus.pid
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:4700/api/info >/dev/null && break
+            sleep 1
+          done
+          want 200 'hello from CI'
+          after=$(docker ps -q --filter label=nimbus.service=ci-code-web)
+          [ -n "$before" ] && [ "$before" = "$after" ] || {
+            echo "::error::the restart replaced the app's container ($before -> $after)"; exit 1; }
+          set +e; terraform plan -detailed-exitcode -input=false -var zip=good.zip; code=$?; set -e
+          [ "$code" -eq 0 ] || { echo "::error::plan after the restart returned $code"; exit 1; }
+
+          # An app that cannot start fails its deploy, and the hostname says why.
+          if terraform apply -auto-approve -input=false -var zip=bad.zip; then
+            echo "::error::a deploy of an app that crashes succeeded"; exit 1
+          fi
+          want 503 nosuchpackage
+
+          terraform destroy -auto-approve -input=false
+          images=$(docker images -q --filter 'reference=nimbus-web-*' | wc -l)
+          [ "$images" -eq 0 ] || { echo "::error::destroy left $images built image(s)"; exit 1; }
+
       - name: Nothing left behind, and the shared base image kept
         run: |
           left=$(docker ps -aq --filter label=nimbus.role=functionapp | wc -l)

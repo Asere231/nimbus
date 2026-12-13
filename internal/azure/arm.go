@@ -70,6 +70,9 @@ type Hook struct {
 	// Running, Succeeded, Failed and Canceled, and a deployment read
 	// "Creating" here for as long as it ran (measured with az 2.90.0).
 	RunningState string
+	// NewestOnly is for a type whose changes overlap, a site: one start at a
+	// time, and only the newest is recorded. See site_turns.go.
+	NewestOnly bool
 	// Teardown removes what a resource of this type runs. It is called with
 	// the record still there, marked as being deleted, and the record goes
 	// once it returns; see delete.go. It must remove what an unfinished or a
@@ -223,6 +226,11 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	// shape as a role definition: not a stored resource.
 	if r.Method == http.MethodGet && (eq(t.Type, typeSiteConfig) || eq(t.Type, typeSitePublish)) {
 		return s.handleSiteConfig(w, t)
+	}
+
+	// How a deployment of code to a site is going; az polls it.
+	if r.Method == http.MethodGet && eq(t.Type, typeSiteDeployStatus) {
+		return s.deploymentStatus(w, t)
 	}
 
 	// A container app's revision and its replica list are VIEWS on the
@@ -616,20 +624,67 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 func (s *Server) provisionLater(h Hook, t target, body map[string]any) *operation {
 	op := s.ops.start(t.ID)
 	s.provisions.Add(1)
+	if h.NewestOnly {
+		// Taken here and not in the goroutine, which may run in any order.
+		turn, n := s.takeSiteTurn(t.ID)
+		go func() {
+			defer s.provisions.Done()
+			s.provisionSite(h, t, body, op, turn, n)
+		}()
+		return op
+	}
 	go func() {
 		defer s.provisions.Done()
-		s.provision(h, t, body, op)
+		s.provisionNow(h, t, body, op)
 	}()
 	return op
 }
 
-// provision runs a type's Provision hook and records the outcome on both the
+// provisionSite is provisionNow in its turn. One that has been superseded by
+// the time its turn comes has nothing to do: the newer runs what it would
+// have, and more.
+func (s *Server) provisionSite(h Hook, t target, body map[string]any, op *operation, turn *siteTurn, n int) {
+	if res, err := s.store.Get(t.ID); err == nil && !res.Deleting && provisioningStateOf(res) != stateCreating {
+		// An older start ended between this change's save and its turn.
+		s.setProvisioningState(t.ID, stateCreating)
+	}
+	turn.run.Lock()
+	defer turn.run.Unlock()
+	if turn.superseded(n) {
+		s.ops.finish(op.ID, nil)
+		return
+	}
+	provide := h.Provision
+	h.Provision = func(s *Server, t target, body map[string]any) error {
+		err := provide(s, t, body)
+		if turn.superseded(n) {
+			return errSuperseded
+		}
+		return err
+	}
+	s.provisionNow(h, t, body, op)
+}
+
+// errSuperseded ends a provision without recording anything on the resource.
+var errSuperseded = errors.New("a newer change is being carried out")
+
+// provision is provisionLater for a caller that waits.
+func (s *Server) provision(h Hook, t target, body map[string]any, op *operation) {
+	if h.NewestOnly {
+		turn, n := s.takeSiteTurn(t.ID)
+		s.provisionSite(h, t, body, op, turn, n)
+		return
+	}
+	s.provisionNow(h, t, body, op)
+}
+
+// provisionNow runs a type's Provision hook and records the outcome on both the
 // resource and the operation.
 //
 // Anything that goes wrong has to land somewhere the user will see it. A
 // resource left on "Creating" with no failed operation is the worst outcome:
 // Terraform waits, then times out after minutes, with nothing explaining why.
-func (s *Server) provision(h Hook, t target, body map[string]any, op *operation) {
+func (s *Server) provisionNow(h Hook, t target, body map[string]any, op *operation) {
 	defer func() {
 		// A panic in a hook must not take the server down, and must not leave
 		// the operation InProgress forever either.
@@ -640,13 +695,24 @@ func (s *Server) provision(h Hook, t target, body map[string]any, op *operation)
 		}
 	}()
 
-	if err := h.Provision(s, t, body); err != nil {
+	err := h.Provision(s, t, body)
+	if errors.Is(err, errSuperseded) {
+		s.ops.finish(op.ID, nil)
+		return
+	}
+	if eq(t.Type, typeFunctionApp) && isCodeSite(body) {
+		s.settleCodeSite(t, body, err)
+		err = nil
+	}
+	if err != nil {
 		s.failProvision(t, op, &armError{
 			Status: 500, Code: "ProvisioningFailed", Message: err.Error(),
 		})
 		return
 	}
-	s.setProvisioningState(t.ID, "Succeeded")
+	if !eq(t.Type, typeFunctionApp) || !isCodeSite(body) {
+		s.setProvisioningState(t.ID, "Succeeded")
+	}
 	s.ops.finish(op.ID, nil)
 	s.bus.Publish(core.Event{
 		Kind: "resource", Action: "update", Cloud: "azure",

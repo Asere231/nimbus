@@ -45,6 +45,8 @@ type Client interface {
 	// disk. Unlike Stop and Remove, a container that does not exist is an
 	// error here -- there is no desired end state to be idempotent about.
 	Start(ctx context.Context, name string) error
+	// SetRestart changes a container's restart policy.
+	SetRestart(ctx context.Context, name, policy string) error
 	// Remove force-removes a container, ignoring one that is already gone.
 	Remove(ctx context.Context, name string) error
 	// Exec runs a command inside a container and returns its stdout.
@@ -618,6 +620,12 @@ func toContainer(j inspectJSON) Container {
 		Ports:    ports,
 		Hostname: j.Config.Hostname,
 	}
+}
+
+// SetRestart changes a container's restart policy.
+func (c *CLI) SetRestart(ctx context.Context, name, policy string) error {
+	_, err := c.run(ctx, "update", "--restart", policy, name)
+	return err
 }
 
 // List returns containers carrying a label, running or not.

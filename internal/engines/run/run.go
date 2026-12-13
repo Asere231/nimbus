@@ -156,6 +156,15 @@ type Service struct {
 	// restart of the main container does to that has not been measured,
 	// and the one caller that asks for this has no sidecars.
 	RestartOnExit bool
+	// ExitIsFailure fails a start as soon as the process ends, instead of
+	// waiting out StartTimeout. The restart policy is put on only once the
+	// app has answered: with it on from the start, Docker had begun the app
+	// again before anyone looked, and the last it printed was the second
+	// beginning and not the error (measured 2026-12-12). A start that fails
+	// stops the container, which is kept for its logs. For an app that
+	// should run the first time: App Service's, whose crash is the deploy's
+	// result.
+	ExitIsFailure bool
 	// Replicas is how many copies of the whole group to run. 0 and 1 both
 	// mean one, so a caller that does not know about replicas is
 	// unchanged.
@@ -416,7 +425,12 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	svc.Started = time.Now()
 
 	if err := e.waitReady(ctx, svc); err != nil {
-		return err
+		return e.failedStart(ctx, svc, err)
+	}
+	if svc.RestartOnExit && svc.ExitIsFailure {
+		if err := e.docker.SetRestart(ctx, svc.Container, restartAlways); err != nil {
+			return e.failedStart(ctx, svc, err)
+		}
 	}
 	e.mu.Lock()
 	e.svcs[svc.ResourceID] = svc
@@ -425,10 +439,14 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	return nil
 }
 
-// restartPolicy is the docker policy a service's containers run with.
+// restartAlways is docker's policy for a service that is to stay up. An
+// explicit stop still wins.
+const restartAlways = "unless-stopped"
+
+// restartPolicy is the docker policy a service's containers are run with.
 func restartPolicy(svc *Service) string {
-	if svc.RestartOnExit {
-		return "unless-stopped"
+	if svc.RestartOnExit && !svc.ExitIsFailure {
+		return restartAlways
 	}
 	return ""
 }
@@ -446,7 +464,14 @@ func (e *Engine) waitReady(ctx context.Context, svc *Service) error {
 	client := &http.Client{Timeout: 10 * time.Second}
 	url := fmt.Sprintf("http://127.0.0.1:%d/", svc.Port)
 	var last error
+	var looked time.Time
 	for time.Now().Before(deadline) {
+		if svc.ExitIsFailure && time.Since(looked) > time.Second {
+			looked = time.Now()
+			if c, err := e.docker.Inspect(ctx, svc.Container); err == nil && !c.Running {
+				return fmt.Errorf("the app's process ended as it started (exit code %d)", c.ExitCode)
+			}
+		}
 		// A service that shutdown is about to throw away need not become
 		// ready first: without this a function host still short of ready
 		// held the shutdown for the whole start timeout.

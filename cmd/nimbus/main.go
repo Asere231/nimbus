@@ -693,16 +693,7 @@ func azCLI(args []string) {
 	kvSuffix := fmt.Sprintf(".%s:%d", azure.KeyVaultSuffix, *azPort)
 	stSuffix := fmt.Sprintf("%s:%d", azure.StorageSuffix, *azPort)
 
-	register := []string{
-		"cloud", "register", "-n", *name,
-		"--endpoint-resource-manager", base,
-		"--endpoint-active-directory", base,
-		"--endpoint-active-directory-resource-id", base + "/",
-		"--endpoint-active-directory-graph-resource-id", base + "/graph/",
-		"--endpoint-management", base,
-		"--suffix-keyvault-dns", kvSuffix,
-		"--suffix-storage-endpoint", stSuffix,
-	}
+	register := azRegisterArgs(*name, base, kvSuffix, stSuffix)
 	steps := [][]string{
 		{"config", "set", "core.instance_discovery=false"},
 		register,
@@ -967,4 +958,24 @@ func planJSON(path string) ([]byte, error) {
 			filepath.Base(path), dir, err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+// azRegisterArgs is the az command that describes Nimbus as a cloud.
+//
+// The Resource Manager endpoint ends in a slash, as Azure's own does
+// ("https://management.azure.com/"). `az webapp deploy` puts "subscriptions/
+// ..." straight after it to follow a deployment, and without the slash asked
+// for https://localhost:4701subscriptions/... (az 2.90.0, 2026-12-12). This is
+// not the metadata document's resourceManager, which must not have one.
+func azRegisterArgs(name, base, kvSuffix, stSuffix string) []string {
+	return []string{
+		"cloud", "register", "-n", name,
+		"--endpoint-resource-manager", base + "/",
+		"--endpoint-active-directory", base,
+		"--endpoint-active-directory-resource-id", base + "/",
+		"--endpoint-active-directory-graph-resource-id", base + "/graph/",
+		"--endpoint-management", base,
+		"--suffix-keyvault-dns", kvSuffix,
+		"--suffix-storage-endpoint", stSuffix,
+	}
 }

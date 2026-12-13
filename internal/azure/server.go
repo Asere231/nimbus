@@ -165,6 +165,8 @@ type Server struct {
 	// mixing function apps into that would be muddy. Its own name prefix
 	// and port base keep the two sets of containers apart.
 	funcapps *run.Engine
+	// siteTurns orders the starts of one site; see site_turns.go.
+	siteTurns siteTurns
 	// funcRoot is where function apps' deploy directories live, created
 	// once per process when there is no data directory to put them under.
 	funcRoot     string
@@ -456,6 +458,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// Up and its 3 GB image behind. Then this run's deploy root, since
 	// without --persist the code lives as long as the process does.
 	s.funcapps.Shutdown(ctx)
+	s.removeSiteLeftovers(ctx)
 	s.removeFunctionRoot()
 	// Registries too. A registry container that outlives Nimbus is worse than
 	// an orphaned cluster: it holds the port its login server names, so the

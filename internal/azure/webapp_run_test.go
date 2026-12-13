@@ -136,20 +136,6 @@ func TestAContainerWebAppDefaultsToPort80(t *testing.T) {
 	}
 }
 
-// The control: a code-runtime site still starts nothing. Running Python,
-// Node or .NET needs App Service base images and a build step, which is
-// its own job, and this one must not quietly claim it.
-func TestACodeRuntimeWebAppStillStartsNothing(t *testing.T) {
-	s, f := newWebRunServer(t)
-	id := webRunSite + "py1"
-	putResource(t, s, id, `{"location":"eastus","kind":"app,linux","properties":{"siteConfig":{
-		"linuxFxVersion":"PYTHON|3.11"}}}`)
-	s.waitForProvisions()
-	if n := containersFor(f, id); n != 0 {
-		t.Errorf("a PYTHON|3.11 site started %d containers", n)
-	}
-}
-
 func doReq(t *testing.T, s *Server, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()

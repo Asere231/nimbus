@@ -35,8 +35,7 @@ import (
 //     variable names" and "none of these ... are exposed to the
 //     application".
 //
-// A CODE-runtime site (PYTHON|3.11, NODE|20-lts, ...) still runs nothing:
-// that needs App Service base images and a build step, and is its own job.
+// A CODE-runtime site (PYTHON|3.11, NODE|20-lts, ...) is webapp_code.go's.
 
 // siteFx is a site's linuxFxVersion as written, case kept: the image
 // reference after `DOCKER|` is case-sensitive in its tag.
@@ -94,13 +93,22 @@ func siteStopped(body map[string]any) bool {
 	return eq(str(props["state"]), "Stopped")
 }
 
-// containerSiteSpec is everything that decides what a container site runs,
-// so a config write that changes none of it does not restart the
-// container. azurerm's update PUTs the site (which re-runs it) and then
-// PUTs config/appSettings with the same settings; re-running a second
-// time for that would be a restart nobody asked for.
-func containerSiteSpec(body map[string]any) string {
-	b, _ := json.Marshal([]any{containerSiteImage(body), containerSiteEnv(body)})
+// siteRuns reports whether Nimbus runs something for a site.
+func siteRuns(body map[string]any) bool {
+	return isFunctionApp(body) || isContainerSite(body) || codeImage(body) != ""
+}
+
+// siteSpec is everything that decides what a site runs, so a config write
+// that changes none of it does not restart the container. azurerm's update
+// PUTs the site (which re-runs it) and then PUTs config/appSettings with the
+// same settings; re-running a second time for that would be a restart nobody
+// asked for.
+func siteSpec(body map[string]any) string {
+	command := ""
+	if isCodeSite(body) {
+		command = startupCommand(body)
+	}
+	b, _ := json.Marshal([]any{siteFx(body), command, containerSiteEnv(body)})
 	return string(b)
 }
 
@@ -124,6 +132,25 @@ func provisionContainerSite(s *Server, t target, body map[string]any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
 	defer cancel()
 	return s.funcapps.Start(ctx, svc)
+}
+
+// stopSite calls off a start under way, whose container would otherwise come
+// up after the stop, and removes what the site has.
+func (s *Server) stopSite(id string) {
+	turn, _ := s.takeSiteTurn(id)
+	turn.run.Lock()
+	defer turn.run.Unlock()
+	s.stopSiteContainer(id)
+	res, err := s.store.Get(id)
+	if err != nil || provisioningStateOf(res) != stateCreating {
+		return
+	}
+	if _, body := s.siteNamed(res.Name); isCodeSite(body) {
+		t, _ := parseTarget(res.ID)
+		s.settleCodeSite(t, body, nil) // with the deployment it was for
+		return
+	}
+	s.setProvisioningState(id, "Succeeded")
 }
 
 // stopSiteContainer removes whatever container a site has, registered or
@@ -150,10 +177,15 @@ func (s *Server) finishSiteStops(mine func(string) bool) {
 			log.Printf("nimbus: web app %s was being stopped when Nimbus stopped; finishing it", r.Name)
 			s.stopSiteContainer(r.ID)
 		}
+		// An app that could not start has its stopped container adopted, and
+		// its hostname must go on saying why instead of trying the port.
+		if mine(r.ID) && str(body[siteNotServing]) != "" {
+			s.funcapps.Forget(r.ID)
+		}
 	}
 }
 
-// reprovisionSite re-runs a container site in the background, recording the
+// reprovisionSite re-runs a site in the background, recording the
 // outcome on the site the way a PUT's Provision does.
 func (s *Server) reprovisionSite(siteID string) {
 	res, err := s.store.Get(siteID)
@@ -161,7 +193,7 @@ func (s *Server) reprovisionSite(siteID string) {
 		return
 	}
 	var body map[string]any
-	if json.Unmarshal(res.Body, &body) != nil || !isContainerSite(body) || siteStopped(body) {
+	if json.Unmarshal(res.Body, &body) != nil || siteStopped(body) {
 		return
 	}
 	t, ok := parseTarget(siteID)
@@ -191,8 +223,8 @@ func (s *Server) reprovisionSite(siteID string) {
 // field: az sends whole SiteConfig objects full of nulls for fields it did
 // not mean to touch.
 //
-// Only a CONTAINER site is re-run, and only when what it runs changed.
-// Re-running a function app after an az update is a recorded follow-up.
+// The site is run again only when what it runs changed: a container site
+// since 2026-12-11, a code site and a function app since 2026-12-12.
 func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 	what := strings.ToLower(t.Name)
 	if what != "web" && what != "appsettings" {
@@ -203,7 +235,7 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 		return
 	}
 	var before, after string
-	var container bool
+	var runs bool
 	_ = s.store.Update(t.ParentID, func(site map[string]any) error {
 		sp, _ := site["properties"].(map[string]any)
 		if sp == nil {
@@ -215,7 +247,8 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 			cfg = map[string]any{}
 			sp["siteConfig"] = cfg
 		}
-		before = containerSiteSpec(site)
+		before = siteSpec(site)
+		runs = siteRuns(site)
 		switch what {
 		case "web":
 			for k, v := range props {
@@ -235,14 +268,16 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 			sortNamed(list)
 			cfg["appSettings"] = list
 		}
-		after = containerSiteSpec(site)
-		container = isContainerSite(site)
-		if container && before != after && !siteStopped(site) {
+		after = siteSpec(site)
+		// Or did: a runtime Nimbus has no image for must not leave the old
+		// one answering.
+		runs = runs || siteRuns(site)
+		if runs && before != after && !siteStopped(site) {
 			sp["provisioningState"] = stateCreating
 		}
 		return nil
 	})
-	if container && before != after {
+	if runs && before != after {
 		s.reprovisionSite(t.ParentID)
 	}
 }
@@ -263,10 +298,10 @@ func sortNamed(list []any) {
 }
 
 // siteLifecycleAction answers POST .../sites/{name}/stop, /start and
-// /restart for a container site.
+// /restart for a container site or a code one.
 //
 // They answered 200 and did nothing: measured with az 2.90.0, `az webapp
-// stop` left the site reading Running. On a container site they now act:
+// stop` left the site reading Running. On those two they now act:
 // stop removes the container and records state Stopped, start runs it
 // again, restart re-runs it. Any other site keeps the old answer, because
 // stopping nothing while reporting Stopped would be the same lie turned
@@ -284,7 +319,7 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 		return false
 	}
 	var body map[string]any
-	if json.Unmarshal(res.Body, &body) != nil || !isContainerSite(body) {
+	if json.Unmarshal(res.Body, &body) != nil || isFunctionApp(body) || !siteRuns(body) {
 		return false
 	}
 	setState := func(state string) {
@@ -303,7 +338,7 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 	switch verb {
 	case "stop":
 		setState("Stopped")
-		s.stopSiteContainer(t.ID)
+		s.stopSite(t.ID)
 	case "start":
 		setState("Running")
 		s.reprovisionSite(t.ID)

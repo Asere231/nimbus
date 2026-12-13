@@ -203,7 +203,7 @@ when Nimbus moves away from it:
 
 | | Table | What is in it |
 |---|---|---|
-| AWS | `internal/aws/testdata/iam_checked.json` | 292 requests with their action and resources; the 6 managed policies |
+| AWS | `internal/aws/testdata/iam_checked.json` | 316 requests with their action, its resources and any second permission; the 6 managed policies |
 | Azure | `internal/azure/testdata/iam_checked.json` | 355 requests with their action; the 28 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
 

@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **116 entries under Shipped** (each saying what it
+three subsections: **117 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3905,6 +3905,56 @@ this file is worth re-measuring before it is believed, including ours.
   `gcloud run services list` with no `--region` uses a path Nimbus does not
   serve.
 
+- **S3 does what a request asks for, or refuses it and changes nothing**
+  (2026-12-13). Measured first with aws-cli 1.40.33 and the aws provider
+  5.100.0: fifteen ways to lose or damage an object while the answer was
+  success, or to read one as something else. The cause of most was one line of
+  routing: an object had PUT, GET, HEAD and DELETE, and a query parameter or a
+  header that Nimbus did not know was ignored.
+
+  *Copies.* `x-amz-copy-source` was ignored, so every copy wrote 0 bytes,
+  `aws s3 mv` then deleted the source, and a copy of an object onto itself
+  emptied it. CopyObject and UploadPartCopy are served: from a version, with the
+  source's conditions, with a part's range, and with metadata and tags copied
+  unless the request says REPLACE. The caller needs to read the source, and is
+  refused before anything says whether it exists.
+
+  *Sub-resources.* `put-object-tagging` replaced the content with the tag XML
+  and `delete-object-tagging` deleted the object. `?tagging`, `?acl` and
+  `?attributes` are served, per version. A write with any other parameter is
+  refused by name, on an object and on a bucket, where an unknown DELETE
+  deleted the bucket.
+
+  *Writes that should have failed.* `If-Match` and `If-None-Match` are checked
+  in one step with the write or the delete. An upload over 256 MiB is refused
+  where it was cut to fit. A wrong `Content-MD5` is refused. A multipart
+  upload is made of the parts the client lists, where it took every part it
+  had been sent.
+
+  *On disk, with `--persist`.* Keys `a` and `a/b` cannot both be files, and the
+  second was gone after a restart; so was a key too long for a file name.
+  Either is now kept under a digest of its key. Writing `app` also deleted the
+  older versions and the metadata of `app.v1`, which no measurement had found:
+  a test of the first did.
+
+  *And* a lifecycle filter that adds a tag or a size to a prefix is refused,
+  where it would have deleted everything under the prefix; and an upload's
+  tags, `Cache-Control`, `Content-Encoding`, storage class and similar headers
+  are kept, so a Terraform plan after an apply is empty.
+
+  The permission each request needs is in the checked table, from AWS's pages.
+  CI copies, moves and tags with aws-cli v2.
+
+  **Leaves out:** legal hold, retention, restore, select, torrent, rename,
+  annotations and changing an object's encryption are refused by name. An ACL
+  is stored and never evaluated, and one that no canned ACL expresses is
+  refused. A storage class and an encryption header are echoed and change
+  nothing. A batch delete with an ETag per object is authorized without
+  `s3:GetObject`, because S3's bodies are not read for the permission check.
+  Azure's blob store was not checked for the same faults.
+  What AWS answers to a copy onto itself that changes nothing (400
+  `InvalidRequest`) is from memory: no page of AWS's was found that says it.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -4360,15 +4410,6 @@ evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
 
-  **Next, before certificate backup: S3 loses data.** Found by the
-  permissions audit on 2026-12-12 with aws-cli 1.40.33, recorded and not
-  fixed there. `aws s3api copy-object` answers OK and writes an object of 0
-  bytes, because `x-amz-copy-source` is ignored; and `put-object-tagging`
-  replaces the object's content with the tag XML, because an object's own
-  sub-resources (`?tagging`, `?acl`) are not served and fall through to a
-  plain PUT. Both answer success. An object sub-resource with no
-  implementation should be refused by name until it has one.
-
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
@@ -4407,7 +4448,15 @@ missing.
   - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push
     `oidcToken` (Pub/Sub messages SURVIVE a restart; a dead-letter policy
     DECIDES since 2026-12-08).
-  - **Cloud Storage**: lifecycle rules round-trip and expire nothing,
+  - **S3**: some of a bucket's settings are accepted and forgotten. A PUT of
+    CORS, website, logging, notification, object lock, accelerate, request
+    payment, replication or metrics answers 200, and the GET after it says
+    nothing is set (measured with aws-cli 1.40.33 on 2026-12-13). No object is
+    lost by it. A part under 5 MB that is not the last is accepted, where AWS
+    refuses the upload with `EntityTooSmall` (S3 does what a request asks for,
+    or refuses it and changes nothing).
+  - **Cloud Storage**: `rewriteTo` and `copyTo` are refused with 400 and store
+    nothing (measured 2026-12-13), lifecycle rules round-trip and expire nothing,
     customer-managed keys, and signed URLs for PUT/DELETE/resumable
     uploads (GCS object versioning; S3 lifecycle). `x-goog-signedheaders`
     beyond `host` was built on 2026-12-08. V2 signing was decided on

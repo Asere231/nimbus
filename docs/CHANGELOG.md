@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### S3 no longer loses data
+
+- **Copying works.** `aws s3api copy-object`, and `aws s3 cp`, `mv` and `sync`
+  between two S3 paths, carry the bytes. They used to write an empty object and
+  answer success, and `mv` then deleted the source.
+- **An object's tags and ACL are beside it.** Setting tags used to replace the
+  content, and deleting them deleted the object.
+- **A request Nimbus does not serve is refused by name** and changes nothing,
+  on objects and buckets. Legal hold, retention, restore and select are among
+  them.
+- **`If-Match` and `If-None-Match` are honoured** on writes, copies, completed
+  uploads and deletes.
+- An upload over 256 MiB in one PUT is refused, where it was cut to 256 MiB. A
+  wrong `Content-MD5` is refused. A multipart upload holds the parts you list.
+- With `--persist`, keys such as `a` and `a/b` both survive a restart, and so do
+  very long ones. Writing `app` no longer removes old versions of `app.v1`.
+- A lifecycle rule that filters on a prefix AND a tag or size is refused.
+- Tags, `Cache-Control`, `Content-Encoding`, storage class and similar headers
+  are kept, so `terraform plan` is empty after an apply that sets them.
+
+**With `--enforce-iam`, a copy needs `s3:GetObject` on its source**, and tags and
+ACLs need their own permissions. A bucket's CORS, website, logging and a few
+other settings are still accepted and forgotten: see `docs/ROADMAP.md`.
+
 ### Permissions match the providers' documentation
 
 These change what `--enforce-iam` answers. **A policy that worked here may now

@@ -127,6 +127,7 @@ certificate SAN and, from inside a container, its own host alias.
 | Key Vault | `{vault}.vault.nimbus.localhost:4701` | Bearer, after a 401 challenge; **data actions ARE enforced** |
 | Container App | `{app}.containerapps.nimbus.localhost:4701` | none — proxied to your container |
 | Function App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to the Functions host |
+| Web App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to your container, or to your code in App Service's image |
 | Kudu (deploy) | `{app}.scm.azurewebsites.nimbus.localhost:4701` | none |
 | Log Analytics | `{logAnalyticsResourceId}/v1/workspaces/{id}/query` | Bearer; KQL subset |
 

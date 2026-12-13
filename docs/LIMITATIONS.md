@@ -62,6 +62,13 @@ an image Nimbus does not control, so this stays in the "varies by
 platform" list rather than moving out of it. An amd64 host remains the
 configuration CI exercises on every push.
 
+### Azure web apps with code run under emulation too
+
+Microsoft publishes the App Service images for **linux/amd64 only** as well.
+Measured on 2026-12-12 on an Apple Silicon Mac: Python 3.11, Node 22 and
+.NET 8 all run emulated, and an app answers 25 to 40 seconds after each
+deploy or setting change.
+
 ### Server certificates must be short-lived, because of macOS
 
 macOS rejects a server certificate whose validity **span** is too long,
@@ -225,6 +232,12 @@ there is no build to submit or poll.
 
 A deploy with no vendored dependencies is **refused**, rather than
 accepted so that every invocation fails on an import.
+
+An Azure **web app** is the same with one difference. App Service does not
+build a zip unless it is told to, so a zip without its packages is deployed,
+and the app's own import error is the deploy's result. Asking for the build
+(`SCM_DO_BUILD_DURING_DEPLOYMENT=true`, which `az webapp up` also sets) is
+refused.
 
 ### `gcloud auth login` needs a browser and real Google
 

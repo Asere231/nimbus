@@ -162,6 +162,36 @@ Container App's console *does* reach a workspace — that is a different
 mechanism (`appLogsConfiguration` on its environment), not an
 inconsistency.
 
+### A web app answers 503 `SiteNotServing`
+
+Its code is deployed and did not start. The message carries the reason and
+the last lines the app printed; the rest is in the container, which is kept:
+
+```bash
+docker logs "$(docker ps -aqf label=nimbus.service=YOUR-APP)"
+```
+
+`No module named …` means the package is not in the zip. App Service does not
+install packages for a zip deploy, so they go beside the code:
+
+```bash
+pip install --target . -r requirements.txt
+```
+
+A package with compiled parts must be the build for Linux on amd64 and for
+the site's Python version, whatever machine pip runs on.
+
+### `Deployment status endpoint https://localhost:4701subscriptions/…`
+
+`az webapp deploy` printed this and gave up following the deployment, which
+itself worked. az was registered with a Resource Manager endpoint that does
+not end in a slash. `nimbus az register` adds it now; for a cloud registered
+before that:
+
+```bash
+az cloud update -n nimbus --endpoint-resource-manager https://localhost:4701/
+```
+
 ### The first apply takes minutes
 
 The host image is about 1.5 GB and Nimbus builds an image per deployment

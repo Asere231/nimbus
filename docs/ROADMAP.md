@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **111 entries under Shipped** (each saying what it
+three subsections: **112 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **3 under Intake**, one of them the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3313,12 +3313,8 @@ this file is worth re-measuring before it is believed, including ours.
   0, `show`, `list`, `config show` and `list-publishing-profiles` answer,
   and NovaBank's 40 resources applied, planned clean (exit 0) and
   destroyed with its five web apps now visible to `az webapp list`.
-  Leaves out: a CODE-runtime app does not run -- an az-created one serves
-  404 exactly as a Terraform-created one does (the code-runtime web apps
-  job under Intake; a container web app runs since 2026-12-11, its own
-  entry below); `az webapp deploy` posts
-  to Kudu's `/api/publish`, which answers 404 for a web app, and az
-  reports "This API isn't available in this environment yet!"; Nimbus
+  Leaves out: running the site, which was built since, for containers on
+  2026-12-11 and for code on 2026-12-12 (both have entries below); Nimbus
   serves no FTP, so the FTP profile's URL is a shape; what real ARM
   returns for a kind-less create is unmeasured; and the stack list is
   Linux only.
@@ -3354,13 +3350,13 @@ this file is worth re-measuring before it is believed, including ours.
   an image change, `plan -detailed-exitcode` 0 after each, and a destroy
   left no container. NovaBank's five Python web apps were unchanged: 40
   applied, plan exit 0, 40 destroyed, no container, 404. Leaves out:
-  code-runtime sites still run nothing (Intake); a stopped site's
+  code-runtime sites, built on 2026-12-12 with an entry of their own; a
+  stopped site's
   hostname answers 403 `SiteStopped` in Nimbus's own wording, where real
   App Service shows a "stopped" page whose status no source gives;
   `az webapp deploy` still fails at Kudu's `/api/publish`, which is right
   for a custom container, since App Service does not deploy code into
-  one; a function app is NOT re-run after an az config update (its data
-  now changes, its container does not -- a follow-up); a `web` write
+  one; a `web` write
   cannot clear a field with an explicit null; private-registry
   credentials are not used to pull; and stop, start and restart on any
   other kind of site still answer 200 and change nothing.
@@ -3732,6 +3728,62 @@ this file is worth re-measuring before it is believed, including ours.
   is not is refused with a 400, in Nimbus's wording. **Leaves out:** a secret
   that refers to Key Vault comes back as the reference it is, and its variable
   is left out of the container.
+- **A code-runtime web app runs, and a zip deploys to it (2026-12-12).** A
+  site whose `linuxFxVersion` is Python 3.10 to 3.13, Node 20 or 22 LTS, or
+  .NET 8 runs in Microsoft's own App Service image for that runtime and
+  answers on its hostname. Before this it answered 404, and both az deploy
+  commands and azurerm's `zip_deploy_file` failed. With no code deployed the
+  image's own welcome page is served. A deploy unpacks the zip into the data
+  directory, bakes it into an image with a `COPY` and runs that, so nothing
+  is fetched after the first pull; the image's own script decides how to
+  start it, and a startup command replaces that. Python listens on 8000 and
+  the other two on 8080 unless the `PORT` setting says otherwise. The image
+  tags are fixed, because Microsoft publishes these images under dated tags
+  only, and Oryx's telemetry is off.
+
+  `az webapp deploy --type zip`, `az webapp deployment source config-zip` and
+  `zip_deploy_file` all work, and az's polling ends with
+  `RuntimeSuccessful`. That needed the Resource Manager endpoint
+  `nimbus az register` gives az to end in a slash, as Azure's does: az joins
+  a path straight onto it. A war, a jar, a target path and a build at deploy
+  are refused by name.
+
+  An app that cannot start does not fail its site, as on App Service. The
+  hostname answers 503 with the reason and the last lines the app printed,
+  and the deploy that brought it fails with the same. A runtime Nimbus has no
+  image for is created too, and its hostname names the ones there are.
+
+  The interrupt rule holds from the start: a deployment is recorded as
+  unfinished before anything runs, and the next start finishes it. Sites
+  changed in several quick calls, which is how az works, run the newest
+  change only and never two starts at once.
+
+  Also fixed here: `az webapp stop`, `start` and `restart` act on a code
+  site, and a config change by az re-runs a function app, which had kept
+  running with its old settings.
+
+  Proven live on an Apple-silicon Mac with az 2.90.0 and azurerm 4.81.0, all
+  three runtimes emulated and answering 25 to 40 seconds after a change:
+  create, both deploys, a setting, a startup command, `PORT`, stop, start, a
+  crash, a runtime changed to one with no image, and a delete in the middle
+  of a deploy. Terraform applied, planned clean, deployed a zip, changed it
+  and destroyed. Nimbus was killed with -9 at 0.15, 0.6, 3, 8 and 20 seconds
+  into a deploy, and each time the next start finished that deploy; killed
+  during a settings change, the new setting was there. NovaBank's 40
+  resources applied with its five Python apps answering, planned clean
+  before and after a restart, and destroyed to no container and no image.
+
+  **Nimbus's choices, where no Microsoft page was found that says:** the
+  503's wording; a second deploy while one is running is refused with a 409;
+  a process that ends while starting fails the deploy at once, instead of
+  being started again until the time limit.
+
+  **Leaves out:** everything in "What a code web app still lacks" under
+  Intake; runtimes outside the list above; `--src-url` and the ARM
+  `onedeploy` extension, refused; a startup command with quotes inside it on
+  Node, which the image's own script breaks; deployment history beyond the
+  latest; and `az webapp config set --startup-file ""`, which az drops before
+  sending.
 
 ### Known limits
 
@@ -4199,15 +4251,17 @@ missing.
   jobs work (Shipped) with Bryan's approval. The Azure queue rule alone is
   guessed at about half a session; nothing was measured towards it. The same
   evaluator is what `maxReplicas` on a container app would need.
-- **Code-runtime web apps, its own job (measured 2026-12-11).** A site
-  whose `linuxFxVersion` is a code runtime (`PYTHON|3.11`, `NODE|20-lts`,
-  `DOTNETCORE|8.0`) round-trips and serves 404, whether azurerm or
-  `az webapp create --runtime` made it, and `az webapp deploy --type zip`
-  is answered 404 by Kudu's `/api/publish`, which serves only function
-  apps. Running one needs App Service base images and a build step, the
-  way function apps have one, and a deploy path into it -- bigger than the
-  container half, which was built on 2026-12-11 (its entry under
-  Shipped). NovaBank's five Python web apps are this case.
+- **What a code web app still lacks (split out 2026-12-12 with Bryan's
+  approval).** Three pieces, none of them started:
+  - **A build at deploy.** `SCM_DO_BUILD_DURING_DEPLOYMENT=true` is what
+    makes App Service install `requirements.txt` or run `npm install`, and
+    it is how `az webapp up` deploys. It needs Oryx and a package index, so
+    offline it could only work from packages already on the machine. The
+    deploy is refused and says why.
+  - **`az webapp log tail`**, which reads `GET /logstream` on the deployment
+    host and gets a 404. `docker logs` has the output.
+  - **`/home` kept** over a redeploy and a restart of the site, as App
+    Service's shared storage is. Here it is part of the container.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
@@ -4234,6 +4288,9 @@ missing.
     fields are refused by name and are a Known limit. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
+  - **Azure web sites**: `az functionapp stop`, `start` and `restart`
+    answer 200 and do nothing, and a config write cannot clear a field with
+    an explicit null (A container web app runs; A code-runtime web app runs).
   - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
     `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
   - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push

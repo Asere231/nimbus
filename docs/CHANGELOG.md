@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Azure: Python, Node and .NET web apps run
+
+- **A web app made with `--runtime PYTHON:3.11`**, or with
+  `application_stack` in `azurerm_linux_web_app`, runs in Microsoft's App
+  Service image and answers on its hostname. Python 3.10 to 3.13, Node 20 and
+  22, and .NET 8. With no code it serves Microsoft's welcome page.
+- **Zip deploys work**: `az webapp deploy --type zip`,
+  `az webapp deployment source config-zip` and `zip_deploy_file`. Packages
+  must be in the zip, because there is no build at deploy. Asking for one is
+  refused.
+- Startup commands, app settings and `PORT` count, and a change restarts the
+  app. `az webapp stop`, `start` and `restart` act on it.
+- An app that crashes fails its deploy. Its hostname answers 503 with the
+  reason and the last lines it printed.
+- With `--persist`, a deployed app keeps answering over a restart of Nimbus,
+  and a deploy cut short is finished by the next start.
+- A function app now restarts when az changes its settings. Before, it kept
+  the old ones.
+- **Registered az before this version?** Run
+  `az cloud update -n nimbus --endpoint-resource-manager https://localhost:4701/`
+  (with the slash at the end), or az cannot follow a web app's deployment.
+- The first use of a runtime downloads its image: about 450 MB for Python,
+  285 MB for Node and 660 MB for .NET.
+
 ### Azure: Container Apps jobs run
 
 - **`az containerapp job`** and **`azurerm_container_app_job`** work, with
@@ -160,8 +184,8 @@
 - **`az webapp stop`, `start` and `restart`** act on a container site; a
   stopped site's hostname answers 403.
 
-Code-runtime web apps (Python, Node, .NET) still run nothing: their own
-job (ROADMAP, Intake).
+Code-runtime web apps (Python, Node, .NET) came later; see the top of this
+section.
 
 ### `az webapp create` works on both paths
 
@@ -177,9 +201,7 @@ job (ROADMAP, Intake).
   gets one derived from Microsoft's table (`app,linux,container`,
   `app,linux`, `app`); a kind the client sent is kept.
 
-A web app still does not run: an az-created one reaches the state a
-Terraform-created one already had. Running web apps is its own job
-(ROADMAP, Intake).
+Running the site came later: containers and code each have a section above.
 
 ### Small leftovers fixed
 

@@ -650,7 +650,7 @@ func (s *Server) provisionSite(h Hook, t target, body map[string]any, op *operat
 	}
 	turn.run.Lock()
 	defer turn.run.Unlock()
-	if turn.superseded(n) {
+	if !turn.begin(n) {
 		s.ops.finish(op.ID, nil)
 		return
 	}

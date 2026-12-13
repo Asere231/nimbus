@@ -26,19 +26,11 @@ func (e *Engine) failedStart(ctx context.Context, svc *Service, err error) error
 	defer cancel()
 	out, _ := e.docker.Logs(c, svc.Container, time.Time{})
 	_ = e.docker.Stop(c, svc.Container)
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) > failedLines {
-		lines = lines[len(lines)-failedLines:]
-	}
-	if last := strings.TrimSpace(strings.Join(lines, "\n")); last != "" {
+	if last := lastLines(out); last != "" {
 		return fmt.Errorf("%w\n\nThe last it printed:\n%s\n\nAll of it: docker logs %s", err, last, svc.Container)
 	}
 	return err
 }
-
-// CallOff ends the starts of a service that are under way, and waits within ctx
-// until they have let go. The caller has something newer to start.
-func (e *Engine) CallOff(ctx context.Context, resourceID string) { e.inFlight.Cancel(ctx, resourceID) }
 
 // Leftovers removes containers with this engine's role that no service is
 // registered for: an app that failed to start is kept for its logs, and a

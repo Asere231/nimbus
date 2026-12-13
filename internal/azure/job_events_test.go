@@ -118,6 +118,7 @@ func TestHowManyExecutionsStart(t *testing.T) {
 		{"the minimum, with nothing to do", 0, 1, 2, 100, 0, 2},
 		{"the minimum is missing one", 0, 1, 2, 100, 1, 1},
 		{"the minimum is there, three more", 3, 1, 2, 100, 2, 3},
+		{"the minimum comes first", 3, 1, 2, 100, 0, 2},
 		{"a minimum over the maximum", 0, 1, 5, 2, 0, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -134,6 +135,31 @@ func TestHowManyExecutionsStart(t *testing.T) {
 				t.Errorf("%d started, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// Executions that have ended are history, not work under way.
+func TestEndedExecutionsDoNotHoldBackNewOnes(t *testing.T) {
+	e := newEventJob(t, func(_ *eventJob, scale, _, _ map[string]any) { scale["maxExecutions"] = 1 })
+	ends(e.f, 0)
+	e.send(1)
+	e.poll(0)
+	e.s.waitForJobs()
+	e.poll(time.Minute)
+	if e.count() != 2 {
+		t.Errorf("%d executions, want a second one once the first had ended", e.count())
+	}
+}
+
+// What starts a job is its trigger type; a rule left behind says nothing.
+func TestARuleDoesNotMakeAManualJobAnEventJob(t *testing.T) {
+	e := newEventJob(t, func(_ *eventJob, _, _, body map[string]any) {
+		body["properties"].(map[string]any)["configuration"].(map[string]any)["triggerType"] = "Manual"
+	})
+	e.send(1)
+	e.poll(0)
+	if e.count() != 0 || len(e.notes()) != 0 {
+		t.Errorf("%d executions, notes %q", e.count(), e.notes())
 	}
 }
 
@@ -270,19 +296,25 @@ func TestWhatAQueueRuleMayRead(t *testing.T) {
 
 // One rule that cannot be read does not stop the others.
 func TestTheLongestQueueDecides(t *testing.T) {
-	e := newEventJob(t, func(e *eventJob, scale, rule, _ map[string]any) {
-		e.s.storage.Store().Account("evacct").CreateQueue("q2", nil)
-		second := map[string]any{"name": "two", "type": "azure-queue", "auth": rule["auth"],
-			"metadata": map[string]any{"queueName": "q2", "queueLength": "4"}}
-		scale["rules"] = []any{map[string]any{"name": "sb", "type": "azure-servicebus"}, rule, second}
-	})
-	e.send(3)
-	for range 8 {
-		e.s.storage.Store().Account("evacct").Queue("q2").Put("m", time.Hour, 0)
-	}
-	e.poll(0)
-	if e.count() != 2 { // eight, four to an execution
-		t.Errorf("%d started", e.count())
+	for _, longestFirst := range []bool{false, true} {
+		e := newEventJob(t, func(e *eventJob, scale, rule, _ map[string]any) {
+			e.s.storage.Store().Account("evacct").CreateQueue("q2", nil)
+			second := map[string]any{"name": "two", "type": "azure-queue", "auth": rule["auth"],
+				"metadata": map[string]any{"queueName": "q2", "queueLength": "4"}}
+			other := map[string]any{"name": "sb", "type": "azure-servicebus"}
+			scale["rules"] = []any{other, rule, second}
+			if longestFirst {
+				scale["rules"] = []any{second, rule, other}
+			}
+		})
+		e.send(3)
+		for range 8 {
+			e.s.storage.Store().Account("evacct").Queue("q2").Put("m", time.Hour, 0)
+		}
+		e.poll(0)
+		if e.count() != 2 { // eight, four to an execution
+			t.Errorf("%d started, longest first %v", e.count(), longestFirst)
+		}
 	}
 }
 

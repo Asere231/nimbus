@@ -71,6 +71,9 @@ type Client interface {
 	ConnectNetwork(ctx context.Context, network, container string) error
 	// RemoveNetwork deletes a network, ignoring one that is already gone.
 	RemoveNetwork(ctx context.Context, name string) error
+	// RemoveVolume deletes a named volume, ignoring one that is not there.
+	// One a container still has is an error.
+	RemoveVolume(ctx context.Context, name string) error
 	// ImagePresent reports whether an image is already pulled.
 	ImagePresent(ctx context.Context, image string) (bool, error)
 	// Pull fetches an image.
@@ -488,6 +491,13 @@ func (c *CLI) Stop(ctx context.Context, name string) error {
 	if errors.As(err, &nf) {
 		return nil
 	}
+	return err
+}
+
+// RemoveVolume deletes a named volume. Docker's own -f is what makes one that
+// is not there no error.
+func (c *CLI) RemoveVolume(ctx context.Context, name string) error {
+	_, err := c.run(ctx, "volume", "rm", "-f", name)
 	return err
 }
 

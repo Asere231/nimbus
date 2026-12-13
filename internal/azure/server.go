@@ -39,6 +39,11 @@ type Config struct {
 	// under {DataDir}/keyvault. Empty = memory only.
 	DataDir string
 
+	// PackagesDir holds the packages a web app's build may install, under
+	// pip/, npm/ and nuget/: what somebody downloaded while online. Empty
+	// means there are none.
+	PackagesDir string
+
 	// K3sImage is the image AKS clusters run. Pinned rather than :latest so a
 	// machine that pre-pulled it stays offline-capable, and so the Kubernetes
 	// version matches what kubectl expects.
@@ -461,6 +466,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// without --persist the code lives as long as the process does.
 	s.funcapps.Shutdown(ctx)
 	s.removeSiteLeftovers(ctx)
+	s.removeSiteHomes(ctx)
 	s.removeFunctionRoot()
 	// Registries too. A registry container that outlives Nimbus is worse than
 	// an orphaned cluster: it holds the port its login server names, so the

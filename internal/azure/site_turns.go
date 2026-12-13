@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 )
 
 // One start of a site at a time, and the newest is the one that counts.
@@ -26,6 +27,36 @@ type siteTurn struct {
 
 	mu     sync.Mutex
 	latest int
+	// ctx is of the start under way. It is held here and not left to the
+	// engine, which knows only of a container it is starting: placing the
+	// code and starting the app are two of those, and a stop that came
+	// between them called off neither.
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// begin gives the n'th turn its context, unless a later one has been taken.
+func (t *siteTurn) begin(n int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.latest != n {
+		return false
+	}
+	t.ctx, t.cancel = context.WithCancel(context.Background())
+	return true
+}
+
+// siteStart is what a start of a site runs under: called off when a
+// later turn is taken.
+func (s *Server) siteStart(id string, limit time.Duration) (context.Context, context.CancelFunc) {
+	t := s.siteTurns.of(id)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ctx := t.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(ctx, limit)
 }
 
 func (g *siteTurns) of(id string) *siteTurn {
@@ -48,10 +79,9 @@ func (s *Server) takeSiteTurn(id string) (*siteTurn, int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.latest++
-	// A finished context: the start is told, and not waited for here.
-	done, cancel := context.WithCancel(context.Background())
-	cancel()
-	s.funcapps.CallOff(done, id)
+	if t.cancel != nil {
+		t.cancel() // the start is told, and not waited for here
+	}
 	return t, t.latest
 }
 

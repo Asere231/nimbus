@@ -111,6 +111,10 @@ type Service struct {
 	Env     map[string]string
 	// ContainerPort is what the image listens on inside the container.
 	ContainerPort int
+	// Volumes are docker volumes by name, and where they are mounted, in
+	// the main container of every replica. They outlive the container;
+	// whoever names one removes it.
+	Volumes map[string]string
 	// Sidecars are the other containers in the same template.
 	//
 	// Azure Container Apps and Cloud Run both define a service as a GROUP
@@ -315,11 +319,8 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	// image is not local must fail on the pull rather than on a container
 	// that cannot start.
 	for _, image := range svc.images() {
-		if present, err := e.docker.ImagePresent(ctx, image); err == nil && !present {
-			if err := e.docker.Pull(ctx, image); err != nil {
-				return fmt.Errorf("pulling %s: %w\n\nPre-pull it while online: docker pull %s",
-					image, err, image)
-			}
+		if err := e.ensureImage(ctx, image); err != nil {
+			return err
 		}
 	}
 
@@ -383,6 +384,7 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 			},
 			Env:     env,
+			Volumes: svc.Volumes,
 			Restart: restartPolicy(svc),
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,
@@ -824,6 +826,7 @@ func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
 				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
 			},
 			Env:     env,
+			Volumes: svc.Volumes,
 			Restart: restartPolicy(svc),
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,

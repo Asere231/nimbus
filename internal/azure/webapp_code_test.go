@@ -15,6 +15,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
+	"github.com/Asere231/nimbus/internal/engines/run"
 )
 
 // Code-runtime web apps run (2026-12-12): PYTHON|, NODE| and DOTNETCORE|.
@@ -29,7 +30,7 @@ func newCodeSiteServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
 	dir := t.TempDir()
 	f := docker.NewFake()
-	f.Answer = true
+	f.Answer, f.ExitOnRun = true, onlySteps
 	for _, image := range codeImages {
 		f.Images[image] = true
 	}
@@ -63,6 +64,16 @@ func codeSite(t *testing.T, s *Server, name, fx, more string) string {
 	return id
 }
 
+// attempts counts how often a start has got as far as docker.
+func attempts(f *docker.Fake) (n int) {
+	for _, c := range f.AllCalls() {
+		if c == "available" {
+			n++
+		}
+	}
+	return n
+}
+
 // toHost sends a request to one of a site's hostnames.
 func toHost(s *Server, method, host, path string, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
@@ -78,22 +89,56 @@ func siteProps(t *testing.T, s *Server, id string) map[string]any {
 	return p
 }
 
-// builtSite is what the image a site runs was built from.
-func builtSite(t *testing.T, f *docker.Fake, id string) (dockerfile, site string) {
+// appEnds makes every container that is not placing code end as it starts, with
+// this code.
+func appEnds(code int) func(docker.RunOptions) (int, bool) {
+	return func(o docker.RunOptions) (int, bool) {
+		if isStep(o) {
+			return 0, true
+		}
+		return code, true
+	}
+}
+
+// isStep reports the container that puts a site's code in its volume.
+func isStep(o docker.RunOptions) bool { return o.Labels[docker.LabelRole] == run.RoleStep }
+
+func onlySteps(o docker.RunOptions) (int, bool) { return 0, isStep(o) }
+
+// stepsFor are the containers that have placed code for a site, oldest first.
+func stepsFor(f *docker.Fake, id string) (steps []docker.RunOptions) {
+	for _, o := range f.AllRuns() {
+		if isStep(o) && o.Labels[docker.LabelResource] == id {
+			steps = append(steps, o)
+		}
+	}
+	return steps
+}
+
+// startsOf counts the containers started that were not placing code.
+func startsOf(f *docker.Fake) (n int) {
+	for _, o := range f.AllRuns() {
+		if !isStep(o) {
+			n++
+		}
+	}
+	return n
+}
+
+// placedCode is the directory whose code a site was last given.
+func placedCode(t *testing.T, f *docker.Fake, id string) string {
 	t.Helper()
-	opts, ok := runFor(t, f, id)
-	if !ok {
-		t.Fatal("the site runs nothing")
+	steps := stepsFor(f, id)
+	if len(steps) == 0 {
+		t.Fatal("the site was given no code")
 	}
-	ctx, _, ok := f.BuiltImage(opts.Image)
-	if !ok {
-		t.Fatalf("%s was not built", opts.Image)
+	for host, in := range steps[len(steps)-1].VolumesRO {
+		if in == stepCode {
+			return host
+		}
 	}
-	raw, err := os.ReadFile(filepath.Join(ctx, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw), filepath.Join(ctx, "site")
+	t.Fatal("the step has no code")
+	return ""
 }
 
 // With no code deployed a site runs Microsoft's own image, which answers with
@@ -106,14 +151,13 @@ func TestACodeWebAppRunsItsRuntimesImage(t *testing.T) {
 		{"dn", "DOTNETCORE|8.0", "mcr.microsoft.com/appsvc/dotnetcore:8.0_", "8080"},
 	} {
 		id := codeSite(t, s, c.name, c.fx, `,"appSettings":[{"name":"GREETING","value":"hi"}]`)
-		df, site := builtSite(t, f, id)
-		if !strings.Contains(df, "FROM "+c.image) {
-			t.Errorf("%s is built from:\n%s\nwant %s", c.fx, df, c.image)
-		}
-		if left, _ := os.ReadDir(site); len(left) != 0 {
-			t.Errorf("%s: an undeployed site has files: %v", c.fx, left)
-		}
 		opts, _ := runFor(t, f, id)
+		if !strings.HasPrefix(opts.Image, c.image) || f.BuildCount() != 0 {
+			t.Errorf("%s runs %s, want %s as it is", c.fx, opts.Image, c.image)
+		}
+		if len(stepsFor(f, id)) != 0 {
+			t.Errorf("%s: an undeployed site was given code", c.fx)
+		}
 		for _, p := range opts.Ports {
 			if p != c.port {
 				t.Errorf("%s listens on %s, want %s", c.fx, p, c.port)
@@ -209,7 +253,7 @@ func TestAChangeToARuntimeWithNoImageStopsTheOldOne(t *testing.T) {
 
 func TestACodeWebAppThatCannotStartIsStillCreated(t *testing.T) {
 	s, f := newCodeSiteServer(t)
-	f.FailBuild = errors.New("no such image, and no network")
+	f.FailRun = errors.New("no such image, and no network")
 	id := codeSite(t, s, "noimg", "PYTHON|3.11", "")
 	if st := str(siteProps(t, s, id)["provisioningState"]); st != "Succeeded" {
 		t.Errorf("state %s", st)
@@ -219,7 +263,7 @@ func TestACodeWebAppThatCannotStartIsStillCreated(t *testing.T) {
 		t.Errorf("hostname = %d %s", rec.Code, rec.Body)
 	}
 	// And a start that works takes the reason away.
-	f.FailBuild = nil
+	f.FailRun = nil
 	doReq(t, s, http.MethodPost, id+"/restart", "")
 	s.waitForProvisions()
 	if rec := toHost(s, "GET", "noimg."+s.functionsSuffix(), "/", nil); rec.Code != 200 {
@@ -241,8 +285,8 @@ func TestAClientCannotNameTheCodeASiteRuns(t *testing.T) {
 		if b := siteBody(t, s, id); b[siteCode] != nil || b[siteNotServing] != nil {
 			t.Errorf("kept %v, %v", b[siteCode], b[siteNotServing])
 		}
-		if _, site := builtSite(t, f, id); !strings.HasPrefix(site, s.siteDir(id)) {
-			t.Errorf("built from %s", site)
+		if n := len(stepsFor(f, id)); n != 0 {
+			t.Errorf("%d times it was given code", n)
 		}
 	}
 }
@@ -252,7 +296,7 @@ func TestAClientCannotNameTheCodeASiteRuns(t *testing.T) {
 func TestACrashingAppFailsItsDeploy(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "bad", "PYTHON|3.11", "")
-	f.ExitOnRun = func(docker.RunOptions) (int, bool) { return 3, true }
+	f.ExitOnRun = appEnds(3)
 	name := f.Containers()[0].Name
 	f.AppendLog(name, "ModuleNotFoundError: No module named 'nosuch'\n")
 	began := time.Now()
@@ -311,20 +355,15 @@ func TestAZipDeployToACodeWebApp(t *testing.T) {
 		if rec := toHost(s, "POST", scm, "/api/publish?type=zip", zipOf(t, files)); rec.Code != 200 {
 			t.Fatalf("deploy = %d %s", rec.Code, rec.Body)
 		}
-		df, site := builtSite(t, f, id)
+		site := placedCode(t, f, id)
 		if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != code {
-			t.Errorf("the image holds %q, want %s", got, code)
+			t.Errorf("it was given %q, want %s", got, code)
 		}
-		if strings.Contains(df, "evil") || !strings.Contains(df, "COPY site/ /home/site/wwwroot/") || strings.Contains(df, "\r") {
-			t.Errorf("Dockerfile:\n%s", df)
-		}
-		// Nothing beside site/ and the Dockerfile, so a .dockerignore in the
-		// zip is only a file of the app's.
-		if beside, _ := os.ReadDir(filepath.Dir(site)); len(beside) != 2 {
-			t.Errorf("the build context holds %v", beside)
+		if f.BuildCount() != 0 {
+			t.Error("an image was built")
 		}
 	}
-	_, site := builtSite(t, f, id)
+	site := placedCode(t, f, id)
 	if _, err := os.Stat(filepath.Join(site, "old.py")); err == nil {
 		t.Error("a file the new zip has not got is still there")
 	}
@@ -349,9 +388,9 @@ func TestAZipDeployToACodeWebApp(t *testing.T) {
 	}
 	// Terraform writes the site again on its next apply. The code stays.
 	codeSite(t, s, "dep", "PYTHON|3.11", `,"alwaysOn":true`)
-	_, site = builtSite(t, f, id)
+	site = placedCode(t, f, id)
 	if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != "v2" {
-		t.Errorf("after an update the image holds %q", got)
+		t.Errorf("after an update it was given %q", got)
 	}
 }
 
@@ -414,31 +453,16 @@ func TestADeployThatIsNotAZipOfReadyCodeIsRefused(t *testing.T) {
 			t.Errorf("%s = %d %s, want a 400 naming %q", c.path, rec.Code, rec.Body, c.says)
 		}
 	}
-	// A build would need pip, and the network.
-	for _, v := range []string{"true", "1", "True"} {
-		doReq(t, s, http.MethodPut, id+"/config/appsettings", `{"properties":{"SCM_DO_BUILD_DURING_DEPLOYMENT":"`+v+`"}}`)
-		s.waitForProvisions()
-		rec := toHost(s, "POST", scm, "/api/zipdeploy", good)
-		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "SCM_DO_BUILD_DURING_DEPLOYMENT") {
-			t.Errorf("with a build asked for (%s): %d %s", v, rec.Code, rec.Body)
-		}
-	}
 	// Deploying from a URL goes through ARM, and must not be stored and
 	// reported done.
 	if rec := doReq(t, s, http.MethodPut, id+"/extensions/onedeploy", `{"properties":{"packageUri":"https://x/y.zip","type":"zip"}}`); rec.Code != 400 {
 		t.Errorf("a deploy from a URL = %d %s", rec.Code, rec.Body)
 	}
-	_, site := builtSite(t, f, id)
+	site := placedCode(t, f, id)
 	if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != "good" {
 		t.Errorf("after the refusals the app is %q", got)
 	}
 	// restart=false keeps the code for the next start.
-	before := len(f.Calls)
-	doReq(t, s, http.MethodPut, id+"/config/appsettings", `{"properties":{}}`)
-	s.waitForProvisions()
-	if len(f.Calls) == before {
-		t.Error("taking the setting away re-ran nothing")
-	}
 	ran, _ := runFor(t, f, id)
 	if rec := toHost(s, "POST", scm, "/api/publish?type=zip&restart=false", zipOf(t, map[string]string{"app.py": "later"})); rec.Code != 200 {
 		t.Fatal(rec.Body)
@@ -448,7 +472,7 @@ func TestADeployThatIsNotAZipOfReadyCodeIsRefused(t *testing.T) {
 	}
 	doReq(t, s, http.MethodPost, id+"/restart", "")
 	s.waitForProvisions()
-	_, site = builtSite(t, f, id)
+	site = placedCode(t, f, id)
 	if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != "later" {
 		t.Errorf("after the restart the app is %q", got)
 	}
@@ -479,18 +503,11 @@ func TestStopStartRestartACodeWebApp(t *testing.T) {
 	}
 	doReq(t, s, http.MethodPost, id+"/start", "")
 	s.waitForProvisions()
-	_, site := builtSite(t, f, id)
+	site := placedCode(t, f, id)
 	if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != "new" {
 		t.Errorf("started with %q", got)
 	}
-	runs := func() (n int) {
-		for _, c := range f.Calls {
-			if strings.HasPrefix(c, "run ") {
-				n++
-			}
-		}
-		return n
-	}
+	runs := func() int { return startsOf(f) }
 	before := runs()
 	doReq(t, s, http.MethodPost, id+"/restart", "")
 	s.waitForProvisions()
@@ -559,12 +576,12 @@ func TestAChangeDuringAStartIsTheOneThatCounts(t *testing.T) {
 	}
 	block := make(chan struct{})
 	f.BlockRun = block
-	built := f.BuildCount()
+	began := attempts(f)
 	for _, v := range []string{"1", "2", "3"} {
 		doReq(t, s, http.MethodPut, id+"/config/appsettings", `{"properties":{"V":"`+v+`"}}`)
 		time.Sleep(50 * time.Millisecond) // the first is in docker run, the others wait for it
 	}
-	if n := f.BuildCount() - built; n != 1 {
+	if n := attempts(f) - began; n > 1 {
 		t.Errorf("%d starts of one site at once", n)
 	}
 	close(block)
@@ -589,7 +606,7 @@ func TestAStartSaysUnfinishedWhateverTheLastOneWrote(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "unf", "PYTHON|3.11", "") // Succeeded
 	state := ""
-	f.ExitOnRun = func(docker.RunOptions) (int, bool) {
+	f.ExitOnRun = func(o docker.RunOptions) (int, bool) {
 		res, _ := s.store.Get(id)
 		state = provisioningStateOf(res)
 		return 0, false
@@ -630,24 +647,24 @@ func TestAStartEndsOnlyItsOwnDeployment(t *testing.T) {
 func TestADeployWithRestartOffWaitsForTheNextStart(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "off", "PYTHON|3.11", "")
-	built := func() string {
-		opts, _ := runFor(t, f, id)
-		dir, _, _ := f.BuiltImage(opts.Image)
-		return dir
-	}
-	before := built()
+	runs := func() int { return startsOf(f) }
+	before := runs()
 	rec := toHost(s, "POST", "off."+s.scmSuffix(), "/api/publish?type=zip&restart=false", zipOf(t, map[string]string{"app.py": "x"}))
 	s.waitForProvisions()
-	if site := built(); rec.Code != 200 || site != before {
-		t.Errorf("the deploy = %d, and built %s", rec.Code, site)
+	// The files are put in place, as on App Service, and that is all.
+	if rec.Code != 200 || runs() != before || len(stepsFor(f, id)) != 1 {
+		t.Errorf("the deploy = %d, %d starts, %d times given code", rec.Code, runs()-before, len(stepsFor(f, id)))
+	}
+	if got := toHost(s, "GET", "off."+s.functionsSuffix(), "/", nil).Code; got != 200 {
+		t.Errorf("what was running answers %d", got)
 	}
 	if st := siteProps(t, s, id)["provisioningState"]; st != "Succeeded" {
 		t.Errorf("the site reads %v", st)
 	}
 	doReq(t, s, http.MethodPost, id+"/restart", "")
 	s.waitForProvisions()
-	if site := built(); site == before {
-		t.Error("a restart did not pick up the code")
+	if runs() != before+1 {
+		t.Error("a restart did not start it")
 	}
 }
 
@@ -658,15 +675,15 @@ func TestAStartWaitsForAStop(t *testing.T) {
 	id := codeSite(t, s, "wai", "PYTHON|3.11", "")
 	turn := s.siteTurns.of(id)
 	turn.run.Lock() // as stopSite does
-	built := f.BuildCount()
+	began := attempts(f)
 	doReq(t, s, http.MethodPost, id+"/start", "")
 	time.Sleep(100 * time.Millisecond)
-	if n := f.BuildCount() - built; n != 0 {
+	if n := attempts(f) - began; n != 0 {
 		t.Error("it started under the stop")
 	}
 	turn.run.Unlock()
 	s.waitForProvisions()
-	if n := f.BuildCount() - built; n != 1 {
+	if n := attempts(f) - began; n != 1 {
 		t.Errorf("%d starts after the stop", n)
 	}
 }
@@ -696,39 +713,68 @@ func TestAStopDuringADeploy(t *testing.T) {
 	}
 }
 
+// The same for a start that no deploy asked for.
+func TestAStopDuringAStart(t *testing.T) {
+	s, f := newCodeSiteServer(t)
+	id := codeSite(t, s, "sds", "PYTHON|3.11", "")
+	f.Answer = false
+	doReq(t, s, http.MethodPost, id+"/restart", "")
+	for containersFor(f, id) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	doReq(t, s, http.MethodPost, id+"/stop", "")
+	s.waitForProvisions()
+	if p := siteProps(t, s, id); containersFor(f, id) != 0 || p["state"] != "Stopped" || p["provisioningState"] != "Succeeded" {
+		t.Errorf("%d containers; the site reads %v, %v", containersFor(f, id), p["state"], p["provisioningState"])
+	}
+}
+
 func TestDeletingACodeWebAppLeavesNothing(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "del", "PYTHON|3.11", "")
 	toHost(s, "POST", "del."+s.scmSuffix(), "/api/publish?type=zip", zipOf(t, map[string]string{"app.py": "x"}))
-	opts, _ := runFor(t, f, id)
-	_, site := builtSite(t, f, id)
+	site := placedCode(t, f, id)
 	doReq(t, s, http.MethodDelete, id, "")
 	if n := containersFor(f, id); n != 0 {
 		t.Errorf("%d containers left", n)
 	}
-	if f.Images[opts.Image] {
-		t.Error("its image is left")
+	if len(f.Volumes) != 0 {
+		t.Errorf("its /home is left: %v", f.Volumes)
 	}
 	if _, err := os.Stat(filepath.Dir(filepath.Dir(site))); err == nil {
 		t.Error("its code is left")
 	}
 }
 
-// After a restart the engine has adopted the container and does not know that
-// Nimbus built its image.
-func TestDeletingAnAdoptedCodeSiteRemovesItsImage(t *testing.T) {
+// A site of a Nimbus from before 2026-12-12, whose code was in an image.
+func TestASiteWhoseCodeWasInAnImage(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "ado", "PYTHON|3.11", "")
-	opts, _ := runFor(t, f, id)
+	toHost(s, "POST", "ado."+s.scmSuffix(), "/api/publish?type=zip", zipOf(t, map[string]string{"app.py": "x"}))
+	_ = s.store.Update(id, func(b map[string]any) error { delete(b, siteHome); return nil })
+	tag := codeSiteImageTag(id, "ado")
+	f.Images[tag] = true
 	s2 := codeSiteServerOn(t, f, s.cfg.DataDir)
 	s2.reattach(context.Background())
 	s2.waitForProvisions()
 	if rec := toHost(s2, "GET", "ado."+s2.functionsSuffix(), "/", nil); rec.Code != 200 {
 		t.Errorf("after a restart the hostname = %d", rec.Code)
 	}
-	doReq(t, s2, http.MethodDelete, id, "")
-	if f.Images[opts.Image] || containersFor(f, id) != 0 {
-		t.Error("its image or container is left")
+	if !f.Images[tag] {
+		t.Error("the image of a running site was removed")
+	}
+	steps := len(stepsFor(f, id))
+	doReq(t, s2, http.MethodPost, id+"/restart", "")
+	s2.waitForProvisions()
+	// One that is deleted before its next start.
+	other := codeSite(t, s2, "odl", "PYTHON|3.11", "")
+	f.Images[codeSiteImageTag(other, "odl")] = true
+	doReq(t, s2, http.MethodDelete, other, "")
+	if f.Images[codeSiteImageTag(other, "odl")] {
+		t.Error("deleting one left its image")
+	}
+	if f.Images[tag] || len(stepsFor(f, id)) != steps+1 || siteBody(t, s2, id)[siteHome] != true {
+		t.Error("its next start did not move it to a /home of its own")
 	}
 }
 
@@ -736,7 +782,7 @@ func TestDeletingAnAdoptedCodeSiteRemovesItsImage(t *testing.T) {
 // its stopped container.
 func TestARestartKeepsWhyASiteIsNotServing(t *testing.T) {
 	s, f := newCodeSiteServer(t)
-	f.ExitOnRun = func(docker.RunOptions) (int, bool) { return 7, true }
+	f.ExitOnRun = appEnds(7)
 	codeSite(t, s, "why", "PYTHON|3.11", "")
 	s2 := codeSiteServerOn(t, f, s.cfg.DataDir)
 	s2.reattach(context.Background())
@@ -760,7 +806,7 @@ func TestARestartFinishesADeploy(t *testing.T) {
 	}
 	// The next process, on a copy of what is on disk now.
 	f2 := docker.NewFake()
-	f2.Answer = true
+	f2.Answer, f2.ExitOnRun = true, onlySteps
 	for _, image := range codeImages {
 		f2.Images[image] = true
 	}
@@ -772,7 +818,7 @@ func TestARestartFinishesADeploy(t *testing.T) {
 	s2 := codeSiteServerOn(t, f2, dir)
 	s2.reattach(context.Background())
 	s2.waitForProvisions()
-	_, site := builtSite(t, f2, id)
+	site := placedCode(t, f2, id)
 	if got, _ := os.ReadFile(filepath.Join(site, "app.py")); string(got) != "new" {
 		t.Errorf("the restart runs %q", got)
 	}
@@ -789,17 +835,16 @@ func TestARestartFinishesADeploy(t *testing.T) {
 // that one is in no registry.
 func TestShutdownRemovesACrashedCodeSite(t *testing.T) {
 	s, f := newCodeSiteServer(t)
-	f.ExitOnRun = func(docker.RunOptions) (int, bool) { return 1, true }
+	f.ExitOnRun = appEnds(1)
 	id := codeSite(t, s, "shu", "PYTHON|3.11", "")
-	opts, ok := runFor(t, f, id)
-	if !ok {
+	if _, ok := runFor(t, f, id); !ok {
 		t.Fatal("the container is kept for its logs until then")
 	}
 	s.Shutdown(context.Background())
 	if n := containersFor(f, id); n != 0 {
 		t.Errorf("%d containers left", n)
 	}
-	if f.Images[opts.Image] {
-		t.Error("its image is left")
+	if len(f.Volumes) != 0 {
+		t.Errorf("its /home is left: %v", f.Volumes)
 	}
 }

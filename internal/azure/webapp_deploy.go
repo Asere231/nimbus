@@ -27,6 +27,10 @@ import (
 //   - azurerm's zip_deploy_file asks GET /deployments whether the site is
 //     ready, then POSTs /api/publish?type=zip.
 //
+// With SCM_DO_BUILD_DURING_DEPLOYMENT the code is built first, in
+// webapp_build.go. A build that fails ends the deployment, and the site goes on
+// with the code it had.
+//
 // A POST that is not async answers when the new code is running, or failed
 // to: 500 with what it printed last. Azure answers once the files are in
 // place and lets the runtime status say the rest; waiting is what lets a
@@ -99,11 +103,19 @@ func (s *Server) deploymentStatus(w http.ResponseWriter, t target) string {
 				"failedInstancesLogs": []any{}, "errors": []any{},
 			}
 			switch dep["status"] {
+			case deployRunning:
+				if dep["building"] == true {
+					p["status"], p["numberOfInstancesInProgress"] = "BuildInProgress", 0
+				}
 			case deployDone:
 				p["status"], p["numberOfInstancesInProgress"], p["numberOfInstancesSuccessful"] = "RuntimeSuccessful", 0, 1
 			case deployFailed:
 				p["status"], p["numberOfInstancesInProgress"], p["numberOfInstancesFailed"] = "RuntimeFailed", 0, 1
 				p["errors"] = []any{map[string]any{"extendedCode": "ContainerFailedToStart", "message": dep["reason"]}}
+				if dep["buildFailed"] == true {
+					p["status"], p["numberOfInstancesFailed"] = "BuildFailed", 0
+					p["errors"] = []any{map[string]any{"extendedCode": "BuildFailed", "message": dep["reason"]}}
+				}
 			}
 			writeJSON(w, 200, map[string]any{"id": t.ID, "name": t.Name, "type": t.Type, "properties": p})
 			return ""
@@ -127,14 +139,6 @@ func refuseDeploy(r *http.Request, body map[string]any, publish bool) (code, mes
 	}
 	if to := q.Get("path"); to != "" && path.Clean("/"+to) != wwwroot {
 		return "UnsupportedPath", fmt.Sprintf("Nimbus unpacks a zip into %s, and not into %s.", wwwroot, to)
-	}
-	for k, v := range containerSiteEnv(body) {
-		if strings.EqualFold(k, "SCM_DO_BUILD_DURING_DEPLOYMENT") && (v == "1" || strings.EqualFold(v, "true")) {
-			return "BuildNotAvailable", "The app setting SCM_DO_BUILD_DURING_DEPLOYMENT asks for pip, npm or dotnet " +
-				"to be run during the deployment. That needs the network, and Nimbus is offline. Put the packages " +
-				"in the zip and set it to false. For Python: pip install --target . -r requirements.txt, beside the " +
-				"code, with packages built for Linux on amd64. For Node: npm install first. For .NET: dotnet publish."
-		}
 	}
 	return "", ""
 }
@@ -173,6 +177,14 @@ func (s *Server) deployCode(w http.ResponseWriter, r *http.Request, id, name str
 			err = funcs.Unpack(archive, filepath.Join(dir, "site"))
 		}
 	}
+	build := wantsBuild(body)
+	if err == nil && build {
+		if err = refuseBuild(filepath.Join(dir, "site"), body); err == nil {
+			// On disk with the code, so it is built again the same way
+			// whenever it has to be put in the volume again.
+			err = os.WriteFile(filepath.Join(dir, siteBuild), nil, 0o644)
+		}
+	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		writeError(w, 400, "BadRequest", "the deployment zip cannot be used: %v", err)
@@ -189,11 +201,11 @@ func (s *Server) deployCode(w http.ResponseWriter, r *http.Request, id, name str
 			return fmt.Errorf("the site is being deleted")
 		}
 		rec := map[string]any{"id": dep, "status": deployRunning, "received": time.Now().UTC().Format(time.RFC3339)}
-		if start {
-			props["provisioningState"] = stateCreating
-		} else {
-			endDeployment(rec, "")
+		rec["building"], rec["previous"] = build, body[siteCode]
+		if !start {
+			rec["restart"] = false
 		}
+		props["provisioningState"] = stateCreating
 		body[siteCode], body[siteDeployment] = dep, rec
 		return nil
 	})
@@ -204,11 +216,9 @@ func (s *Server) deployCode(w http.ResponseWriter, r *http.Request, id, name str
 	}
 
 	finish := func() (reason string) {
-		if start {
-			s.runSite(id)
-			reason = s.awaitDeployment(id, dep)
-		}
-		s.pruneDeployments(id, dep)
+		s.runSite(id)
+		reason = s.awaitDeployment(id, dep)
+		s.pruneDeployments(id)
 		return reason
 	}
 	if strings.EqualFold(q.Get("isAsync"), "true") || strings.EqualFold(q.Get("async"), "true") {
@@ -226,7 +236,10 @@ func (s *Server) deployCode(w http.ResponseWriter, r *http.Request, id, name str
 		return "deploy to " + name + ": accepted"
 	}
 	if reason := finish(); reason != "" {
-		writeError(w, 500, "DeploymentFailed", "The code is deployed and the app did not start. %s", reason)
+		if _, body := s.siteNamed(name); body[siteCode] == dep {
+			reason = "The code is deployed and the app did not start. " + reason
+		}
+		writeError(w, 500, "DeploymentFailed", "%s", reason)
 		return "deploy to " + name + ": " + reason
 	}
 	w.WriteHeader(200)
@@ -250,7 +263,7 @@ func (s *Server) runSite(id string) {
 // change of settings during the deployment starts the site again, with this
 // code, and it is that start which settles it.
 func (s *Server) awaitDeployment(id, dep string) string {
-	for end := time.Now().Add(s.cfg.ClusterTimeout); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(s.cfg.ClusterTimeout + buildTimeout); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		res, err := s.store.Get(id)
 		if err != nil {
 			return "the site was deleted"
@@ -267,10 +280,14 @@ func (s *Server) awaitDeployment(id, dep string) string {
 // pruneDeployments removes the code of every deployment but the current one,
 // with whatever a killed one left. Called with the site's deploy lock held,
 // so nothing is being unpacked.
-func (s *Server) pruneDeployments(id, keep string) {
+func (s *Server) pruneDeployments(id string) {
+	res, err := s.store.Get(id)
+	if err != nil {
+		return
+	}
 	dirs, _ := os.ReadDir(s.siteDir(id))
 	for _, d := range dirs {
-		if d.Name() != keep {
+		if d.Name() != str(appBody(res)[siteCode]) {
 			_ = os.RemoveAll(filepath.Join(s.siteDir(id), d.Name()))
 		}
 	}

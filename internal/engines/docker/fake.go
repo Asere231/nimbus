@@ -65,15 +65,21 @@ type Fake struct {
 	// Remove is called on it, before it goes: what a test needs to say what
 	// the record said at that moment. Set it before anything runs.
 	OnRemove func(Container)
+	// Volumes are the named volumes there are, each with the containers it
+	// was ever mounted in.
+	Volumes map[string]map[string]bool
 	// ExitOnRun, when set, is asked about each container as it is started:
 	// true means its process has already ended, with that code, by the time
 	// Run returns. It stands in for a command that runs and finishes.
 	ExitOnRun func(opts RunOptions) (code int, exited bool)
+	// LogOnRun, when set, is what a container has printed as it starts.
+	LogOnRun func(name string) string
 	// Answer, when set, makes every container answer HTTP on the ports it
 	// publishes for as long as it runs, so an engine's readiness probe
 	// succeeds and a start can be driven to its end.
 	Answer  bool
 	servers map[string][]fakeServer
+	made    int // containers, ever
 	// FailRunNext makes the next Runs fail, one error per call, in order,
 	// and then Run behaves normally again. It is how a test puts the
 	// daemon in the state where a port Nimbus judged free was taken
@@ -121,6 +127,7 @@ func NewFake() *Fake {
 		LogOutput:  map[string][]byte{},
 		containers: map[string]*Container{},
 		networks:   map[string]bool{},
+		Volumes:    map[string]map[string]bool{},
 	}
 }
 
@@ -176,7 +183,7 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	f.Runs = append(f.Runs, opts)
 	if f.FailRunCreated != nil {
 		f.containers[opts.Name] = &Container{
-			ID: fmt.Sprintf("fake%08x", len(f.containers)+1), Name: opts.Name, Image: opts.Image,
+			ID: f.newID(), Name: opts.Name, Image: opts.Image,
 			Status: "created", Labels: opts.Labels,
 		}
 		return "", f.FailRunCreated
@@ -186,13 +193,24 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 		ports[container+"/tcp"] = host
 	}
 	f.listen(opts.Name, ports)
-	id := fmt.Sprintf("fake%08x", len(f.containers)+1)
+	for src := range opts.Volumes {
+		if !strings.ContainsAny(src, `/\`) { // a name, and not a host path
+			if f.Volumes[src] == nil {
+				f.Volumes[src] = map[string]bool{}
+			}
+			f.Volumes[src][opts.Name] = true
+		}
+	}
+	id := f.newID()
 	f.containers[opts.Name] = &Container{
 		// Docker's default hostname is the ID's first 12 characters,
 		// which a fake ID already is.
 		ID: id, Name: opts.Name, Image: opts.Image, Hostname: id,
 		Running: true, Status: "running",
 		Labels: opts.Labels, Ports: ports,
+	}
+	if f.LogOnRun != nil {
+		f.LogOutput[opts.Name] = []byte(f.LogOnRun(opts.Name))
 	}
 	if f.ExitOnRun != nil {
 		if code, exited := f.ExitOnRun(opts); exited {
@@ -547,6 +565,34 @@ func (f *Fake) RunOptionsFor(name string) (RunOptions, bool) {
 	return RunOptions{}, false
 }
 
+// newID is an id no container has had: a container made again under its old
+// name is another one. The caller holds the lock.
+func (f *Fake) newID() string {
+	f.made++
+	return fmt.Sprintf("fake%08x", f.made)
+}
+
+// SetExitOnRun changes ExitOnRun while something may be running.
+func (f *Fake) SetExitOnRun(ends func(opts RunOptions) (code int, exited bool)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ExitOnRun = ends
+}
+
+// AllRuns and AllCalls are copies of Runs and Calls, for a test that reads
+// them while something is still running.
+func (f *Fake) AllRuns() []RunOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]RunOptions(nil), f.Runs...)
+}
+
+func (f *Fake) AllCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.Calls...)
+}
+
 // LastRunOptionsFor returns how a container was started MOST RECENTLY.
 //
 // The difference from RunOptionsFor matters whenever something restarts a
@@ -612,6 +658,24 @@ func (f *Fake) BuiltImage(tag string) (contextDir, builtTag string, ok bool) {
 type Built struct {
 	ContextDir string
 	Tag        string
+}
+
+// RemoveVolume deletes a named volume, and like docker refuses one that a
+// container has, running or not.
+func (f *Fake) RemoveVolume(ctx context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("volume-rm %s", name)
+	if err := f.check(); err != nil {
+		return err
+	}
+	for user := range f.Volumes[name] {
+		if _, there := f.containers[user]; there {
+			return fmt.Errorf("docker: volume is in use - [%s]", user)
+		}
+	}
+	delete(f.Volumes, name)
+	return nil
 }
 
 // RemoveImage forgets an image, ignoring one that is already gone.

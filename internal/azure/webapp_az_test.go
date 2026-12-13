@@ -185,3 +185,19 @@ func TestASiteReportsItsPlansTierAsItsSku(t *testing.T) {
 		t.Errorf("properties.sku = %q, want the plan's tier %q", got, "Basic")
 	}
 }
+
+// What a second `az webapp up` reads of the site it made the first time.
+func TestASiteNamesItsResourceGroup(t *testing.T) {
+	s, _ := newCodeSiteServer(t)
+	codeSite(t, s, "again", "PYTHON|3.11", "")
+	rec := doReq(t, s, "GET", "/subscriptions/"+DefaultSubscriptionID+"/providers/Microsoft.Web/sites", "")
+	var list struct {
+		Value []struct {
+			Properties struct{ ResourceGroup string }
+		}
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	if len(list.Value) != 1 || list.Value[0].Properties.ResourceGroup != "rgweb" {
+		t.Errorf("%s", rec.Body)
+	}
+}

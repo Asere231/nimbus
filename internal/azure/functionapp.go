@@ -478,6 +478,9 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 		props["state"] = "Stopped"
 	}
 	props["availabilityState"] = "Normal"
+	// Read-only on App Service. A second `az webapp up` reads it off the list
+	// of sites, and az 2.90.0 ends in an AttributeError without it.
+	props["resourceGroup"] = t.ResourceGroup
 	// Derived from the id rather than generated, like every other value a
 	// client compares between reads.
 	props["outboundIpAddresses"] = "127.0.0.1"
@@ -485,6 +488,9 @@ func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *a
 	setDefault(props, "httpsOnly", false)
 	setDefault(props, "clientAffinityEnabled", false)
 
+	if cfg, _ := props["siteConfig"].(map[string]any); cfg != nil {
+		textSettings(cfg)
+	}
 	keepSiteFields(body, existing)
 	if !isFunctionApp(body) {
 		// A web app whose runtime Nimbus has no image for is created all the
@@ -551,7 +557,7 @@ func provisionFunctionApp(s *Server, t target, body map[string]any) error {
 		Env:           functionAppEnv(body),
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
+	ctx, cancel := s.siteStart(t.ID, s.cfg.ClusterTimeout)
 	defer cancel()
 	return s.funcapps.Start(ctx, svc)
 }
@@ -588,7 +594,7 @@ func functionAppEnv(body map[string]any) map[string]string {
 	for _, raw := range toList(cfg["appSettings"]) {
 		e, _ := raw.(map[string]any)
 		if name := str(e["name"]); name != "" {
-			out[name] = str(e["value"])
+			out[name] = settingText(e["value"])
 		}
 	}
 	// The v2 Python model is indexed by the worker rather than by the
@@ -714,6 +720,10 @@ func teardownFunctionApp(ctx context.Context, s *Server, t target) error {
 	_ = s.funcapps.Docker().RemoveImage(ctx, docker.ImageTag("nimbus-fnapp", t.ID, t.Name))
 	_ = s.funcapps.Docker().RemoveImage(ctx, codeSiteImageTag(t.ID, t.Name))
 
+	// Last of what docker has: it is in use until the containers are gone.
+	if verr := s.docker.RemoveVolume(ctx, homeVolume(t.ID)); err == nil {
+		err = verr
+	}
 	// The deploy directory is this resource's own too.
 	_ = os.RemoveAll(s.functionAppDir(t.ID))
 	_ = os.RemoveAll(s.siteDir(t.ID))
@@ -1029,7 +1039,11 @@ func (s *Server) siteConfigView(siteID, what string) (map[string]any, bool) {
 // needed to deploy code, so everything else is refused by name rather
 // than answered with something that looks like success.
 func (s *Server) serveScm(w http.ResponseWriter, r *http.Request, app string) string {
-	if res, body := s.siteNamed(app); res != nil && isCodeSite(body) {
+	res, body := s.siteNamed(app)
+	if res != nil && isLogStream(r.URL.Path) {
+		return s.serveLogStream(w, r, res)
+	}
+	if res != nil && isCodeSite(body) {
 		return s.serveCodeScm(w, r, res.ID, res.Name, body)
 	}
 	svc := s.functionAppByName(app)

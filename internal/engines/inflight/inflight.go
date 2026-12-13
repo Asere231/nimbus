@@ -69,7 +69,7 @@ func (g *Group) Begin(ctx context.Context, id string) (c context.Context, end fu
 			return c, end, c.Err()
 		}
 	}
-	return c, end, nil
+	return c, end, c.Err() // one called off before it came here included
 }
 
 // Cancel calls off every start of id and waits, within ctx, until they have

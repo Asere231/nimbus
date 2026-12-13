@@ -990,7 +990,9 @@ jobs:
           # not evidence either way. Asking for them by name is.
           LOG=/tmp/engines.log
           NIMBUS_DOCKER_TESTS=1 go test ./internal/engines/... -count=1 -v > "$LOG" 2>&1 || { tail -100 "$LOG"; exit 1; }
-          REAL='TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds TestARealExecution'
+          docker pull -q debian:12
+          NIMBUS_DOCKER_TESTS=1 go test ./internal/azure -run TestARealStepPlacesCode -count=1 -v >> "$LOG" 2>&1 || { tail -50 "$LOG"; exit 1; }
+          REAL='TestARealStepPlacesCode TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds TestARealExecution'
           echo 'the real-daemon tests ran:'
           for t in $REAL; do
             # Printed from the SAME grep that verifies it, so the console
@@ -3922,6 +3924,7 @@ jobs:
             metadata_host                   = "localhost:4701"
           }
           variable "zip" { default = null }
+          variable "build" { default = "false" }
           resource "azurerm_resource_group" "rg" {
             name     = "rg-ci-web"
             location = "eastus"
@@ -3939,7 +3942,7 @@ jobs:
             resource_group_name = azurerm_resource_group.rg.name
             service_plan_id     = azurerm_service_plan.p.id
             zip_deploy_file     = var.zip
-            app_settings        = { GREETING = "hello from CI" }
+            app_settings        = { GREETING = "hello from CI", SCM_DO_BUILD_DURING_DEPLOYMENT = var.build }
             site_config {
               application_stack { python_version = "3.11" }
             }
@@ -3956,6 +3959,23 @@ jobs:
           PY
           echo 'import nosuchpackage' > bad/app.py
           (cd good && zip -q ../good.zip app.py); (cd bad && zip -q ../bad.zip app.py)
+          # For a build at deploy: a package the image has not got, made here
+          # and put where `nimbus start` looks for packages. And an app that
+          # wants one that is not there.
+          python3 - <<'PY'
+          import os, zipfile
+          d = os.path.expanduser("~/.nimbus/packages/pip"); os.makedirs(d, exist_ok=True)
+          info = "cidemo-1.0.dist-info/"
+          with zipfile.ZipFile(d + "/cidemo-1.0-py3-none-any.whl", "w") as z:
+              z.writestr("cidemo.py", "NAME = 'from a wheel'\n")
+              z.writestr(info + "METADATA", "Metadata-Version: 2.1\nName: cidemo\nVersion: 1.0\n")
+              z.writestr(info + "WHEEL", "Wheel-Version: 1.0\nGenerator: ci\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+              z.writestr(info + "RECORD", "cidemo.py,,\n" + info + "METADATA,,\n" + info + "WHEEL,,\n" + info + "RECORD,,\n")
+          app = "import cidemo\nfrom flask import Flask\napp = Flask(__name__)\n@app.route('/')\ndef i(): return cidemo.NAME\n"
+          for name, needs in (("built", "cidemo==1.0"), ("missing", "nosuchwheel")):
+              with zipfile.ZipFile(name + ".zip", "w") as z:
+                  z.writestr("app.py", app); z.writestr("requirements.txt", needs + "\n")
+          PY
 
           URL=https://ci-code-web.azurewebsites.nimbus.localhost:4701/
           # want STATUS TEXT: the hostname answers with both.
@@ -3976,6 +3996,8 @@ jobs:
           want 200 'App Service'    # Microsoft's page: nothing deployed yet
           terraform apply -auto-approve -input=false -var zip=good.zip
           want 200 'hello from CI'
+          app() { docker ps -q --filter label=nimbus.service=ci-code-web --filter label=nimbus.role=functionapp; }
+          docker exec "$(app)" sh -c 'echo written by the app > /home/kept'
 
           before=$(docker ps -q --filter label=nimbus.service=ci-code-web)
           kill "$(cat /tmp/nimbus.pid)"
@@ -3999,9 +4021,35 @@ jobs:
           fi
           want 503 nosuchpackage
 
+          # Built as it is deployed, with no network, from that one wheel.
+          terraform apply -auto-approve -input=false -var zip=built.zip -var build=true
+          want 200 'from a wheel'
+          set +e; terraform plan -detailed-exitcode -input=false -var zip=built.zip -var build=true; code=$?; set -e
+          [ "$code" -eq 0 ] || { echo "::error::plan after a build returned $code"; exit 1; }
+          # A package that is not there fails the deploy, and what was running
+          # goes on.
+          if terraform apply -auto-approve -input=false -var zip=missing.zip -var build=true; then
+            echo "::error::a build without its package succeeded"; exit 1
+          fi
+          want 200 'from a wheel'
+          latest=$(curl -s --cacert "$SSL_CERT_FILE" https://ci-code-web.scm.azurewebsites.nimbus.localhost:4701/api/deployments/latest)
+          grep -q nosuchwheel <<<"$latest" || { echo "::error::the missing package is not named: $latest"; exit 1; }
+
+          # /home was kept over every one of those deploys and the restart.
+          docker exec "$(app)" cat /home/kept | grep -q 'written by the app' || {
+            echo "::error::/home was not kept"; exit 1; }
+          # The log is streamed: what there was, and what comes after.
+          (sleep 2; curl -s --cacert "$SSL_CERT_FILE" "${URL}live-line" >/dev/null) &
+          log=$(curl -sN --cacert "$SSL_CERT_FILE" --max-time 6 https://ci-code-web.scm.azurewebsites.nimbus.localhost:4701/logstream || true)
+          for line in 'connected to log-streaming service' 'GET /live-line'; do
+            grep -qF "$line" <<<"$log" || { echo "::error::no '$line' in the log stream: $log"; exit 1; }
+          done
+
           terraform destroy -auto-approve -input=false
           images=$(docker images -q --filter 'reference=nimbus-web-*' | wc -l)
-          [ "$images" -eq 0 ] || { echo "::error::destroy left $images built image(s)"; exit 1; }
+          volumes=$(docker volume ls -q --filter name=nimbus-home | wc -l)
+          [ "$images" -eq 0 ] && [ "$volumes" -eq 0 ] || {
+            echo "::error::destroy left $images built image(s) and $volumes volume(s)"; exit 1; }
 
       - name: Nothing left behind, and the shared base image kept
         run: |
@@ -4303,6 +4351,66 @@ jobs:
           fi
 
           terraform destroy -auto-approve -input=false
+
+      - name: A message on a queue starts an event job, once, through a kill
+        run: |
+          set -euo pipefail
+          export REQUESTS_CA_BUNDLE="$HOME/.nimbus/certs/nimbus-ca.pem"
+          RG=https://localhost:4701/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ci-event
+          arm() { # METHOD PATH [BODY]
+            curl -s --fail-with-body --cacert "$REQUESTS_CA_BUNDLE" -X "$1" "$RG$2?api-version=2025-07-01" \
+              -H 'Content-Type: application/json' -d "${3:-}"; }
+          arm PUT "" '{"location":"eastus"}' >/dev/null
+          arm PUT /providers/Microsoft.Storage/storageAccounts/cieventst \
+            '{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{}}' >/dev/null
+          KEY=$(arm POST /providers/Microsoft.Storage/storageAccounts/cieventst/listKeys | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["value"])')
+          CS="DefaultEndpointsProtocol=https;EndpointSuffix=storage.nimbus.localhost:4701;AccountName=cieventst;AccountKey=$KEY"
+          CS="$CS;BlobEndpoint=https://cieventst.blob.storage.nimbus.localhost:4701/;QueueEndpoint=https://cieventst.queue.storage.nimbus.localhost:4701/"
+          az storage queue create -n work --connection-string "$CS" -o none
+          arm PUT /providers/Microsoft.App/managedEnvironments/cienv '{"location":"eastus","properties":{}}' >/dev/null
+          JOB=$(CS="$CS" python3 - <<'PY'
+          import json, os
+          rg = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ci-event/providers/Microsoft.App"
+          print(json.dumps({"location": "eastus", "properties": {
+              "environmentId": rg + "/managedEnvironments/cienv",
+              "configuration": {
+                  "triggerType": "Event", "replicaTimeout": 60, "replicaRetryLimit": 0,
+                  "secrets": [{"name": "cs", "value": os.environ["CS"]}],
+                  "eventTriggerConfig": {"scale": {"pollingInterval": 2, "maxExecutions": 1, "rules": [{
+                      "name": "q", "type": "azure-queue",
+                      "metadata": {"accountName": "cieventst", "queueName": "work", "queueLength": "1"},
+                      "auth": [{"triggerParameter": "connection", "secretRef": "cs"}]}]}}},
+              "template": {"containers": [{"name": "main", "image": "nginx:alpine", "command": ["sleep", "15"]}]}}}))
+          PY
+          )
+          arm PUT /providers/Microsoft.App/jobs/onmessage "$JOB" >/dev/null
+          runs() { arm GET /providers/Microsoft.App/jobs/onmessage/executions | python3 -c 'import json,sys; print(" ".join(x["properties"]["status"] for x in json.load(sys.stdin)["value"]))'; }
+          sleep 5
+          [ -z "$(runs)" ] || { echo "::error::an empty queue started it: $(runs)"; exit 1; }
+          az storage message put -q work --content hello --connection-string "$CS" -o none
+          for _ in $(seq 1 30); do [ -n "$(runs)" ] && break; sleep 0.5; done
+          [ "$(runs)" = Running ] || { echo "::error::a message started '$(runs)', want one Running"; exit 1; }
+
+          kill -9 "$(cat /tmp/nimbus.pid)"
+          while kill -0 "$(cat /tmp/nimbus.pid)" 2>/dev/null; do sleep 0.2; done
+          ./bin/nimbus start --clouds azure --persist &
+          echo $! > /tmp/nimbus.pid
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:4700/api/info >/dev/null && break
+            sleep 1
+          done
+          sleep 5
+          [ "$(runs)" = Running ] || { echo "::error::after the kill: '$(runs)', want the one, Running"; exit 1; }
+          # The message survived the kill too. Dealt with, it starts nothing.
+          [ "$(az storage message peek -q work --connection-string "$CS" --query 'length(@)' -o tsv)" = 1 ] || {
+            echo "::error::the message did not survive"; exit 1; }
+          az storage message clear -q work --connection-string "$CS" -o none
+          for _ in $(seq 1 60); do [ "$(runs)" = Running ] || break; sleep 1; done
+          sleep 5
+          [ "$(runs)" = Succeeded ] || { echo "::error::it ended as '$(runs)', want one Succeeded"; exit 1; }
+          arm DELETE "" >/dev/null
+          for _ in $(seq 1 30); do
+            [ -z "$(docker ps -aq --filter label=nimbus.role=job)" ] && break; sleep 1; done
 
       - name: Nothing left running
         run: |

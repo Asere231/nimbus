@@ -284,7 +284,7 @@ func start(args []string) {
 			// registry runs open, as it did before Milestone 27, rather
 			// than verifying tokens nobody can issue.
 			SigningKey: signingKey, RegistryTokenURL: azTokenURL,
-			SSHHostKey: sshHostKey,
+			SSHHostKey: sshHostKey, PackagesDir: filepath.Join(*home, "packages"),
 			// The CA, which an AKS cluster's webhook kubeconfigs embed.
 			CAFile: core.CACertPath(filepath.Join(*home, "certs"))}
 		if signingKey == nil {

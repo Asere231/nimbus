@@ -70,9 +70,32 @@ func containerSiteEnv(body map[string]any) map[string]string {
 		if name == "" || strings.HasPrefix(strings.ToUpper(name), "DOCKER_REGISTRY_SERVER_") {
 			continue
 		}
-		out[name] = str(e["value"])
+		out[name] = settingText(e["value"])
 	}
 	return out
+}
+
+// settingText is an app setting's value as the text it is to an app. A client
+// may send a JSON boolean or number: `az webapp up` sends true, which read as
+// no text was an empty setting until 2026-12-12.
+func settingText(v any) string {
+	switch v := v.(type) {
+	case bool:
+		return strconv.FormatBool(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return str(v)
+}
+
+// textSettings writes a site's app settings as text, which is what a read of
+// them answers.
+func textSettings(cfg map[string]any) {
+	for _, raw := range toList(cfg["appSettings"]) {
+		if e, _ := raw.(map[string]any); e != nil && e["value"] != nil {
+			e["value"] = settingText(e["value"])
+		}
+	}
 }
 
 // containerSitePort is WEBSITES_PORT, else 80.
@@ -129,8 +152,17 @@ func provisionContainerSite(s *Server, t target, body map[string]any) error {
 		// with this policy, which is what a function app already uses.
 		RestartOnExit: true,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
+	ctx, cancel := s.siteStart(t.ID, s.cfg.ClusterTimeout)
 	defer cancel()
+	if settingIsOn(env, "WEBSITES_ENABLE_APP_SERVICE_STORAGE") {
+		home, err := s.ensureSiteHome(ctx, t, body)
+		if err != nil {
+			return err
+		}
+		// Without what the image has in /home, which a share mounted there
+		// hides.
+		svc.Volumes = map[string]string{home: "/home:nocopy"}
+	}
 	return s.funcapps.Start(ctx, svc)
 }
 
@@ -147,7 +179,12 @@ func (s *Server) stopSite(id string) {
 	}
 	if _, body := s.siteNamed(res.Name); isCodeSite(body) {
 		t, _ := parseTarget(res.ID)
-		s.settleCodeSite(t, body, nil) // with the deployment it was for
+		if dep, _ := body[siteDeployment].(map[string]any); dep["status"] == deployRunning {
+			// The deployment goes on, for a site that is stopped now.
+			s.provisionLater(s.hookFor(typeFunctionApp), t, body)
+			return
+		}
+		s.settleCodeSite(t, body, nil)
 		return
 	}
 	s.setProvisioningState(id, "Succeeded")
@@ -201,6 +238,10 @@ func (s *Server) reprovisionSite(siteID string) {
 		return
 	}
 	h := s.hookFor(typeFunctionApp)
+	if dep, _ := body[siteDeployment].(map[string]any); dep["restart"] == false {
+		startAfterDeploy(body)
+		_ = s.store.Update(siteID, func(b map[string]any) error { startAfterDeploy(b); return nil })
+	}
 	if provisioningStateOf(res) != stateCreating {
 		// A start and a config change say so in the write that asks for it,
 		// or a Nimbus killed between the two would forget it was asked.
@@ -257,13 +298,14 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 				}
 				cfg[k] = v
 			}
+			textSettings(cfg)
 		case "appsettings":
 			list := []any{}
 			for k, v := range props {
 				if k == "provisioningState" {
 					continue
 				}
-				list = append(list, map[string]any{"name": k, "value": str(v)})
+				list = append(list, map[string]any{"name": k, "value": settingText(v)})
 			}
 			sortNamed(list)
 			cfg["appSettings"] = list

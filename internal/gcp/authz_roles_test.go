@@ -62,6 +62,10 @@ var rolesThatGrantIAM = map[string]bool{
 	"roles/iam.serviceAccountAdmin":  true,
 	"roles/run.admin":                true,
 	"roles/cloudfunctions.admin":     true,
+	// On a subnetwork, which is how a shared network is handed out: Google's
+	// row for compute.subnetworks.setIamPolicy lists it (read 2026-12-12).
+	// This said false until then.
+	"roles/compute.networkAdmin": true,
 
 	// And the narrower roles do not. `cloudfunctions.developer` is the one
 	// to watch: it deploys and invokes and does NOT manage access, so
@@ -70,7 +74,6 @@ var rolesThatGrantIAM = map[string]bool{
 	// hand out every permission on the function.
 	"roles/storage.objectViewer":     false,
 	"roles/storage.objectCreator":    false,
-	"roles/compute.networkAdmin":     false,
 	"roles/compute.viewer":           false,
 	"roles/pubsub.publisher":         false,
 	"roles/container.viewer":         false,
@@ -331,7 +334,9 @@ func TestBundledRolesDoNotExceedGooglesLists(t *testing.T) {
 // container, storage, pubsub, run, cloudfunctions, resourcemanager}.
 // Predefined roles were read from their full permission lists; the basic
 // roles from each permission's "included in roles" entry, where they appear
-// as Owner (Legacy), Editor (Legacy) and Viewer (Legacy).
+// as Owner (Legacy), Editor (Legacy) and Viewer (Legacy). Every permission
+// Nimbus asks for is in testdata/iam_checked.json since 2026-12-12; that
+// reading corrected three of the pairs below.
 var auditProbes = []string{
 	"iam.serviceAccounts.actAs",
 	"iam.serviceAccounts.getAccessToken",
@@ -411,7 +416,7 @@ var googleGrants = map[string][]string{
 	// sentence, and the half a wildcard would get wrong. It holds no `iam.*`
 	// permission, so it does not actAs or mint tokens.
 	"roles/compute.instanceAdmin.v1": {"compute.instances.delete",
-		"compute.instances.setMetadata"},
+		"compute.instances.setMetadata", "compute.projects.setCommonInstanceMetadata"},
 
 	"roles/container.admin":  {"container.clusters.delete", "container.clusters.getCredentials"},
 	"roles/container.viewer": nil,
@@ -426,8 +431,10 @@ var googleGrants = map[string][]string{
 	"roles/run.admin":  {"run.services.delete"},
 	"roles/run.viewer": nil,
 
-	"roles/cloudfunctions.admin":     {"cloudfunctions.functions.delete"},
-	"roles/cloudfunctions.developer": {"cloudfunctions.functions.delete"},
+	// A second generation function is a Cloud Run service, so both hold
+	// Cloud Run's permissions too (row read 2026-12-12).
+	"roles/cloudfunctions.admin":     {"cloudfunctions.functions.delete", "run.services.delete"},
+	"roles/cloudfunctions.developer": {"cloudfunctions.functions.delete", "run.services.delete"},
 	"roles/cloudfunctions.viewer":    nil,
 }
 

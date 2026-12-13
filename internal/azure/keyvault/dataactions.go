@@ -44,8 +44,10 @@ func DataActionFor(r *http.Request, path string) string {
 				return prefix + "secrets/readMetadata/action"
 			}
 			return prefix + "secrets/getSecret/action"
-		case http.MethodPut, http.MethodPatch:
+		case http.MethodPut:
 			return prefix + "secrets/setSecret/action"
+		case http.MethodPatch:
+			return prefix + "secrets/update/action"
 		case http.MethodDelete:
 			return prefix + "secrets/delete"
 		case http.MethodPost:
@@ -57,7 +59,7 @@ func DataActionFor(r *http.Request, path string) string {
 	case "deletedsecrets":
 		switch {
 		case r.Method == http.MethodDelete:
-			return prefix + "secrets/purge"
+			return prefix + "secrets/purge/action"
 		case r.Method == http.MethodPost:
 			return prefix + "secrets/recover/action"
 		case r.Method == http.MethodGet:
@@ -87,7 +89,9 @@ func DataActionFor(r *http.Request, path string) string {
 		switch r.Method {
 		case http.MethodGet:
 			return prefix + "keys/read"
-		case http.MethodPut, http.MethodPatch:
+		case http.MethodPut:
+			return prefix + "keys/import/action"
+		case http.MethodPatch:
 			return prefix + "keys/update/action"
 		case http.MethodDelete:
 			return prefix + "keys/delete"
@@ -95,7 +99,7 @@ func DataActionFor(r *http.Request, path string) string {
 			if len(seg) > 2 {
 				switch strings.ToLower(seg[len(seg)-1]) {
 				case "create":
-					return prefix + "keys/create"
+					return prefix + "keys/create/action"
 				case "sign":
 					return prefix + "keys/sign/action"
 				case "verify":
@@ -122,12 +126,12 @@ func DataActionFor(r *http.Request, path string) string {
 			if len(seg) == 2 && strings.EqualFold(seg[1], "restore") {
 				return prefix + "keys/restore/action"
 			}
-			return prefix + "keys/create"
+			return prefix + "keys/create/action"
 		}
 	case "deletedkeys":
 		switch r.Method {
 		case http.MethodDelete:
-			return prefix + "keys/purge"
+			return prefix + "keys/purge/action"
 		case http.MethodPost:
 			return prefix + "keys/recover/action"
 		case http.MethodGet:
@@ -148,13 +152,28 @@ func DataActionFor(r *http.Request, path string) string {
 		// permitted by whatever could read a contact list. Latent for
 		// four milestones because nothing else was routed here.
 		if named && strings.EqualFold(seg[1], "contacts") {
+			if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+				return prefix + "certificatecontacts/write"
+			}
+			// Microsoft's permissions reference has no name for reading
+			// them (read 2026-12-12), so this one is Nimbus's.
 			return prefix + "certificatecontacts/read"
+		}
+		if r.Method == http.MethodPost {
+			switch strings.ToLower(seg[len(seg)-1]) {
+			case "import":
+				return prefix + "certificates/import/action"
+			case "backup":
+				return prefix + "certificates/backup/action"
+			case "restore":
+				return prefix + "certificates/restore/action"
+			}
 		}
 		if !named {
 			if r.Method == http.MethodGet {
 				return prefix + "certificates/read"
 			}
-			return prefix + "certificates/create"
+			return prefix + "certificates/create/action"
 		}
 		switch r.Method {
 		case http.MethodGet:
@@ -164,12 +183,12 @@ func DataActionFor(r *http.Request, path string) string {
 		case http.MethodDelete:
 			return prefix + "certificates/delete"
 		case http.MethodPost:
-			return prefix + "certificates/create"
+			return prefix + "certificates/create/action"
 		}
 	case "deletedcertificates":
 		switch r.Method {
 		case http.MethodDelete:
-			return prefix + "certificates/purge"
+			return prefix + "certificates/purge/action"
 		case http.MethodPost:
 			return prefix + "certificates/recover/action"
 		case http.MethodGet:
@@ -202,7 +221,32 @@ func DataActions() []string {
 		{http.MethodPost, "/keys/restore"},
 		{http.MethodDelete, "/deletedsecrets/x"},
 		{http.MethodPost, "/deletedsecrets/x/recover"},
+		{http.MethodPatch, "/secrets/x/v"},
+		{http.MethodGet, "/keys/x"},
+		{http.MethodPut, "/keys/x"},
+		{http.MethodPatch, "/keys/x/v"},
+		{http.MethodDelete, "/keys/x"},
+		{http.MethodPost, "/keys/x/create"},
+		{http.MethodPost, "/keys/x/rotate"},
+		{http.MethodPost, "/keys/x/v/sign"},
+		{http.MethodPost, "/keys/x/v/verify"},
+		{http.MethodPost, "/keys/x/v/encrypt"},
+		{http.MethodPost, "/keys/x/v/decrypt"},
+		{http.MethodPost, "/keys/x/v/wrapkey"},
+		{http.MethodPost, "/keys/x/v/unwrapkey"},
+		{http.MethodGet, "/keys/x/rotationpolicy"},
+		{http.MethodPut, "/keys/x/rotationpolicy"},
+		{http.MethodDelete, "/deletedkeys/x"},
+		{http.MethodPost, "/deletedkeys/x/recover"},
+		{http.MethodGet, "/certificates/x"},
+		{http.MethodPost, "/certificates/x/create"},
+		{http.MethodPost, "/certificates/x/import"},
+		{http.MethodPatch, "/certificates/x/v"},
+		{http.MethodDelete, "/certificates/x"},
+		{http.MethodDelete, "/deletedcertificates/x"},
+		{http.MethodPost, "/deletedcertificates/x/recover"},
 		{http.MethodGet, "/certificates/contacts"},
+		{http.MethodPut, "/certificates/contacts"},
 	} {
 		r, _ := http.NewRequest(probe.method, probe.path, nil)
 		if a := DataActionFor(r, probe.path); a != "" && !seen[a] {

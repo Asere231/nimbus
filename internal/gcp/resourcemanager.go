@@ -33,7 +33,7 @@ func (s *Server) serveResourceManager(w http.ResponseWriter, r *http.Request, pa
 
 	switch {
 	case len(parts) == 2 && parts[1] == "projects" && r.Method == http.MethodGet:
-		return s.listProjects(w, v3)
+		return s.listProjects(w, r, v3)
 	case len(parts) == 3 && parts[1] == "projects" && r.Method == http.MethodGet:
 		return s.getProject(w, parts[2], v3)
 	case len(parts) == 2 && parts[1] == "projects" && r.Method == http.MethodPost:
@@ -83,7 +83,17 @@ func (s *Server) getProject(w http.ResponseWriter, id string, v3 bool) string {
 	return ""
 }
 
-func (s *Server) listProjects(w http.ResponseWriter, v3 bool) string {
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request, v3 bool) string {
+	// v1's list answers the projects the caller has
+	// `resourcemanager.projects.get` on, and an empty list when it has none.
+	if s.cfg.EnforceIAM && !v3 {
+		if p := s.resolvePrincipal(r); !p.Unrestricted {
+			if denial, _ := s.mayDo(r, p, "resourcemanager.projects.get", s.cfg.ProjectID); denial != nil {
+				writeJSON(w, http.StatusOK, map[string]any{})
+				return ""
+			}
+		}
+	}
 	if v3 {
 		writeJSON(w, http.StatusOK, map[string]any{"projects": []any{s.projectDoc(true)}})
 		return ""
@@ -94,10 +104,8 @@ func (s *Server) listProjects(w http.ResponseWriter, v3 bool) string {
 	return ""
 }
 
-// projectIAM is getIamPolicy and setIamPolicy, recorded and never enforced
-// -- the same honest limitation Azure's RBAC and AWS's IAM have. A local
-// apply cannot prove a deployment's permissions are right, and saying so is
-// better than a policy engine that is wrong in a different way.
+// projectIAM is getIamPolicy and setIamPolicy. With --enforce-iam the policy
+// decides (authz.go).
 func (s *Server) projectIAM(w http.ResponseWriter, r *http.Request, id, verb string) string {
 	switch verb {
 	case "getIamPolicy":

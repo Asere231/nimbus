@@ -6,15 +6,10 @@ import (
 	"time"
 )
 
-// Role-based access control, recorded but not enforced.
+// Role-based access control: the assignments, and the built-in roles.
 //
-// Nimbus stores role assignments and serves the built-in role definitions, so
-// configurations that grant access apply and round-trip exactly as they would
-// against Azure. Nothing CHECKS them: every request Nimbus serves is served
-// regardless of who asked and what they were granted. That is a deliberate
-// decision -- an emulator that enforced RBAC would mostly teach you how to
-// debug Nimbus's own permission bugs -- but it means a local apply cannot
-// prove a real deployment has the right roles.
+// Both round-trip as they would against Azure, and with --enforce-iam they
+// decide (authz.go, authz_data.go).
 const (
 	typeRoleAssignment = "Microsoft.Authorization/roleAssignments"
 	typeRoleDefinition = "Microsoft.Authorization/roleDefinitions"
@@ -25,12 +20,15 @@ const (
 // The GUIDs are the real ones, taken from Microsoft's built-in roles
 // reference: they end up in Terraform state and inside role assignments, so a
 // made-up GUID would make Nimbus state and Azure state disagree in a way
-// nobody would notice until a config was pointed at the real thing. The
-// The action lists USED TO BE "indicative rather than complete", which was
-// fine while nothing read them. Since Milestone 14 they decide whether a
-// request is refused, so the ones an example relies on are exact and the
-// rest are a documented curation: a role not in this table refuses and
-// names itself rather than silently granting too much or too little.
+// nobody would notice until a config was pointed at the real thing.
+//
+// Every entry below is Microsoft's JSON block for that role, word for word
+// (MicrosoftDocs/azure-docs, articles/role-based-access-control/
+// built-in-roles, commit 56b41e87, read 2026-12-12), and
+// testdata/iam_checked.json pins them. Which roles are here is the
+// curation: one that is not refuses and names itself. One divergence, on
+// Key Vault Crypto User and Key Vault Secrets User: Microsoft gives them no
+// Actions at all, and Nimbus lets them read the vault they work in.
 //
 // DataActions decide wherever a request carries a PRINCIPAL to evaluate
 // them against: the Key Vault data plane (bearer token) and a storage user
@@ -48,23 +46,51 @@ type builtInRole struct {
 var builtInRoles = []builtInRole{
 	{"8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "Owner",
 		"Grants full access to manage all resources, including the ability to assign roles in Azure RBAC.",
-		[]string{"*"}, nil},
+		[]string{"*"},
+		nil},
 	{"b24988ac-6180-42a0-ab88-20f7382dd24c", "Contributor",
-		"Grants full access to manage all resources, but does not allow you to assign roles in Azure RBAC.",
-		[]string{"*"}, nil},
+		"Grants full access to manage all resources, but does not allow you to assign roles in Azure RBAC, manage assignments in Azure Blueprints, or share image galleries.",
+		[]string{"*"},
+		nil},
 	{"acdd72a7-3385-48ef-bd42-f606fba81ae7", "Reader",
 		"View all resources, but does not allow you to make any changes.",
-		[]string{"*/read"}, nil},
+		[]string{"*/read"},
+		nil},
 	{"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "User Access Administrator",
 		"Lets you manage user access to Azure resources.",
-		[]string{"*/read", "Microsoft.Authorization/*"}, nil},
+		[]string{"*/read", "Microsoft.Authorization/*", "Microsoft.Support/*"},
+		nil},
 
 	{"00482a5a-887f-4fb3-b363-3b7fe8e74483", "Key Vault Administrator",
-		"Perform all data plane operations on a key vault and all objects in it.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{"Microsoft.KeyVault/vaults/*"}},
+		"Perform all data plane operations on a key vault and all objects in it, including certificates, keys, and secrets. Cannot manage key vault resources or manage role assignments. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+			"Microsoft.KeyVault/checkNameAvailability/read",
+			"Microsoft.KeyVault/deletedVaults/read",
+			"Microsoft.KeyVault/locations/*/read",
+			"Microsoft.KeyVault/vaults/*/read",
+			"Microsoft.KeyVault/operations/read",
+		},
+		[]string{"Microsoft.KeyVault/vaults/*"}},
 	{"b86a8fe4-44ce-4948-aee5-eccb2c155cd7", "Key Vault Secrets Officer",
-		"Perform any action on the secrets of a key vault, except manage permissions.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{"Microsoft.KeyVault/vaults/secrets/*"}},
+		"Perform any action on the secrets of a key vault, except manage permissions. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+			"Microsoft.KeyVault/checkNameAvailability/read",
+			"Microsoft.KeyVault/deletedVaults/read",
+			"Microsoft.KeyVault/locations/*/read",
+			"Microsoft.KeyVault/vaults/*/read",
+			"Microsoft.KeyVault/operations/read",
+		},
+		[]string{"Microsoft.KeyVault/vaults/secrets/*"}},
 	// These two draw the distinction the whole data-action axis exists
 	// for, so `readMetadata/action` is spelled out in both rather than
 	// left to a `*/read` wildcard that cannot match it. Key Vault
@@ -72,14 +98,26 @@ var builtInRoles = []builtInRole{
 	// metadata yes and values no, and without readMetadata the role
 	// cannot even list a secret, which is not what it says it does.
 	{"4633458b-17de-408a-b874-0445c86b69e6", "Key Vault Secrets User",
-		"Read secret contents.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{
+		"Read secret contents. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{"Microsoft.KeyVault/*/read"},
+		[]string{
 			"Microsoft.KeyVault/vaults/secrets/getSecret/action",
 			"Microsoft.KeyVault/vaults/secrets/readMetadata/action",
 		}},
 	{"21090545-7ca7-4776-b22c-e363652d74d2", "Key Vault Reader",
-		"Read metadata of key vaults and its certificates, keys, and secrets, but not their values.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{
+		"Read metadata of key vaults and its certificates, keys, and secrets. Cannot read sensitive values such as secret contents or key material. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+			"Microsoft.KeyVault/checkNameAvailability/read",
+			"Microsoft.KeyVault/deletedVaults/read",
+			"Microsoft.KeyVault/locations/*/read",
+			"Microsoft.KeyVault/vaults/*/read",
+			"Microsoft.KeyVault/operations/read",
+		},
+		[]string{
 			"Microsoft.KeyVault/vaults/*/read",
 			"Microsoft.KeyVault/vaults/secrets/readMetadata/action",
 		}},
@@ -89,15 +127,25 @@ var builtInRoles = []builtInRole{
 	// rather than recalled. The dataActions are exact, because those are the
 	// axis that is enforced and the whole teaching point.
 	//
-	// The control-plane Actions are the local abbreviation the three Key
-	// Vault roles above already use. Real Azure gives Crypto User and Secrets
-	// User NO Actions at all -- they are data-plane-only roles -- but a
-	// principal with none cannot get as far as the data plane here, because
-	// azurerm populates a Resource Provider cache when the provider
-	// CONFIGURES. Stated rather than silently matched either way.
+	// Microsoft gives Crypto User and Secrets User NO Actions at all -- they
+	// are data-plane-only roles -- and Nimbus lets both read the vault,
+	// because azurerm reads it before it reaches the data plane. Recorded as
+	// a divergence in testdata/iam_checked.json.
 	{"14b46e9e-c2b7-41b4-b07b-48a6ebf60603", "Key Vault Crypto Officer",
-		"Perform any action on the keys of a key vault, except manage permissions.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{
+		"Perform any action on the keys of a key vault, except manage permissions. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+			"Microsoft.KeyVault/checkNameAvailability/read",
+			"Microsoft.KeyVault/deletedVaults/read",
+			"Microsoft.KeyVault/locations/*/read",
+			"Microsoft.KeyVault/vaults/*/read",
+			"Microsoft.KeyVault/operations/read",
+		},
+		[]string{
 			"Microsoft.KeyVault/vaults/keys/*",
 			"Microsoft.KeyVault/vaults/keyrotationpolicies/*",
 		}},
@@ -108,8 +156,9 @@ var builtInRoles = []builtInRole{
 	// transcribed literally rather than collapsed into keys/* minus
 	// something, which would be a different and wrong role.
 	{"12338af0-0e69-4776-bea7-57ae8d297424", "Key Vault Crypto User",
-		"Perform cryptographic operations using keys.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{
+		"Perform cryptographic operations using keys. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{"Microsoft.KeyVault/*/read"},
+		[]string{
 			"Microsoft.KeyVault/vaults/keys/read",
 			"Microsoft.KeyVault/vaults/keys/update/action",
 			"Microsoft.KeyVault/vaults/keys/backup/action",
@@ -121,17 +170,36 @@ var builtInRoles = []builtInRole{
 			"Microsoft.KeyVault/vaults/keys/verify/action",
 		}},
 	{"a4417e6f-fecd-4de8-b567-7b0420556985", "Key Vault Certificates Officer",
-		"Perform any action on the certificates of a key vault, except manage permissions.",
-		[]string{"Microsoft.KeyVault/*/read"}, []string{
+		"Perform any action on the certificates of a key vault, except manage permissions. Only works for key vaults that use the 'Azure role-based access control' permission model.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+			"Microsoft.KeyVault/checkNameAvailability/read",
+			"Microsoft.KeyVault/deletedVaults/read",
+			"Microsoft.KeyVault/locations/*/read",
+			"Microsoft.KeyVault/vaults/*/read",
+			"Microsoft.KeyVault/operations/read",
+		},
+		[]string{
 			"Microsoft.KeyVault/vaults/certificatecas/*",
 			"Microsoft.KeyVault/vaults/certificates/*",
 			"Microsoft.KeyVault/vaults/certificatecontacts/write",
 		}},
 
-	{"7f951dda-4ed3-4680-a7ca-43fe172d538d", "AcrPull", "acr pull",
-		[]string{"Microsoft.ContainerRegistry/registries/pull/read"}, nil},
-	{"8311e382-0749-4cb8-b61a-304f252e45ec", "AcrPush", "acr push",
-		[]string{"Microsoft.ContainerRegistry/registries/pull/read", "Microsoft.ContainerRegistry/registries/push/write"}, nil},
+	{"7f951dda-4ed3-4680-a7ca-43fe172d538d", "AcrPull",
+		"acr pull",
+		[]string{"Microsoft.ContainerRegistry/registries/pull/read"},
+		nil},
+	{"8311e382-0749-4cb8-b61a-304f252e45ec", "AcrPush",
+		"acr push",
+		[]string{
+			"Microsoft.ContainerRegistry/registries/pull/read",
+			"Microsoft.ContainerRegistry/registries/push/write",
+		},
+		nil},
 
 	// The four Storage Blob roles are Microsoft's published definitions,
 	// transcribed from the built-in roles reference rather than recalled.
@@ -139,7 +207,7 @@ var builtInRoles = []builtInRole{
 	// lets its holder mint a user delegation key; Storage Blob Delegator
 	// carries nothing else, so it can mint a key and read no blob.
 	{"ba92f5b4-2d11-453d-a403-e96b0029c9fe", "Storage Blob Data Contributor",
-		"Read, write, and delete Azure Storage containers and blobs.",
+		"Allows for read, write and delete access to Azure Storage blob containers and data",
 		[]string{
 			"Microsoft.Storage/storageAccounts/blobServices/containers/delete",
 			"Microsoft.Storage/storageAccounts/blobServices/containers/read",
@@ -154,38 +222,86 @@ var builtInRoles = []builtInRole{
 			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
 		}},
 	{"2a2b9908-6ea1-4ae2-8e65-a410df84e7d1", "Storage Blob Data Reader",
-		"Read and list Azure Storage containers and blobs.",
+		"Allows for read access to Azure Storage blob containers and data",
 		[]string{
 			"Microsoft.Storage/storageAccounts/blobServices/containers/read",
 			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
 		},
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"}},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+		}},
 	{"b7e6dc6d-f1e8-4753-8033-0f276bb0955b", "Storage Blob Data Owner",
-		"Provides full access to Azure Storage blob containers and data, including assigning POSIX access control.",
+		"Allows for full access to Azure Storage blob containers and data, including assigning POSIX access control.",
 		[]string{
 			"Microsoft.Storage/storageAccounts/blobServices/containers/*",
 			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
 		},
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"}},
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*",
+		}},
 	{"db58b8e5-c6ad-4a2a-8342-4190687cbf4a", "Storage Blob Delegator",
-		"Get a user delegation key, which can then be used to create a shared access signature for a container or blob that is signed with Azure AD credentials.",
-		[]string{"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"}, nil},
+		"Allows for generation of a user delegation key which can be used to sign SAS tokens",
+		[]string{
+			"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action",
+		},
+		nil},
 	{"974c5e8b-45b9-4653-ba55-5f855dd0fb88", "Storage Queue Data Contributor",
-		"Read, write, and delete Azure Storage queues and queue messages.",
-		[]string{"Microsoft.Storage/storageAccounts/queueServices/queues/*"},
-		[]string{"Microsoft.Storage/storageAccounts/queueServices/queues/messages/*"}},
+		"Allows for read, write, and delete access to Azure Storage queues and queue messages",
+		[]string{
+			"Microsoft.Storage/storageAccounts/queueServices/queues/delete",
+			"Microsoft.Storage/storageAccounts/queueServices/queues/read",
+			"Microsoft.Storage/storageAccounts/queueServices/queues/write",
+		},
+		[]string{
+			"Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete",
+			"Microsoft.Storage/storageAccounts/queueServices/queues/messages/read",
+			"Microsoft.Storage/storageAccounts/queueServices/queues/messages/write",
+			"Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action",
+		}},
 	{"0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3", "Storage Table Data Contributor",
-		"Read, write, and delete Azure Storage tables and entities.",
-		[]string{"Microsoft.Storage/storageAccounts/tableServices/tables/*"},
-		[]string{"Microsoft.Storage/storageAccounts/tableServices/tables/entities/*"}},
+		"Allows for read, write and delete access to Azure Storage tables and entities",
+		[]string{
+			"Microsoft.Storage/storageAccounts/tableServices/tables/read",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/write",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/delete",
+		},
+		[]string{
+			"Microsoft.Storage/storageAccounts/tableServices/tables/entities/read",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/entities/write",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action",
+			"Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action",
+		}},
 
 	{"f1a07417-d97a-45cb-824c-7a7467783830", "Managed Identity Operator",
 		"Read and Assign User Assigned Identity",
-		[]string{"Microsoft.ManagedIdentity/userAssignedIdentities/*/read",
-			"Microsoft.ManagedIdentity/userAssignedIdentities/*/assign/action"}, nil},
+		[]string{
+			"Microsoft.ManagedIdentity/userAssignedIdentities/*/read",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/*/assign/action",
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Support/*",
+		},
+		nil},
 	{"e40ec5ca-96e0-45a2-b4ff-59039f2c2b59", "Managed Identity Contributor",
 		"Create, Read, Update, and Delete User Assigned Identity",
-		[]string{"Microsoft.ManagedIdentity/userAssignedIdentities/*"}, nil},
+		[]string{
+			"Microsoft.ManagedIdentity/userAssignedIdentities/read",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/write",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/delete",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/delete",
+			"Microsoft.ManagedIdentity/userAssignedIdentities/revokeTokens/action",
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Support/*",
+		},
+		nil},
 
 	// The AKS roles are Microsoft's published definitions, transcribed
 	// from the JSON block of each in the built-in roles reference
@@ -203,7 +319,8 @@ var builtInRoles = []builtInRole{
 		[]string{
 			"Microsoft.ContainerService/managedClusters/listClusterUserCredential/action",
 			"Microsoft.ContainerService/managedClusters/read",
-		}, nil},
+		},
+		nil},
 	{"0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8", "Azure Kubernetes Service Cluster Admin Role",
 		"List cluster admin credential action.",
 		[]string{
@@ -211,7 +328,8 @@ var builtInRoles = []builtInRole{
 			"Microsoft.ContainerService/managedClusters/accessProfiles/listCredential/action",
 			"Microsoft.ContainerService/managedClusters/read",
 			"Microsoft.ContainerService/managedClusters/runcommand/action",
-		}, nil},
+		},
+		nil},
 	{"b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b", "Azure Kubernetes Service RBAC Cluster Admin",
 		"Lets you manage all resources in the cluster.",
 		[]string{
@@ -320,7 +438,16 @@ var builtInRoles = []builtInRole{
 		}},
 	{"4d97b98b-1d4f-4787-a291-c67834d212e7", "Network Contributor",
 		"Lets you manage networks, but not access to them.",
-		[]string{"Microsoft.Network/*"}, nil},
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.Insights/alertRules/*",
+			"Microsoft.Network/*",
+			"Microsoft.ResourceHealth/availabilityStatuses/read",
+			"Microsoft.Resources/deployments/*",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.Support/*",
+		},
+		nil},
 }
 
 // roleNotActions holds the exclusions, for the roles that have any.
@@ -340,6 +467,14 @@ var roleNotActions = map[string][]string{
 		"Microsoft.Authorization/*/Delete",
 		"Microsoft.Authorization/*/Write",
 		"Microsoft.Authorization/elevateAccess/Action",
+		"Microsoft.Blueprint/blueprintAssignments/write",
+		"Microsoft.Blueprint/blueprintAssignments/delete",
+		"Microsoft.Compute/galleries/share/action",
+		"Microsoft.Purview/consents/write",
+		"Microsoft.Purview/consents/delete",
+		"Microsoft.Resources/deploymentStacks/manageDenySetting/action",
+		"Microsoft.Subscription/cancel/action",
+		"Microsoft.Subscription/enable/action",
 	},
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -212,7 +213,15 @@ func (s *Server) serveS3(w http.ResponseWriter, r *http.Request) string {
 // carry no value, so Query().Get returns "" for all of them and the raw
 // query has to be inspected.
 func subResource(r *http.Request) string {
-	for key := range r.URL.Query() {
+	// In a fixed order: authorization and the handler each ask, and a request
+	// carrying two must be the same one to both.
+	q := r.URL.Query()
+	keys := make([]string, 0, len(q))
+	for key := range q {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
 		switch key {
 		case "versioning", "tagging", "policy", "acl", "cors", "website", "lifecycle",
 			"encryption", "publicAccessBlock", "ownershipControls", "replication",

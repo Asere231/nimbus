@@ -120,6 +120,10 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 		writeError(w, aerr)
 		return "compose: no bucket"
 	}
+	if denial := s.mayOverwrite(r, bucket, dest); denial != nil {
+		writeError(w, denial)
+		return "denied: storage.objects.delete, to overwrite " + bucket + "/" + dest
+	}
 	// An EMPTY source list is refused. The tempting reading is "compose
 	// nothing into an empty object", which would silently replace the
 	// destination with nothing -- destructive, and nobody asks for it on

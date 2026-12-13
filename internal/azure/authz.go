@@ -159,6 +159,18 @@ func scopeCovers(scope, resource string) bool {
 
 // --- the action an ARM request needs --------------------------------------
 
+// readNameChecks are the name-availability POSTs Microsoft names `/read`
+// rather than `/action`, so a Reader may ask. The providers disagree --
+// PostgreSQL's is `/action` -- so it is a table, from Microsoft's permissions
+// reference (azure-docs commit 56b41e87, read 2026-12-12).
+var readNameChecks = map[string]bool{
+	"microsoft.keyvault/checknameavailability":          true,
+	"microsoft.storage/checknameavailability":           true,
+	"microsoft.web/checknameavailability":               true,
+	"microsoft.containerregistry/checknameavailability": true,
+	"microsoft.apimanagement/checknameavailability":     true,
+}
+
 // armAction names the permission a request needs, and the scope it acts on.
 //
 // The scope is what an assignment is compared against: a resource's own ID,
@@ -200,7 +212,10 @@ func armAction(t target, method string) (action, scope string) {
 		if method == http.MethodPost {
 			// parseTarget puts a POST's verb on the end of Type, so the
 			// action name is that plus "/action" -- exactly how Azure
-			// spells it.
+			// spells it, but for the name checks in the table above.
+			if readNameChecks[strings.ToLower(t.Type)] {
+				return t.Type + "/read", t.ID
+			}
 			return t.Type + "/action", t.ID
 		}
 		return t.Type + "/" + verb, t.ID
@@ -274,7 +289,8 @@ func armAction(t target, method string) (action, scope string) {
 	case "providers", "provider":
 		return "Microsoft.Resources/providers/read", "/subscriptions/" + t.Subscription
 	case "providerRegister":
-		return "Microsoft.Resources/subscriptions/providers/register/action",
+		// Microsoft names one per provider: Microsoft.App/register/action.
+		return t.Namespace + "/" + strings.ToLower(t.Action) + "/action",
 			"/subscriptions/" + t.Subscription
 	}
 	return "", ""
@@ -417,7 +433,18 @@ func (s *Server) authorize(r *http.Request) (*armError, string) {
 	// the caller can see, which listSubscriptions decides. Judging it as
 	// a read at scope `/` let only a root-scope assignment through, so a
 	// principal holding Reader at its subscription could not `az login`.
-	if t.Kind == "subscriptions" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+	if (t.Kind == "subscriptions" || t.Kind == "managementGroups") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		return nil, ""
+	}
+
+	// Nor is asking how an operation is going. The URL holds a random id
+	// that only an allowed request is answered with, and Nimbus puts every
+	// one at the subscription: judged there, a caller whose role is on one
+	// resource group could start a deployment and not follow it. Measured
+	// with az 2.90.0 on 2026-12-12, `az deployment group create` made the
+	// network and then exited on "Microsoft.Resources/operations/read".
+	// That name is Nimbus's own; Azure has one per resource type.
+	if isOperationPath(r.URL.Path) && r.Method == http.MethodGet {
 		return nil, ""
 	}
 

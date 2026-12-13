@@ -135,13 +135,13 @@ func (s *Server) callerForKey(key string) (caller, bool) {
 	}
 
 	// A key that is a role's or a user's own name.
-	if res, err := s.store.Get(s.iamARN("role", "/", key)); err == nil && res.Type == typeRole {
+	if res, err := s.store.Get(s.iamEntityARN("role", key)); err == nil && res.Type == typeRole {
 		var role iamRole
 		if json.Unmarshal(res.Body, &role) == nil {
 			return s.callerForRole(role), true
 		}
 	}
-	if res, err := s.store.Get(s.iamARN("user", "/", key)); err == nil && res.Type == typeUser {
+	if res, err := s.store.Get(s.iamEntityARN("user", key)); err == nil && res.Type == typeUser {
 		var user iamUser
 		if json.Unmarshal(res.Body, &user) == nil {
 			return caller{

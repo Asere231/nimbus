@@ -36,6 +36,10 @@ type target struct {
 	Name      string
 	ParentID  string // for resources: the containing resource (RG, VNet, subscription, ...)
 	Action    string // last segment when a collection path is used with POST
+	// caller is the request's Authorization header, kept because a template
+	// deployment creates its resources later, in the background, and each
+	// one is authorized as whoever sent the template.
+	caller string
 }
 
 func splitPath(p string) []string {

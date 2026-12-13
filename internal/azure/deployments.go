@@ -42,8 +42,12 @@ func registerDeploymentHooks(s *Server) {
 			if aerr != nil {
 				return aerr
 			}
-			if _, err := s.expand(t, body, template, props); err != nil {
+			plan, err := s.expand(t, body, template, props)
+			if err != nil {
 				return &armError{400, "InvalidTemplate", err.Error()}
+			}
+			if aerr := s.authorizeTemplate(t, plan); aerr != nil {
+				return aerr
 			}
 			if props["mode"] == nil {
 				props["mode"] = "Incremental"
@@ -255,7 +259,7 @@ func (s *Server) runDeployment(t target, body map[string]any) error {
 		if rb == nil {
 			rb = map[string]any{}
 		}
-		status, raw, err := s.putInternal(r.ID, r.APIVersion, rb)
+		status, raw, err := s.putInternal(t.caller, r.ID, r.APIVersion, rb)
 		if err != nil {
 			return fmt.Errorf("%s %s: %w", r.Type, r.Name, err)
 		}
@@ -320,12 +324,47 @@ func (s *Server) runDeployment(t target, body map[string]any) error {
 	return nil
 }
 
+// authorizeTemplate refuses a template holding a resource its caller may not
+// create, before any of them is created.
+//
+// Microsoft: "To deploy a Bicep file or Azure Resource Manager (ARM)
+// template, you need write access on the resources you're deploying and access
+// to all operations on the Microsoft.Resources/deployments resource type"
+// (learn.microsoft.com/azure/azure-resource-manager/templates/deploy-cli,
+// read 2026-12-12; the same sentence covers what-if). Until then only the
+// deployment itself was checked, and a Contributor could make itself Owner by
+// putting a role assignment in a template. The refusal's code and status are
+// those of the same write sent directly, which is Nimbus's choice.
+func (s *Server) authorizeTemplate(t target, plan *deployments.Plan) *armError {
+	if !s.cfg.EnforceIAM {
+		return nil
+	}
+	for _, r := range plan.Resources {
+		req, err := http.NewRequest(http.MethodPut, s.cfg.PublicURL+r.ID, nil)
+		if err != nil {
+			return &armError{400, "InvalidTemplate", err.Error()}
+		}
+		if t.caller != "" {
+			req.Header.Set("Authorization", t.caller)
+		}
+		if denial, _ := s.authorize(req); denial != nil {
+			denial.Message = fmt.Sprintf("Authorization failed for template resource '%s' of type '%s'. %s",
+				r.Name, r.Type, denial.Message)
+			return denial
+		}
+	}
+	return nil
+}
+
 // putInternal creates one resource by running it through the ARM handler, the
 // same path an HTTP client takes. Going through the real handler rather than
 // the store directly is what makes a deployed resource indistinguishable from
 // one Terraform created: the same hooks fire and the same events reach the
 // visualizer.
-func (s *Server) putInternal(id, apiVersion string, body map[string]any) (int, []byte, error) {
+//
+// It carries the caller who sent the template, because the resource may be a
+// deployment itself, whose own resources are authorized as it arrives here.
+func (s *Server) putInternal(caller, id, apiVersion string, body map[string]any) (int, []byte, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, nil, err
@@ -338,6 +377,9 @@ func (s *Server) putInternal(id, apiVersion string, body map[string]any) (int, [
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if caller != "" {
+		req.Header.Set("Authorization", caller)
+	}
 	rec := &capture{header: http.Header{}, status: 200}
 	s.handleARM(rec, req)
 	return rec.status, rec.body.Bytes(), nil
@@ -457,6 +499,10 @@ func (s *Server) deploymentAction(w http.ResponseWriter, t target, body map[stri
 			writeError(w, 400, "InvalidTemplate", "%v", err)
 			return true
 		}
+		if aerr := s.authorizeTemplate(t, plan); aerr != nil {
+			writeError(w, aerr.Status, aerr.Code, "%s", aerr.Message)
+			return true
+		}
 		writeJSON(w, 200, map[string]any{
 			"id":   t.ID,
 			"name": t.Name,
@@ -489,6 +535,10 @@ func (s *Server) deploymentAction(w http.ResponseWriter, t target, body map[stri
 		plan, err := s.expand(t, body, template, props)
 		if err != nil {
 			writeError(w, 400, "InvalidTemplate", "%v", err)
+			return true
+		}
+		if aerr := s.authorizeTemplate(t, plan); aerr != nil {
+			writeError(w, aerr.Status, aerr.Code, "%s", aerr.Message)
 			return true
 		}
 		changes := []any{}

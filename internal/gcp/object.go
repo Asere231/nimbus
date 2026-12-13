@@ -202,6 +202,10 @@ func (s *Server) startResumable(w http.ResponseWriter, r *http.Request, bucket s
 	if ct := r.Header.Get("X-Upload-Content-Type"); ct != "" && meta["contentType"] == nil {
 		meta["contentType"] = ct
 	}
+	if denial := s.mayOverwrite(r, bucket, name); denial != nil {
+		writeError(w, denial) // before the client sends all its bytes
+		return "denied: storage.objects.delete, to overwrite " + bucket + "/" + name
+	}
 	id := s.objects.newUpload(bucket, name, meta)
 	w.Header().Set("Location", fmt.Sprintf("%s/upload/storage/v1/b/%s/o?uploadType=resumable&upload_id=%s",
 		s.base(), bucket, id))
@@ -263,6 +267,10 @@ func parseContentRange(header string, chunk int) (total int64, complete bool) {
 
 // storeObject is where all three upload paths end.
 func (s *Server) storeObject(w http.ResponseWriter, r *http.Request, bucket, name string, data []byte, meta map[string]any) string {
+	if denial := s.mayOverwrite(r, bucket, name); denial != nil {
+		writeError(w, denial)
+		return "denied: storage.objects.delete, to overwrite " + bucket + "/" + name
+	}
 	doc, aerr := s.objects.put(s, bucket, name, data, meta, s.bucketVersioned(bucket))
 	if aerr != nil {
 		writeError(w, aerr)

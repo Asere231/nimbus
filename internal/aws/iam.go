@@ -238,6 +238,24 @@ func (s *Server) iamARN(kind, path, name string) string {
 	return "arn:aws:iam::" + s.cfg.AccountID + ":" + kind + path + name
 }
 
+// iamEntityARN is the ARN of a role, user or instance profile that exists,
+// from its name. Every call but the create sends the name alone, and the
+// path is part of the ARN, so it has to be found. A name is unique whatever
+// its path; one that names nothing gets the default path.
+func (s *Server) iamEntityARN(kind, name string) string {
+	plain := s.iamARN(kind, "/", name)
+	if s.store.Exists(plain) {
+		return plain
+	}
+	prefix := s.iamARN(kind, "/", "")
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return r.Name == name && strings.HasPrefix(r.ID, prefix) && strings.HasSuffix(r.ID, "/"+name)
+	}) {
+		return res.ID
+	}
+	return plain
+}
+
 // uniqueID is IAM's AROA/AIDA/ANPA-prefixed opaque id. Derived from the ARN
 // so that two reads of one role agree, which is the rule every id in
 // Nimbus follows.
@@ -261,7 +279,7 @@ func encodeDocument(doc string) string {
 }
 
 func (s *Server) loadIAM(kind, name string, into any) *apiError {
-	arn := s.iamARN(kind, "/", name)
+	arn := s.iamEntityARN(kind, name)
 	res, err := s.store.Get(arn)
 	if err != nil {
 		return noSuchEntity(kind, name)
@@ -309,7 +327,7 @@ func (s *Server) createRole(w http.ResponseWriter, p params) *apiError {
 	}
 	path := p.strOr("Path", "/")
 	arn := s.iamARN("role", path, name)
-	if s.store.Exists(arn) {
+	if s.store.Exists(s.iamEntityARN("role", name)) {
 		return errorf(409, "EntityAlreadyExists", "Role with name %s already exists.", name)
 	}
 	role := iamRole{
@@ -410,7 +428,7 @@ func (s *Server) createUser(w http.ResponseWriter, p params) *apiError {
 	}
 	path := p.strOr("Path", "/")
 	arn := s.iamARN("user", path, name)
-	if s.store.Exists(arn) {
+	if s.store.Exists(s.iamEntityARN("user", name)) {
 		return errorf(409, "EntityAlreadyExists", "User with name %s already exists.", name)
 	}
 	user := iamUser{
@@ -481,9 +499,31 @@ func (s *Server) createPolicy(w http.ResponseWriter, p params) *apiError {
 	return nil
 }
 
+// awsManagedPrefix begins the ARN of every policy AWS manages. Nimbus cannot
+// know them all, so any of them can be ATTACHED, and one it does not bundle
+// refuses by name when it is needed to decide (authz_managed.go). Until
+// 2026-12-12 attaching one answered NoSuchEntity, the six bundled included.
+const awsManagedPrefix = "arn:aws:iam::aws:policy/"
+
+// awsManagedDate stands in for the real dates, which vary by policy. Fixed,
+// because a client compares what it reads.
+const awsManagedDate = "2015-02-06T18:39:46Z"
+
 // policyByARN finds a managed policy by its ARN, which is how everything
 // except CreatePolicy refers to one.
 func (s *Server) policyByARN(arn string) (*iamPolicy, *apiError) {
+	if strings.HasPrefix(arn, awsManagedPrefix) {
+		doc, err := managedPolicyDocument(arn)
+		if err != nil {
+			return nil, errorf(404, "NoSuchEntity", "%v", err)
+		}
+		name := arn[strings.LastIndex(arn, "/")+1:]
+		return &iamPolicy{
+			PolicyName: name, Arn: arn, Path: arn[len("arn:aws:iam::aws:policy") : len(arn)-len(name)],
+			PolicyID: uniqueID("ANPA", arn), DefaultVersionID: "v1", IsAttachable: true,
+			CreateDate: awsManagedDate, UpdateDate: awsManagedDate, Document: doc,
+		}, nil
+	}
 	res, err := s.store.Get(arn)
 	if err != nil || res.Type != typePolicy {
 		return nil, errorf(404, "NoSuchEntity", "Policy %s does not exist.", arn)
@@ -546,6 +586,9 @@ func (s *Server) listPolicies(w http.ResponseWriter, p params) *apiError {
 
 func (s *Server) deletePolicy(w http.ResponseWriter, p params) *apiError {
 	arn := p.str("PolicyArn")
+	if strings.HasPrefix(arn, awsManagedPrefix) {
+		return errorf(403, "AccessDenied", "Policy %s is managed by AWS and cannot be deleted.", arn)
+	}
 	if _, aerr := s.policyByARN(arn); aerr != nil {
 		return aerr
 	}
@@ -563,11 +606,15 @@ func (s *Server) deletePolicy(w http.ResponseWriter, p params) *apiError {
 // how IAM reports it: ListAttachedRolePolicies asks about the role.
 func (s *Server) attachPolicy(w http.ResponseWriter, p params, nameParam, typ, kind string, add bool, element string) *apiError {
 	name := p.str(nameParam)
-	arn := s.iamARN(kind, "/", name)
+	arn := s.iamEntityARN(kind, name)
 	policyArn := p.str("PolicyArn")
-	policy, aerr := s.policyByARN(policyArn)
-	if aerr != nil {
-		return aerr
+	policyName := policyArn[strings.LastIndex(policyArn, "/")+1:]
+	if !strings.HasPrefix(policyArn, awsManagedPrefix) {
+		policy, aerr := s.policyByARN(policyArn)
+		if aerr != nil {
+			return aerr
+		}
+		policyName = policy.PolicyName
 	}
 	err := s.store.Update(arn, func(body map[string]any) error {
 		attached := decodeAttached(body["attached"])
@@ -579,7 +626,7 @@ func (s *Server) attachPolicy(w http.ResponseWriter, p params, nameParam, typ, k
 		}
 		switch {
 		case add && found < 0:
-			attached = append(attached, attachedPolicy{PolicyName: policy.PolicyName, PolicyArn: policyArn})
+			attached = append(attached, attachedPolicy{PolicyName: policyName, PolicyArn: policyArn})
 		case !add && found >= 0:
 			attached = append(attached[:found], attached[found+1:]...)
 		}
@@ -595,7 +642,7 @@ func (s *Server) attachPolicy(w http.ResponseWriter, p params, nameParam, typ, k
 
 func (s *Server) listAttached(w http.ResponseWriter, p params, nameParam, typ, kind, element string) *apiError {
 	name := p.str(nameParam)
-	res, err := s.store.Get(s.iamARN(kind, "/", name))
+	res, err := s.store.Get(s.iamEntityARN(kind, name))
 	if err != nil {
 		return noSuchEntity(kind, name)
 	}
@@ -632,7 +679,7 @@ func encodeAttached(list []attachedPolicy) []any {
 
 func (s *Server) putInlinePolicy(w http.ResponseWriter, p params, nameParam, typ, kind, element string) *apiError {
 	name := p.str(nameParam)
-	err := s.store.Update(s.iamARN(kind, "/", name), func(body map[string]any) error {
+	err := s.store.Update(s.iamEntityARN(kind, name), func(body map[string]any) error {
 		inline, _ := body["inline"].(map[string]any)
 		if inline == nil {
 			inline = map[string]any{}
@@ -650,7 +697,7 @@ func (s *Server) putInlinePolicy(w http.ResponseWriter, p params, nameParam, typ
 
 func (s *Server) getInlinePolicy(w http.ResponseWriter, p params, nameParam, typ, kind, action string) *apiError {
 	name := p.str(nameParam)
-	res, err := s.store.Get(s.iamARN(kind, "/", name))
+	res, err := s.store.Get(s.iamEntityARN(kind, name))
 	if err != nil {
 		return noSuchEntity(kind, name)
 	}
@@ -677,7 +724,7 @@ func (s *Server) getInlinePolicy(w http.ResponseWriter, p params, nameParam, typ
 
 func (s *Server) deleteInlinePolicy(w http.ResponseWriter, p params, nameParam, typ, kind, element string) *apiError {
 	name := p.str(nameParam)
-	err := s.store.Update(s.iamARN(kind, "/", name), func(body map[string]any) error {
+	err := s.store.Update(s.iamEntityARN(kind, name), func(body map[string]any) error {
 		inline, _ := body["inline"].(map[string]any)
 		delete(inline, p.str("PolicyName"))
 		body["inline"] = inline
@@ -692,7 +739,7 @@ func (s *Server) deleteInlinePolicy(w http.ResponseWriter, p params, nameParam, 
 
 func (s *Server) listInlinePolicies(w http.ResponseWriter, p params, nameParam, typ, kind, action string) *apiError {
 	name := p.str(nameParam)
-	res, err := s.store.Get(s.iamARN(kind, "/", name))
+	res, err := s.store.Get(s.iamEntityARN(kind, name))
 	if err != nil {
 		return noSuchEntity(kind, name)
 	}
@@ -712,7 +759,7 @@ func (s *Server) createInstanceProfile(w http.ResponseWriter, p params) *apiErro
 	name := p.str("InstanceProfileName")
 	path := p.strOr("Path", "/")
 	arn := s.iamARN("instance-profile", path, name)
-	if s.store.Exists(arn) {
+	if s.store.Exists(s.iamEntityARN("instance-profile", name)) {
 		return errorf(409, "EntityAlreadyExists", "Instance Profile %s already exists.", name)
 	}
 	profile := iamInstanceProfile{
@@ -810,7 +857,7 @@ func (s *Server) tagIAM(w http.ResponseWriter, p params, nameParam, typ, kind st
 			incoming = append(incoming, iamTag{Key: key})
 		}
 	}
-	err := s.store.Update(s.iamARN(kind, "/", name), func(body map[string]any) error {
+	err := s.store.Update(s.iamEntityARN(kind, name), func(body map[string]any) error {
 		current := decodeIAMTags(body["tags"])
 		body["tags"] = encodeIAMTags(mergeIAMTags(current, incoming, add))
 		return nil
@@ -824,7 +871,7 @@ func (s *Server) tagIAM(w http.ResponseWriter, p params, nameParam, typ, kind st
 
 func (s *Server) listTags(w http.ResponseWriter, p params, nameParam, kind string) *apiError {
 	name := p.str(nameParam)
-	res, err := s.store.Get(s.iamARN(kind, "/", name))
+	res, err := s.store.Get(s.iamEntityARN(kind, name))
 	if err != nil {
 		return noSuchEntity(kind, name)
 	}
@@ -883,7 +930,7 @@ func mergeIAMTags(existing, incoming []iamTag, add bool) []iamTag {
 
 func (s *Server) deleteIAM(w http.ResponseWriter, p params, nameParam, typ, kind, element string) *apiError {
 	name := p.str(nameParam)
-	arn := s.iamARN(kind, "/", name)
+	arn := s.iamEntityARN(kind, name)
 	if _, err := s.store.Get(arn); err != nil {
 		return noSuchEntity(kind, name)
 	}

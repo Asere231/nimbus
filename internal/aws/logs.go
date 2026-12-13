@@ -188,6 +188,12 @@ func (s *Server) logGroupARN(name string) string {
 	return arn("logs", s.cfg.Region, s.cfg.AccountID, "log-group:"+name+":*")
 }
 
+// logStreamARN names one stream. The group's own ARN ends in ":*", which is
+// not part of this one.
+func (s *Server) logStreamARN(group, stream string) string {
+	return strings.TrimSuffix(s.logGroupARN(group), ":*") + ":log-stream:" + stream
+}
+
 // ensureLogGroup creates a group if it is not there, both in the store (so
 // it draws in the visualizer) and in the log store.
 //
@@ -508,7 +514,7 @@ func (s *Server) describeLogStreams(w http.ResponseWriter, req map[string]any) *
 		events := s.logs.events(group, name)
 		doc := map[string]any{
 			"logStreamName": name,
-			"arn":           s.logGroupARN(group) + ":log-stream:" + name,
+			"arn":           s.logStreamARN(group, name),
 			"creationTime":  time.Now().UnixMilli(),
 			"storedBytes":   0,
 		}

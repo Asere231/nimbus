@@ -25,8 +25,8 @@ import (
 // FilterExpression this emulator cannot parse.
 //
 // These are transcribed from AWS's published documents and are not fetched
-// or verified at runtime, so they can drift as AWS revises a version.
-// `docs/ROADMAP.md` says so under "Later".
+// or verified at runtime, so they can drift as AWS revises a version. What
+// was read, and when, is in testdata/iam_checked.json.
 var awsManagedPolicies = map[string]string{
 	"arn:aws:iam::aws:policy/AdministratorAccess": `{
 	  "Version": "2012-10-17",
@@ -66,14 +66,15 @@ var awsManagedPolicies = map[string]string{
 	  "Statement": [
 	    {"Effect": "Allow", "Action": ["logs:*"], "Resource": "arn:aws:logs:*:*:*"},
 	    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
-	     "Resource": "arn:aws:s3:::*/*"}
+	     "Resource": "arn:aws:s3:::*"}
 	  ]
 	}`,
 
 	"arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess": `{
 	  "Version": "2012-10-17",
 	  "Statement": [
-	    {"Effect": "Allow", "Action": "ec2:Describe*", "Resource": "*"},
+	    {"Effect": "Allow",
+	     "Action": ["ec2:Describe*", "ec2:GetSecurityGroupsForVpc"], "Resource": "*"},
 	    {"Effect": "Allow", "Action": "elasticloadbalancing:Describe*", "Resource": "*"},
 	    {"Effect": "Allow",
 	     "Action": ["cloudwatch:ListMetrics", "cloudwatch:GetMetricStatistics",

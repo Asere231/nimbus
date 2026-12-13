@@ -54,7 +54,7 @@ func TestThePermissionARequestNeedsIsDerivedFromItsPath(t *testing.T) {
 		{"PUT", "/v1/projects/p/topics/t", "pubsub.topics.create"},
 		{"POST", "/v1/projects/p/topics/t:publish", "pubsub.topics.publish"},
 		{"POST", "/v1/projects/p/locations/l/clusters/c/nodePools/np:setSize",
-			"container.nodePools.setSize"},
+			"container.clusters.update"},
 
 		// The instance verbs are trailing path SEGMENTS, not colon verbs,
 		// and a trailing verb is NOT a collection: the alternating walk

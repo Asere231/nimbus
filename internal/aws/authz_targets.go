@@ -2,6 +2,8 @@ package aws
 
 import (
 	"net/http"
+	"net/url"
+	"sort"
 	"strings"
 )
 
@@ -82,10 +84,8 @@ func ec2KindForID(id string) (string, bool) {
 // ec2ResourceParams names, per action, the parameter that identifies what
 // is being acted on and the ARN kind it implies.
 //
-// Only actions that name an EXISTING resource are here. A CREATE is
-// deliberately absent: real AWS evaluates those against the resource about
-// to exist (`instance/*`), which Nimbus cannot name usefully, so they stay
-// "*" -- too much rather than too little, and stated rather than hidden.
+// Only actions that name an EXISTING resource are here. The creates are in
+// ec2Creates.
 //
 // The parameter is read as a LIST first and then as a scalar, because EC2
 // spells a single id both ways depending on the action: `TerminateInstances`
@@ -93,12 +93,11 @@ func ec2KindForID(id string) (string, bool) {
 var ec2ResourceParams = map[string]struct{ param, kind string }{
 	// Instance lifecycle -- the actions a narrow policy is usually written
 	// for ("may stop only this one").
-	"TerminateInstances":                   {"InstanceId", "instance"},
-	"StartInstances":                       {"InstanceId", "instance"},
-	"StopInstances":                        {"InstanceId", "instance"},
-	"RebootInstances":                      {"InstanceId", "instance"},
-	"DescribeInstanceAttribute":            {"InstanceId", "instance"},
-	"DescribeInstanceCreditSpecifications": {"InstanceId", "instance"},
+	"TerminateInstances":        {"InstanceId", "instance"},
+	"StartInstances":            {"InstanceId", "instance"},
+	"StopInstances":             {"InstanceId", "instance"},
+	"RebootInstances":           {"InstanceId", "instance"},
+	"DescribeInstanceAttribute": {"InstanceId", "instance"},
 
 	// VPC and its parts.
 	"DeleteVpc":             {"VpcId", "vpc"},
@@ -117,16 +116,13 @@ var ec2ResourceParams = map[string]struct{ param, kind string }{
 	"RevokeSecurityGroupEgress":     {"GroupId", "security-group"},
 
 	// Routing.
-	"DeleteRouteTable":       {"RouteTableId", "route-table"},
-	"CreateRoute":            {"RouteTableId", "route-table"},
-	"DeleteRoute":            {"RouteTableId", "route-table"},
-	"AssociateRouteTable":    {"RouteTableId", "route-table"},
-	"DisassociateRouteTable": {"AssociationId", "route-table"},
+	"DeleteRouteTable":    {"RouteTableId", "route-table"},
+	"CreateRoute":         {"RouteTableId", "route-table"},
+	"DeleteRoute":         {"RouteTableId", "route-table"},
+	"AssociateRouteTable": {"RouteTableId", "route-table"},
 
 	// Gateways.
 	"DeleteInternetGateway": {"InternetGatewayId", "internet-gateway"},
-	"AttachInternetGateway": {"InternetGatewayId", "internet-gateway"},
-	"DetachInternetGateway": {"InternetGatewayId", "internet-gateway"},
 	"DeleteNatGateway":      {"NatGatewayId", "natgateway"},
 
 	// A key pair is named rather than given an id, so its ARN carries the
@@ -150,10 +146,14 @@ func (s *Server) ec2Resources(p params, action string) (string, []string) {
 		return s.ec2ARNsFor(p.list("ResourceId", ""))
 	}
 
+	if arns := s.ec2Named(p, action); len(arns) > 0 {
+		return arns[0], arns[1:]
+	}
+
 	spec, ok := ec2ResourceParams[action]
 	if !ok {
-		// Every Describe, and every create. AWS itself requires "*" for a
-		// filter-based query, because it has no single resource.
+		// Every Describe. AWS itself requires "*" for a filter-based
+		// query, because it has no single resource.
 		return "*", nil
 	}
 
@@ -176,6 +176,79 @@ func (s *Server) ec2Resources(p params, action string) (string, []string) {
 		arns = append(arns, s.ec2ARN(spec.kind, id))
 	}
 	return arns[0], arns[1:]
+}
+
+// ec2Named covers the actions that need several kinds of resource at once:
+// the creates, and the two that join an internet gateway to a VPC.
+//
+// Which kinds each needs is AWS's service authorization reference
+// (docs.aws.amazon.com/service-authorization, list_amazonec2, read
+// 2026-12-12): the starred ones always, an unstarred one when the request
+// names it. A resource that does not exist yet is `vpc/*`, which is how AWS
+// writes it, so a policy granting `vpc/*` matches and one naming a single VPC
+// does not. Until then they were all "*", which only a policy on "*" matches:
+// a narrow policy could create nothing.
+func (s *Server) ec2Named(p params, action string) []string {
+	// one is the resource a parameter names, or every one of its kind.
+	one := func(kind, id string) string {
+		if id == "" {
+			id = "*"
+		}
+		return s.ec2ARN(kind, id)
+	}
+	var arns []string
+	given := func(kind, id string) {
+		if id != "" {
+			arns = append(arns, s.ec2ARN(kind, id))
+		}
+	}
+	switch action {
+	case "CreateVpc":
+		return []string{one("vpc", "")}
+	case "CreateSubnet":
+		return []string{one("subnet", ""), one("vpc", p.str("VpcId"))}
+	case "CreateInternetGateway":
+		return []string{one("internet-gateway", "")}
+	case "AttachInternetGateway", "DetachInternetGateway":
+		return []string{one("internet-gateway", p.str("InternetGatewayId")), one("vpc", p.str("VpcId"))}
+	case "CreateRouteTable":
+		return []string{one("route-table", ""), one("vpc", p.str("VpcId"))}
+	case "DisassociateRouteTable":
+		// It names the association, and the permission is on the table.
+		for _, rt := range list[routeTable](s, typeRouteTbl) {
+			for _, a := range rt.AssociationSet {
+				if a.RouteTableAssociationID == p.str("AssociationId") {
+					return []string{one("route-table", rt.RouteTableID)}
+				}
+			}
+		}
+		return nil
+	case "CreateSecurityGroup":
+		arns = append(arns, one("security-group", ""))
+		given("vpc", p.str("VpcId"))
+	case "CreateNatGateway":
+		arns = append(arns, one("natgateway", ""))
+		given("subnet", p.str("SubnetId"))
+		given("elastic-ip", p.str("AllocationId"))
+	case "ImportKeyPair":
+		return []string{one("key-pair", p.str("KeyName"))}
+	case "RunInstances":
+		// An image belongs to whoever published it, so its ARN names no
+		// account. The subnet and groups may ride on the interface.
+		subnet := p.strOr("SubnetId", p.str("NetworkInterface.1.SubnetId"))
+		groups := append(p.list("SecurityGroupId", ""), p.list("NetworkInterface.1.SecurityGroupId", "")...)
+		arns = append(arns,
+			"arn:aws:ec2:"+s.cfg.Region+"::image/"+p.strOr("ImageId", "*"),
+			one("instance", ""), one("network-interface", ""), one("volume", ""), one("subnet", subnet))
+		if len(groups) == 0 {
+			groups = []string{"*"}
+		}
+		for _, id := range groups {
+			arns = append(arns, one("security-group", id))
+		}
+		given("key-pair", p.str("KeyName"))
+	}
+	return arns
 }
 
 // ec2ARNsFor turns a list of mixed ids into ARNs, keeping any whose kind
@@ -201,14 +274,40 @@ func (s *Server) ec2ARNsFor(ids []string) (string, []string) {
 
 // --- IAM ------------------------------------------------------------------
 
-// iamResourceParams are the parameters that name the entity an IAM call is
-// about, and the ARN kind each implies. IAM's resource ARNs are
-// `arn:aws:iam::acct:role/name`, which is also the store's id -- see
-// iamARN -- so this needs no lookup.
-var iamResourceParams = []struct{ param, kind string }{
-	{"RoleName", "role"},
-	{"UserName", "user"},
-	{"InstanceProfileName", "instance-profile"},
+// iamResource is the one thing an IAM call needs permission on.
+//
+// For a call that names two, AWS takes one, and which one matters: attaching
+// a policy to a role is a permission on the ROLE, with the policy available
+// only as a condition (service reference for iam, read 2026-12-12). Nimbus
+// asked about the policy until then, so a caller allowed to attach "any
+// policy of mine" could attach an admin policy to itself.
+func (s *Server) iamResource(p params, action string) string {
+	// Which parameter counts is decided by the ACTION, not by which are
+	// present: a request can carry a parameter its action ignores.
+	kind, param := "policy", "PolicyName"
+	switch {
+	case strings.Contains(action, "OpenIDConnectProvider"):
+		if issuer, err := normaliseIssuer(p.str("Url")); err == nil && strings.HasPrefix(action, "Create") {
+			return s.oidcProviderARN(issuer)
+		}
+		return p.strOr("OpenIDConnectProviderArn", "*")
+	case strings.HasSuffix(action, "InstanceProfile"):
+		kind, param = "instance-profile", "InstanceProfileName"
+	case strings.Contains(action, "Role"):
+		kind, param = "role", "RoleName"
+	case strings.Contains(action, "User"):
+		kind, param = "user", "UserName"
+	case action != "CreatePolicy":
+		return p.strOr("PolicyArn", "*")
+	}
+	name := p.str(param)
+	switch {
+	case name == "":
+		return "*"
+	case strings.HasPrefix(action, "Create"):
+		return s.iamARN(kind, p.strOr("Path", "/"), name)
+	}
+	return s.iamEntityARN(kind, name)
 }
 
 func (s *Server) iamTarget(r *http.Request) (target, bool) {
@@ -221,72 +320,120 @@ func (s *Server) iamTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	resource := "*"
-	// A PolicyArn is already an ARN; everything else is a name that has
-	// to be turned into one.
-	if arn := p.str("PolicyArn"); arn != "" {
-		resource = arn
-	} else {
-		for _, candidate := range iamResourceParams {
-			if name := p.str(candidate.param); name != "" {
-				resource = s.iamARN(candidate.kind, p.strOr("Path", "/"), name)
-				break
-			}
-		}
-	}
-	return target{Action: "iam:" + action, Resource: resource}, true
+	return target{Action: "iam:" + action, Resource: s.iamResource(p, action)}, true
 }
 
 // --- the JSON services, whose action is a header --------------------------
 
-// jsonTarget covers DynamoDB and CloudWatch Logs: `X-Amz-Target:
-// DynamoDB_20120810.PutItem`, the body carrying whatever the call is about.
-//
-// The two spell their fields differently -- Logs is lowerCamelCase
-// (`logGroupName`) where DynamoDB is TitleCase (`TableName`) -- which is
-// why the body key is passed in rather than guessed. "It is JSON like the
-// other one" is not enough to go on, as logs.go already says.
-func (s *Server) jsonTarget(r *http.Request, service, bodyKey string, arn func(string) string) (target, bool) {
-	action := r.Header.Get("X-Amz-Target")
-	if i := strings.LastIndex(action, "."); i >= 0 {
-		action = action[i+1:]
+// jsonCall reads a DynamoDB or CloudWatch Logs request: the action is the end
+// of `X-Amz-Target: DynamoDB_20120810.PutItem`, and what it is about is in the
+// body. An unreadable body is empty here; the handler says what is wrong.
+func jsonCall(r *http.Request) (action string, body map[string]any) {
+	action = r.Header.Get("X-Amz-Target")
+	action = action[strings.LastIndex(action, ".")+1:]
+	if readJSON(r, &body) != nil {
+		body = nil
 	}
+	return action, body
+}
+
+// dynamoTarget: a table, an index of one, or a stream.
+//
+// Which, per action, is AWS's service reference for dynamodb (read
+// 2026-12-12), and a Query or Scan of an index needs the INDEX, as the
+// developer guide's GSI chapter says: "arn:aws:dynamodb:region:account-id:
+// table/Books/index/*". Nimbus asked about the table until then, which let a
+// caller read every index of a table it was given, and refused one given an
+// index alone.
+func (s *Server) dynamoTarget(r *http.Request) (target, bool) {
+	action, body := jsonCall(r)
 	if action == "" {
 		return target{}, false
 	}
+	t := target{Action: "dynamodb:" + action, Resource: "*"}
 
-	resource := "*"
-	var body map[string]any
-	if readJSON(r, &body) == nil {
-		if name := str(body[bodyKey]); name != "" {
-			resource = arn(name)
-		}
-		// Tagging and untagging name the thing by ARN instead.
-		if named := str(body["ResourceArn"]); named != "" {
-			resource = named
-		}
-		if named := str(body["resourceArn"]); named != "" {
-			resource = named
-		}
-	}
-	return target{Action: service + ":" + action, Resource: resource}, true
-}
-
-func (s *Server) dynamoTarget(r *http.Request) (target, bool) {
-	// Streams shares the service prefix (`dynamodb:GetRecords`) but names
-	// a STREAM, so its resource comes out of StreamArn rather than being
-	// built from a table name -- which the body for these calls does not
-	// carry. ListStreams may name a table, and a GetRecords names neither:
-	// its only argument is an opaque iterator, so there is nothing to
-	// narrow to and "*" is the honest answer, which real AWS also requires.
+	// What counts is decided by the action, as for IAM above.
 	if strings.HasPrefix(r.Header.Get("X-Amz-Target"), streamsTargetPrefix) {
-		return s.jsonTarget(r, "dynamodb", "StreamArn", func(arn string) string { return arn })
+		// Streams shares the service prefix and names a STREAM. GetRecords
+		// carries only an iterator, which says whose it is.
+		if action != "GetRecords" {
+			if arn := str(body["StreamArn"]); arn != "" && action != "ListStreams" {
+				t.Resource = arn
+			}
+			return t, true
+		}
+		if table, _, ok := parseShardIterator(str(body["ShardIterator"])); ok {
+			if tbl, aerr := s.loadDynamoTable(map[string]any{"TableName": table}); aerr == nil {
+				t.Resource = s.streamARN(tbl)
+			}
+		}
+		return t, true
 	}
-	return s.jsonTarget(r, "dynamodb", "TableName", s.dynamoTableARN)
+
+	switch action {
+	case "ListTables":
+		return t, true
+	case "TagResource", "UntagResource", "ListTagsOfResource":
+		if arn := str(body["ResourceArn"]); arn != "" {
+			t.Resource = arn
+		}
+		return t, true
+	case "BatchGetItem", "BatchWriteItem":
+		tables, _ := body["RequestItems"].(map[string]any)
+		names := make([]string, 0, len(tables))
+		for name := range tables {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for i, name := range names {
+			if i == 0 {
+				t.Resource = s.dynamoTableARN(name)
+				continue
+			}
+			t.Others = append(t.Others, s.dynamoTableARN(name))
+		}
+		return t, true
+	}
+	if name := str(body["TableName"]); name != "" {
+		t.Resource = s.dynamoTableARN(name)
+		if index := str(body["IndexName"]); index != "" && (action == "Query" || action == "Scan") {
+			t.Resource += "/index/" + index
+		}
+	}
+	return t, true
 }
 
+// logsTarget: a log group, or a stream for the three calls about one.
+//
+// A group's ARN ends in ":*" in a policy for every call but the three that
+// tag by ARN, which take it without (CloudWatch Logs' API_LogGroup page, read
+// 2026-12-12). A client may send either form there, so the ending is dropped.
 func (s *Server) logsTarget(r *http.Request) (target, bool) {
-	return s.jsonTarget(r, "logs", "logGroupName", s.logGroupARN)
+	action, body := jsonCall(r)
+	if action == "" {
+		return target{}, false
+	}
+	t := target{Action: "logs:" + action, Resource: "*"}
+	group, stream := str(body["logGroupName"]), str(body["logStreamName"])
+	switch action {
+	case "TagResource", "UntagResource", "ListTagsForResource":
+		// A group named outright wins, as it does in resolveLogGroup.
+		if arn := str(body["resourceArn"]); group == "" && arn != "" {
+			t.Resource = strings.TrimSuffix(arn, ":*")
+		} else if group != "" {
+			t.Resource = strings.TrimSuffix(s.logGroupARN(group), ":*")
+		}
+	case "CreateLogStream", "PutLogEvents", "GetLogEvents":
+		if group != "" && stream != "" {
+			t.Resource = s.logStreamARN(group, stream)
+		}
+	case "DescribeLogGroups":
+	default:
+		if group != "" {
+			t.Resource = s.logGroupARN(group)
+		}
+	}
+	return t, true
 }
 
 // --- Lambda ---------------------------------------------------------------
@@ -301,10 +448,13 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 	// /{version}/tags/{arn}, with the ARN URL-encoded into ONE segment,
 	// colons and all.
 	if len(parts) == 3 && parts[1] == "tags" {
-		arn := lambdaName(parts[2])
+		arn := parts[2]
+		if decoded, err := url.PathUnescape(arn); err == nil {
+			arn = decoded
+		}
 		switch r.Method {
 		case http.MethodGet:
-			return target{Action: "lambda:ListTags", Resource: parts[2]}, true
+			return target{Action: "lambda:ListTags", Resource: arn}, true
 		case http.MethodPost:
 			return target{Action: "lambda:TagResource", Resource: arn}, true
 		case http.MethodDelete:
@@ -372,23 +522,10 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	if len(parts) < 2 || parts[1] != "functions" {
-		return target{}, false
-	}
-	if len(parts) == 2 {
-		switch r.Method {
-		case http.MethodPost:
-			return target{Action: "lambda:CreateFunction", Resource: all.Resource}, true
-		case http.MethodGet:
-			return target{Action: "lambda:ListFunctions", Resource: all.Resource}, true
-		}
-		return target{}, false
-	}
-
 	// An event source mapping is its own collection, named by UUID rather
-	// than by function, so it is classified before the function-shaped
-	// paths below -- which would otherwise read the UUID as a name.
-	if parts[1] == "event-source-mappings" {
+	// than by function. Creating and listing take no resource in AWS; the
+	// function is a condition key there, which Nimbus refuses by name.
+	if len(parts) >= 2 && parts[1] == "event-source-mappings" {
 		action := map[string]string{
 			http.MethodPost: "CreateEventSourceMapping", http.MethodGet: "GetEventSourceMapping",
 			http.MethodPut: "UpdateEventSourceMapping", http.MethodDelete: "DeleteEventSourceMapping",
@@ -404,6 +541,25 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 			resource = s.esmARN(parts[2])
 		}
 		return target{Action: "lambda:" + action, Resource: resource}, true
+	}
+
+	if len(parts) < 2 || parts[1] != "functions" {
+		return target{}, false
+	}
+	if len(parts) == 2 {
+		switch r.Method {
+		case http.MethodPost:
+			// The function about to exist, whose name is in the body.
+			var body map[string]any
+			resource := all.Resource
+			if readJSON(r, &body) == nil && str(body["FunctionName"]) != "" {
+				resource = s.lambdaARN(lambdaName(str(body["FunctionName"])))
+			}
+			return target{Action: "lambda:CreateFunction", Resource: resource}, true
+		case http.MethodGet:
+			return target{Action: "lambda:ListFunctions", Resource: all.Resource}, true
+		}
+		return target{}, false
 	}
 
 	arn := s.lambdaARN(lambdaName(parts[2]))
@@ -576,6 +732,9 @@ func (s *Server) eksTarget(r *http.Request) (target, bool) {
 			return target{Action: "eks:DeleteCluster", Resource: arn}, true
 		}
 	case 3:
+		if parts[2] == "update-config" && r.Method == http.MethodPost {
+			return target{Action: "eks:UpdateClusterConfig", Resource: s.eksClusterARN(parts[1])}, true
+		}
 		if parts[2] == "node-groups" {
 			arn := s.eksClusterARN(parts[1])
 			switch r.Method {

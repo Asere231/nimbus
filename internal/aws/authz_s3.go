@@ -44,6 +44,18 @@ var s3BucketSubResourceActions = map[string]string{
 	"metrics":             "MetricsConfiguration",
 }
 
+// s3DeleteSubResource is the verb of the permission a DELETE of a bucket's
+// sub-resource needs, from the Operations each action lists in AWS's service
+// reference (servicereference.us-east-1.amazonaws.com/v1/s3, read
+// 2026-12-12). One that is missing has no DELETE in S3's API.
+var s3DeleteSubResource = map[string]string{
+	"policy": "Delete", "website": "Delete",
+	"tagging": "Put", "cors": "Put", "publicAccessBlock": "Put",
+	"ownershipControls": "Put", "lifecycle": "Put", "encryption": "Put",
+	"replication": "Put", "intelligent-tiering": "Put", "analytics": "Put",
+	"inventory": "Put", "metrics": "Put",
+}
+
 // s3Target names the action and resource for an S3 request. The routing
 // here deliberately mirrors serveS3/serveBucket/serveObject: if the two
 // ever disagree, a request is authorized as one thing and served as
@@ -88,12 +100,13 @@ func s3BucketTarget(r *http.Request, name string) (target, bool) {
 		return target{}, false
 	}
 
-	// Three sub-resources are not configuration at all.
+	// Three sub-resources are not configuration at all, and each is one
+	// method only.
 	switch sub {
 	case "versions":
-		return target{Action: "s3:ListBucketVersions", Resource: arn}, true
+		return target{Action: "s3:ListBucketVersions", Resource: arn}, r.Method == http.MethodGet
 	case "uploads":
-		return target{Action: "s3:ListBucketMultipartUploads", Resource: arn}, true
+		return target{Action: "s3:ListBucketMultipartUploads", Resource: arn}, r.Method == http.MethodGet
 	case "delete":
 		// POST ?delete is a bulk object delete, so its resource is the
 		// objects rather than the bucket.
@@ -104,12 +117,23 @@ func s3BucketTarget(r *http.Request, name string) (target, bool) {
 		// ones), so the classifier cannot see them. Widening rather than
 		// narrowing is the direction a client cannot be hurt by -- the same
 		// choice as ignoring an unknown describe filter.
-		return target{Action: "s3:DeleteObject", Resource: arn + "/*"}, true
+		return target{Action: "s3:DeleteObject", Resource: arn + "/*"}, r.Method == http.MethodPost
 	}
 
 	suffix, known := s3BucketSubResourceActions[sub]
 	if !known {
 		return target{}, false
+	}
+	switch r.Method {
+	case http.MethodDelete:
+		// Removing a configuration is the PUT's permission for all but
+		// the policy and the website, and for some there is no such call.
+		verb, ok := s3DeleteSubResource[sub]
+		return target{Action: "s3:" + verb + suffix, Resource: arn}, ok
+	case http.MethodPut, http.MethodPost:
+		if sub == "location" || sub == "policyStatus" {
+			return target{}, false // read only, so there is no permission
+		}
 	}
 	verb, ok := s3Verb(r.Method)
 	if !ok {
@@ -132,7 +156,10 @@ func s3ObjectTarget(r *http.Request, name, key string) (target, bool) {
 		return target{Action: "s3:AbortMultipartUpload", Resource: arn}, true
 	case uploadID != "" && r.Method == http.MethodGet:
 		return target{Action: "s3:ListMultipartUploadParts", Resource: arn}, true
-	case uploadID != "" || hasFlag(r, "uploads"):
+	case uploadID != "" && (r.Method == http.MethodPut || r.Method == http.MethodPost),
+		r.Method == http.MethodPost && hasFlag(r, "uploads"):
+		// By method, as serveObject has it: a DELETE or a GET carrying one
+		// of these is an ordinary delete or read, and must be judged as one.
 		return target{Action: "s3:PutObject", Resource: arn}, true
 	}
 

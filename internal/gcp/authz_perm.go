@@ -3,6 +3,8 @@ package gcp
 import (
 	"net/http"
 	"strings"
+
+	"github.com/Asere231/nimbus/internal/authz"
 )
 
 // Which permission a Google API request needs.
@@ -169,6 +171,125 @@ func namedPermission(r *http.Request, parts []string) (permission, resource stri
 	return "", ""
 }
 
+// noPermission marks a request anybody may make.
+const noPermission = "(no permission required)"
+
+// sourcedPermission answers the requests whose permission is neither their
+// path's name nor an operation's. Each is from the method's own REST page, or
+// for Pub/Sub the table at docs.cloud.google.com/pubsub/docs/access-control,
+// all read 2026-12-12 and pinned in testdata/iam_checked.json. Empty for every
+// other path.
+func sourcedPermission(r *http.Request, parts []string) (permission, resource string) {
+	parts = versioned(parts)
+	n := len(parts)
+	last, verb := trimVerb(parts[n-1])
+	read := r.Method == http.MethodGet
+	orProject := func(name string) string {
+		if name == "" {
+			return "the project"
+		}
+		return name
+	}
+
+	switch apiFor(parts) {
+	case apiCompute:
+		switch {
+		case !read:
+		case n > 3 && parts[n-3] == "images" && parts[n-2] == "family":
+			return "compute.images.getFromFamily", last
+		case n == 6 && (parts[4] == "zones" || parts[4] == "regions"):
+			return "compute." + parts[4] + ".get", last
+		}
+	case apiStorage:
+		if n == 5 && last == "storageLayout" && read {
+			return "storage.objects.list", parts[3]
+		}
+		if dest, ok := composeTarget(r); ok && r.Method == http.MethodPost {
+			return "storage.objects.create", partAt(parts, 3) + "/" + dest
+		}
+	case apiGKE:
+		// A node pool has no permissions of its own: it is part of its
+		// cluster, read and changed as one.
+		if partAt(parts, 5) == "clusters" && partAt(parts, 7) == "nodePools" {
+			if read {
+				return "container.clusters.get", parts[6]
+			}
+			return "container.clusters.update", parts[6]
+		}
+	case apiPubSub:
+		if n == 5 && parts[3] == "subscriptions" {
+			switch verb {
+			case "pull", "acknowledge", "modifyAckDeadline":
+				return "pubsub.subscriptions.consume", last
+			case "modifyPushConfig":
+				return "pubsub.subscriptions.update", last
+			}
+		}
+	case apiKnative:
+		// /apis/serving.knative.dev/v1/namespaces/{p}/{collection}[/{name}],
+		// which is gcloud's spelling of Cloud Run.
+		if collection := partAt(parts, 5); collection != "" {
+			name := partAt(parts, 6)
+			return "run." + collection + "." + verbFor(r, name != "", ""), orProject(name)
+		}
+	case apiFunctions:
+		switch {
+		case verb == "generateUploadUrl":
+			return "cloudfunctions.functions.sourceCodeSet", "the project"
+		case last == "runtimes":
+			return noPermission, "the project"
+		}
+	case apiCloudBuild:
+		return "cloudbuild.builds.get", "the project"
+	case apiResourceManager:
+		// v1's list is a search: it answers the projects the caller may
+		// get, so it is filtered (listProjects) and never refused.
+		if n == 2 && parts[0] == "v1" && parts[1] == "projects" && read {
+			return noPermission, "the project"
+		}
+	}
+	return "", ""
+}
+
+// versioned puts back the version a client may have left off its path, as
+// apiFor does, so that a segment is always in the same place.
+func versioned(parts []string) []string {
+	if len(parts) > 0 && parts[0] == "projects" {
+		return append([]string{"v1"}, parts...)
+	}
+	return parts
+}
+
+// alsoNeeds is what a request needs besides permissionFor's answer, for the
+// requests that act on a second resource named in their body. The caller has
+// buffered it.
+func (s *Server) alsoNeeds(r *http.Request, parts []string) []authz.Request {
+	var body map[string]any
+	var needs []authz.Request
+	parts = versioned(parts)
+	switch apiFor(parts) {
+	case apiStorage:
+		// Composing reads every source.
+		if _, ok := composeTarget(r); !ok || r.Method != http.MethodPost || readJSON(r, &body) != nil {
+			return nil
+		}
+		sources, _ := body["sourceObjects"].([]any)
+		for _, raw := range sources {
+			if src, _ := raw.(map[string]any); src != nil {
+				needs = append(needs, authz.Request{Action: "storage.objects.get", Resource: partAt(parts, 3) + "/" + str(src["name"])})
+			}
+		}
+	case apiPubSub:
+		// A subscription is attached to a topic, which the topic must allow.
+		if partAt(parts, 3) == "subscriptions" && len(parts) == 5 && r.Method == http.MethodPut && readJSON(r, &body) == nil {
+			topic := str(body["topic"])
+			needs = append(needs, authz.Request{Action: "pubsub.topics.attachSubscription",
+				Resource: topic[strings.LastIndex(topic, "/")+1:]})
+		}
+	}
+	return needs
+}
+
 // storageCollections expands Cloud Storage's abbreviated path segments.
 var storageCollections = map[string]string{
 	"b": "buckets",
@@ -191,6 +312,9 @@ func permissionFor(r *http.Request, parts []string) (permission, resource string
 	}
 
 	if perm, res := namedPermission(r, parts); perm != "" {
+		return perm, res
+	}
+	if perm, res := sourcedPermission(r, parts); perm != "" {
 		return perm, res
 	}
 
@@ -334,7 +458,13 @@ func shapeOf(r *http.Request, parts []string) (collection, name, verb string) {
 	if composite, ok := compositeCollections[parent+"/"+collection]; ok {
 		collection = composite
 	}
-	return collection, name, verbFor(r, named, colonVerb)
+	verb = verbFor(r, named, colonVerb)
+	// A PUT to a resource replaces it, which is an update -- but for Pub/Sub,
+	// where a topic is created with a PUT on its own URL.
+	if r.Method == http.MethodPut && colonVerb == "" && named && apiFor(parts) != apiPubSub {
+		verb = "update"
+	}
+	return collection, name, verb
 }
 
 // isPrefixSegment reports a leading service or version segment, which

@@ -467,11 +467,12 @@ func TestStreamsActionsAreClassifiedAgainstTheStream(t *testing.T) {
 		t.Errorf("the resource is %q, want the stream ARN %q", got.Resource, arn)
 	}
 
-	// A GetRecords names nothing but an opaque iterator, so there is
-	// nothing to narrow to and "*" is the honest answer.
+	// A GetRecords carries only an iterator, which says whose stream it is.
+	// Until 2026-12-12 this was "*", said to be what AWS requires; AWS's
+	// service reference takes the stream, so a policy on one was refused.
 	r = dynamoRequestFor("DynamoDBStreams_20120810.GetRecords", `{"ShardIterator":"nimbus-iter:events:0"}`)
 	got, _ = s.dynamoTarget(r)
-	if got.Resource != "*" {
-		t.Errorf("GetRecords names resource %q, want \"*\"", got.Resource)
+	if got.Resource != arn {
+		t.Errorf("GetRecords names resource %q, want %q", got.Resource, arn)
 	}
 }

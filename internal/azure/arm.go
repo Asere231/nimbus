@@ -192,6 +192,7 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		writeError(w, 404, "InvalidResourceType", "Nimbus does not recognise the path %q", r.URL.Path)
 		return "unrecognised path"
 	}
+	t.caller = r.Header.Get("Authorization")
 	if t.Subscription != "" {
 		s.ensureSubscription(t.Subscription)
 	}
@@ -284,8 +285,24 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		// create` both read this. Management groups are flat here --
 		// real ARM nests them, and nesting would need a parent field
 		// nothing in Nimbus consults.
+		//
+		// A listing, so it is filtered and never refused, as the
+		// subscription listing is: Microsoft's permission for it is "List
+		// management groups for the authenticated user".
+		visible := func(string) bool { return true }
+		if p := s.resolvePrincipal(r); s.cfg.EnforceIAM && !p.Unrestricted {
+			scopes := s.assignmentScopes(p.ID)
+			visible = func(id string) bool {
+				for _, scope := range scopes {
+					if scopeCovers(scope, id) {
+						return true
+					}
+				}
+				return false
+			}
+		}
 		s.listByFilter(w, func(res *core.Resource) bool {
-			return eq(res.Type, "Microsoft.Management/managementGroups")
+			return eq(res.Type, "Microsoft.Management/managementGroups") && visible(res.ID)
 		})
 	case "subResources":
 		// A subscription-wide resource list. azurerm populates its Key Vault

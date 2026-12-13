@@ -125,7 +125,12 @@ type persistedTable struct {
 
 // save writes everything for one account. Called after any mutation; cheap
 // enough at emulator scale, and it keeps the on-disk copy always current.
-func (s *Store) save(a *Account) {
+func (s *Store) save(a *Account) { s.write(a, true) }
+
+// write is save, or with no content everything but the blobs' bytes, which
+// are then on disk already: a queue changes with every message, and writing
+// every blob of the account for that is a lot of nothing.
+func (s *Store) write(a *Account, content bool) {
 	s.mu.RLock()
 	dir := s.dir
 	s.mu.RUnlock()
@@ -178,14 +183,16 @@ func (s *Store) save(a *Account) {
 				// store's `.meta%` sidecar already relies on.
 				rel += ".snap" + snapshotFileStamp(b.snapAt) + "%"
 			}
-			full := filepath.Join(acctDir, rel)
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
-				continue
-			}
-			if err := os.WriteFile(full, b.Content, 0o644); err != nil {
-				log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
-				continue
+			if content {
+				full := filepath.Join(acctDir, rel)
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
+					continue
+				}
+				if err := os.WriteFile(full, b.Content, 0o644); err != nil {
+					log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
+					continue
+				}
 			}
 			pb := persistedBlob{
 				Container: c.Name, Name: b.Name, ContentType: b.ContentType,
@@ -210,7 +217,11 @@ func (s *Store) save(a *Account) {
 	}
 	for _, q := range a.Queues() {
 		q.mu.Lock()
-		msgs := append([]*QueueMessage(nil), q.messages...)
+		msgs := make([]*QueueMessage, len(q.messages)) // copies: the next GET changes these
+		for i, m := range q.messages {
+			c := *m
+			msgs[i] = &c
+		}
 		q.mu.Unlock()
 		f.Queues = append(f.Queues, persistedQueue{Name: q.Name, Metadata: q.Metadata, Messages: msgs})
 	}
@@ -371,6 +382,10 @@ func (s *Store) removeAccountDir(name string) {
 // Save persists one account, if persistence is on. Handlers call this after a
 // mutation.
 func (s *Store) Save(a *Account) { s.save(a) }
+
+// SaveQueues is Save for a change to a queue. Until 2026-12-12 none was made,
+// and a restart lost every queue that no later blob write had saved.
+func (s *Store) SaveQueues(a *Account) { s.write(a, false) }
 
 // snapshotFileStamp renders a snapshot time with digits only, so the file
 // name holds no colon (which NTFS refuses) and sorts in time order.

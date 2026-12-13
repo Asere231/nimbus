@@ -224,6 +224,7 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 	switch r.Method {
 	case http.MethodPut:
 		_, created := a.CreateQueue(name, metadataFrom(r.Header))
+		h.store.SaveQueues(a)
 		setCommonHeaders(w)
 		if created {
 			w.WriteHeader(201)
@@ -238,6 +239,7 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 			WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
 			return ""
 		}
+		h.store.SaveQueues(a)
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""
@@ -303,6 +305,7 @@ func (h *Handler) messageOp(w http.ResponseWriter, r *http.Request, a *Account, 
 		ttl := durationParam(query, "messagettl", 7*24*time.Hour)
 		delay := durationParam(query, "visibilitytimeout", 0)
 		m := q.Put(req.MessageText, ttl, delay)
+		h.store.SaveQueues(a)
 		writeXML(w, 201, queueMessagesList{Messages: []queueMessageItem{{
 			MessageID:       m.ID,
 			InsertionTime:   httpTime(m.Inserted),
@@ -320,7 +323,11 @@ func (h *Handler) messageOp(w http.ResponseWriter, r *http.Request, a *Account, 
 		peek := strings.EqualFold(query.Get("peekonly"), "true")
 		vis := durationParam(query, "visibilitytimeout", 30*time.Second)
 		out := queueMessagesList{}
-		for _, m := range q.Get(n, vis, peek) {
+		got := q.Get(n, vis, peek)
+		if len(got) > 0 && !peek { // hidden now, and dequeued once more
+			h.store.SaveQueues(a)
+		}
+		for _, m := range got {
 			item := queueMessageItem{
 				MessageID:      m.ID,
 				InsertionTime:  httpTime(m.Inserted),
@@ -340,6 +347,7 @@ func (h *Handler) messageOp(w http.ResponseWriter, r *http.Request, a *Account, 
 	case http.MethodDelete:
 		if messageID == "" {
 			q.Clear()
+			h.store.SaveQueues(a)
 			setCommonHeaders(w)
 			w.WriteHeader(204)
 			return ""
@@ -349,6 +357,7 @@ func (h *Handler) messageOp(w http.ResponseWriter, r *http.Request, a *Account, 
 				"The specified message does not exist, or the pop receipt is from an earlier dequeue.")
 			return ""
 		}
+		h.store.SaveQueues(a)
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""

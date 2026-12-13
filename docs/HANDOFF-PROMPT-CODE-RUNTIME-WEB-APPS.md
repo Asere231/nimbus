@@ -124,7 +124,8 @@ deleted.
 
 | What | Result |
 |---|---|
-| Python, Node, .NET: az create, then a deploy | welcome page, then the app; az reports `RuntimeSuccessful` |
+| Python and Node: az create, then a deploy | welcome page, then the app's own answer; az reports `RuntimeSuccessful` |
+| .NET: the same | az reports `RuntimeSuccessful`, and the container's log shows the deployed dll running from `/home/site/wwwroot` |
 | `config-zip`, a setting, a startup command with two workers, `PORT` | all took effect |
 | stop, start | 403 and no container, then 200 |
 | An app that imports a package it lacks | deploy exits 1; hostname 503 naming the failure |
@@ -175,7 +176,10 @@ still lacks" under Intake in `docs/ROADMAP.md`:
 - A startup command with quotes inside it on Node. The image's own script
   breaks on it.
 
-Only Python 3.11, Node 22 and .NET 8 were run. The images for Python 3.10,
+Only Python 3.11, Node 22 and .NET 8 were run. The .NET app deployed was
+Microsoft's own sample out of the image, because this Mac has no .NET SDK to
+build another. It serves the same welcome page as a site with no code, so the
+log is the proof there and not the page. No self-written .NET app was tried. The images for Python 3.10,
 3.12 and 3.13 and Node 20 are named in the code with tags read from
 Microsoft's registry, and were not pulled.
 

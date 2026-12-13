@@ -67,7 +67,8 @@ AWS's same-account combination rule, so an explicit `Deny` anywhere beats an
 `Allow` anywhere. A resource policy's `Principal` is honoured and required;
 an identity policy carrying one is refused, as AWS refuses it. Six managed
 policies are bundled, transcribed exactly; an unknown managed ARN refuses and
-names itself rather than silently granting nothing.
+names itself rather than silently granting nothing. Any AWS managed policy
+can be attached to a role; one that is not bundled refuses when it is used.
 
 **Azure.** Role assignments and the real built-in role definitions, with
 their real GUIDs. `notActions` are *subtracted*, not denied — an action one
@@ -79,6 +80,10 @@ the most surprising true thing about Azure RBAC. Keys and certificates are
 covered too: **Key Vault Crypto User may use a key and not manage one**,
 because its published dataActions are an explicit list with no `create` and
 no `delete` in it.
+
+A template is checked one resource at a time, as whoever sent it, nested
+templates too. So **a Contributor cannot deploy a template that makes it
+Owner**, though it can deploy one.
 
 **Inside an AKS cluster** the same data-action axis decides, for a
 cluster created with Azure RBAC. Each cluster's own webhooks map a
@@ -103,8 +108,10 @@ the obvious move when adding keys was to invent a `keys/readMetadata` by
 analogy with secrets.
 
 **GCP.** Project and resource bindings, concatenated. The three basic roles
-plus about a dozen predefined ones, expressed as the wildcard patterns they
-amount to. `testIamPermissions` tells the truth and itself needs no
+and the predefined ones the examples and common configurations use, with
+the permissions Google lists for them on the services Nimbus has. Writing
+over an object needs `storage.objects.delete` as well as `create`, so
+**Storage Object Creator adds objects and never replaces one**. `testIamPermissions` tells the truth and itself needs no
 permission.
 
 ## Azure Storage: a SAS that decides
@@ -187,6 +194,45 @@ matters more than it sounds: an HTTP **HEAD** reply carries no body, so a
 denied `HeadObject` reaches the client as `403 Forbidden` naming no
 permission. Real S3 is no better. The feed is where the reason lives.
 
+## Checked against the providers' own pages
+
+On 2026-12-12 every permission Nimbus asks for, and every role and managed
+policy it ships, was compared with the provider's documentation. What was
+read is kept as test data, with its source and the date, and a test fails
+when Nimbus moves away from it:
+
+| | Table | What is in it |
+|---|---|---|
+| AWS | `internal/aws/testdata/iam_checked.json` | 292 requests with their action and resources; the 6 managed policies |
+| Azure | `internal/azure/testdata/iam_checked.json` | 355 requests with their action; the 28 roles |
+| GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
+
+No test can notice a provider changing a page. Read the page again and change
+the table.
+
+**Where Nimbus differs, on purpose:**
+
+- **GCP's Owner, Editor and Viewer reach buckets and objects.** In Google
+  Cloud a new bucket carries bindings that give them this, and the bindings
+  can be taken away. Nimbus has no such bindings, so the roles hold it and it
+  cannot be taken away.
+- **Azure's Key Vault Crypto User and Key Vault Secrets User can also read the
+  vault itself.** Microsoft's roles cannot.
+- **An EKS node group's ARN has no UUID at its end**, so a policy naming one
+  exactly, copied from AWS, does not match.
+
+**Checks the providers make and Nimbus does not:** `iam:PassRole`; `actAs` on
+a service account; using a subnet from another resource (Azure's join actions
+and Google's `compute.subnetworks.use`); `ec2:CreateTags` on tags sent with a
+create. Google's `instances.insert` and its writes to firewalls and subnets
+need more than one permission, and Nimbus asks for the first. So an apply that
+works here can be refused there.
+
+**No page to check against was found** for Azure NAT gateways' read, write and
+delete, a web app's `deploymentStatus`, a container app's `eventstream`,
+reading a vault's certificate contacts, and what AmazonEKSClusterInsightsPolicy
+grants. Those answers are Nimbus's own.
+
 ## Deliberate limits
 
 - **Cross-account anything.** Nimbus has one account per cloud.
@@ -202,9 +248,9 @@ permission. Real S3 is no better. The feed is where the reason lives.
   above. What is unevaluated is RBAC data actions for storage, not storage's
   data plane as such.
 - **ACLs.** Stored, never evaluated.
-- **The role catalogues are curations.** Azure's built-ins and GCP's
-  predefined roles are hand-transcribed, and GCP's basic roles are
-  approximations of enormous real ones. An unknown role refuses by name.
+- **Not every role is here.** The ones that are match their provider's page
+  on everything Nimbus serves (above); their permissions on other services are
+  left out. An unknown role refuses by name.
 - **Conditions.** A key is supported when Nimbus can answer it from the
   request: the caller's ARN, name, id, type and account, the requested
   region, the source address, whether the transport is encrypted, and the

@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Permissions match the providers' documentation
+
+These change what `--enforce-iam` answers. **A policy that worked here may now
+be refused**, because it would be refused in the cloud:
+
+- Azure: a template needs permission for each resource in it. A Contributor
+  can no longer deploy one that makes it Owner.
+- AWS: `iam:AttachRolePolicy` and the other role calls are judged on the role.
+  A DynamoDB index needs its own line in a policy
+  (`table/name/index/*`). `ec2:AttachInternetGateway` needs the VPC too.
+- GCP: Storage Object Creator cannot write over an object. Editor can no
+  longer change a cluster's RBAC or read a topic's IAM policy. Compute Network
+  Admin reads firewall rules and cannot change them.
+
+**And these now work:**
+
+- AWS managed policies can be attached to a role. One that Nimbus does not
+  bundle is refused when it is used, by name.
+- Narrow AWS policies on event source mappings, S3 configuration, DynamoDB
+  batches, log streams, IAM paths and EC2 creates.
+- GCP's narrower roles do their job: they can read the project, pull from a
+  subscription, manage node pools and list Cloud Run services.
+- Azure roles on one resource group can read it, and follow a deployment.
+
+`docs/IAM.md` says what was checked, where Nimbus differs on purpose and which
+checks it does not have.
+
 ### Azure: a queue starts a job, and code web apps are built
 
 - **An event-driven Container Apps job runs when messages arrive** on one of

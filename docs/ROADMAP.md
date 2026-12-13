@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **115 entries under Shipped** (each saying what it
+three subsections: **116 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3869,6 +3869,42 @@ this file is worth re-measuring before it is believed, including ours.
   built. A volume survives a `kill -9` of a Nimbus without `--persist`, and
   the next site of that name starts by emptying it.
 
+- **Every permission Nimbus asks for was checked against its provider's
+  documentation** (2026-12-12). Twenty-nine findings, twenty-eight fixed and
+  one recorded.
+
+  *Allowed and should not have been.* A Contributor could deploy a template
+  that made it Owner, because a template's resources were created by Nimbus
+  itself; each is now authorized as whoever sent the template, before any is
+  created, and a nested template's as it is reached. `iam:AttachRolePolicy`
+  was judged on the policy and not the role, so a caller could attach to
+  itself. A grant on a DynamoDB table covered its indexes. Storage Object
+  Creator could write over an object. GCP's editor could write a cluster's
+  RBAC objects, mint its service accounts' tokens and impersonate. Found while
+  fixing: a request could carry a parameter that its action ignores and be
+  judged by it (`DELETE key?uploads` was judged as `s3:PutObject`), so the
+  action now decides which field is read.
+
+  *Refused and should not have been.* Attaching any AWS managed policy; event
+  source mappings; `eks:UpdateClusterConfig`; S3's configuration deletes; IAM
+  roles with a path; most EC2 creates under a narrow policy; Pub/Sub pulls; GKE
+  node pools; `gcloud run services list`; GCP's narrower roles, which lacked
+  `resourcemanager.projects.get` and more; Azure's narrower roles, which could
+  not read their resource group; and following a deployment, for a caller whose
+  role is on one resource group.
+
+  The evidence is `internal/{aws,azure,gcp}/testdata/iam_checked.json`, one
+  table per cloud with its source and read date, and a test for each that
+  fails on drift. Proven live with aws-cli 1.40.33, az 2.90.0, gcloud and
+  kubectl. The container role table's tests and those of the enforcement gaps
+  closed on 2026-12-09 pass unchanged.
+
+  **Leaves out:** what `docs/IAM.md` lists as different on purpose, as a check
+  that does not exist, and as undocumented. A binding on one GCP resource is
+  matched by its bare name, so a bucket and an instance of one name share it.
+  `gcloud run services list` with no `--region` uses a path Nimbus does not
+  serve.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -3967,15 +4003,13 @@ this file is worth re-measuring before it is believed, including ours.
   Nothing authenticates either: the credential IS the claim of identity,
   so enforcement answers "would these permissions work", never "is this
   caller genuine".
-- **The role catalogues are curations and the basic roles are
-  approximations.** Azure's built-ins carry the real GUIDs but only the
-  actions an example needs are exact; GCP's `roles/viewer`, `editor` and
-  `owner` are expressed as the wildcard patterns they amount to, where the
-  real documents are enormous explicit lists. Any role not in a catalogue
-  REFUSES and names itself. They are transcriptions rather than fetched,
-  so they drift as the clouds revise a role, and nothing detects that.
-  GCP's are checked against Google's lists on 27 high-risk permissions
-  (Shipped, 2026-12-04); everything else is not.
+- **Which roles exist is a curation, and nothing detects a provider changing
+  one.** Any role not in a catalogue REFUSES and names itself. Those that are
+  match the provider's page, as read on 2026-12-12, for every permission
+  Nimbus asks for (Shipped, the permissions audit); a tested table per cloud
+  holds what was read. They are transcriptions, so they go stale when a cloud
+  revises a role. Deliberate differences and the checks that do not exist
+  (`iam:PassRole`, `actAs`, subnet use) are in `docs/IAM.md`.
 - **Ten condition keys and twenty-six operators are supported**, and the
   rule for what is in the list is "can the server answer it from the
   request in front of it". So the caller's ARN, name, derived id, type and
@@ -4325,6 +4359,15 @@ corrected in place below: it said the trust policy was "stored, never
 evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
+
+  **Next, before certificate backup: S3 loses data.** Found by the
+  permissions audit on 2026-12-12 with aws-cli 1.40.33, recorded and not
+  fixed there. `aws s3api copy-object` answers OK and writes an object of 0
+  bytes, because `x-amz-copy-source` is ignored; and `put-object-tagging`
+  replaces the object's content with the tag XML, because an object's own
+  sub-resources (`?tagging`, `?acl`) are not served and fall through to a
+  plain PUT. Both answer success. An object sub-resource with no
+  implementation should be refused by name until it has one.
 
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed

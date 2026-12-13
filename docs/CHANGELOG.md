@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Key Vault certificates can be backed up
+
+- **`az keyvault certificate backup` and `restore` work.** The certificate comes
+  back with its key, its secret, every version and the same ids. The name must be
+  free: purge a deleted certificate first. A backup opens only in the Nimbus that
+  made it.
+- **A certificate cannot be created over a plain key or secret** of the same
+  name. It used to be, and reading that secret then returned the certificate.
+- A certificate whose key or secret was deleted on its own cannot be backed up
+  until you recover it.
+- `nimbus can` answers correctly about certificate backup and restore.
+
 ### S3 no longer loses data
 
 - **Copying works.** `aws s3api copy-object`, and `aws s3 cp`, `mv` and `sync`

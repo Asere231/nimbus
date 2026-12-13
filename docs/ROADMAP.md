@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **117 entries under Shipped** (each saying what it
+three subsections: **118 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -1493,11 +1493,12 @@ this file is worth re-measuring before it is believed, including ours.
   symmetric; and a silent fallback would hand back a key that is not the
   one supplied), HSM key types (a key made in
   software must not claim an HSM holds its private half), the P-256K curve
-  (the standard library has no secp256k1), key and
-  secret BACKUP, `storage` and `rng`, and any certificate issuer other than
+  (the standard library has no secp256k1),
+  `storage` and `rng`, and any certificate issuer other than
   `Self` — DigiCert and GlobalSign need a network call. (Key rotation
   policies were on this list until 2026-12-03; see "Key Vault rotation
-  policies" below.)
+  policies" below; backup was on it until 2026-12-09 for keys and secrets and
+  2026-12-13 for certificates.)
 - **A certificate's SECRET is a real PKCS#12**, base64-encoded with an empty
   password, which is what `application/x-pkcs12` means and what azurerm's
   policy asks for. `internal/pkcs12` is the encoder, written from the
@@ -3129,8 +3130,9 @@ this file is worth re-measuring before it is believed, including ours.
   boundary. The refusal says so. Verified with az: both backups write the
   sealed blob, both restores work, the conflict refusal reads through
   verbatim, and a signature made BEFORE the backup verifies against the
-  restored key. Leaves out certificate backup, and a restore cannot merge
-  into an existing name because real Key Vault rejects that too.
+  restored key. Certificate backup followed on 2026-12-13 and has its own
+  entry. A restore cannot merge into an existing name because real Key Vault
+  rejects that too.
 
 - **The permissions Google names for an operation and a bucket's IAM
   policy (2026-12-11).** Two paths derived a permission no role grants,
@@ -3905,6 +3907,42 @@ this file is worth re-measuring before it is believed, including ours.
   `gcloud run services list` with no `--region` uses a path Nimbus does not
   serve.
 
+- **A certificate can be backed up and restored, and its name has one owner
+  (2026-12-13).** az 2.90.0's `certificate backup` and `certificate restore`
+  send `POST /certificates/{name}/backup` and `POST /certificates/restore`, and
+  both answered 405. The blob is the one keys and secrets use: sealed with
+  AES-256-GCM under a secret derived from this Nimbus's signing key, so another
+  Nimbus cannot open it and the refusal says so. A certificate is three objects
+  under one name, so the blob holds the certificate, its key and its secret,
+  with every version and its identifier, the policy with its issuer name, and
+  the tags. The vault's certificate contacts are not in it, because they belong
+  to the vault. What Microsoft states: all versions, both ways (the REST
+  reference), and a name in use fails the restore (the SDK inside az). **What is
+  Nimbus's choice, because no page says it:** that the key and the secret travel
+  too, without which the certificate is unusable; that a certificate's version
+  identifiers are kept, which az's help says only of keys; and 409
+  `CertificateNameUnavailable`. A name is taken if a certificate, a key or a
+  secret holds it, live or deleted, and the refusal names which. All three
+  objects are stored under one lock or none is. A certificate whose key or
+  secret was deleted on its own is refused a backup (409, naming the half). A
+  restore may be 32 MiB: 500 versions, Microsoft's limit, measured 4,445,954
+  bytes, over the old 4 MiB.
+
+  Fixed with it. **Creating a certificate over a plain key's or secret's name**
+  answered `completed` and added a version to the plain object, so an
+  unversioned read of the secret returned a PFX, and the key's current version
+  could only sign and verify; it is 409 `Conflict` now, and a create stores its
+  three objects in one step. **`nimbus can` had both backup actions backwards**,
+  a Contributor allowed and a Certificates Officer denied, because the two paths
+  were missing from the data plane's list; the server was right. **A certificate
+  read while a create added a version** was a data race, found by `-race` on a
+  new test. Proven with az: backup, delete, purge, restore, then the same ids,
+  thumbprint and bundle, a PFX openssl opens, a signature by the restored key
+  that verifies against the certificate, and an empty `terraform plan`; the
+  backup also restored after a `--persist` restart. Key and secret backup were
+  the controls. CI runs that trip. azurerm 4.81.0 has no backup or restore at
+  all. Leaves out merging into a name that is taken, as for keys and secrets,
+  and a restore into a different Nimbus.
 - **S3 does what a request asks for, or refuses it and changes nothing**
   (2026-12-13). Measured first with aws-cli 1.40.33 and the aws provider
   5.100.0: fifteen ways to lose or damage an object while the answer was
@@ -4420,7 +4458,11 @@ missing.
     2026-12-03 and moved to Shipped, and none of these came with them. Of
     rotation itself: Notify actions, and rotation of secrets and
     certificates. HSM key types, P-256K and the numeric policy minimums
-    were decided on 2026-12-08 and are Known limits.
+    were decided on 2026-12-08 and are Known limits. A key or a secret is
+    still handed out to readers as the stored object, which a write can change
+    meanwhile; certificates had the same fault until 2026-12-13. Read in the
+    code; three `-race` runs of twelve concurrent writes and reads did not
+    show it.
   - **Storage tables** are not saved as they change. A table or an entity
     written after the last blob, container or queue write is lost over a
     `--persist` restart. Read in the code on 2026-12-12, when the same gap

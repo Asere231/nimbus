@@ -14,6 +14,7 @@ import (
 )
 
 // Key and secret backup, and the restore that accepts what it produced.
+// Certificates are in certbackup.go and share the blob.
 //
 // # What a backup IS
 //
@@ -87,10 +88,12 @@ var backupMagic = []byte("NIMBUSKV1")
 // resources with different permissions, and the document authenticates which
 // it is.
 type backupDoc struct {
-	Kind   string           `json:"kind"` // "key" or "secret"
-	Name   string           `json:"name"`
-	Key    *persistedKey    `json:"key,omitempty"`
-	Secret *persistedSecret `json:"secret,omitempty"`
+	Kind string `json:"kind"` // "key", "secret" or "certificate"
+	Name string `json:"name"`
+	// A certificate's document fills all three.
+	Key         *persistedKey    `json:"key,omitempty"`
+	Secret      *persistedSecret `json:"secret,omitempty"`
+	Certificate *Certificate     `json:"certificate,omitempty"`
 }
 
 // newSealSecret is the fallback when there is no signing key.
@@ -230,12 +233,17 @@ func (h *Handler) backupSecret(w http.ResponseWriter, r *http.Request, v *Vault,
 	return h.writeBackup(w, backupDoc{Kind: "secret", Name: sec.Name, Secret: &p})
 }
 
+// maxRestoreBody has room for the 500 versions Microsoft allows a backup
+// (key-vault/general/backup, read 2026-12-13). A certificate is the largest:
+// TestFiveHundredVersionsFitThroughARestore logs the size of one.
+const maxRestoreBody = 32 << 20
+
 // readBackupBlob reads the `value` out of a restore request.
 func readBackupBlob(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	var body struct {
 		Value string `json:"value"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<22)).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRestoreBody)).Decode(&body); err != nil {
 		WriteError(w, 400, "BadParameter", "The restore request body is not valid JSON: %v", err)
 		return nil, false
 	}
@@ -344,7 +352,7 @@ func (h *Handler) restoreSecret(w http.ResponseWriter, r *http.Request, v *Vault
 // describeKind names what a blob turned out to hold, for a refusal.
 func describeKind(kind string) string {
 	switch kind {
-	case "key", "secret":
+	case "key", "secret", "certificate":
 		return kind
 	default:
 		return "something Nimbus does not recognise"

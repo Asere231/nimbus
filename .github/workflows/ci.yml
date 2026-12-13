@@ -647,6 +647,90 @@ jobs:
           grep -q 'Operation "encrypt" is not permitted on key ec-key' <<<"$out" || {
             echo "FAIL: encrypt with a sign/verify key was not refused by key_ops"; echo "$out"; exit 1; }
 
+      # Before the step below, which deletes the certificate.
+      - name: A certificate survives backup, purge and restore
+        run: |
+          set -euo pipefail
+          export REQUESTS_CA_BUNDLE="$HOME/.nimbus/certs/nimbus-ca.pem"
+          V=kv-nimbus-demo
+          T=$(mktemp -d)
+
+          # The three ids, the thumbprint and the bundle, which together are
+          # everything a restore has to bring back.
+          facts() {
+            az keyvault certificate show --vault-name $V --name web \
+              --query "[id, kid, sid, x509ThumbprintHex, policy.issuerParameters.name]" -o tsv
+            az keyvault secret show --vault-name $V --name web --query value -o tsv
+          }
+          facts > $T/before
+
+          az keyvault certificate backup --vault-name $V --name web --file $T/web.backup
+          test -s $T/web.backup
+
+          # While the certificate is there, its name is taken.
+          az keyvault certificate restore --vault-name $V --file $T/web.backup 2> $T/taken \
+            && { echo "FAIL: restored over a live certificate"; exit 1; }
+          grep -q "CertificateNameUnavailable" $T/taken || { cat $T/taken; exit 1; }
+
+          # Gone for good, so the restore has to rebuild all three objects.
+          az keyvault certificate delete --vault-name $V --name web -o none
+          az keyvault certificate purge --vault-name $V --name web
+          for kind in certificate key secret; do
+            az keyvault $kind show --vault-name $V --name web -o none 2>/dev/null \
+              && { echo "FAIL: the $kind survived the purge"; exit 1; }
+          done
+
+          # A plain secret on the name blocks it too, and is left alone.
+          az keyvault secret set --vault-name $V --name web --value mine -o none
+          az keyvault certificate restore --vault-name $V --file $T/web.backup 2> $T/plain \
+            && { echo "FAIL: restored over a plain secret"; exit 1; }
+          grep -q "a secret of that name already exists" $T/plain || { cat $T/plain; exit 1; }
+          test "$(az keyvault secret show --vault-name $V --name web --query value -o tsv)" = mine
+          # So does creating a certificate over it.
+          az keyvault certificate get-default-policy > $T/policy.json
+          az keyvault certificate create --vault-name $V --name web -p @$T/policy.json 2> $T/create \
+            && { echo "FAIL: a certificate was created over a plain secret"; exit 1; }
+          grep -q "a secret of that name already exists" $T/create || { cat $T/create; exit 1; }
+          az keyvault secret delete --vault-name $V --name web -o none
+          az keyvault secret purge --vault-name $V --name web
+
+          az keyvault certificate restore --vault-name $V --file $T/web.backup -o none
+          facts > $T/after
+          diff $T/before $T/after
+          echo "ok   same ids, thumbprint, issuer and bundle after the restore"
+
+          # Usable: openssl reads the bundle, and the key still signs for the
+          # certificate it was issued with.
+          az keyvault secret show --vault-name $V --name web --query value -o tsv | base64 -d > $T/web.p12
+          openssl pkcs12 -in $T/web.p12 -passin pass: -clcerts -nokeys -nodes -out $T/web.pem
+          openssl x509 -in $T/web.pem -noout -pubkey > $T/web.pub
+          printf 'hello' > $T/msg
+          D=$(openssl dgst -sha256 -binary $T/msg | openssl base64 -A)
+          az keyvault key sign --vault-name $V --name web --algorithm RS256 --digest "$D" \
+            --query signature -o tsv | base64 -d > $T/sig
+          openssl dgst -sha256 -verify $T/web.pub -signature $T/sig $T/msg
+          echo "ok   the restored key signs for the restored certificate"
+
+          # The controls: a key and a secret still make the same trip.
+          az keyvault secret set --vault-name $V --name control --value kept -o none
+          az keyvault key create --vault-name $V --name control-key --kty RSA -o none
+          K=$(az keyvault key show --vault-name $V --name control-key --query key.kid -o tsv)
+          for pair in secret:control key:control-key; do
+            kind=${pair%%:*}; name=${pair##*:}
+            az keyvault $kind backup --vault-name $V --name $name --file $T/$name
+            az keyvault $kind delete --vault-name $V --name $name -o none
+            az keyvault $kind purge --vault-name $V --name $name
+            az keyvault $kind restore --vault-name $V --file $T/$name -o none
+          done
+          test "$(az keyvault secret show --vault-name $V --name control --query value -o tsv)" = kept
+          test "$(az keyvault key show --vault-name $V --name control-key --query key.kid -o tsv)" = "$K"
+          echo "ok   key and secret backup are unchanged"
+
+          # azurerm has no backup of its own. What it can say is that the
+          # restored certificate is the one in its state.
+          SSL_CERT_FILE="$REQUESTS_CA_BUNDLE" terraform -chdir=examples/terraform/azure-keyvault \
+            plan -detailed-exitcode -input=false
+
       - name: A certificate is three objects under one name
         run: |
           set -euo pipefail

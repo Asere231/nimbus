@@ -241,6 +241,8 @@ func DataActions() []string {
 		{http.MethodGet, "/certificates/x"},
 		{http.MethodPost, "/certificates/x/create"},
 		{http.MethodPost, "/certificates/x/import"},
+		{http.MethodPost, "/certificates/x/backup"},
+		{http.MethodPost, "/certificates/restore"},
 		{http.MethodPatch, "/certificates/x/v"},
 		{http.MethodDelete, "/certificates/x"},
 		{http.MethodDelete, "/deletedcertificates/x"},

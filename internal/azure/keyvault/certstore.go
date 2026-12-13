@@ -71,34 +71,53 @@ func (c *Certificate) Version(id string) *CertVersion {
 	return nil
 }
 
-// AddCertificate stores a newly issued certificate as a new version.
-func (v *Vault) AddCertificate(name string, der []byte, keyVersion, secretVersion string, policy json.RawMessage, tags map[string]string) *CertVersion {
-	ver := &CertVersion{
-		Version:       newVersion(),
-		DER:           der,
-		KeyVersion:    keyVersion,
-		SecretVersion: secretVersion,
-		Policy:        policy,
-		Tags:          tags,
-		Enabled:       true,
-		Created:       time.Now().UTC(),
-		Updated:       time.Now().UTC(),
-	}
+// AddCertificate stores a newly issued certificate, its key version and its
+// secret version, or stores none of them and says what holds the name.
+//
+// One step under one lock. Made one at a time, two first creates of the same
+// name see each other's key and neither can tell it from a plain one; and a
+// certificate that failed to sign would leave a key behind that then held the
+// name against the retry.
+func (v *Vault) AddCertificate(name string, key *KeyVersion, sec *SecretVersion, ver *CertVersion) (blocked string) {
+	ver.Version = newVersion()
+	ver.KeyVersion, ver.SecretVersion = key.Version, sec.Version
+	ver.Enabled = true
+	ver.Created = time.Now().UTC()
+	ver.Updated = ver.Created
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	c := v.Certs[strings.ToLower(name)]
+	low := strings.ToLower(name)
+	if blocked := v.certificateNameBlocker(low, v.Certs[low] != nil); blocked != "" {
+		return blocked
+	}
+	v.addKeyVersion(name, key)
+	v.addSecretVersion(name, sec)
+	c := v.Certs[low]
 	if c == nil {
 		c = &Certificate{Name: name, RequestID: newVersion()}
-		v.Certs[strings.ToLower(name)] = c
+		v.Certs[low] = c
 	}
 	c.Versions = append(c.Versions, ver)
-	return ver
+	return ""
 }
 
 func (v *Vault) Certificate(name string) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.Certs[strings.ToLower(name)]
+	return v.Certs[strings.ToLower(name)].snapshot()
+}
+
+// snapshot copies a certificate, so that a reader is not looking at one a
+// create is adding a version to. Every accessor below hands one out. The
+// versions themselves are shared, because nothing changes one once it is
+// stored. nil stays nil.
+func (c *Certificate) snapshot() *Certificate {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	return &out
 }
 
 // BacksCertificate reports whether a key version is a certificate's key: a
@@ -176,7 +195,7 @@ func (v *Vault) CertificateKeyForSecret(name, secretVersion string) string {
 func (v *Vault) DeletedCertificate(name string) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.DeletedCerts[strings.ToLower(name)]
+	return v.DeletedCerts[strings.ToLower(name)].snapshot()
 }
 
 func (v *Vault) ListCertificates() []*Certificate {
@@ -194,7 +213,7 @@ func (v *Vault) ListDeletedCertificates() []*Certificate {
 func sortedCerts(m map[string]*Certificate) []*Certificate {
 	out := make([]*Certificate, 0, len(m))
 	for _, c := range m {
-		out = append(out, c)
+		out = append(out, c.snapshot())
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)

@@ -31,7 +31,7 @@ type Handler struct {
 	// the evaluator knows the reverse. nil means no enforcement, which
 	// is what --enforce-iam being off looks like from here.
 	Authorize func(r *http.Request, vault, action string) *Denial
-	// SealSecret seals key and secret BACKUPS (backup.go). Set from the
+	// SealSecret seals BACKUPS (backup.go). Set from the
 	// process's signing key by UseSigningKey, which is what makes a blob
 	// survive a restart; NewHandler leaves a per-process random one here
 	// so that backup works with no signing key at all, which is a real

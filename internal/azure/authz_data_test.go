@@ -498,3 +498,48 @@ func TestKeyVaultReaderListsKeysWithoutAnEntryOfItsOwn(t *testing.T) {
 		t.Errorf("Key Vault Reader signing = %d %v, want 403", code, out)
 	}
 }
+
+// Certificate backup and restore are data actions. Until 2026-12-13 the
+// explainer read both on the control plane, so `nimbus can` said a
+// Contributor may back up a certificate and a Certificates Officer may not,
+// and the server did the opposite of each.
+func TestCertificateBackupIsDecidedAndExplainedAlike(t *testing.T) {
+	srv, _ := newEnforcingTestServer(t, "")
+	host, id := makeVault(t, srv, "kv-backup")
+	assign(t, srv, id, roleKVCertsOfficer, appPrincipal)
+	assign(t, srv, id, roleContrib, otherPrincipal)
+	policy := `{"policy":{"issuer":{"name":"Self"},"key_props":{"kty":"RSA","key_size":2048},` +
+		`"x509_props":{"subject":"CN=x","validity_months":12}}}`
+	if code, out := vaultAs(t, srv, host, appPrincipal, http.MethodPost,
+		"/certificates/c1/create?api-version=7.4", policy); code != 202 {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	_, blob := vaultAs(t, srv, host, appPrincipal, http.MethodPost, "/certificates/c1/backup?api-version=7.4", "")
+	value, _ := blob["value"].(string)
+	if value == "" {
+		t.Fatalf("no backup: %v", blob)
+	}
+	body := `{"value":"` + value + `"}`
+	for _, tc := range []struct {
+		who, oid        string
+		backup, restore int
+		allowed         bool
+	}{
+		// 409: allowed, and then refused because c1 is still there.
+		{"Certificates Officer", appPrincipal, 200, 409, true},
+		{"Contributor", otherPrincipal, 403, 403, false},
+	} {
+		if code, out := vaultAs(t, srv, host, tc.oid, http.MethodPost, "/certificates/c1/backup?api-version=7.4", ""); code != tc.backup {
+			t.Errorf("%s backup = %d %v, want %d", tc.who, code, out, tc.backup)
+		}
+		if code, out := vaultAs(t, srv, host, tc.oid, http.MethodPost, "/certificates/restore?api-version=7.4", body); code != tc.restore {
+			t.Errorf("%s restore = %d %v, want %d", tc.who, code, out, tc.restore)
+		}
+		for _, verb := range []string{"backup", "restore"} {
+			action := "Microsoft.KeyVault/vaults/certificates/" + verb + "/action"
+			if got := testServers[srv].ExplainOne(tc.oid, action, id); got.Allowed != tc.allowed {
+				t.Errorf("the explainer says %s on %s is %v, want %v", tc.who, action, got.Allowed, tc.allowed)
+			}
+		}
+	}
+}

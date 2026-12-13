@@ -151,17 +151,14 @@ func (s *Store) DeleteVault(name string) {
 // SetSecret adds a version to a secret, creating the secret if needed, and
 // returns the new version.
 func (v *Vault) SetSecret(name, value, contentType string, tags map[string]string, attrs Attributes) *SecretVersion {
+	ver := newSecretVersion(value, contentType, tags, attrs)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	key := strings.ToLower(name)
+	v.addSecretVersion(name, ver)
+	return ver
+}
 
-	// Setting a secret that is in the recycle bin is a conflict in Azure, so
-	// callers check Deleted first; this only has to not resurrect it silently.
-	sec := v.Secrets[key]
-	if sec == nil {
-		sec = &Secret{Name: name}
-		v.Secrets[key] = sec
-	}
+func newSecretVersion(value, contentType string, tags map[string]string, attrs Attributes) *SecretVersion {
 	now := time.Now().UTC().Truncate(time.Second)
 	ver := &SecretVersion{
 		Version: newVersion(), Value: value, ContentType: contentType,
@@ -171,8 +168,22 @@ func (v *Vault) SetSecret(name, value, contentType string, tags map[string]strin
 	if attrs.Enabled != nil {
 		ver.Enabled = *attrs.Enabled
 	}
-	sec.Versions = append(sec.Versions, ver)
 	return ver
+}
+
+// addSecretVersion stores a version, making the secret if needed. The caller
+// holds the vault's lock.
+//
+// Setting a secret that is in the recycle bin is a conflict in Azure, so
+// callers check Deleted first; this only has to not resurrect it silently.
+func (v *Vault) addSecretVersion(name string, ver *SecretVersion) {
+	key := strings.ToLower(name)
+	sec := v.Secrets[key]
+	if sec == nil {
+		sec = &Secret{Name: name}
+		v.Secrets[key] = sec
+	}
+	sec.Versions = append(sec.Versions, ver)
 }
 
 // Contact is one certificate contact.

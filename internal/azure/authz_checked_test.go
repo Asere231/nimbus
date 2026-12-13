@@ -126,9 +126,6 @@ func TestEveryKeyVaultActionIsExplainedOnTheDataAxis(t *testing.T) {
 	_, requests := checkedAzure(t)
 	for _, c := range requests {
 		if c.Plane == "keyvault" && !isDataAction(c.Action) {
-			if strings.Contains(c.Action, "/certificates/backup") || strings.Contains(c.Action, "/certificates/restore") {
-				continue // not served yet
-			}
 			t.Errorf("%s is not known as a data action", c.Action)
 		}
 	}

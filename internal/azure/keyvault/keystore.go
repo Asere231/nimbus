@@ -100,6 +100,20 @@ func (k *Key) Version(id string) *KeyVersion {
 // because the same key is serialised each read -- regenerating per read would
 // make every plan want a change.
 func (v *Vault) CreateKey(name, kty, curve string, size int, ops []string, tags map[string]string, attrs Attributes) (*KeyVersion, error) {
+	ver, err := newKeyVersion(kty, curve, size, ops, tags, attrs)
+	if err != nil {
+		return nil, err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.addKeyVersion(name, ver)
+	return ver, nil
+}
+
+// newKeyVersion generates a version and stores it nowhere. A certificate
+// needs that: it is signed with a key that may not be stored until all three
+// of its objects can be.
+func newKeyVersion(kty, curve string, size int, ops []string, tags map[string]string, attrs Attributes) (*KeyVersion, error) {
 	ver := &KeyVersion{
 		Version: newVersion(),
 		Kty:     kty,
@@ -114,15 +128,6 @@ func (v *Vault) CreateKey(name, kty, curve string, size int, ops []string, tags 
 		return nil, err
 	}
 	applyAttrs(ver, attrs)
-
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	k := v.Keys[strings.ToLower(name)]
-	if k == nil {
-		k = &Key{Name: name}
-		v.Keys[strings.ToLower(name)] = k
-	}
-	k.Versions = append(k.Versions, ver)
 	return ver, nil
 }
 
@@ -151,12 +156,9 @@ func generateMaterial(ver *KeyVersion, size int) error {
 	return nil
 }
 
-// AddKeyVersion stores a version whose material was made elsewhere -- the
-// path a CERTIFICATE uses, since a certificate's key is generated alongside
-// its x509 material rather than on its own.
-func (v *Vault) AddKeyVersion(name string, ver *KeyVersion) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+// addKeyVersion stores a version, making the key if needed. The caller holds
+// the vault's lock.
+func (v *Vault) addKeyVersion(name string, ver *KeyVersion) {
 	k := v.Keys[strings.ToLower(name)]
 	if k == nil {
 		k = &Key{Name: name}

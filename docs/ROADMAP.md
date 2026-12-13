@@ -14,9 +14,9 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **112 entries under Shipped** (each saying what it
+three subsections: **115 entries under Shipped** (each saying what it
 leaves out), **32 Known limits** (deliberate, each with its reason) and
-**3 under Intake**, one of them the list of residual gaps inside shipped
+**1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
@@ -3712,7 +3712,8 @@ this file is worth re-measuring before it is believed, including ours.
   documentation says of the other two kinds; only the newest ended execution
   keeps its containers, for `docker logs`.
 
-  **Leaves out:** event triggers firing (Intake); volumes and probes, which
+  **Leaves out:** event triggers, which have an entry of their own below;
+  volumes and probes, which
   are stored and ignored; `az containerapp job logs show` and system logs;
   the two built-in Jobs roles, though the permissions are checked under their
   documented names; more than 8 replicas in one execution, refused with a
@@ -3778,12 +3779,95 @@ this file is worth re-measuring before it is believed, including ours.
   a process that ends while starting fails the deploy at once, instead of
   being started again until the time limit.
 
-  **Leaves out:** everything in "What a code web app still lacks" under
-  Intake; runtimes outside the list above; `--src-url` and the ARM
+  **Leaves out:** a build at deploy, the log stream and a kept `/home`, all
+  built the same day with an entry of their own below; runtimes outside the list above; `--src-url` and the ARM
   `onedeploy` extension, refused; a startup command with quotes inside it on
   Node, which the image's own script breaks; deployment history beyond the
   latest; and `az webapp config set --startup-file ""`, which az drops before
   sending.
+- **An event-driven Container Apps job is started by its queue
+  (2026-12-12).** The `azure-queue` scale rule is evaluated against Nimbus's
+  own storage queues, read with the connection secret the rule names or with
+  a managed identity the job holds. The arithmetic is KEDA's for a
+  ScaledJob: messages divided by `queueLength`, rounded up, no more than
+  `maxExecutions`, minus the executions already running, with
+  `minExecutions` always running; the longest queue of several rules
+  decides, and `activationQueueLength` and `queueLengthStrategy` count. The
+  defaults are 5, 100 and 0, polled every 30 seconds. What a poll counts is
+  what is in the store, so a restart never starts a message's execution
+  twice.
+
+  Proven live with az 2.90.0 and azurerm 4.81.0: an empty queue starts
+  nothing, one message starts one execution, and five with a maximum of three
+  start three and then two. Killed with -9 in the middle of an execution,
+  stopped with SIGTERM and killed just before the poll that would fire, each
+  message was run once. Terraform applied a job with a connection secret and
+  one with a managed identity, both fired, the plan was clean and the destroy
+  left nothing. Manual and scheduled jobs went on working.
+
+  **Nimbus's choices:** which of KEDA's strategies Container Apps uses is not
+  documented, so KEDA's default is used. A queue that is not there, a wrong
+  key or an identity the job does not hold starts nothing, and the activity
+  feed says so once, not at every poll.
+
+  **Leaves out:** every other scaler (Service Bus, Event Hubs, Kafka and the
+  rest). They are stored, plan clean and never fire, because the service they
+  read is not here and Nimbus calls nothing outside itself; the feed says
+  which. `maxReplicas` on a container app still does nothing.
+- **Storage queues survive a restart (2026-12-12).** With `--persist`, a
+  queue and its messages were lost unless a blob was written afterwards: no
+  queue operation saved anything. Found by restarting under an event job.
+  Every change is saved now. **Leaves out:** storage TABLES, which have the
+  same gap; see the residual list under Intake.
+- **A code web app is built as it is deployed, keeps its `/home`, and streams
+  its log (2026-12-12).**
+
+  *The build.* `SCM_DO_BUILD_DURING_DEPLOYMENT`, as `true` or `1`, makes a
+  zip deploy run `pip install`, `npm install` or `dotnet publish`, with the
+  site's own pre- and post-build commands around it. `az webapp up` sets it
+  and works. The container that builds has no network: packages come from
+  `~/.nimbus/packages/{pip,npm,nuget}`, filled once while online
+  (`docs/TROUBLESHOOTING.md` has the commands). Python and Node build in the
+  image they run in, .NET in Microsoft's SDK image. A package that is not
+  there fails the deploy, the tool's message names it, and the app that was
+  running goes on. Poetry, uv and Yarn are refused by name.
+
+  *`/home`.* One docker volume for each site, kept over a redeploy, a restart
+  and a stop; removed with the site, and by a stop of Nimbus without
+  `--persist`. A deploy replaces `/home/site/wwwroot` and nothing else. The
+  code goes into the volume, so a deploy no longer makes an image. A
+  container site has it only with `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true`,
+  as on App Service.
+
+  *The log.* `az webapp log tail` sends the last ten lines and then each new
+  one, and goes on through a redeploy, for code sites, container sites and
+  function apps. Its source is what the container prints.
+
+  Also fixed here: an app setting sent as JSON `true` or as a number is the
+  text a client means instead of an empty string, on every kind of site; and
+  a site reports its `resourceGroup`, without which a second `az webapp up`
+  crashed in az.
+
+  Proven live on an Apple-silicon Mac with az 2.90.0 and azurerm 4.81.0: a
+  Python wheel, an npm package and a NuGet package that the images lack, each
+  built and used by its app; a missing package, with the old app still
+  answering; `az webapp up` twice; a log followed through that second deploy
+  and to a stop; a file in `/home` kept over a redeploy, a restart, a stop
+  and a restart of Nimbus, while one outside it was reset; a container site
+  with and without the setting. Nimbus killed with -9 in the middle of a
+  build and of placing the code finished both deploys at its next start.
+  Terraform built with `zip_deploy_file`, planned clean and destroyed to no
+  container, image or volume; a stop without `--persist` in the middle of a
+  build left none either.
+
+  **Nimbus's choices:** the stream of a stopped site says so and closes; a
+  site goes on serving its old code while the new is built.
+
+  **Leaves out:** `/home/LogFiles` and `az webapp log download`; a `/home`
+  shared between two sites of one plan; a `package-lock.json` is used only as
+  npm itself uses one offline; only Python 3.11, Node 22 and .NET 8 were
+  built. A volume survives a `kill -9` of a Nimbus without `--persist`, and
+  the next site of that name starts by emptying it.
 
 ### Known limits
 
@@ -4242,26 +4326,6 @@ evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
 
-- **Event-based Container Apps jobs never fire (measured 2026-12-12).**
-  A job with `triggerType: Event` is stored, plans clean and can be started
-  by hand, and nothing starts it by itself; the activity feed says so each
-  time one is written. Firing it means evaluating KEDA scale rules: the
-  `azure-queue` rule could be read from Nimbus's own queues, and every other
-  scaler names a service that is not here. Split out of the Container Apps
-  jobs work (Shipped) with Bryan's approval. The Azure queue rule alone is
-  guessed at about half a session; nothing was measured towards it. The same
-  evaluator is what `maxReplicas` on a container app would need.
-- **What a code web app still lacks (split out 2026-12-12 with Bryan's
-  approval).** Three pieces, none of them started:
-  - **A build at deploy.** `SCM_DO_BUILD_DURING_DEPLOYMENT=true` is what
-    makes App Service install `requirements.txt` or run `npm install`, and
-    it is how `az webapp up` deploys. It needs Oryx and a package index, so
-    offline it could only work from packages already on the machine. The
-    deploy is refused and says why.
-  - **`az webapp log tail`**, which reads `GET /logstream` on the deployment
-    host and gets a 404. `docker logs` has the output.
-  - **`/home` kept** over a redeploy and a restart of the site, as App
-    Service's shared storage is. Here it is part of the container.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
@@ -4273,6 +4337,10 @@ missing.
     rotation itself: Notify actions, and rotation of secrets and
     certificates. HSM key types, P-256K and the numeric policy minimums
     were decided on 2026-12-08 and are Known limits.
+  - **Storage tables** are not saved as they change. A table or an entity
+    written after the last blob, container or queue write is lost over a
+    `--persist` restart. Read in the code on 2026-12-12, when the same gap
+    was fixed for queues; not measured with a client.
   - **Blob storage**: page-blob tiers and sequence-number conditions (All
     three blob types work). Snapshots were built on 2026-12-03 and moved to
     Shipped; of them, soft delete, versioning, tags, tiers and `If-*`

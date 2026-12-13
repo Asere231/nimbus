@@ -181,6 +181,36 @@ pip install --target . -r requirements.txt
 A package with compiled parts must be the build for Linux on amd64 and for
 the site's Python version, whatever machine pip runs on.
 
+### A web app's build cannot find a package
+
+With `SCM_DO_BUILD_DURING_DEPLOYMENT=true`, or `az webapp up`, the app is
+built with no network, from the packages in `~/.nimbus/packages` (under
+`--home`, if you use it). The deploy's message names the one that is
+missing. Put it there once, while online, from the app's directory:
+
+```bash
+pip download -d ~/.nimbus/packages/pip --platform manylinux2014_x86_64 --python-version 3.11 --only-binary=:all: -r requirements.txt
+```
+
+```bash
+npm install --cache ~/.nimbus/packages/npm --os=linux --cpu=x64 --libc=glibc
+```
+
+```bash
+docker run --rm -v "$PWD":/src:ro -v ~/.nimbus/packages/nuget:/packages mcr.microsoft.com/dotnet/sdk:8.0 sh -c 'cp -R /src /b && cd /b && dotnet restore --packages /packages'
+```
+
+Use the site's own Python version. The platform matters: the build runs on
+Linux, whatever your machine is.
+
+### An event-driven job does not start
+
+Look at the activity feed, with "show all API calls" on. It says once why a
+job cannot be started by its events: the queue is not there, the key in the
+secret is wrong, the job does not hold the identity, or the scale rule is not
+`azure-queue`. With nothing said, wait for one polling interval; it is 30
+seconds unless the job sets `pollingInterval`.
+
 ### `Deployment status endpoint https://localhost:4701subscriptions/…`
 
 `az webapp deploy` printed this and gave up following the deployment, which

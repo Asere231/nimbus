@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Azure: a queue starts a job, and code web apps are built
+
+- **An event-driven Container Apps job runs when messages arrive** on one of
+  Nimbus's own storage queues, with a connection secret or a managed identity.
+  Other scalers are stored and never fire, and the activity feed says so.
+- **A web app is built as it is deployed** when
+  `SCM_DO_BUILD_DURING_DEPLOYMENT` is `true` or `1`, and **`az webapp up`
+  works**. The build has no network. It installs from
+  `~/.nimbus/packages/pip`, `npm` and `nuget`, which you fill once while
+  online. `docs/TROUBLESHOOTING.md` has the commands.
+- A .NET build uses Microsoft's SDK image, a download of about 1.3 GB the
+  first time.
+- **`/home` is kept** over a redeploy, a restart and a stop of a code web app.
+  A container site has it with `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true`.
+- **`az webapp log tail` works** for code, container and function apps.
+- With `--persist`, storage queues and their messages survive a restart.
+  Before, they could be lost.
+- App settings sent as JSON `true` or a number reach the app. Before, they
+  were empty.
+
 ### Azure: Python, Node and .NET web apps run
 
 - **A web app made with `--runtime PYTHON:3.11`**, or with
@@ -10,8 +30,7 @@
   22, and .NET 8. With no code it serves Microsoft's welcome page.
 - **Zip deploys work**: `az webapp deploy --type zip`,
   `az webapp deployment source config-zip` and `zip_deploy_file`. Packages
-  must be in the zip, because there is no build at deploy. Asking for one is
-  refused.
+  must be in the zip, unless a build is asked for (above).
 - Startup commands, app settings and `PORT` count, and a change restarts the
   app. `az webapp stop`, `start` and `restart` act on it.
 - An app that crashes fails its deploy. Its hostname answers 503 with the
@@ -37,8 +56,6 @@
   container is taken up where it is, and not run a second time.
 - A schedule that came round while Nimbus was not running is skipped. The log
   says how many were.
-- Event-based jobs are stored and can be started by hand. Their events never
-  start them, and the activity feed says so.
 - **A container app's secrets are no longer in a plain read of it.**
   `az containerapp secret list --show-values` and `secret set` work,
   Terraform plans with a `secret` block are clean, and a variable with

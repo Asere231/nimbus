@@ -177,8 +177,8 @@ still lacks" under Intake in `docs/ROADMAP.md`:
   breaks on it.
 
 Only Python 3.11, Node 22 and .NET 8 were run. The .NET app deployed was
-Microsoft's own sample out of the image, because this Mac has no .NET SDK to
-build another. It serves the same welcome page as a site with no code, so the
+Microsoft's own sample out of the image, because no .NET SDK 8 was at hand to
+build another (this Mac has SDK 3.1 only). It serves the same welcome page as a site with no code, so the
 log is the proof there and not the page. No self-written .NET app was tried. The images for Python 3.10,
 3.12 and 3.13 and Node 20 are named in the code with tags read from
 Microsoft's registry, and were not pulled.

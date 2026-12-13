@@ -233,11 +233,19 @@ there is no build to submit or poll.
 A deploy with no vendored dependencies is **refused**, rather than
 accepted so that every invocation fails on an import.
 
-An Azure **web app** is the same with one difference. App Service does not
-build a zip unless it is told to, so a zip without its packages is deployed,
-and the app's own import error is the deploy's result. Asking for the build
-(`SCM_DO_BUILD_DURING_DEPLOYMENT=true`, which `az webapp up` also sets) is
-refused.
+An Azure **web app** can be built, offline. App Service does not build a zip
+unless it is told to, so a zip without its packages is deployed, and the
+app's own import error is the deploy's result. Asked to build
+(`SCM_DO_BUILD_DURING_DEPLOYMENT=true`, which `az webapp up` also sets),
+Nimbus runs pip, npm or dotnet in a container with no network, against the
+packages in `~/.nimbus/packages`. One that is not there fails the deploy.
+
+### Only a storage queue starts an event-driven job
+
+A Container Apps job with an `azure-queue` scale rule is started by the
+messages in a Nimbus queue. Every other KEDA scaler reads a service that is
+not here, so a job with one is stored, plans clean and is never started by
+its events. The activity feed says so once.
 
 ### `gcloud auth login` needs a browser and real Google
 

@@ -178,8 +178,8 @@ resource "azurerm_container_app" "web" {
 #   az containerapp job execution list -n report -g rg-nimbus-app -o table
 #
 # schedule_trigger_config, with a cron_expression in UTC, starts a job by
-# itself instead. An event-based one is stored and never fires: Nimbus
-# evaluates no scale rules.
+# itself instead. event_trigger_config starts one when messages arrive on a
+# Nimbus storage queue, with an azure-queue scale rule.
 resource "azurerm_container_app_job" "report" {
   name                         = "report"
   location                     = azurerm_resource_group.rg.location

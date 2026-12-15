@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **119 entries under Shipped** (each saying what it
+three subsections: **120 entries under Shipped** (each saying what it
 leaves out), **34 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -3819,8 +3819,9 @@ this file is worth re-measuring before it is believed, including ours.
 - **Storage queues survive a restart (2026-12-12).** With `--persist`, a
   queue and its messages were lost unless a blob was written afterwards: no
   queue operation saved anything. Found by restarting under an event job.
-  Every change is saved now. **Leaves out:** storage TABLES, which have the
-  same gap; see the residual list under Intake.
+  Every change is saved now. **Leaves out:** nothing of queues. Storage
+  tables had the same gap, and it was closed on 2026-12-15; see the entry
+  below.
 - **A code web app is built as it is deployed, keeps its `/home`, and streams
   its log (2026-12-12).**
 
@@ -4048,6 +4049,36 @@ this file is worth re-measuring before it is believed, including ours.
   could NOT be sourced -- it appears in one unrelated service model in
   botocore's whole data directory -- so the sourced spelling is used on
   every service here.
+- **Storage tables are saved as they change (2026-12-15).** With
+  `--persist`, a table and its entities were lost unless a blob,
+  container or queue write followed them: no table operation saved
+  anything, while `write` had serialised `tables` and `load` had read
+  them all along -- only the Save calls were missing. Measured with az
+  2.90.0 before it was built, with a blob written FIRST as the control
+  and the table last, which is this project's own rule that the write
+  under test must be the last one: before, `az storage table list` came
+  back empty after the restart and `az storage entity show` answered
+  `TableNotFound` while the blob survived; after, the table, the entity,
+  and an entity delete and a table delete each made as the last write all
+  survive. `Store.SaveTables` is a sibling of `SaveQueues` and writes no
+  blob content, because an entity insert must not rewrite every blob of
+  the account.
+
+  The same sweep -- every handler, read twice, once by the mutations it
+  makes and once by the HTTP verbs it answers -- found **Set Service
+  Properties** with the identical gap, and it was closed in the same
+  change (`Store.SaveServiceProps`). One handler serves that document for
+  all four services, so all four were lost: measured, logging set to
+  `rwd` with seven days' retention read back correctly and was off again
+  after a restart.
+
+  **Leaves out:** nothing of tables' persistence; `$batch` is still not
+  served (Intake). The sweep found no other gap -- every container, blob,
+  lease, copy, snapshot and queue handler already saved, and the model
+  methods on `Account`, `Container`, `Queue` and `Table` correctly do
+  not, since their handlers do. The file service has no data plane to
+  lose, and a user-delegation key's secret is written when the account is
+  created.
 
 ### Known limits
 
@@ -4547,10 +4578,11 @@ missing.
     meanwhile; certificates had the same fault until 2026-12-13. Read in the
     code; three `-race` runs of twelve concurrent writes and reads did not
     show it.
-  - **Storage tables** are not saved as they change. A table or an entity
-    written after the last blob, container or queue write is lost over a
-    `--persist` restart. Read in the code on 2026-12-12, when the same gap
-    was fixed for queues; not measured with a client.
+  - **Storage tables**: `$batch` (the entity group transaction) is not
+    served, so a client that batches writes -- the Table SDK's
+    `submit_transaction` -- cannot. Every single-entity operation works and
+    `az storage entity` drives them. Their persistence gap was measured and
+    closed on 2026-12-15; see Shipped.
   - **Blob storage**: page-blob tiers and sequence-number conditions (All
     three blob types work). Snapshots were built on 2026-12-03 and moved to
     Shipped; of them, soft delete, versioning, tags, tiers and `If-*`

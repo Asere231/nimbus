@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Storage tables are saved as they change
+
+- **A storage table and its entities now survive a `--persist` restart.** No
+  table operation saved anything, so a table or an entity written after the
+  last blob, container or queue write was lost -- silently, since a restart
+  reported an empty table list rather than an error. Measured with az 2.90.0
+  on 2026-12-15 with a blob written first as the control: before, `az storage
+  table list` came back empty after the restart and `az storage entity show`
+  answered `TableNotFound` while the blob survived. Create, delete, insert,
+  upsert, merge, patch and entity delete all save now, through
+  `Store.SaveTables` -- a sibling of `SaveQueues` that writes no blob content,
+  because an entity insert must not rewrite every blob of the account.
+- **Set Service Properties is saved too.** The same gap, found in the sweep
+  that went looking for the first: logging set to `rwd` with seven days'
+  retention read back correctly and was off again after a restart. One handler
+  serves that document for all four services, so all four were lost.
+- Nothing else in the family had the gap. Every container, blob, lease, copy,
+  snapshot and queue handler already saved; the file service has no data plane
+  to lose; and a user-delegation key's secret is written when the account is
+  created.
+
 ### Expired credentials stop working
 
 - **An Azure access token past its `exp` is refused**, 401

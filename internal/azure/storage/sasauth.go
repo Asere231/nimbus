@@ -95,6 +95,32 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 			// letter that means "may extend and may not overwrite", and
 			// the reason `a` is not simply a weaker `w`.
 			return sasOp{"append block", "wa", 'o'}, true
+		case comp == "tags":
+			// The TAGS permission is one letter for both directions --
+			// Microsoft's service-SAS table (read 2026-12-15): "Tags |
+			// t | Blob | 2019-12-12 and later | Read or write the tags
+			// on a blob." So a read of the tags needs `t` and not the
+			// `r` the generic read case below would ask for, and a token
+			// holding only `t` can do both and nothing else. That is the
+			// same asymmetry the ADD permission has: a letter that
+			// exists because folding it into `r`/`w` would make it
+			// meaningless.
+			if get {
+				return sasOp{"get blob tags", "t", 'o'}, true
+			}
+			if r.Method == http.MethodPut {
+				return sasOp{"set blob tags", "t", 'o'}, true
+			}
+			return sasOp{}, false
+		case r.Method == http.MethodPut && comp == "tier":
+			// Microsoft's table says NOTHING about which letter Set Blob
+			// Tier needs -- `w` is "Create or write content, properties,
+			// metadata, or block list. Snapshot or lease the blob. Resize
+			// the blob (page blob only)", and a tier is none of those.
+			// So `w` is NIMBUS'S CHOICE, and it is the stricter of the
+			// two readings: a read-only token must not be able to move a
+			// blob to Archive.
+			return sasOp{"set blob tier", "w", 'o'}, true
 		case get && comp == "pagelist":
 			// Named rather than left to the generic read, so a refusal
 			// says which operation was refused.

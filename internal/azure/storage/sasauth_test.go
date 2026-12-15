@@ -295,6 +295,16 @@ func TestEveryBlobOperationIsClassifiableForASAS(t *testing.T) {
 		{"HEAD", "/docs/x.txt", "", "r", 'o'},
 		{"GET", "/docs/x.txt", "comp=blocklist", "r", 'o'},
 		{"DELETE", "/docs/x.txt", "", "d", 'o'},
+		// Added 2026-12-15 with the operations themselves. Until they
+		// were classified a SAS could not reach them at ALL -- the
+		// classifier fails closed, so each answered "Nimbus cannot
+		// classify this operation for a SAS", which is the right
+		// direction and still a refusal of something a token should be
+		// able to do. The same shape as armAction refusing a new ARM
+		// target kind to everybody.
+		{"PUT", "/docs/x.txt", "comp=tier", "w", 'o'},
+		{"PUT", "/docs/x.txt", "comp=tags", "t", 'o'},
+		{"GET", "/docs/x.txt", "comp=tags", "t", 'o'},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequest(c.method, c.path+"?"+c.query, nil)
@@ -588,5 +598,69 @@ func TestAnIPv4SourceIPDoesNotMatchAnIPv6Caller(t *testing.T) {
 	h.Serve(rec, req, Target{Account: "stnimbus", Service: ServiceBlob})
 	if rec.Code != 200 {
 		t.Errorf("an IPv4 caller inside the range was refused %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The TAGS permission is one letter for BOTH directions, and it is not a
+// weaker read or write.
+//
+// Microsoft's service-SAS table, read 2026-12-15: "Tags | t | Blob |
+// 2019-12-12 and later | Read or write the tags on a blob." So a token
+// holding only `t` can read and write a blob's tags and nothing else, and
+// a token holding `rw` cannot touch them -- the asymmetry that makes the
+// letter worth having, exactly as the ADD permission's does for Append
+// Block.
+//
+// Set Blob Tier needs `w`, which is NIMBUS'S CHOICE: the same table says
+// `w` is "Create or write content, properties, metadata, or block list.
+// Snapshot or lease the blob. Resize the blob (page blob only)", and a
+// tier is none of those, so Microsoft states no letter for it. `w` is the
+// stricter of the two readings -- a read-only token must not be able to
+// move a blob to Archive.
+//
+// Until these three were classified on 2026-12-15 a SAS could not reach
+// them at all: the classifier fails closed, so each answered "Nimbus
+// cannot classify this operation for a SAS". The right direction, and
+// still a refusal of something a token should be able to do -- the same
+// shape as armAction refusing a new ARM target kind to everybody.
+func TestTheTagsPermissionIsItsOwnLetter(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, query, perms string
+		want                       int
+	}{
+		{"t reads tags", "GET", "comp=tags", "t", 200},
+		{"t writes tags", "PUT", "comp=tags", "t", 204},
+		{"rw cannot read tags", "GET", "comp=tags", "rw", 403},
+		{"rw cannot write tags", "PUT", "comp=tags", "rw", 403},
+		{"t cannot read the blob", "GET", "", "t", 403},
+		{"w sets a tier", "PUT", "comp=tier", "w", 200},
+		{"r cannot set a tier", "PUT", "comp=tier", "r", 403},
+		{"t cannot set a tier", "PUT", "comp=tier", "t", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, a := sasFixtureStore(t)
+			tok := &sasToken{perms: tc.perms, expiry: sasFar, resource: "b"}
+			q := sasQuery(t, a, tok, sasService, "docs", "hello.txt")
+			if tc.query != "" {
+				q = tc.query + "&" + q
+			}
+			body := ""
+			if tc.method == http.MethodPut && tc.query == "comp=tags" {
+				body = `<Tags><TagSet></TagSet></Tags>`
+			}
+			req := httptest.NewRequest(tc.method, "/docs/hello.txt?"+q, strings.NewReader(body))
+			if tc.query == "comp=tier" {
+				req.Header.Set("x-ms-access-tier", "Cool")
+			}
+			rec := httptest.NewRecorder()
+			h.Serve(rec, req, Target{Account: "stnimbus", Service: ServiceBlob})
+			if rec.Code != tc.want {
+				t.Fatalf("sp=%q %s %s = %d, want %d: %s",
+					tc.perms, tc.method, tc.query, rec.Code, tc.want, rec.Body)
+			}
+			if tc.want == 403 && !strings.Contains(rec.Body.String(), "AuthorizationPermissionMismatch") {
+				t.Errorf("the refusal is not a permission mismatch: %s", rec.Body)
+			}
+		})
 	}
 }

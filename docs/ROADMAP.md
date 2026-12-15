@@ -4271,6 +4271,19 @@ this file is worth re-measuring before it is believed, including ours.
   writes no such key, so a manifest from before this change loads
   unchanged. A snapshot carries its own tier across a restart.
 
+  *A new operation no classifier names is refused to everybody*, which is
+  this project's own rule and bit immediately: a SAS could not reach Set
+  Blob Tier or either tags operation at all until `blobSASOperation` named
+  them, because the classifier fails closed. The letters are Microsoft's
+  where it states them -- the service-SAS table gives "Tags | t | Blob |
+  2019-12-12 and later | Read or write the tags on a blob", so ONE letter
+  covers both directions and a token holding `rw` cannot touch tags while
+  one holding `t` can do nothing else, the same asymmetry the ADD
+  permission has. For **Set Blob Tier** the table states no letter at all
+  (`w` is "content, properties, metadata, or block list", and a tier is
+  none of those), so `w` is Nimbus's choice and the stricter of the two
+  readings: a read-only token must not be able to move a blob to Archive.
+
   Proven live: 29 assertions through azure-storage-blob 12.31.1 against a
   scratch `--persist` server, all passing; `az storage blob tag set/list`
   and `az storage blob set-tier --tier Cold` reading back correctly; the

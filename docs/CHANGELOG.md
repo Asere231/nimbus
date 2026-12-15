@@ -41,6 +41,13 @@
 - **A copy no longer inherits the source's tags or its tier**, which
   Microsoft states plainly for both; `x-ms-tags` is the only way to give a
   copy any.
+- **A SAS reaches the new operations, with the right letters.** The
+  classifier fails closed, so until it named them a SAS could not reach
+  Set Blob Tier or either tags operation at all. Microsoft's table gives
+  the TAGS permission `t` as one letter for both directions -- a token
+  holding `rw` cannot touch tags and one holding `t` can do nothing else
+  -- and states no letter for Set Blob Tier, so `w` is Nimbus's choice and
+  the stricter reading.
 - Tags and tiers persist with `--persist`, and a blob with neither writes
   no such key, so a store from before this change loads unchanged.
 - **`nimbus env azure --storage-account` printed a connection string the

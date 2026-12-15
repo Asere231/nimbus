@@ -286,18 +286,32 @@ func TestAnIllegibleImportIsRefusedByName(t *testing.T) {
 	badB64["n"] = "not base64url!!"
 	ecNoD := ecJWK(mustEC(t), "P-256")
 	delete(ecNoD, "d")
+	// Another key's public point beside this key's private value. The point
+	// is COMPUTED from `d`, so this is caught rather than published: a vault
+	// that published one public key and signed with another could not be
+	// found out until a signature failed.
+	ecWrongPoint := ecJWK(mustEC(t), "P-256")
+	other := ecJWK(mustEC(t), "P-256")
+	ecWrongPoint["x"], ecWrongPoint["y"] = other["x"], other["y"]
 
 	cases := []struct {
 		name string
 		body string
 		says string
+		// notSays separates a MISSING FIELD from an INCONSISTENT KEY. Both
+		// are 400 and both mention `d`, so without this the missing-field
+		// guard is untested -- removing it leaves rsa.Validate to refuse the
+		// same bodies with a different reason, and an injection proved the
+		// first version of this test could not tell.
+		notSays string
 	}{
-		{"no key at all", `{"attributes":{"enabled":true}}`, "key"},
-		{"no private exponent", importBody(noD, nil), "d"},
-		{"no modulus", importBody(noN, nil), "n"},
-		{"modulus is not base64url", importBody(badB64, nil), "n"},
-		{"EC with no private value", importBody(ecNoD, nil), "d"},
-		{"not json", `{`, "body"},
+		{"no key at all", `{"attributes":{"enabled":true}}`, "key", ""},
+		{"no private exponent", importBody(noD, nil), "needs `n`, `e`, `d`, `p` and `q`", "self-consistent"},
+		{"no modulus", importBody(noN, nil), "needs `n`, `e`, `d`, `p` and `q`", "self-consistent"},
+		{"modulus is not base64url", importBody(badB64, nil), "n", ""},
+		{"EC with no private value", importBody(ecNoD, nil), "d", ""},
+		{"EC point belongs to another key", importBody(ecWrongPoint, nil), "self-consistent", ""},
+		{"not json", `{`, "body", ""},
 	}
 	for _, c := range cases {
 		code, out, _ := call(t, srv, "PUT", "/keys/illegible?api-version=7.4", c.body)
@@ -305,8 +319,12 @@ func TestAnIllegibleImportIsRefusedByName(t *testing.T) {
 			t.Errorf("%s = %d, want 400 (%v)", c.name, code, out)
 			continue
 		}
-		if msg := mustJSON(out); !strings.Contains(msg, c.says) {
+		msg := mustJSON(out)
+		if !strings.Contains(msg, c.says) {
 			t.Errorf("%s: the refusal does not mention %q: %s", c.name, c.says, msg)
+		}
+		if c.notSays != "" && strings.Contains(msg, c.notSays) {
+			t.Errorf("%s: the refusal blames %q instead of the missing field: %s", c.name, c.notSays, msg)
 		}
 	}
 }

@@ -450,16 +450,24 @@ func mustJSON(v any) json.RawMessage {
 	return raw
 }
 
-// keyRotationInterval is how often key rotation policies are checked.
+// keyRotationInterval is how often key AND certificate renewal policies are
+// checked.
 // Azure promises nothing tighter than "around" the trigger; a second is
 // prompt, costs nothing when no key has a policy, and is what lets a
 // policy that is due be seen to fire while somebody is watching.
 const keyRotationInterval = time.Second
 
-// rotateKeys runs the rotation sweep on a ticker. The decision of what is
-// due lives in keyvault.Store.SweepRotation, which takes the instant as an
-// argument so a test can ask about day 30 without waiting thirty days --
-// the same shape as the DynamoDB TTL and S3 lifecycle sweeps.
+// rotateKeys runs the rotation and renewal sweeps on a ticker. The decision
+// of what is due lives in keyvault.Store.SweepRotation and
+// SweepCertificates, each taking the instant as an argument so a test can ask
+// about day 30 without waiting thirty days -- the same shape as the DynamoDB
+// TTL and S3 lifecycle sweeps.
+//
+// Two sweeps rather than one, because a key's rotation policy and a
+// certificate's lifetime actions are different documents with different
+// vocabularies. They do not overlap: SweepRotation skips a key that backs a
+// certificate, and SweepCertificates renews that key as part of the
+// certificate, so one trigger never produces two new key versions.
 func (s *Server) rotateKeys(ctx context.Context) {
 	ticker := time.NewTicker(keyRotationInterval)
 	defer ticker.Stop()
@@ -469,6 +477,7 @@ func (s *Server) rotateKeys(ctx context.Context) {
 			return
 		case now := <-ticker.C:
 			s.keyvault.Store().SweepRotation(now)
+			s.keyvault.Store().SweepCertificates(now)
 		}
 	}
 }

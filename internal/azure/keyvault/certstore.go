@@ -79,18 +79,31 @@ func (c *Certificate) Version(id string) *CertVersion {
 // certificate that failed to sign would leave a key behind that then held the
 // name against the retry.
 func (v *Vault) AddCertificate(name string, key *KeyVersion, sec *SecretVersion, ver *CertVersion) (blocked string) {
-	ver.Version = newVersion()
-	ver.KeyVersion, ver.SecretVersion = key.Version, sec.Version
-	ver.Enabled = true
-	ver.Created = time.Now().UTC()
-	ver.Updated = ver.Created
-
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	low := strings.ToLower(name)
 	if blocked := v.certificateNameBlocker(low, v.Certs[low] != nil); blocked != "" {
 		return blocked
 	}
+	v.addCertVersionLocked(name, key, sec, ver)
+	return ""
+}
+
+// addCertVersionLocked stamps a certificate version and stores all three
+// objects. The caller holds the vault's lock.
+//
+// Extracted so a RENEWAL adds its version exactly as a create does -- same
+// stamping, same three appends, same order. A renewal that built its version
+// differently would be a second definition of what a certificate is, and the
+// two would drift.
+func (v *Vault) addCertVersionLocked(name string, key *KeyVersion, sec *SecretVersion, ver *CertVersion) {
+	ver.Version = newVersion()
+	ver.KeyVersion, ver.SecretVersion = key.Version, sec.Version
+	ver.Enabled = true
+	ver.Created = time.Now().UTC()
+	ver.Updated = ver.Created
+
+	low := strings.ToLower(name)
 	v.addKeyVersion(name, key)
 	v.addSecretVersion(name, sec)
 	c := v.Certs[low]
@@ -99,7 +112,6 @@ func (v *Vault) AddCertificate(name string, key *KeyVersion, sec *SecretVersion,
 		v.Certs[low] = c
 	}
 	c.Versions = append(c.Versions, ver)
-	return ""
 }
 
 func (v *Vault) Certificate(name string) *Certificate {

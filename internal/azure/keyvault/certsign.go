@@ -22,7 +22,17 @@ import (
 // getting somebody else's runtime to start.
 
 // selfSign issues the certificate, signed with its own key.
-func selfSign(ver *KeyVersion, pol certPolicy) ([]byte, error) {
+// selfSign signs a certificate as of `now`.
+//
+// The instant is a PARAMETER rather than time.Now() because a RENEWAL is
+// dated from the moment the sweep decided to make it. A renewal that read the
+// clock itself while the sweep reasoned about a different instant would issue
+// a certificate expiring when the old one did -- so the trigger would still
+// be met, and the sweep would renew again on every pass, for ever. Found by a
+// test that renewed at a chosen instant and asserted the new expiry had
+// moved; in production the two instants agree, which is why nothing had shown
+// it.
+func selfSign(ver *KeyVersion, pol certPolicy, now time.Time) ([]byte, error) {
 	subject := pol.X509Props.Subject
 	if subject == "" {
 		subject = "CN=nimbus"
@@ -35,7 +45,7 @@ func selfSign(ver *KeyVersion, pol certPolicy) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
+	now = now.UTC()
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      parseDN(subject),

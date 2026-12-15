@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Certificates, which are THREE objects under one name.
@@ -214,6 +215,11 @@ func (h *Handler) createCertificate(w http.ResponseWriter, r *http.Request, v *V
 		return "unsupported certificate key type: " + pol.KeyProps.Kty
 	}
 
+	if ref := validateRenewalPolicy(&pol); ref != "" {
+		WriteError(w, 400, "BadParameter", "%s", ref)
+		return "unsatisfiable certificate renewal policy: " + name
+	}
+
 	// Nothing is stored until all three objects exist; see AddCertificate.
 	keyVer, err := newKeyVersion(kty, curve, size, []string{"sign", "verify"}, nil, Attributes{})
 	if err != nil {
@@ -221,7 +227,7 @@ func (h *Handler) createCertificate(w http.ResponseWriter, r *http.Request, v *V
 		return ""
 	}
 
-	der, err := selfSign(keyVer, pol)
+	der, err := selfSign(keyVer, pol, time.Now().UTC())
 	if err != nil {
 		WriteError(w, 400, "BadParameter", "Could not sign the certificate: %v", err)
 		return "certificate signing failed: " + err.Error()
@@ -278,7 +284,11 @@ type certPolicy struct {
 	SecretProps struct {
 		ContentType string `json:"contentType"`
 	} `json:"secret_props"`
-	X509Props struct {
+	// LifetimeActions decide auto-renewal. See certrenew.go -- the stored
+	// policy is still echoed back verbatim, so an action Nimbus does not act
+	// on still round-trips.
+	LifetimeActions []certLifetimeAction `json:"lifetime_actions"`
+	X509Props       struct {
 		Subject        string   `json:"subject"`
 		KeyUsage       []string `json:"key_usage"`
 		Ekus           []string `json:"ekus"`

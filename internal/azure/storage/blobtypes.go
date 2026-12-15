@@ -154,6 +154,12 @@ func (h *Handler) putPage(w http.ResponseWriter, r *http.Request, a *Account, c 
 			"The blob type is invalid for this operation: "+b.BlobType+" is not a page blob.")
 		return "put page: wrong blob type"
 	}
+	// The sequence-number conditions, which were ignored until
+	// 2026-12-15 (conditions.go). After the blob-type check, because the
+	// counter only exists on a page blob, and before anything is written.
+	if !sequenceConditionsHold(w, r, b) {
+		return "put page: sequence number condition not met"
+	}
 
 	start, end, ok := pageRangeOf(w, r, int64(len(b.Content)))
 	if !ok {
@@ -442,8 +448,18 @@ func (h *Handler) appendBlock(w http.ResponseWriter, r *http.Request, a *Account
 // `PUT ...?comp=properties`, which is how a page blob grows or shrinks.
 func resizePageBlob(w http.ResponseWriter, r *http.Request, b *Blob) bool {
 	raw := r.Header.Get("x-ms-blob-content-length")
-	if raw == "" || b.BlobType != "PageBlob" {
+	if raw == "" {
 		return true
+	}
+	// Microsoft states this one plainly: "Setting this property for a
+	// block blob or an append blob returns status code 400 (Bad
+	// Request)" (Set Blob Properties, read 2026-12-15). It was IGNORED
+	// until 2026-12-15, so a client resizing the wrong blob type was
+	// told it had worked.
+	if b.BlobType != "PageBlob" {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-blob-content-length applies to a page blob only; "+b.Name+" is a "+b.BlobType+".")
+		return false
 	}
 	length, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || length < 0 || length%pageSize != 0 {
@@ -537,4 +553,84 @@ func mergeRanges(in []pageRange) []pageRange {
 		out = append(out, pr)
 	}
 	return out
+}
+
+// --- the sequence number ------------------------------------------------
+
+// setSequenceNumber applies x-ms-sequence-number-action on Set Blob
+// Properties. It answers itself and returns false when the request must
+// stop.
+//
+// Measured on 2026-12-15 with azure-storage-blob 12.31.1:
+// set_sequence_number("update", 5) answered OK and the number read back
+// None -- accepted and inert, which is the shape where the configuration
+// says one thing and the emulator does another.
+//
+// Microsoft's Set Blob Properties page, read 2026-12-15, under "Request
+// headers (page blobs only)": the action is "Optional, but required if
+// the x-ms-blob-sequence-number header is set", `max` "Sets the sequence
+// number to be the higher of the value included with the request and the
+// value currently stored for the blob", `update` "Sets the sequence
+// number to the value that's included with the request", `increment`
+// "Increments the value of the sequence number by 1. If you're
+// specifying this option, don't include the x-ms-blob-sequence-number
+// header. Doing so returns status code 400 (Bad Request)." The value
+// header is "Optional, but required if the x-ms-sequence-number-action
+// property is set to max or update."
+//
+// Two refusals are NIMBUS'S CHOICE of status, because the page states
+// none: `max` or `update` with no value (it only says the header is
+// required), and either header on a blob that is not a page blob (the
+// page is silent about these two, though it gives 400 for exactly that
+// shape on x-ms-blob-content-length, which is the precedent used here).
+// The 400 for `increment` with a value IS documented.
+func setSequenceNumber(w http.ResponseWriter, r *http.Request, b *Blob) bool {
+	action := strings.ToLower(strings.TrimSpace(r.Header.Get("x-ms-sequence-number-action")))
+	raw := r.Header.Get("x-ms-blob-sequence-number")
+	if action == "" && raw == "" {
+		return true
+	}
+	if b.BlobType != "PageBlob" {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"a sequence number applies to a page blob only; "+b.Name+" is a "+b.BlobType+".")
+		return false
+	}
+	if action == "" {
+		WriteError(w, 400, "MissingRequiredHeader",
+			"x-ms-sequence-number-action is required when x-ms-blob-sequence-number is sent; "+
+				"it must be max, update or increment.")
+		return false
+	}
+	if action == "increment" {
+		if raw != "" {
+			WriteError(w, 400, "InvalidHeaderValue",
+				"x-ms-blob-sequence-number must not be sent with x-ms-sequence-number-action: increment.")
+			return false
+		}
+		b.SequenceNumber++
+		return true
+	}
+	if action != "max" && action != "update" {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-sequence-number-action must be max, update or increment; got "+action+".")
+		return false
+	}
+	if raw == "" {
+		WriteError(w, 400, "MissingRequiredHeader",
+			"x-ms-blob-sequence-number is required with x-ms-sequence-number-action: "+action+".")
+		return false
+	}
+	// Refused rather than read as zero: a value that will not parse would
+	// otherwise SET the number to zero under `update`, or leave it alone
+	// under `max`, with nothing saying the request was malformed.
+	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || n < 0 {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-blob-sequence-number "+raw+" is not a sequence number.")
+		return false
+	}
+	if action == "update" || n > b.SequenceNumber {
+		b.SequenceNumber = n
+	}
+	return true
 }

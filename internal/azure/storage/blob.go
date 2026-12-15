@@ -192,6 +192,7 @@ type containerProps struct {
 	ETag         string `xml:"Etag"`
 	LeaseStatus  string `xml:"LeaseStatus"`
 	LeaseState   string `xml:"LeaseState"`
+	LeaseDur     string `xml:"LeaseDuration,omitempty"`
 	PublicAccess string `xml:"PublicAccess,omitempty"`
 	HasImmutabil bool   `xml:"HasImmutabilityPolicy"`
 	HasLegalHold bool   `xml:"HasLegalHold"`
@@ -199,6 +200,11 @@ type containerProps struct {
 
 func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q map[string][]string) string {
 	prefix := first(q, "prefix")
+	// The lease is read from each container rather than asserted: this
+	// listing said "unlocked"/"available" for a container that was
+	// plainly leased, which is the same fault Get Container Properties
+	// had with the same two constants.
+	now := time.Now().UTC()
 	out := containerList{Endpoint: "https://" + a.Name + ".blob/"}
 	out.Prefix = prefix
 	for _, c := range a.Containers() {
@@ -209,7 +215,8 @@ func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q map[string
 			Name: c.Name,
 			Properties: containerProps{
 				LastModified: httpTime(c.Modified), ETag: c.ETag,
-				LeaseStatus: "unlocked", LeaseState: "available",
+				LeaseStatus: leaseStatus(c.Lease, now), LeaseState: leaseState(c.Lease, now),
+				LeaseDur:     leaseDuration(c.Lease, now),
 				PublicAccess: c.PublicAccess,
 			},
 		})
@@ -394,6 +401,7 @@ type blobProps struct {
 	BlobType     string `xml:"BlobType"`
 	LeaseStatus  string `xml:"LeaseStatus"`
 	LeaseState   string `xml:"LeaseState"`
+	LeaseDur     string `xml:"LeaseDuration,omitempty"`
 	AccessTier   string `xml:"AccessTier,omitempty"`
 	ServerEncr   bool   `xml:"ServerEncrypted"`
 }
@@ -411,6 +419,13 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 		Endpoint:  "https://" + a.Name + ".blob/",
 		Container: c.Name, Prefix: prefix, Delimiter: delim,
 	}
+	// Both of these were CONSTANTS until 2026-12-15, and both were lies a
+	// client could read: a leased blob came back "unlocked"/"available"
+	// here while Get Blob Properties on the same blob said
+	// "locked"/"leased", and every blob claimed AccessTier "Hot" whether
+	// or not anybody had set a tier. An omitted tier is the honest answer
+	// for a blob nobody has tiered -- the field is `omitempty`.
+	now := time.Now().UTC()
 	seen := map[string]bool{}
 	for _, b := range c.Blobs(prefix) {
 		if delim != "" {
@@ -439,8 +454,9 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 					LastModified: httpTime(e.Modified), ETag: e.ETag,
 					Length: len(e.Content), ContentType: contentTypeOf(e),
 					ContentMD5: e.MD5(), BlobType: e.BlobType,
-					LeaseStatus: "unlocked", LeaseState: "available",
-					AccessTier: "Hot", ServerEncr: true,
+					LeaseStatus: leaseStatus(e.Lease, now), LeaseState: leaseState(e.Lease, now),
+					LeaseDur:   leaseDuration(e.Lease, now),
+					AccessTier: e.AccessTier, ServerEncr: true,
 				},
 			})
 			if max > 0 && len(out.Blobs.Blob) >= max {

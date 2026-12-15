@@ -30,10 +30,25 @@ type Blob struct {
 	// BlobType is BlockBlob, PageBlob or AppendBlob. See blobtypes.go:
 	// the last two are not files, and the difference is why they exist.
 	BlobType string
-	// SequenceNumber is a page blob's own counter, reported and never
-	// used in a condition -- `x-ms-if-sequence-number-*` is a
-	// lease-adjacent mechanism nothing here exercises.
+	// SequenceNumber is a page blob's own counter. It is reported on
+	// every read and it DECIDES: `x-ms-if-sequence-number-le`, `-lt` and
+	// `-eq` are honoured on a page write since 2026-12-15, each failing
+	// 412 `SequenceNumberConditionNotMet`. The comment here used to call
+	// it "reported and never used in a condition", and it was reported on
+	// exactly one response -- Put Page's, which no read ever sees -- so
+	// the SDK read None and Set Sequence Number was accepted and inert.
 	SequenceNumber int64
+	// Tags are the blob's index tags, set and read through ?comp=tags.
+	// Nil when none are set, which is how a read tells "none" from "this
+	// build does not report them": real Azure omits x-ms-tag-count
+	// rather than sending a zero.
+	Tags map[string]string
+	// AccessTier is what Set Blob Tier stored, empty when nobody has set
+	// one. Empty rather than a default "Hot", because the listing used to
+	// report a hard-coded Hot for every blob -- asserting a tier nobody
+	// had chosen, and disagreeing with Get Blob Properties, which
+	// reported none at all.
+	AccessTier string
 	// CommittedBlocks counts an append blob's blocks, which is what
 	// `x-ms-blob-committed-block-count` reports.
 	CommittedBlocks int

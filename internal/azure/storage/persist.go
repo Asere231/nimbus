@@ -70,6 +70,14 @@ type persistedContainer struct {
 	// so a data directory written before container leases existed loads
 	// byte-for-byte as it did.
 	Lease *Lease `json:"lease,omitempty"`
+	// Tags and Tier are the blob's index tags and its access tier.
+	// Neither can be recovered from anything else on disk, so losing
+	// them would make a restart report a tagged, tiered blob as having
+	// neither -- the silent direction. Both omitted when unset, so a
+	// manifest written before 2026-12-15 loads unchanged, and an absent
+	// tier reads as "nobody set one" rather than as Hot.
+	Tags map[string]string `json:"tags,omitempty"`
+	Tier string            `json:"accessTier,omitempty"`
 }
 
 type persistedBlob struct {
@@ -110,6 +118,14 @@ type persistedBlob struct {
 	// the way back in. Omitted when there is none, so a data directory
 	// written before leases existed loads unchanged.
 	Lease *Lease `json:"lease,omitempty"`
+	// Tags and Tier are the blob's index tags and its access tier.
+	// Neither can be recovered from anything else on disk, so losing
+	// them would make a restart report a tagged, tiered blob as having
+	// neither -- the silent direction. Both omitted when unset, so a
+	// manifest written before 2026-12-15 loads unchanged, and an absent
+	// tier reads as "nobody set one" rather than as Hot.
+	Tags map[string]string `json:"tags,omitempty"`
+	Tier string            `json:"accessTier,omitempty"`
 }
 
 type persistedQueue struct {
@@ -200,6 +216,7 @@ func (s *Store) write(a *Account, content bool) {
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
 				Lease: b.Lease, Snapshot: b.Snapshot,
+				Tags: b.Tags, Tier: b.AccessTier,
 			}
 			if b.CopyID != "" {
 				done := b.CopyCompleted
@@ -325,6 +342,7 @@ func (s *Store) load() error {
 				BlobType: blobType, ETag: pb.ETag, Modified: pb.Modified,
 				Written: pb.Written, SequenceNumber: pb.Sequence,
 				CommittedBlocks: pb.Blocks, Lease: loadedLease(pb.Lease),
+				Tags: pb.Tags, AccessTier: pb.Tier,
 			}
 			if pb.CopyID != "" {
 				// Every copy here finishes at once, so a recorded one

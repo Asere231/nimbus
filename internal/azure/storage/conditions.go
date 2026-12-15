@@ -2,6 +2,7 @@ package storage
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,10 +31,19 @@ import (
 // combines conditions outside the two pairs above, or names more than one
 // ETag; Nimbus evaluates them all instead. And a date that does not parse is
 // IGNORED, as RFC 9110 requires of If-Modified-Since and If-Unmodified-Since,
-// rather than refused. Out of scope here: x-ms-if-tags, the
-// x-ms-source-if-* conditions on a copy's source, page sequence-number
-// conditions, container-level conditions, and the conditions on lease,
-// snapshot and snapshot reads.
+// rather than refused.
+//
+// This file also holds the two other condition families, added
+// 2026-12-15, each measured ignored first: the x-ms-source-if-*
+// conditions on a copy's SOURCE, and a page blob's sequence-number
+// conditions. Still out of scope: x-ms-if-tags, which is REFUSED by name
+// rather than ignored (tags.go) because evaluating it needs a
+// TagsPredicate parser; container-level conditions; and the conditions on
+// lease and on snapshot reads. Snapshot Blob's four ARE decided now --
+// Microsoft's conditional-headers page lists all four for it -- while Set
+// Blob Tier and Set Blob Tags are not, because that same page lists only
+// x-ms-if-tags for the first and only the x-ms-blob-if-* spellings, from
+// version 2025-11-05, for the second.
 
 // conditionsHold decides the four conditional headers against b, which may
 // be nil for a write that creates. It answers 304 or 412 itself and returns
@@ -136,4 +146,114 @@ func conditionFailed(w http.ResponseWriter, status int, b *Blob) bool {
 	WriteError(w, http.StatusPreconditionFailed, "ConditionNotMet",
 		"The condition specified using HTTP conditional header(s) is not met.")
 	return false
+}
+
+// --- source conditions, on a copy ------------------------------------------
+
+// sourceConditionsHold decides the four x-ms-source-if-* headers against
+// the COPY SOURCE. It answers 412 itself and returns false when the
+// request must stop.
+//
+// Measured on 2026-12-15 with azure-storage-blob 12.31.1: a copy with a
+// wrong source_etag and IfNotModified, and one with a
+// source_if_modified_since of 2030, both COPIED. The client had asked for
+// the copy only if the source was in a particular state, and the copy
+// happened regardless.
+//
+// Microsoft's conditional-headers page, read 2026-12-15, lists
+// x-ms-source-if-modified-since, x-ms-source-if-unmodified-since,
+// x-ms-source-if-match and x-ms-source-if-none-match for Copy Blob, each
+// returning "Precondition Failed (412 (Precondition Failed))" when unmet.
+// Every failure is 412 -- there is no 304 here, because a copy is a write
+// however the source is being read.
+//
+// The source and the destination are judged SEPARATELY, which is the
+// whole reason there are two sets of headers: the destination's own
+// If-Match governs whether the copy may overwrite what is there, and the
+// source's governs whether the bytes may be taken. Judging either against
+// the wrong blob is invisible to a test whose two blobs share an ETag.
+func sourceConditionsHold(w http.ResponseWriter, r *http.Request, src *Blob) bool {
+	h := r.Header
+	ifMatch, ifNone := h.Get("x-ms-source-if-match"), h.Get("x-ms-source-if-none-match")
+	ifMod := httpDate(h.Get("x-ms-source-if-modified-since"))
+	ifUnmod := httpDate(h.Get("x-ms-source-if-unmodified-since"))
+	if ifMatch == "" && ifNone == "" && ifMod.IsZero() && ifUnmod.IsZero() {
+		return true
+	}
+	var etag string
+	var modified time.Time
+	if src != nil {
+		etag = src.ETag
+		modified = src.Modified.UTC().Truncate(time.Second)
+	}
+	fail := func(which string) bool {
+		WriteError(w, 412, "ConditionNotMet",
+			"The condition specified using the "+which+" HTTP header is not met.")
+		return false
+	}
+	if ifMatch != "" && (src == nil || !etagListed(ifMatch, etag)) {
+		return fail("x-ms-source-if-match")
+	}
+	if ifNone != "" && src != nil && etagListed(ifNone, etag) {
+		return fail("x-ms-source-if-none-match")
+	}
+	if !ifUnmod.IsZero() && src != nil && modified.After(ifUnmod) {
+		return fail("x-ms-source-if-unmodified-since")
+	}
+	if !ifMod.IsZero() && src != nil && !modified.After(ifMod) {
+		return fail("x-ms-source-if-modified-since")
+	}
+	return true
+}
+
+// --- page sequence-number conditions ---------------------------------------
+
+// sequenceConditionsHold decides x-ms-if-sequence-number-le, -lt and -eq
+// against a page blob's own counter. It answers itself and returns false
+// when the request must stop.
+//
+// Measured on 2026-12-15: all three were ignored, so a page write asked
+// for "only if the sequence number is below 0" went through on a blob
+// whose number was 0.
+//
+// Microsoft's Put Page page, read 2026-12-15, gives one error for all
+// three: "it fails with the SequenceNumberConditionNotMet error (HTTP
+// status code 412 - Precondition Failed)".
+//
+// A value that is not a number is REFUSED rather than read as zero, which
+// would make the condition hold or fail by accident -- the
+// FilterExpression rule on a number, as a presigned URL's unreadable
+// expiry already needed.
+func sequenceConditionsHold(w http.ResponseWriter, r *http.Request, b *Blob) bool {
+	var have int64
+	if b != nil {
+		have = b.SequenceNumber
+	}
+	for _, tc := range []struct {
+		header string
+		ok     func(want int64) bool
+	}{
+		{"x-ms-if-sequence-number-le", func(want int64) bool { return have <= want }},
+		{"x-ms-if-sequence-number-lt", func(want int64) bool { return have < want }},
+		{"x-ms-if-sequence-number-eq", func(want int64) bool { return have == want }},
+	} {
+		raw := r.Header.Get(tc.header)
+		if raw == "" {
+			continue
+		}
+		want, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil {
+			WriteError(w, 400, "InvalidHeaderValue",
+				tc.header+" "+raw+" is not a sequence number.")
+			return false
+		}
+		if !tc.ok(want) {
+			WriteError(w, 412, "SequenceNumberConditionNotMet",
+				"The sequence number condition specified using the "+tc.header+
+					" HTTP header is not met: the blob's sequence number is "+
+					strconv.FormatInt(have, 10)+".")
+			return false
+		}
+	}
+	return true
 }

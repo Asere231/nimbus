@@ -17,6 +17,14 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return ""
 	}
 
+	// x-ms-if-tags is refused before anything else, on every method and
+	// every comp: it is a CONDITION, so a request carrying one must not
+	// be served as though it were unconditional. Measured ignored on
+	// reads, writes and deletes alike (tags.go).
+	if refuseIfTags(w, r) {
+		return "blob: x-ms-if-tags"
+	}
+
 	// `?snapshot=` changes what the request is ABOUT, so it is decided
 	// before anything else: without this, the base answered instead.
 	if q := r.URL.Query(); q.Has("snapshot") {
@@ -35,8 +43,15 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		// is a better answer than one about a lease.
 		// `comp=snapshot` is exempt too: a snapshot does not modify the
 		// blob, and Azure ignores the lease unless an id is sent (see
-		// snapshotBlob).
-		if comp != "lease" && comp != "snapshot" {
+		// snapshotBlob). It is exempt from the LEASE check only -- its
+		// four conditional headers are decided below, as Microsoft's
+		// Snapshot Blob page requires.
+		// `comp=tier` is exempt because Microsoft's Set Blob Tier page
+		// lists NO x-ms-lease-id at all (read 2026-12-15), unlike Set
+		// Blob Tags, which requires it "if the blob has an active lease"
+		// and answers 403 without it. So refusing a tier change on a
+		// leased blob would refuse something real Azure allows.
+		if comp != "lease" && comp != "snapshot" && comp != "tier" {
 			if b := c.Blob(blobName); b != nil && !checkLeaseForWrite(w, r, blobLease{c: c, b: b}) {
 				return "blob: write without the lease"
 			}
@@ -47,13 +62,19 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		if refuseCopyCousin(w, r, comp) {
 			return "blob: unimplemented copy-from-URL"
 		}
-		// The conditional headers (conditions.go). Put Blob, Copy Blob and
+		// The conditional headers (conditions.go). Which comps take them
+		// is from Microsoft's conditional-headers page, read 2026-12-15:
+		// Snapshot Blob lists all four, while Set Blob Tier lists only
+		// x-ms-if-tags and Set Blob Tags lists the four only under the
+		// x-ms-blob-if-* names and only for version 2025-11-05 and later
+		// -- so neither of those two is judged here.
+		// Put Blob, Copy Blob and
 		// Put Block List may CREATE, so they are judged against an absent
 		// blob too; the others need the blob, and an absent one is their
 		// own 404 rather than a precondition failure. Lease, snapshot and
 		// Put Block are out of scope (Put Block takes no conditions).
 		switch comp {
-		case "", "blocklist", "metadata", "properties", "page", "appendblock":
+		case "", "blocklist", "metadata", "properties", "page", "appendblock", "snapshot":
 			b := c.Blob(blobName)
 			if (b != nil || comp == "" || comp == "blocklist") && !conditionsHold(w, r, b) {
 				return "blob: condition not met"
@@ -93,11 +114,39 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			if !resizePageBlob(w, r, b) {
 				return "blob: bad resize"
 			}
+			// Set Sequence Number rides on this same call, which is why
+			// it is here rather than in a comp of its own.
+			if !setSequenceNumber(w, r, b) {
+				return "blob: bad sequence number"
+			}
 			applyBlobHeaders(b, r.Header)
 			c.PutBlob(b)
 			h.persist(a)
+			// Microsoft, Set Blob Properties: "If the blob is a page
+			// blob, the blob's current sequence number is returned with
+			// this header." Set here rather than in
+			// writeBlobWriteResponse, which Put Blob shares: Put Blob's
+			// own response headers do not list it, so sending it there
+			// would be a claim that page does not make.
+			if b.BlobType == "PageBlob" {
+				w.Header().Set("x-ms-blob-sequence-number", strconv.FormatInt(b.SequenceNumber, 10))
+			}
 			writeBlobWriteResponse(w, b, 200)
 			return ""
+		case "tier":
+			b := c.Blob(blobName)
+			if b == nil {
+				notFoundBlob(w)
+				return ""
+			}
+			return h.setBlobTier(w, r, a, c, b)
+		case "tags":
+			b := c.Blob(blobName)
+			if b == nil {
+				notFoundBlob(w)
+				return ""
+			}
+			return h.setBlobTags(w, r, a, c, b)
 		case "lease":
 			// Routed before the content operations because a lease is
 			// about the blob rather than its bytes: the blob must exist,
@@ -130,6 +179,9 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		}
 		if comp == "pagelist" {
 			return h.getPageRanges(w, r, c, b)
+		}
+		if comp == "tags" {
+			return h.getBlobTags(w, b)
 		}
 		return h.getBlob(w, r, b)
 
@@ -252,6 +304,28 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	w.Header().Set("ETag", b.ETag)
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
 	w.Header().Set("x-ms-blob-type", b.BlobType)
+	// A page blob's sequence number, which until 2026-12-15 was reported
+	// on exactly one response -- Put Page's, which no read ever sees -- so
+	// get_blob_properties().page_blob_sequence_number was None for every
+	// page blob. Only a page blob has one, so only a page blob reports it:
+	// a zero on a block blob would claim a counter that does not exist.
+	if b.BlobType == "PageBlob" {
+		w.Header().Set("x-ms-blob-sequence-number", strconv.FormatInt(b.SequenceNumber, 10))
+	}
+	// The tier, when somebody set one. An ABSENT header rather than an
+	// invented "Hot": real Azure reports a tier for a blob in an account
+	// that has tiers, and Nimbus does not model the account-level default,
+	// so claiming Hot would assert a tier nobody chose -- which is exactly
+	// what the listing used to do.
+	if b.AccessTier != "" {
+		w.Header().Set("x-ms-access-tier", b.AccessTier)
+	}
+	// Microsoft: x-ms-tag-count is returned "if the blob has any tags".
+	// Absent is how a client tells "none" from "this build does not report
+	// them", so a blob with no tags sends no header rather than a zero.
+	if n := len(b.Tags); n > 0 {
+		w.Header().Set(tagCountHeader, strconv.Itoa(n))
+	}
 	setLeaseHeaders(w, b.Lease, time.Now().UTC())
 	w.Header().Set("x-ms-server-encrypted", "true")
 	w.Header().Set("Accept-Ranges", "bytes")

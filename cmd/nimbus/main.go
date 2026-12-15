@@ -642,15 +642,46 @@ func printEnv(args []string) {
 			storage.ConnectionString(*account, key, suffix)})
 	}
 
-	if runtime.GOOS == "windows" {
-		for _, v := range vars {
-			fmt.Printf("$env:%s = \"%s\"\n", v[0], v[1])
-		}
-		return
-	}
+	fmt.Print(envScript(vars, runtime.GOOS))
+}
+
+// envScript renders the variables as a script the platform's shell can
+// evaluate. It is a function rather than a loop inside printEnv so that a
+// test can feed its OUTPUT to a real shell: the bug this exists for is not
+// in the values, it is in what a shell does with them.
+func envScript(vars [][2]string, goos string) string {
+	var b strings.Builder
 	for _, v := range vars {
-		fmt.Printf("export %s=%s\n", v[0], v[1])
+		if goos == "windows" {
+			fmt.Fprintf(&b, "$env:%s = \"%s\"\n", v[0], v[1])
+			continue
+		}
+		fmt.Fprintf(&b, "export %s=%s\n", v[0], shellQuote(v[1]))
 	}
+	return b.String()
+}
+
+// shellQuote wraps a value so `eval "$(nimbus env azure)"` -- or the
+// gcloud configuration `nimbus gcp register` prints -- sets it whole. It
+// lived in gcp.go until 2026-12-15, with no comment and one caller.
+//
+// The connection string is the reason this exists. It contains SEMICOLONS,
+// and printed bare the shell reads each one as the end of a command:
+// measured 2026-12-15, `eval "$(nimbus env azure --storage-account st)"`
+// left AZURE_STORAGE_CONNECTION_STRING holding only
+// "DefaultEndpointsProtocol=https" and set AccountName, AccountKey and the
+// three endpoints as stray shell variables of their own -- so every
+// `az storage` command afterwards failed to authenticate, with nothing
+// naming the quoting. The ACCOUNT KEY ending up in an unrelated variable
+// is the sharper half: a credential left somewhere nobody expects it.
+//
+// Single quotes rather than double, because inside double quotes a `$` or
+// a backtick in a key would still be expanded. A single quote in the value
+// is closed, escaped and reopened, which is the only way out of a POSIX
+// single-quoted string; no value here holds one today, and the next one
+// might.
+func shellQuote(v string) string {
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
 }
 
 // azCLI implements `nimbus az register`, which teaches the az CLI about

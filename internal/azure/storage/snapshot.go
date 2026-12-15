@@ -67,6 +67,22 @@ func cloneBlob(b *Blob) *Blob {
 		c.Metadata[k] = v
 	}
 	c.Written = append([]pageRange(nil), b.Written...)
+	// Microsoft, Snapshot Blob: "Any tags associated with the base blob
+	// are copied to the snapshot."
+	//
+	// The deep copy is DEFENSIVE rather than load-bearing today, and an
+	// injection proved it: removing it broke no test, because a struct
+	// copy already carries the map reference and every write replaces
+	// the map rather than mutating it. It is kept for consistency with
+	// Metadata next door, which is defensive for exactly the same reason
+	// -- and because the day a write does mutate a tag in place, a
+	// shared map would carry it into a snapshot that cannot change.
+	if b.Tags != nil {
+		c.Tags = make(map[string]string, len(b.Tags))
+		for k, v := range b.Tags {
+			c.Tags[k] = v
+		}
+	}
 	c.Lease = nil
 	c.blocks = nil
 	return &c
@@ -221,6 +237,21 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 	}
 	switch r.Method {
 	case http.MethodPut:
+		// The ONE exception to "a snapshot is read-only": Microsoft's Set
+		// Blob Tier page (read 2026-12-15) takes a `snapshot` parameter --
+		// "specifies the blob snapshot to set a tier on" -- and says
+		// "Setting a tier on a snapshot is allowed as of REST version
+		// 2019-12-12". A snapshot carries its own tier, so tiering one
+		// must not tier the base. Refusing it was Nimbus diverging from
+		// the page while quoting it.
+		if comp == "tier" {
+			s := c.SnapshotOf(name, at)
+			if s == nil {
+				notFoundBlob(w)
+				return ""
+			}
+			return h.setBlobTier(w, r, a, c, s)
+		}
 		// "After you create a snapshot, you can read, copy, or delete it,
 		// but you can't modify it." Microsoft documents no error code for
 		// this, and the SDK's StorageErrorCode list (azure-storage-blob
@@ -242,6 +273,11 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 			return h.getPageRanges(w, r, c, s)
 		case "blocklist":
 			return h.blockList(w)
+		case "tags":
+			// Get Blob Tags takes a `snapshot` parameter, and the tags a
+			// snapshot carries are the base's as they were when it was
+			// taken -- which is the only way to read them back.
+			return h.getBlobTags(w, s)
 		}
 		return h.getBlob(w, r, s)
 

@@ -113,6 +113,22 @@ func leaseState(l *Lease, now time.Time) string {
 	}
 }
 
+// leaseDuration is the word a LISTING reports for a held lease, and the
+// empty string for one that is not held -- Microsoft gives LeaseDuration
+// as "infinite | fixed" and sends it only when the lease is active, which
+// is why the field is omitempty. The two listings reported nothing at all
+// until 2026-12-15, so `az storage blob show` said "fixed" where the
+// listing beside it said null.
+func leaseDuration(l *Lease, now time.Time) string {
+	if !l.held(now) {
+		return ""
+	}
+	if l.Duration < 0 {
+		return "infinite"
+	}
+	return "fixed"
+}
+
 // setLeaseHeaders reports a blob's lease on any response that describes it.
 // `x-ms-lease-duration` is sent only while a lease is held, as Azure sends
 // it, because a duration on an unleased blob would describe nothing.

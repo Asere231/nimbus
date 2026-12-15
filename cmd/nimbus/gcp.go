@@ -265,10 +265,6 @@ func writeAuthPlugin(dir, self string) ([]string, error) {
 	return written, nil
 }
 
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // gcpAuthToken implements Kubernetes' client-go credential plugin
 // protocol: print an ExecCredential on stdout and exit 0.
 //

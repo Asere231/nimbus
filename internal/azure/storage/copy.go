@@ -115,11 +115,58 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 		return "copy: source not found"
 	}
 
+	// The source conditions, which were ignored until 2026-12-15: a copy
+	// asking for the bytes only if the source was unchanged took them
+	// regardless (conditions.go). Judged after the source is found and
+	// before anything is written, so a refused copy leaves the
+	// destination alone. The DESTINATION's own If-* headers were already
+	// decided in blobOp, against the destination -- which is the whole
+	// reason there are two sets.
+	if !sourceConditionsHold(w, r, src) {
+		return "copy: source condition not met"
+	}
+
 	b := cloneBlob(src)
 	b.Name = name
 	b.Snapshot, b.snapAt = "", time.Time{}
 	if m := metadataFrom(r.Header); len(m) > 0 {
 		b.Metadata = m
+	}
+	// Microsoft's Copy Blob page, read 2026-12-15, is explicit about both
+	// of these, and cloneBlob would otherwise carry the source's values
+	// over.
+	//
+	// Tags: "Tags are not copied from the copy source", and "If the
+	// x-ms-tags header doesn't provide tags, then tags aren't copied from
+	// the source blob". So a copy starts with none, and x-ms-tags -- a
+	// query-string-encoded set, not the XML the Set Blob Tags body uses --
+	// is the only way to give the destination any.
+	b.Tags = nil
+	if raw := r.Header.Get("x-ms-tags"); raw != "" {
+		tags, err := parseQueryTags(raw)
+		if err != nil {
+			WriteError(w, 400, "InvalidHeaderValue", "x-ms-tags: "+err.Error())
+			return "copy: bad x-ms-tags"
+		}
+		b.Tags = tags
+	}
+	// Tier: "For block blobs, overwriting the destination blob will
+	// inherit the tier from the destination if x-ms-access-tier is not
+	// provided." So the destination's own tier survives a copy over it,
+	// and a copy to a name nobody has used carries no tier at all --
+	// never the source's.
+	b.AccessTier = ""
+	if dst := c.Blob(name); dst != nil {
+		b.AccessTier = dst.AccessTier
+	}
+	if raw := r.Header.Get("x-ms-access-tier"); raw != "" {
+		tier := canonicalTier(raw)
+		if tier == "" {
+			WriteError(w, 400, "InvalidHeaderValue",
+				"x-ms-access-tier "+raw+" is not a tier Nimbus accepts.")
+			return "copy: bad tier"
+		}
+		b.AccessTier = tier
 	}
 	now := time.Now().UTC()
 	b.CopyID = newRequestID()

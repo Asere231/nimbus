@@ -27,7 +27,16 @@ import (
 // checking its role would break every configuration that names a role it
 // has not made -- the tests here among them.
 func (s *Server) executionRoleCredentials(fn *lambdaFunction) map[string]string {
-	session := "nimbus/" + stableID(fn.Role+"/"+fn.FunctionName, 32)
+	// NO deadline, deliberately, and this is the one minting site that
+	// has none. The credentials go into the container's environment at
+	// `docker run`, and Docker cannot change a running container's
+	// environment -- the fact GCE boot scripts already paid for. Real
+	// Lambda refreshes them in place; Nimbus cannot. So a deadline here
+	// would stop a function that merely stayed up, with no way at all to
+	// recover, which is worse than a credential outliving its stated
+	// life. Pinned by TestALambdasCredentialsCarryNoDeadline and recorded
+	// under Known limits in docs/ROADMAP.md.
+	session := sessionTokenWithoutDeadline(fn.Role, fn.FunctionName)
 	if s.lambdaMayAssume(fn.Role) {
 		return map[string]string{
 			"AWS_ACCESS_KEY_ID":     sessionKeyFor(fn.Role),

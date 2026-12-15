@@ -2,8 +2,6 @@ package azure
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -115,22 +113,10 @@ func (s *Server) resolvePrincipal(r *http.Request) authz.Principal {
 // string "nimbus-local-unsigned", and checking that would prove only that
 // Nimbus issued it. The claims are the payload of a three-part dotted
 // base64url string, which is the shape every client already parses.
+//
+// What IS checked is the token's validity WINDOW, and not here: an
+// expired token never reaches this function, because `route` refuses it
+// before authorization runs at all. See tokenexpiry.go.
 func objectIDFromToken(header string) string {
-	const prefix = "Bearer "
-	if !strings.HasPrefix(header, prefix) {
-		return ""
-	}
-	parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(header, prefix)), ".")
-	if len(parts) < 2 {
-		return ""
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return ""
-	}
-	var claims map[string]any
-	if json.Unmarshal(payload, &claims) != nil {
-		return ""
-	}
-	return str(claims["oid"])
+	return str(bearerClaims(header)["oid"])
 }

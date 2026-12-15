@@ -184,8 +184,12 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	// symptom would be a principal silently becoming root.
 	c.AccessKeyID = sessionKeyFor(roleARN)
 	c.SecretAccessKey = stableID(roleARN+"/secret", 40)
-	c.SessionToken = "nimbus/" + stableID(roleARN+"/"+sessionName, 32)
-	c.Expiration = time.Now().UTC().Add(duration).Format(time.RFC3339)
+	// ONE deadline, in the token and in Expiration: two values for one
+	// instant is how a client comes to believe a credential is good for
+	// longer than the server will honour it. See sessiontoken.go.
+	deadline := time.Now().Add(duration).Truncate(time.Second)
+	c.SessionToken = s.sessionTokenFor(roleARN, sessionName, deadline)
+	c.Expiration = deadline.UTC().Format(time.RFC3339)
 	doc.Result.AssumedRoleUser.Arn = "arn:aws:sts::" + s.cfg.AccountID +
 		":assumed-role/" + name + "/" + sessionName
 	doc.Result.AssumedRoleUser.AssumedRoleID = "AROA" + strings.ToUpper(stableID(roleARN, 17)) + ":" + sessionName

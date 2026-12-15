@@ -314,6 +314,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.keyvault.Audience = s.keyVaultAudience()
 	s.keyvault.BaseURI = s.vaultURI
 	s.keyvault.Authorize = s.authorizeDataAction
+	// An expired bearer is challenged rather than refused on the data
+	// plane, so a client that is one token-fetch away from working gets
+	// the 401 it knows how to answer. See tokenexpiry.go.
+	s.keyvault.Expired = bearerExpired
 	s.storage.Authorize = s.authorizeStorage
 	if cfg.DataDir != "" {
 		if err := s.storage.Store().Persist(filepath.Join(cfg.DataDir, "storage")); err != nil {
@@ -589,6 +593,20 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	// the identity paths below, because asking for a token is the
 	// bootstrap: there is no principal yet, and refusing it would make
 	// the flag unusable. Same shape as AWS's token-webhook exemption.
+	// The bearer token's validity window, checked before anything looks
+	// at who it names. AUTHENTICATION rather than authorization, so it is
+	// enforced whether or not --enforce-iam is on -- the same reasoning a
+	// storage SAS's `se` and a presigned URL's deadline already follow,
+	// and what real ARM does, which refuses an expired token before any
+	// RBAC check runs. The identity endpoints are exempt because asking
+	// for a new token is how a stale one is fixed. See tokenexpiry.go.
+	if !isIdentityPath(r.URL.Path) {
+		if ref := checkBearerWindow(r.Header.Get("Authorization"), time.Now()); ref != nil {
+			writeError(w, ref.Status, ref.Code, "%s", ref.Message)
+			return ref.Note
+		}
+	}
+
 	if s.cfg.EnforceIAM {
 		if denial, note := s.authorize(r); denial != nil {
 			writeError(w, denial.Status, denial.Code, "%s", denial.Message)

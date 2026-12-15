@@ -153,6 +153,15 @@ type Server struct {
 	// only, for the reason CloudWatch log events are: nothing persists
 	// them, and an empty stream reads as "nothing has been written yet".
 	streams *streamStore
+	// sessionSecretOnce guards the secret a session token's deadline is
+	// MAC'd with. Derived lazily rather than in New, because it needs the
+	// signing key, which `useSigningKey` may set after New -- the
+	// "configuration settled after the thing that reads it" trap, avoided
+	// by not reading it until a token is actually minted. See
+	// sessiontoken.go.
+	sessionSecretOnce  sync.Once
+	sessionSecretValue []byte
+
 	// signing is the key k3s signs projected service-account tokens with
 	// and whose public half the JWKS publishes. nil when no cluster has
 	// needed one.
@@ -578,6 +587,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		w.Header().Set(deniedReasonHeader, e.Message)
 		s.writeServiceError(w, service, e)
 		return "presigned URL refused: " + e.Message
+	}
+
+	// A temporary credential's deadline, beside the presigned one and for
+	// the same reason: an expired credential is not a caller whose
+	// permissions are in question, it is a credential that has stopped
+	// being one, so it is refused whether or not --enforce-iam is on. A
+	// request carrying no session token, or one with no deadline in it --
+	// which is every example here, and a Lambda -- is untouched. See
+	// sessiontoken.go.
+	if e := s.checkSessionToken(r, time.Now()); e != nil {
+		w.Header().Set(deniedReasonHeader, e.Message)
+		s.writeServiceError(w, service, e)
+		return "expired session credential: " + e.Message
 	}
 
 	// Authorization, in one place in front of every service rather than

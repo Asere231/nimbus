@@ -32,9 +32,14 @@ import (
 // said here: an instance with no profile, or a profile with no role, answers
 // 404 on these paths (the page that would say otherwise did not load); the
 // refusal Code for a role that does not trust EC2 is Nimbus's wording; and
-// the credentials are minted fresh on each read with an hour's Expiration,
-// which nothing enforces -- Nimbus verifies no signature, so an expired one
-// still works, exactly as AssumeRole's do.
+// and the credentials are minted fresh on each read with an hour's
+// Expiration.
+//
+// That Expiration IS enforced since 2026-12-15: the deadline rides in the
+// session token, MAC'd, so a credential read from here stops working when
+// it says it will. botocore refreshes a refreshable credential 15 minutes
+// before its expiry, and re-reads these paths to do it, so nothing inside
+// a container ever presents an expired one. See sessiontoken.go.
 
 // instanceCredentialLifetime is how long a minted credential says it lasts.
 const instanceCredentialLifetime = time.Hour
@@ -114,14 +119,19 @@ func (s *Server) serveInstanceIAM(w http.ResponseWriter, r *http.Request, i *ins
 			})
 			return true
 		}
+		// ONE deadline, in the token and in Expiration. botocore reads
+		// Expiration and refreshes 15 minutes before it (advisory, 10
+		// mandatory), so a container never presents an expired one --
+		// this is what makes the hour real rather than decorative.
+		deadline := now.Add(instanceCredentialLifetime).Truncate(time.Second)
 		writeIMDSJSON(w, map[string]string{
 			"Code":            "Success",
 			"LastUpdated":     stamp,
 			"Type":            "AWS-HMAC",
 			"AccessKeyId":     sessionKeyFor(role.Arn),
 			"SecretAccessKey": stableID(role.Arn+"/secret", 40),
-			"Token":           "nimbus/" + stableID(role.Arn+"/"+i.InstanceID, 32),
-			"Expiration":      now.Add(instanceCredentialLifetime).Format("2006-01-02T15:04:05Z"),
+			"Token":           s.sessionTokenFor(role.Arn, i.InstanceID, deadline),
+			"Expiration":      deadline.Format("2006-01-02T15:04:05Z"),
 		})
 	default:
 		http.NotFound(w, r)

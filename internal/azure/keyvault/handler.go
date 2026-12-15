@@ -31,6 +31,14 @@ type Handler struct {
 	// the evaluator knows the reverse. nil means no enforcement, which
 	// is what --enforce-iam being off looks like from here.
 	Authorize func(r *http.Request, vault, action string) *Denial
+
+	// Expired reports whether the request's bearer token is outside its
+	// validity window. Injected, because this package has no business
+	// knowing what an Entra JWT looks like -- the same separation
+	// Authorize keeps. Nil means nothing is checked, which is what every
+	// test that builds a Handler directly relies on.
+	Expired func(*http.Request) bool
+
 	// SealSecret seals BACKUPS (backup.go). Set from the
 	// process's signing key by UseSigningKey, which is what makes a blob
 	// survive a restart; NewHandler leaves a per-process random one here
@@ -86,7 +94,15 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, vaultName string
 	// would work by accident here and teach a client nothing -- and the
 	// Azure SDKs' own challenge policies refuse to send a token to a service
 	// that never asked for one.
-	if r.Header.Get("Authorization") == "" {
+	//
+	// An EXPIRED token is challenged too, and that is not the same
+	// answer ARM gives: a Key Vault client reads a challenge, fetches a
+	// token for the resource it names and retries, so a stale token
+	// SELF-HEALS here, where ARM's `ExpiredAuthenticationToken` would
+	// stop a client that was one fetch away from working. Real Key Vault
+	// answers 401 for both, so an expired token and no token being
+	// indistinguishable on this plane is faithful as well as useful.
+	if r.Header.Get("Authorization") == "" || (h.Expired != nil && h.Expired(r)) {
 		h.challenge(w)
 		return "challenged for a token"
 	}

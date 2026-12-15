@@ -150,8 +150,9 @@ func (s *Server) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reques
 	// demonstrate would silently pass.
 	c.AccessKeyID = sessionKeyFor(role.Arn)
 	c.SecretAccessKey = stableID(role.Arn+"/secret", 40)
-	c.SessionToken = "nimbus/" + stableID(role.Arn+"/"+sessionName, 32)
-	c.Expiration = time.Now().UTC().Add(duration).Format(time.RFC3339)
+	deadline := time.Now().Add(duration).Truncate(time.Second)
+	c.SessionToken = s.sessionTokenFor(role.Arn, sessionName, deadline)
+	c.Expiration = deadline.UTC().Format(time.RFC3339)
 	doc.Result.SubjectFromWebIdentityToken = tok.Subject
 	doc.Result.Audience = tok.Audience
 	doc.Result.Provider = provider.Arn

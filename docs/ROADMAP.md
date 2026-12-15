@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **121 entries under Shipped** (each saying what it
-leaves out), **38 Known limits** (deliberate, each with its reason) and
+three subsections: **122 entries under Shipped** (each saying what it
+leaves out), **39 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -848,6 +848,57 @@ this file is worth re-measuring before it is believed, including ours.
   Milestone 28 on the same hardware with a newer image digest it applies,
   answers, fires a timer, plans clean and destroys clean. Slower than
   native, and dependent on an image Nimbus does not control.
+- **Stop, start and restart act on a FUNCTION APP, and `az functionapp
+  create` works (2026-12-15).** Code and container sites were fixed on
+  2026-12-12 and function apps were left out, by one bail-out. Measured
+  with az 2.90.0 against the azure-functions example with its real
+  container running: `az functionapp stop` exited 0, the site read
+  Running, the container was Up and the hostname answered 200, while the
+  same verb on the other two kinds left each Stopped with a 403 and no
+  container -- so the verb was accepted and did nothing, which is the
+  state this project keeps finding to be worse than a refusal.
+
+  Nothing else had to change for them: `siteRuns` already answered yes,
+  `reprovisionSite` already goes through the shared
+  `Microsoft.Web/sites` hook, and the 403 `SiteStopped` a stopped
+  hostname answers is decided by the stored state rather than by the
+  kind. Two things did. A stopped function app was provisioned again by
+  the next update, where a container site had been guarded since it was
+  built -- so it read Stopped and served. And the refusal told a person
+  with a function app to run `az webapp start`, which is not the command
+  they reach for; it names the one for the kind now. Measured after:
+  stop leaves it Stopped with no container and a 403 naming
+  `az functionapp start`, an app-settings write does not revive it,
+  start brings it back answering, a plain restart REPLACES the
+  container, and a `--persist` restart leaves a stopped app stopped with
+  the plan clean.
+
+  **`az functionapp create` created nothing before this**, which the
+  sweep found rather than the residual: `GET
+  /providers/Microsoft.Web/functionAppStacks` answered `{"value":[]}`
+  from the ordinary empty-collection path while `webAppStacks` was
+  populated, so az refused every runtime client-side -- "Supported
+  runtimes for os linux are: []" -- with nothing reaching the server. The
+  same shape as `az containerapp env create` refusing every region
+  against a provider listing carrying no locations. The listing is
+  DERIVED from `functionImages` rather than written beside it, so the
+  advertised set and the hostable set cannot drift: `az functionapp
+  list-runtimes` reports python 3.11, a create with it answers Running,
+  and `--runtime node` is refused by az itself naming `['python']`.
+
+  **A restart honours `softRestart` and `synchronous`**, the two query
+  parameters Microsoft's Restart page documents (read 2026-12-15).
+  Measured live with the state settled on both sides: a plain restart
+  replaced the container and a soft one left it untouched. In Nimbus a
+  configuration change is applied by the write that makes it, so a
+  running site has nothing left for a restart to apply and a soft restart
+  does nothing to it -- reading "only if necessary" that way is Nimbus's
+  own, since the page says what the parameter asks for and not what makes
+  a restart necessary. `synchronous` is accepted and changes nothing
+  observable, because Nimbus's restart is awaited by its caller either
+  way. What this leaves out: deployment slots, and any site kind Nimbus
+  does not run, which keeps the old 200 because stopping nothing while
+  reporting Stopped would be the same lie turned round.
   `docs/LIMITATIONS.md` and `docs/TROUBLESHOOTING.md` have the detail and
   both digests.
 
@@ -4140,6 +4191,30 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Known limits
 
+- **A config write cannot clear a field with an explicit NULL, and no
+  client needs it to.** Measured on 2026-12-15, after the residual that
+  named this was finally measured rather than carried. A null in a
+  `.../config/web` write is skipped and the field keeps its value; an
+  EMPTY STRING clears it. Which is the whole of the question, because
+  that is what the clients send: **az cannot clear at all** -- `az webapp
+  config set --startup-file ""` drops the empty value client-side and
+  sends the OLD one straight back, so Nimbus never sees a clear -- and
+  **azurerm clears with `""`**, measured by removing `app_command_line`
+  from a `azurerm_linux_web_app`, which sent `"appCommandLine":""`,
+  cleared the field and planned clean afterwards. App settings are
+  REPLACED wholesale, so they need no null either, and `az webapp config
+  appsettings delete` works. Only a hand-written `az rest` null is
+  affected.
+
+  The reason the skip was first given -- that az sends whole SiteConfig
+  objects full of nulls for fields it did not mean to touch -- is not
+  true of az 2.90.0: `az webapp config set` and `az webapp config
+  container set` each send ZERO nulls, and so does azurerm 4.81.0. The
+  stale comment is corrected. Honouring a null would be a guess all the
+  same: Microsoft's Update Configuration page (read 2026-12-15) states
+  NOTHING about null values, merge semantics or JSON Merge Patch, so
+  there is no documented behaviour to match and no client waiting for
+  one. Deliberately left as it is rather than guessed at.
 - **`az resource show --ids` cannot read a management group, and the
   fault is the client.** Measured with az 2.90.0 on 2026-12-06: `az
   resource show --ids /providers/Microsoft.Management/managementGroups/mg1`
@@ -4693,9 +4768,14 @@ missing.
     fields are refused by name and are a Known limit. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
-  - **Azure web sites**: `az functionapp stop`, `start` and `restart`
-    answer 200 and do nothing, and a config write cannot clear a field with
-    an explicit null (A container web app runs; A code-runtime web app runs).
+  - **Azure web sites**: `az functionapp create` offers ONE runtime,
+    python 3.11, because that is the one Functions host image Nimbus has
+    -- the listing is derived from `functionImages`, so a runtime it
+    cannot host is never advertised and az refuses it by name (A container
+    web app runs; A code-runtime web app runs; Stop, start and restart act
+    on a function app). The two gaps this bullet used to name were closed
+    on 2026-12-15: the lifecycle verbs act, and the explicit-null clear is
+    now a Known limit with its measurement.
   - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
     `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
   - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Azure web sites: a function app stops, and az can create one
+
+- **Stop, start and restart act on a function app.** Code and container
+  sites were fixed on 2026-12-12 and function apps were left out by one
+  bail-out: measured with az 2.90.0, `az functionapp stop` exited 0 and
+  the site read Running with its container Up and its hostname answering
+  200, where the same verb on the other two kinds left each Stopped with
+  a 403 and no container. Two neighbouring faults came with it -- an
+  update provisioned a stopped function app again, so it read Stopped and
+  served; and the 403 told a person with a function app to run `az webapp
+  start`. Both fixed. A `--persist` restart leaves a stopped app stopped.
+- **`az functionapp create` works.** It created nothing before:
+  `functionAppStacks` answered an empty list while `webAppStacks` was
+  populated, so az refused every runtime client-side with nothing
+  reaching the server -- the same shape as `az containerapp env create`
+  refusing every region. The listing is derived from the host images
+  Nimbus actually has, so it advertises python 3.11 and refuses `node` by
+  name rather than accepting a create that would fail after the site
+  exists.
+- **A restart honours `softRestart` and `synchronous`.** Measured live: a
+  plain restart replaces the container and a soft one leaves it
+  untouched.
+- Recorded as a Known limit with its measurement rather than guessed at:
+  a config write cannot clear a field with an explicit null, and no
+  client needs it to -- az drops the clear client-side and azurerm clears
+  with an empty string, which already works. Microsoft states nothing
+  about null or merge semantics. The stale comment claiming az sends
+  SiteConfig objects full of nulls is corrected: az 2.90.0 sends none.
+
 ### Key Vault: import a key, keep an issuer, renew a certificate
 
 - **`az keyvault key import` works.** `PUT /keys/{name}` answered 501 under a

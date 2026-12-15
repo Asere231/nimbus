@@ -310,6 +310,7 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 			WriteError(w, 409, "TableAlreadyExists", "The table specified already exists.")
 			return ""
 		}
+		h.store.SaveTables(a)
 		writeJSON(w, 201, map[string]any{"TableName": req.TableName})
 		return ""
 
@@ -318,6 +319,7 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 			WriteError(w, 404, "TableNotFound", "The table specified does not exist.")
 			return ""
 		}
+		h.store.SaveTables(a)
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""
@@ -353,6 +355,7 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 			return ""
 		}
 		t.Put(e)
+		h.store.SaveTables(a)
 		w.Header().Set("ETag", e.ETag)
 		writeJSON(w, 201, entityJSON(e))
 		return ""
@@ -371,6 +374,7 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		} else {
 			e = t.Merge(e)
 		}
+		h.store.SaveTables(a)
 		w.Header().Set("ETag", e.ETag)
 		setCommonHeaders(w)
 		w.WriteHeader(204)
@@ -381,6 +385,7 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 			WriteError(w, 404, "ResourceNotFound", "The specified resource does not exist.")
 			return ""
 		}
+		h.store.SaveTables(a)
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""

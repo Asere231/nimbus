@@ -387,6 +387,22 @@ func (s *Store) Save(a *Account) { s.save(a) }
 // and a restart lost every queue that no later blob write had saved.
 func (s *Store) SaveQueues(a *Account) { s.write(a, false) }
 
+// SaveTables is Save for a change to a table or one of its entities. Until
+// 2026-12-15 none was made, and a restart lost every table that no later blob
+// write had saved: measured with az 2.90.0, a table and an entity written
+// after the last blob were both gone, `az storage table list` came back empty
+// and `az storage entity show` answered TableNotFound. No blob content is
+// written, because an entity insert must not rewrite every blob of the
+// account; the bytes are on disk already, since every blob write path saves.
+func (s *Store) SaveTables(a *Account) { s.write(a, false) }
+
+// SaveServiceProps is Save for a change to a service's settings document. Like
+// the tables, none was made until 2026-12-15: measured with az 2.90.0, logging
+// set to rwd with seven days' retention read back correctly and was off again
+// after a restart. One handler serves the document for all four services, so
+// all four were lost. No blob content, for SaveTables' reason.
+func (s *Store) SaveServiceProps(a *Account) { s.write(a, false) }
+
 // snapshotFileStamp renders a snapshot time with digits only, so the file
 // name holds no colon (which NTFS refuses) and sorts in time order.
 func snapshotFileStamp(t time.Time) string {

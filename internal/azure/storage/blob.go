@@ -112,6 +112,10 @@ func (h *Handler) serviceProperties(w http.ResponseWriter, r *http.Request, a *A
 			a.ServiceProps = map[Service][]byte{}
 		}
 		a.ServiceProps[svc] = raw
+		// Without this the settings lived only in memory, and a --persist
+		// restart put the service's logging and metrics back to their
+		// defaults. See Store.SaveServiceProps.
+		h.store.SaveServiceProps(a)
 		setCommonHeaders(w)
 		w.WriteHeader(202)
 		return ""

@@ -145,6 +145,12 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, vaultName string
 		if len(seg) == 2 && strings.EqualFold(seg[1], "contacts") {
 			return h.serveContacts(w, r, v)
 		}
+		// Issuers are matched BEFORE certificates, or the path falls through
+		// and a request about issuers is answered about a certificate named
+		// `issuers` -- which is exactly what it did until 2026-12-15.
+		if len(seg) >= 2 && strings.EqualFold(seg[1], "issuers") {
+			return h.serveIssuers(w, r, v, seg[2:])
+		}
 		return h.serveCertificates(w, r, v, seg[1:])
 	case "keys":
 		return h.serveKeys(w, r, v, seg[1:])

@@ -159,6 +159,23 @@ func DataActionFor(r *http.Request, path string) string {
 			// them (read 2026-12-12), so this one is Nimbus's.
 			return prefix + "certificatecontacts/read"
 		}
+		// ISSUER RECORDS, which the same page names explicitly. Read
+		// 2026-12-15, Microsoft.KeyVault table, all three DataActions:
+		// certificatecas/write "Write Certificate Issuer", /read "Read
+		// Certificate Issuer", /delete "Delete Certificate Issuer". The page
+		// names NO list action, so the collection read is served on
+		// certificatecas/read -- Nimbus's choice, because refusing a list
+		// would break `az keyvault certificate issuer list` and azurerm's
+		// own refresh of the resource.
+		if named && strings.EqualFold(seg[1], "issuers") {
+			switch r.Method {
+			case http.MethodPut, http.MethodPatch:
+				return prefix + "certificatecas/write"
+			case http.MethodDelete:
+				return prefix + "certificatecas/delete"
+			}
+			return prefix + "certificatecas/read"
+		}
 		if r.Method == http.MethodPost {
 			switch strings.ToLower(seg[len(seg)-1]) {
 			case "import":
@@ -241,6 +258,10 @@ func DataActions() []string {
 		{http.MethodGet, "/certificates/x"},
 		{http.MethodPost, "/certificates/x/create"},
 		{http.MethodPost, "/certificates/x/import"},
+		{http.MethodPut, "/certificates/issuers/x"},
+		{http.MethodGet, "/certificates/issuers/x"},
+		{http.MethodDelete, "/certificates/issuers/x"},
+		{http.MethodGet, "/certificates/issuers"},
 		{http.MethodPost, "/certificates/x/backup"},
 		{http.MethodPost, "/certificates/restore"},
 		{http.MethodPatch, "/certificates/x/v"},

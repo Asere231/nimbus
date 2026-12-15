@@ -52,6 +52,11 @@ type Vault struct {
 	// anything certificate-shaped, because azurerm reads them on every read of
 	// the vault RESOURCE -- see the comment on serveContacts.
 	Contacts []Contact
+	// Issuers are the certificate issuer RECORDS, keyed by lower-case name.
+	// A record is stored metadata and needs no network; the CA it names is
+	// only reached when a certificate is issued through it, which Nimbus
+	// refuses. See certissuer.go.
+	Issuers map[string]*CertIssuer
 
 	mu sync.Mutex
 }
@@ -112,6 +117,7 @@ func (s *Store) CreateVault(name string) *Vault {
 		Secrets: map[string]*Secret{}, Deleted: map[string]*Secret{},
 		Keys: map[string]*Key{}, DeletedKeys: map[string]*Key{},
 		Certs: map[string]*Certificate{}, DeletedCerts: map[string]*Certificate{},
+		Issuers: map[string]*CertIssuer{},
 	}
 	s.m[key] = v
 	return v

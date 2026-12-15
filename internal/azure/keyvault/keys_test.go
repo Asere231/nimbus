@@ -272,7 +272,14 @@ func TestUnsupportedKeyRequestsAreRefusedByName(t *testing.T) {
 		{"HSM key type", "POST", "/keys/h/create?api-version=7.4", `{"kty":"RSA-HSM","key_size":2048}`, "Managed HSM", 400},
 		{"secp256k1", "POST", "/keys/k/create?api-version=7.4", `{"kty":"EC","crv":"P-256K"}`, "secp256k1", 400},
 		{"odd RSA size", "POST", "/keys/s/create?api-version=7.4", `{"kty":"RSA","key_size":1024}`, "2048, 3072 or 4096", 400},
-		{"import", "PUT", "/keys/i?api-version=7.4", `{"key":{"kty":"RSA"}}`, "does not import", 501},
+		// A body with no key material is now an IMPORT that cannot be read,
+		// not an unimplemented operation. Import was built on 2026-12-15, so
+		// the case that used to assert "does not import" MOVED to
+		// keyimport_test.go rather than being deleted -- leaving it would be
+		// a test asserting that a working feature is refused, which is how a
+		// refusal list rots as the code improves.
+		{"import with no material", "PUT", "/keys/i?api-version=7.4", `{"key":{"kty":"RSA"}}`,
+			"needs `n`, `e`, `d`, `p` and `q`", 400},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

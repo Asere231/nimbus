@@ -156,6 +156,15 @@ func generateMaterial(ver *KeyVersion, size int) error {
 	return nil
 }
 
+// AddKeyVersion stores a ready-made version, making the key if needed. Import
+// needs this: the material comes from the client rather than from
+// generateMaterial, so there is nothing for CreateKey to generate.
+func (v *Vault) AddKeyVersion(name string, ver *KeyVersion) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.addKeyVersion(name, ver)
+}
+
 // addKeyVersion stores a version, making the key if needed. The caller holds
 // the vault's lock.
 func (v *Vault) addKeyVersion(name string, ver *KeyVersion) {

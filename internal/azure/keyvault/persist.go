@@ -40,6 +40,24 @@ type vaultFile struct {
 	DeletedKeys []persistedKey    `json:"deletedKeys,omitempty"`
 	Certs       []*Certificate    `json:"certificates,omitempty"`
 	DeletedCert []*Certificate    `json:"deletedCertificates,omitempty"`
+	// Issuers carry their CA password, which a response never does -- the
+	// same bargain persistedKey already makes about a private half: the data
+	// directory holds what a reply may not.
+	Issuers []persistedIssuer `json:"certificateIssuers,omitempty"`
+}
+
+// persistedIssuer is a CertIssuer with the password, which the wire shape
+// deliberately drops (`json:"-"` on IssuerCreds.Password). Without it a
+// restart would leave a record naming a CA it can no longer authenticate to,
+// and the client would read back a complete-looking issuer that is not.
+type persistedIssuer struct {
+	Name       string            `json:"name"`
+	Provider   string            `json:"provider"`
+	AccountID  string            `json:"accountId,omitempty"`
+	Password   string            `json:"password,omitempty"`
+	OrgDetails *IssuerOrg        `json:"orgDetails,omitempty"`
+	Attributes *IssuerAttributes `json:"attributes,omitempty"`
+	HasCreds   bool              `json:"hasCredentials,omitempty"`
 }
 
 // persistedKey carries a key's PRIVATE half to disk, which is the one place
@@ -122,6 +140,18 @@ func (s *Store) Save(v *Vault) {
 	// rather than data.
 	file.Certs = sortedCerts(v.Certs)
 	file.DeletedCert = sortedCerts(v.DeletedCerts)
+	for _, name := range sortedIssuerNames(v.Issuers) {
+		iss := v.Issuers[name]
+		pi := persistedIssuer{
+			Name: iss.Name, Provider: iss.Provider,
+			OrgDetails: iss.OrgDetails, Attributes: iss.Attributes,
+		}
+		if iss.Credentials != nil {
+			pi.HasCreds = true
+			pi.AccountID, pi.Password = iss.Credentials.AccountID, iss.Credentials.Password
+		}
+		file.Issuers = append(file.Issuers, pi)
+	}
 	v.mu.Unlock()
 
 	raw, err := json.MarshalIndent(file, "", "  ")
@@ -207,6 +237,23 @@ func (s *Store) load() error {
 		}
 		for _, c := range file.DeletedCert {
 			v.DeletedCerts[strings.ToLower(c.Name)] = c
+		}
+		if v.Issuers == nil {
+			v.Issuers = map[string]*CertIssuer{}
+		}
+		for _, pi := range file.Issuers {
+			iss := &CertIssuer{
+				Name: pi.Name, Provider: pi.Provider,
+				OrgDetails: pi.OrgDetails, Attributes: pi.Attributes,
+			}
+			// HasCreds, rather than "is the account id empty": a record may
+			// legitimately carry a password and no account id, and reading
+			// absent credentials as present would hand the client an empty
+			// account_id it never set.
+			if pi.HasCreds {
+				iss.Credentials = &IssuerCreds{AccountID: pi.AccountID, Password: pi.Password}
+			}
+			v.Issuers[strings.ToLower(pi.Name)] = iss
 		}
 		v.mu.Unlock()
 	}

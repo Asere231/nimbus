@@ -105,15 +105,15 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, v *Vault, se
 	switch r.Method {
 	case http.MethodPut:
 		// PUT /keys/{name} is IMPORT, not create: it carries the key material
-		// in the body. Refused by name, because importing means parsing PEM
-		// and PKCS#12 and the latter is not comfortably stdlib-only -- and
-		// because a half-supported import that silently generated a fresh key
-		// instead would be the worst possible outcome.
-		WriteError(w, 501, "NotSupported",
-			"Nimbus generates keys and does not import them. `az keyvault key import` is not "+
-				"implemented; use `az keyvault key create` or azurerm_key_vault_key, neither of "+
-				"which imports.")
-		return "unimplemented Key Vault operation: key import"
+		// in the body. See keyimport.go -- the client has already parsed the
+		// PEM, so what arrives is a JWK of base64url integers.
+		if version != "" {
+			WriteError(w, 405, "MethodNotAllowed",
+				"An import addresses the key, not a version: PUT /keys/%s, not /keys/%s/%s.",
+				name, name, version)
+			return ""
+		}
+		return h.importKey(w, r, v, name)
 
 	case http.MethodGet:
 		k := v.Key(name)

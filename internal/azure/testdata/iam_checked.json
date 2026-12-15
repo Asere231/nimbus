@@ -4,390 +4,2346 @@
   "rolesSource": "github.com/MicrosoftDocs/azure-docs articles/role-based-access-control/built-in-roles/{page}, commit 56b41e87bb4933717c07e1a4851a323058fce56c (2026-11-26)",
   "actionsSource": "the same commit, articles/role-based-access-control/permissions/*.md: 13,979 actions",
   "roles": [
-    {"role": "AcrPull", "guid": "7f951dda-4ed3-4680-a7ca-43fe172d538d", "page": "containers.md", "actions": ["Microsoft.ContainerRegistry/registries/pull/read"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "AcrPush", "guid": "8311e382-0749-4cb8-b61a-304f252e45ec", "page": "containers.md", "actions": ["Microsoft.ContainerRegistry/registries/pull/read", "Microsoft.ContainerRegistry/registries/push/write"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Azure Kubernetes Service Cluster Admin Role", "guid": "0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8", "page": "containers.md", "actions": ["Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action", "Microsoft.ContainerService/managedClusters/accessProfiles/listCredential/action", "Microsoft.ContainerService/managedClusters/read", "Microsoft.ContainerService/managedClusters/runcommand/action"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Azure Kubernetes Service Cluster User Role", "guid": "4abbcc35-e782-43d8-92c5-2d3f1bd2253f", "page": "containers.md", "actions": ["Microsoft.ContainerService/managedClusters/listClusterUserCredential/action", "Microsoft.ContainerService/managedClusters/read"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Azure Kubernetes Service RBAC Admin", "guid": "3498e952-d568-435e-9b2c-8d77e338d7f7", "page": "containers.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Resources/subscriptions/operationresults/read", "Microsoft.Resources/subscriptions/read", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"], "notActions": [], "dataActions": ["Microsoft.ContainerService/managedClusters/*"], "notDataActions": ["Microsoft.ContainerService/managedClusters/resourcequotas/write", "Microsoft.ContainerService/managedClusters/resourcequotas/delete", "Microsoft.ContainerService/managedClusters/namespaces/write", "Microsoft.ContainerService/managedClusters/namespaces/delete"]},
-    {"role": "Azure Kubernetes Service RBAC Cluster Admin", "guid": "b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b", "page": "containers.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Resources/subscriptions/operationresults/read", "Microsoft.Resources/subscriptions/read", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"], "notActions": [], "dataActions": ["Microsoft.ContainerService/managedClusters/*"], "notDataActions": []},
-    {"role": "Azure Kubernetes Service RBAC Reader", "guid": "7f6c6a51-bcf8-42ba-9220-52d62157d7db", "page": "containers.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Resources/subscriptions/operationresults/read", "Microsoft.Resources/subscriptions/read", "Microsoft.Resources/subscriptions/resourceGroups/read"], "notActions": [], "dataActions": ["Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read", "Microsoft.ContainerService/managedClusters/apps/daemonsets/read", "Microsoft.ContainerService/managedClusters/apps/deployments/read", "Microsoft.ContainerService/managedClusters/apps/replicasets/read", "Microsoft.ContainerService/managedClusters/apps/statefulsets/read", "Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/read", "Microsoft.ContainerService/managedClusters/batch/cronjobs/read", "Microsoft.ContainerService/managedClusters/batch/jobs/read", "Microsoft.ContainerService/managedClusters/configmaps/read", "Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read", "Microsoft.ContainerService/managedClusters/endpoints/read", "Microsoft.ContainerService/managedClusters/events.k8s.io/events/read", "Microsoft.ContainerService/managedClusters/events/read", "Microsoft.ContainerService/managedClusters/extensions/daemonsets/read", "Microsoft.ContainerService/managedClusters/extensions/deployments/read", "Microsoft.ContainerService/managedClusters/extensions/ingresses/read", "Microsoft.ContainerService/managedClusters/extensions/networkpolicies/read", "Microsoft.ContainerService/managedClusters/extensions/replicasets/read", "Microsoft.ContainerService/managedClusters/limitranges/read", "Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read", "Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read", "Microsoft.ContainerService/managedClusters/namespaces/read", "Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/read", "Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/read", "Microsoft.ContainerService/managedClusters/persistentvolumeclaims/read", "Microsoft.ContainerService/managedClusters/pods/read", "Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/read", "Microsoft.ContainerService/managedClusters/replicationcontrollers/read", "Microsoft.ContainerService/managedClusters/resourcequotas/read", "Microsoft.ContainerService/managedClusters/serviceaccounts/read", "Microsoft.ContainerService/managedClusters/services/read"], "notDataActions": []},
-    {"role": "Azure Kubernetes Service RBAC Writer", "guid": "a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb", "page": "containers.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Resources/subscriptions/operationresults/read", "Microsoft.Resources/subscriptions/read", "Microsoft.Resources/subscriptions/resourceGroups/read"], "notActions": [], "dataActions": ["Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read", "Microsoft.ContainerService/managedClusters/apps/daemonsets/*", "Microsoft.ContainerService/managedClusters/apps/deployments/*", "Microsoft.ContainerService/managedClusters/apps/replicasets/*", "Microsoft.ContainerService/managedClusters/apps/statefulsets/*", "Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/*", "Microsoft.ContainerService/managedClusters/batch/cronjobs/*", "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/read", "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/write", "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/delete", "Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read", "Microsoft.ContainerService/managedClusters/batch/jobs/*", "Microsoft.ContainerService/managedClusters/configmaps/*", "Microsoft.ContainerService/managedClusters/endpoints/*", "Microsoft.ContainerService/managedClusters/events.k8s.io/events/read", "Microsoft.ContainerService/managedClusters/events/*", "Microsoft.ContainerService/managedClusters/extensions/daemonsets/*", "Microsoft.ContainerService/managedClusters/extensions/deployments/*", "Microsoft.ContainerService/managedClusters/extensions/ingresses/*", "Microsoft.ContainerService/managedClusters/extensions/networkpolicies/*", "Microsoft.ContainerService/managedClusters/extensions/replicasets/*", "Microsoft.ContainerService/managedClusters/limitranges/read", "Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read", "Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read", "Microsoft.ContainerService/managedClusters/namespaces/read", "Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/*", "Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/*", "Microsoft.ContainerService/managedClusters/persistentvolumeclaims/*", "Microsoft.ContainerService/managedClusters/pods/*", "Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/*", "Microsoft.ContainerService/managedClusters/replicationcontrollers/*", "Microsoft.ContainerService/managedClusters/resourcequotas/read", "Microsoft.ContainerService/managedClusters/secrets/*", "Microsoft.ContainerService/managedClusters/serviceaccounts/*", "Microsoft.ContainerService/managedClusters/services/*"], "notDataActions": []},
-    {"role": "Contributor", "guid": "b24988ac-6180-42a0-ab88-20f7382dd24c", "page": "privileged.md", "actions": ["*"], "notActions": ["Microsoft.Authorization/*/Delete", "Microsoft.Authorization/*/Write", "Microsoft.Authorization/elevateAccess/Action", "Microsoft.Blueprint/blueprintAssignments/write", "Microsoft.Blueprint/blueprintAssignments/delete", "Microsoft.Compute/galleries/share/action", "Microsoft.Purview/consents/write", "Microsoft.Purview/consents/delete", "Microsoft.Resources/deploymentStacks/manageDenySetting/action", "Microsoft.Subscription/cancel/action", "Microsoft.Subscription/enable/action"], "dataActions": [], "notDataActions": []},
-    {"role": "Key Vault Administrator", "guid": "00482a5a-887f-4fb3-b363-3b7fe8e74483", "page": "security.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/deployments/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*", "Microsoft.KeyVault/checkNameAvailability/read", "Microsoft.KeyVault/deletedVaults/read", "Microsoft.KeyVault/locations/*/read", "Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/operations/read"], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/*"], "notDataActions": []},
-    {"role": "Key Vault Certificates Officer", "guid": "a4417e6f-fecd-4de8-b567-7b0420556985", "page": "security.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/deployments/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*", "Microsoft.KeyVault/checkNameAvailability/read", "Microsoft.KeyVault/deletedVaults/read", "Microsoft.KeyVault/locations/*/read", "Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/operations/read"], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/certificatecas/*", "Microsoft.KeyVault/vaults/certificates/*", "Microsoft.KeyVault/vaults/certificatecontacts/write"], "notDataActions": []},
-    {"role": "Key Vault Crypto Officer", "guid": "14b46e9e-c2b7-41b4-b07b-48a6ebf60603", "page": "security.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/deployments/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*", "Microsoft.KeyVault/checkNameAvailability/read", "Microsoft.KeyVault/deletedVaults/read", "Microsoft.KeyVault/locations/*/read", "Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/operations/read"], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/keys/*", "Microsoft.KeyVault/vaults/keyrotationpolicies/*"], "notDataActions": []},
-    {"role": "Key Vault Crypto User", "guid": "12338af0-0e69-4776-bea7-57ae8d297424", "page": "security.md", "actions": [], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/keys/read", "Microsoft.KeyVault/vaults/keys/update/action", "Microsoft.KeyVault/vaults/keys/backup/action", "Microsoft.KeyVault/vaults/keys/encrypt/action", "Microsoft.KeyVault/vaults/keys/decrypt/action", "Microsoft.KeyVault/vaults/keys/wrap/action", "Microsoft.KeyVault/vaults/keys/unwrap/action", "Microsoft.KeyVault/vaults/keys/sign/action", "Microsoft.KeyVault/vaults/keys/verify/action"], "notDataActions": [], "nimbusAlsoGrants": ["Microsoft.KeyVault/*/read"], "why": "Microsoft gives this role no actions at all. azurerm reads the vault before it reaches the data plane, so Nimbus lets the role read it."},
-    {"role": "Key Vault Reader", "guid": "21090545-7ca7-4776-b22c-e363652d74d2", "page": "security.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*", "Microsoft.KeyVault/checkNameAvailability/read", "Microsoft.KeyVault/deletedVaults/read", "Microsoft.KeyVault/locations/*/read", "Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/operations/read"], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/vaults/secrets/readMetadata/action"], "notDataActions": []},
-    {"role": "Key Vault Secrets Officer", "guid": "b86a8fe4-44ce-4948-aee5-eccb2c155cd7", "page": "security.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/deployments/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*", "Microsoft.KeyVault/checkNameAvailability/read", "Microsoft.KeyVault/deletedVaults/read", "Microsoft.KeyVault/locations/*/read", "Microsoft.KeyVault/vaults/*/read", "Microsoft.KeyVault/operations/read"], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/secrets/*"], "notDataActions": []},
-    {"role": "Key Vault Secrets User", "guid": "4633458b-17de-408a-b874-0445c86b69e6", "page": "security.md", "actions": [], "notActions": [], "dataActions": ["Microsoft.KeyVault/vaults/secrets/getSecret/action", "Microsoft.KeyVault/vaults/secrets/readMetadata/action"], "notDataActions": [], "nimbusAlsoGrants": ["Microsoft.KeyVault/*/read"], "why": "Microsoft gives this role no actions at all. azurerm reads the vault before it reaches the data plane, so Nimbus lets the role read it."},
-    {"role": "Managed Identity Contributor", "guid": "e40ec5ca-96e0-45a2-b4ff-59039f2c2b59", "page": "identity.md", "actions": ["Microsoft.ManagedIdentity/userAssignedIdentities/read", "Microsoft.ManagedIdentity/userAssignedIdentities/write", "Microsoft.ManagedIdentity/userAssignedIdentities/delete", "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read", "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write", "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/delete", "Microsoft.ManagedIdentity/userAssignedIdentities/revokeTokens/action", "Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Resources/deployments/*", "Microsoft.Support/*"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Managed Identity Operator", "guid": "f1a07417-d97a-45cb-824c-7a7467783830", "page": "identity.md", "actions": ["Microsoft.ManagedIdentity/userAssignedIdentities/*/read", "Microsoft.ManagedIdentity/userAssignedIdentities/*/assign/action", "Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Resources/deployments/*", "Microsoft.Support/*"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Network Contributor", "guid": "4d97b98b-1d4f-4787-a291-c67834d212e7", "page": "networking.md", "actions": ["Microsoft.Authorization/*/read", "Microsoft.Insights/alertRules/*", "Microsoft.Network/*", "Microsoft.ResourceHealth/availabilityStatuses/read", "Microsoft.Resources/deployments/*", "Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Support/*"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Owner", "guid": "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "page": "privileged.md", "actions": ["*"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Reader", "guid": "acdd72a7-3385-48ef-bd42-f606fba81ae7", "page": "general.md", "actions": ["*/read"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Storage Blob Data Contributor", "guid": "ba92f5b4-2d11-453d-a403-e96b0029c9fe", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/blobServices/containers/delete", "Microsoft.Storage/storageAccounts/blobServices/containers/read", "Microsoft.Storage/storageAccounts/blobServices/containers/write", "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"], "notActions": [], "dataActions": ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"], "notDataActions": []},
-    {"role": "Storage Blob Data Owner", "guid": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/blobServices/containers/*", "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"], "notActions": [], "dataActions": ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"], "notDataActions": []},
-    {"role": "Storage Blob Data Reader", "guid": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/blobServices/containers/read", "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"], "notActions": [], "dataActions": ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"], "notDataActions": []},
-    {"role": "Storage Blob Delegator", "guid": "db58b8e5-c6ad-4a2a-8342-4190687cbf4a", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"], "notActions": [], "dataActions": [], "notDataActions": []},
-    {"role": "Storage Queue Data Contributor", "guid": "974c5e8b-45b9-4653-ba55-5f855dd0fb88", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/queueServices/queues/delete", "Microsoft.Storage/storageAccounts/queueServices/queues/read", "Microsoft.Storage/storageAccounts/queueServices/queues/write"], "notActions": [], "dataActions": ["Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/read", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action"], "notDataActions": []},
-    {"role": "Storage Table Data Contributor", "guid": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3", "page": "storage.md", "actions": ["Microsoft.Storage/storageAccounts/tableServices/tables/read", "Microsoft.Storage/storageAccounts/tableServices/tables/write", "Microsoft.Storage/storageAccounts/tableServices/tables/delete"], "notActions": [], "dataActions": ["Microsoft.Storage/storageAccounts/tableServices/tables/entities/read", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action"], "notDataActions": []},
-    {"role": "User Access Administrator", "guid": "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "page": "privileged.md", "actions": ["*/read", "Microsoft.Authorization/*", "Microsoft.Support/*"], "notActions": [], "dataActions": [], "notDataActions": []}
+    {
+      "role": "AcrPull",
+      "guid": "7f951dda-4ed3-4680-a7ca-43fe172d538d",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.ContainerRegistry/registries/pull/read"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "AcrPush",
+      "guid": "8311e382-0749-4cb8-b61a-304f252e45ec",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.ContainerRegistry/registries/pull/read",
+        "Microsoft.ContainerRegistry/registries/push/write"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Azure Kubernetes Service Cluster Admin Role",
+      "guid": "0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action",
+        "Microsoft.ContainerService/managedClusters/accessProfiles/listCredential/action",
+        "Microsoft.ContainerService/managedClusters/read",
+        "Microsoft.ContainerService/managedClusters/runcommand/action"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Azure Kubernetes Service Cluster User Role",
+      "guid": "4abbcc35-e782-43d8-92c5-2d3f1bd2253f",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action",
+        "Microsoft.ContainerService/managedClusters/read"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Azure Kubernetes Service RBAC Admin",
+      "guid": "3498e952-d568-435e-9b2c-8d77e338d7f7",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Resources/subscriptions/operationresults/read",
+        "Microsoft.Resources/subscriptions/read",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.ContainerService/managedClusters/*"
+      ],
+      "notDataActions": [
+        "Microsoft.ContainerService/managedClusters/resourcequotas/write",
+        "Microsoft.ContainerService/managedClusters/resourcequotas/delete",
+        "Microsoft.ContainerService/managedClusters/namespaces/write",
+        "Microsoft.ContainerService/managedClusters/namespaces/delete"
+      ]
+    },
+    {
+      "role": "Azure Kubernetes Service RBAC Cluster Admin",
+      "guid": "b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Resources/subscriptions/operationresults/read",
+        "Microsoft.Resources/subscriptions/read",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.ContainerService/managedClusters/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Azure Kubernetes Service RBAC Reader",
+      "guid": "7f6c6a51-bcf8-42ba-9220-52d62157d7db",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Resources/subscriptions/operationresults/read",
+        "Microsoft.Resources/subscriptions/read",
+        "Microsoft.Resources/subscriptions/resourceGroups/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read",
+        "Microsoft.ContainerService/managedClusters/apps/daemonsets/read",
+        "Microsoft.ContainerService/managedClusters/apps/deployments/read",
+        "Microsoft.ContainerService/managedClusters/apps/replicasets/read",
+        "Microsoft.ContainerService/managedClusters/apps/statefulsets/read",
+        "Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/read",
+        "Microsoft.ContainerService/managedClusters/batch/cronjobs/read",
+        "Microsoft.ContainerService/managedClusters/batch/jobs/read",
+        "Microsoft.ContainerService/managedClusters/configmaps/read",
+        "Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read",
+        "Microsoft.ContainerService/managedClusters/endpoints/read",
+        "Microsoft.ContainerService/managedClusters/events.k8s.io/events/read",
+        "Microsoft.ContainerService/managedClusters/events/read",
+        "Microsoft.ContainerService/managedClusters/extensions/daemonsets/read",
+        "Microsoft.ContainerService/managedClusters/extensions/deployments/read",
+        "Microsoft.ContainerService/managedClusters/extensions/ingresses/read",
+        "Microsoft.ContainerService/managedClusters/extensions/networkpolicies/read",
+        "Microsoft.ContainerService/managedClusters/extensions/replicasets/read",
+        "Microsoft.ContainerService/managedClusters/limitranges/read",
+        "Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read",
+        "Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read",
+        "Microsoft.ContainerService/managedClusters/namespaces/read",
+        "Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/read",
+        "Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/read",
+        "Microsoft.ContainerService/managedClusters/persistentvolumeclaims/read",
+        "Microsoft.ContainerService/managedClusters/pods/read",
+        "Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/read",
+        "Microsoft.ContainerService/managedClusters/replicationcontrollers/read",
+        "Microsoft.ContainerService/managedClusters/resourcequotas/read",
+        "Microsoft.ContainerService/managedClusters/serviceaccounts/read",
+        "Microsoft.ContainerService/managedClusters/services/read"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Azure Kubernetes Service RBAC Writer",
+      "guid": "a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb",
+      "page": "containers.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Resources/subscriptions/operationresults/read",
+        "Microsoft.Resources/subscriptions/read",
+        "Microsoft.Resources/subscriptions/resourceGroups/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.ContainerService/managedClusters/apps/controllerrevisions/read",
+        "Microsoft.ContainerService/managedClusters/apps/daemonsets/*",
+        "Microsoft.ContainerService/managedClusters/apps/deployments/*",
+        "Microsoft.ContainerService/managedClusters/apps/replicasets/*",
+        "Microsoft.ContainerService/managedClusters/apps/statefulsets/*",
+        "Microsoft.ContainerService/managedClusters/autoscaling/horizontalpodautoscalers/*",
+        "Microsoft.ContainerService/managedClusters/batch/cronjobs/*",
+        "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/read",
+        "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/write",
+        "Microsoft.ContainerService/managedClusters/coordination.k8s.io/leases/delete",
+        "Microsoft.ContainerService/managedClusters/discovery.k8s.io/endpointslices/read",
+        "Microsoft.ContainerService/managedClusters/batch/jobs/*",
+        "Microsoft.ContainerService/managedClusters/configmaps/*",
+        "Microsoft.ContainerService/managedClusters/endpoints/*",
+        "Microsoft.ContainerService/managedClusters/events.k8s.io/events/read",
+        "Microsoft.ContainerService/managedClusters/events/*",
+        "Microsoft.ContainerService/managedClusters/extensions/daemonsets/*",
+        "Microsoft.ContainerService/managedClusters/extensions/deployments/*",
+        "Microsoft.ContainerService/managedClusters/extensions/ingresses/*",
+        "Microsoft.ContainerService/managedClusters/extensions/networkpolicies/*",
+        "Microsoft.ContainerService/managedClusters/extensions/replicasets/*",
+        "Microsoft.ContainerService/managedClusters/limitranges/read",
+        "Microsoft.ContainerService/managedClusters/metrics.k8s.io/pods/read",
+        "Microsoft.ContainerService/managedClusters/metrics.k8s.io/nodes/read",
+        "Microsoft.ContainerService/managedClusters/namespaces/read",
+        "Microsoft.ContainerService/managedClusters/networking.k8s.io/ingresses/*",
+        "Microsoft.ContainerService/managedClusters/networking.k8s.io/networkpolicies/*",
+        "Microsoft.ContainerService/managedClusters/persistentvolumeclaims/*",
+        "Microsoft.ContainerService/managedClusters/pods/*",
+        "Microsoft.ContainerService/managedClusters/policy/poddisruptionbudgets/*",
+        "Microsoft.ContainerService/managedClusters/replicationcontrollers/*",
+        "Microsoft.ContainerService/managedClusters/resourcequotas/read",
+        "Microsoft.ContainerService/managedClusters/secrets/*",
+        "Microsoft.ContainerService/managedClusters/serviceaccounts/*",
+        "Microsoft.ContainerService/managedClusters/services/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Contributor",
+      "guid": "b24988ac-6180-42a0-ab88-20f7382dd24c",
+      "page": "privileged.md",
+      "actions": [
+        "*"
+      ],
+      "notActions": [
+        "Microsoft.Authorization/*/Delete",
+        "Microsoft.Authorization/*/Write",
+        "Microsoft.Authorization/elevateAccess/Action",
+        "Microsoft.Blueprint/blueprintAssignments/write",
+        "Microsoft.Blueprint/blueprintAssignments/delete",
+        "Microsoft.Compute/galleries/share/action",
+        "Microsoft.Purview/consents/write",
+        "Microsoft.Purview/consents/delete",
+        "Microsoft.Resources/deploymentStacks/manageDenySetting/action",
+        "Microsoft.Subscription/cancel/action",
+        "Microsoft.Subscription/enable/action"
+      ],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Administrator",
+      "guid": "00482a5a-887f-4fb3-b363-3b7fe8e74483",
+      "page": "security.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*",
+        "Microsoft.KeyVault/checkNameAvailability/read",
+        "Microsoft.KeyVault/deletedVaults/read",
+        "Microsoft.KeyVault/locations/*/read",
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/operations/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Certificates Officer",
+      "guid": "a4417e6f-fecd-4de8-b567-7b0420556985",
+      "page": "security.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*",
+        "Microsoft.KeyVault/checkNameAvailability/read",
+        "Microsoft.KeyVault/deletedVaults/read",
+        "Microsoft.KeyVault/locations/*/read",
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/operations/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/certificatecas/*",
+        "Microsoft.KeyVault/vaults/certificates/*",
+        "Microsoft.KeyVault/vaults/certificatecontacts/write"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Crypto Officer",
+      "guid": "14b46e9e-c2b7-41b4-b07b-48a6ebf60603",
+      "page": "security.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*",
+        "Microsoft.KeyVault/checkNameAvailability/read",
+        "Microsoft.KeyVault/deletedVaults/read",
+        "Microsoft.KeyVault/locations/*/read",
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/operations/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/keys/*",
+        "Microsoft.KeyVault/vaults/keyrotationpolicies/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Crypto User",
+      "guid": "12338af0-0e69-4776-bea7-57ae8d297424",
+      "page": "security.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/keys/read",
+        "Microsoft.KeyVault/vaults/keys/update/action",
+        "Microsoft.KeyVault/vaults/keys/backup/action",
+        "Microsoft.KeyVault/vaults/keys/encrypt/action",
+        "Microsoft.KeyVault/vaults/keys/decrypt/action",
+        "Microsoft.KeyVault/vaults/keys/wrap/action",
+        "Microsoft.KeyVault/vaults/keys/unwrap/action",
+        "Microsoft.KeyVault/vaults/keys/sign/action",
+        "Microsoft.KeyVault/vaults/keys/verify/action"
+      ],
+      "notDataActions": [],
+      "nimbusAlsoGrants": [
+        "Microsoft.KeyVault/*/read"
+      ],
+      "why": "Microsoft gives this role no actions at all. azurerm reads the vault before it reaches the data plane, so Nimbus lets the role read it."
+    },
+    {
+      "role": "Key Vault Reader",
+      "guid": "21090545-7ca7-4776-b22c-e363652d74d2",
+      "page": "security.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*",
+        "Microsoft.KeyVault/checkNameAvailability/read",
+        "Microsoft.KeyVault/deletedVaults/read",
+        "Microsoft.KeyVault/locations/*/read",
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/operations/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Secrets Officer",
+      "guid": "b86a8fe4-44ce-4948-aee5-eccb2c155cd7",
+      "page": "security.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*",
+        "Microsoft.KeyVault/checkNameAvailability/read",
+        "Microsoft.KeyVault/deletedVaults/read",
+        "Microsoft.KeyVault/locations/*/read",
+        "Microsoft.KeyVault/vaults/*/read",
+        "Microsoft.KeyVault/operations/read"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/secrets/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Key Vault Secrets User",
+      "guid": "4633458b-17de-408a-b874-0445c86b69e6",
+      "page": "security.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+        "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+      ],
+      "notDataActions": [],
+      "nimbusAlsoGrants": [
+        "Microsoft.KeyVault/*/read"
+      ],
+      "why": "Microsoft gives this role no actions at all. azurerm reads the vault before it reaches the data plane, so Nimbus lets the role read it."
+    },
+    {
+      "role": "Managed Identity Contributor",
+      "guid": "e40ec5ca-96e0-45a2-b4ff-59039f2c2b59",
+      "page": "identity.md",
+      "actions": [
+        "Microsoft.ManagedIdentity/userAssignedIdentities/read",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/write",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/delete",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/delete",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/revokeTokens/action",
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Support/*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Managed Identity Operator",
+      "guid": "f1a07417-d97a-45cb-824c-7a7467783830",
+      "page": "identity.md",
+      "actions": [
+        "Microsoft.ManagedIdentity/userAssignedIdentities/*/read",
+        "Microsoft.ManagedIdentity/userAssignedIdentities/*/assign/action",
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Support/*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Network Contributor",
+      "guid": "4d97b98b-1d4f-4787-a291-c67834d212e7",
+      "page": "networking.md",
+      "actions": [
+        "Microsoft.Authorization/*/read",
+        "Microsoft.Insights/alertRules/*",
+        "Microsoft.Network/*",
+        "Microsoft.ResourceHealth/availabilityStatuses/read",
+        "Microsoft.Resources/deployments/*",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+        "Microsoft.Support/*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Owner",
+      "guid": "8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+      "page": "privileged.md",
+      "actions": [
+        "*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Reader",
+      "guid": "acdd72a7-3385-48ef-bd42-f606fba81ae7",
+      "page": "general.md",
+      "actions": [
+        "*/read"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Blob Data Contributor",
+      "guid": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/delete",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/read",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/write",
+        "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Blob Data Owner",
+      "guid": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/*",
+        "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Blob Data Reader",
+      "guid": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/read",
+        "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Blob Delegator",
+      "guid": "db58b8e5-c6ad-4a2a-8342-4190687cbf4a",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Queue Data Contributor",
+      "guid": "974c5e8b-45b9-4653-ba55-5f855dd0fb88",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/queueServices/queues/delete",
+        "Microsoft.Storage/storageAccounts/queueServices/queues/read",
+        "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete",
+        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/read",
+        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write",
+        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage Table Data Contributor",
+      "guid": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/tableServices/tables/read",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/write",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/delete"
+      ],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/tableServices/tables/entities/read",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action",
+        "Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "User Access Administrator",
+      "guid": "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",
+      "page": "privileged.md",
+      "actions": [
+        "*/read",
+        "Microsoft.Authorization/*",
+        "Microsoft.Support/*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    }
   ],
   "requests": [
-    {"plane": "keyvault", "request": "GET /secrets", "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"},
-    {"plane": "keyvault", "request": "GET /secrets/x", "action": "Microsoft.KeyVault/vaults/secrets/getSecret/action"},
-    {"plane": "keyvault", "request": "GET /secrets/x/versions", "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"},
-    {"plane": "keyvault", "request": "PUT /secrets/x", "action": "Microsoft.KeyVault/vaults/secrets/setSecret/action"},
-    {"plane": "keyvault", "request": "PATCH /secrets/x/v", "action": "Microsoft.KeyVault/vaults/secrets/update/action"},
-    {"plane": "keyvault", "request": "DELETE /secrets/x", "action": "Microsoft.KeyVault/vaults/secrets/delete"},
-    {"plane": "keyvault", "request": "POST /secrets/x/backup", "action": "Microsoft.KeyVault/vaults/secrets/backup/action"},
-    {"plane": "keyvault", "request": "POST /secrets/restore", "action": "Microsoft.KeyVault/vaults/secrets/restore/action"},
-    {"plane": "keyvault", "request": "GET /deletedsecrets", "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"},
-    {"plane": "keyvault", "request": "GET /deletedsecrets/x", "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"},
-    {"plane": "keyvault", "request": "DELETE /deletedsecrets/x", "action": "Microsoft.KeyVault/vaults/secrets/purge/action"},
-    {"plane": "keyvault", "request": "POST /deletedsecrets/x/recover", "action": "Microsoft.KeyVault/vaults/secrets/recover/action"},
-    {"plane": "keyvault", "request": "GET /keys", "action": "Microsoft.KeyVault/vaults/keys/read"},
-    {"plane": "keyvault", "request": "GET /keys/x", "action": "Microsoft.KeyVault/vaults/keys/read"},
-    {"plane": "keyvault", "request": "GET /keys/x/versions", "action": "Microsoft.KeyVault/vaults/keys/read"},
-    {"plane": "keyvault", "request": "PUT /keys/x", "action": "Microsoft.KeyVault/vaults/keys/import/action"},
-    {"plane": "keyvault", "request": "PATCH /keys/x/v", "action": "Microsoft.KeyVault/vaults/keys/update/action"},
-    {"plane": "keyvault", "request": "DELETE /keys/x", "action": "Microsoft.KeyVault/vaults/keys/delete"},
-    {"plane": "keyvault", "request": "POST /keys/x/create", "action": "Microsoft.KeyVault/vaults/keys/create/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/rotate", "action": "Microsoft.KeyVault/vaults/keys/rotate/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/sign", "action": "Microsoft.KeyVault/vaults/keys/sign/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/verify", "action": "Microsoft.KeyVault/vaults/keys/verify/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/encrypt", "action": "Microsoft.KeyVault/vaults/keys/encrypt/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/decrypt", "action": "Microsoft.KeyVault/vaults/keys/decrypt/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/wrapkey", "action": "Microsoft.KeyVault/vaults/keys/wrap/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/v/unwrapkey", "action": "Microsoft.KeyVault/vaults/keys/unwrap/action"},
-    {"plane": "keyvault", "request": "POST /keys/x/backup", "action": "Microsoft.KeyVault/vaults/keys/backup/action"},
-    {"plane": "keyvault", "request": "POST /keys/restore", "action": "Microsoft.KeyVault/vaults/keys/restore/action"},
-    {"plane": "keyvault", "request": "GET /keys/x/rotationpolicy", "action": "Microsoft.KeyVault/vaults/keyrotationpolicies/read"},
-    {"plane": "keyvault", "request": "PUT /keys/x/rotationpolicy", "action": "Microsoft.KeyVault/vaults/keyrotationpolicies/write"},
-    {"plane": "keyvault", "request": "DELETE /deletedkeys/x", "action": "Microsoft.KeyVault/vaults/keys/purge/action"},
-    {"plane": "keyvault", "request": "POST /deletedkeys/x/recover", "action": "Microsoft.KeyVault/vaults/keys/recover/action"},
-    {"plane": "keyvault", "request": "GET /deletedkeys/x", "action": "Microsoft.KeyVault/vaults/keys/read"},
-    {"plane": "keyvault", "request": "GET /certificates", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "GET /certificates/x", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "GET /certificates/x/versions", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "GET /certificates/x/pending", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "PATCH /certificates/x/pending", "action": "Microsoft.KeyVault/vaults/certificates/update/action"},
-    {"plane": "keyvault", "request": "DELETE /certificates/x/pending", "action": "Microsoft.KeyVault/vaults/certificates/delete"},
-    {"plane": "keyvault", "request": "GET /certificates/x/policy", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "PATCH /certificates/x/policy", "action": "Microsoft.KeyVault/vaults/certificates/update/action"},
-    {"plane": "keyvault", "request": "POST /certificates/x/create", "action": "Microsoft.KeyVault/vaults/certificates/create/action"},
-    {"plane": "keyvault", "request": "POST /certificates/x/import", "action": "Microsoft.KeyVault/vaults/certificates/import/action"},
-    {"plane": "keyvault", "request": "POST /certificates/x/backup", "action": "Microsoft.KeyVault/vaults/certificates/backup/action"},
-    {"plane": "keyvault", "request": "POST /certificates/restore", "action": "Microsoft.KeyVault/vaults/certificates/restore/action"},
-    {"plane": "keyvault", "request": "POST /certificates/x/pending/merge", "action": "Microsoft.KeyVault/vaults/certificates/create/action"},
-    {"plane": "keyvault", "request": "PATCH /certificates/x/v", "action": "Microsoft.KeyVault/vaults/certificates/update/action"},
-    {"plane": "keyvault", "request": "DELETE /certificates/x", "action": "Microsoft.KeyVault/vaults/certificates/delete"},
-    {"plane": "keyvault", "request": "GET /certificates/contacts", "action": "Microsoft.KeyVault/vaults/certificatecontacts/read", "undocumented": "Microsoft lists only certificatecontacts/write. azurerm reads contacts after every read of a vault."},
-    {"plane": "keyvault", "request": "PUT /certificates/contacts", "action": "Microsoft.KeyVault/vaults/certificatecontacts/write"},
-    {"plane": "keyvault", "request": "DELETE /certificates/contacts", "action": "Microsoft.KeyVault/vaults/certificatecontacts/write"},
-    {"plane": "keyvault", "request": "GET /certificates/issuers", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "PUT /certificates/issuers/i", "action": "Microsoft.KeyVault/vaults/certificates/update/action"},
-    {"plane": "keyvault", "request": "GET /deletedcertificates", "action": "Microsoft.KeyVault/vaults/certificates/read"},
-    {"plane": "keyvault", "request": "DELETE /deletedcertificates/x", "action": "Microsoft.KeyVault/vaults/certificates/purge/action"},
-    {"plane": "keyvault", "request": "POST /deletedcertificates/x/recover", "action": "Microsoft.KeyVault/vaults/certificates/recover/action"},
-    {"plane": "arm", "request": "GET /subscriptions/s", "action": "Microsoft.Resources/subscriptions/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups", "action": "Microsoft.Resources/subscriptions/resourceGroups/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g", "action": "Microsoft.Resources/subscriptions/resourceGroups/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g", "action": "Microsoft.Resources/subscriptions/resourceGroups/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g", "action": "Microsoft.Resources/subscriptions/resourceGroups/delete"},
-    {"plane": "arm", "request": "HEAD /subscriptions/s/resourceGroups/g", "action": "Microsoft.Resources/subscriptions/resourceGroups/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/resources", "action": "Microsoft.Resources/subscriptions/resourcegroups/resources/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resources", "action": "Microsoft.Resources/subscriptions/resources/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/locations", "action": "Microsoft.Resources/subscriptions/locations/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers", "action": "Microsoft.Resources/providers/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.App", "action": "Microsoft.Resources/providers/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.App/register", "action": "microsoft.app/register/action"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a", "action": "Microsoft.Storage/storageAccounts/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a", "action": "Microsoft.Storage/storageAccounts/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a", "action": "Microsoft.Storage/storageAccounts/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a", "action": "Microsoft.Storage/storageAccounts/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default", "action": "Microsoft.Storage/storageAccounts/blobServices/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default", "action": "Microsoft.Storage/storageAccounts/blobServices/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default", "action": "Microsoft.Storage/storageAccounts/blobServices/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c", "action": "Microsoft.Storage/storageAccounts/blobServices/containers/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c", "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c", "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c", "action": "Microsoft.Storage/storageAccounts/blobServices/containers/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default", "action": "Microsoft.Storage/storageAccounts/queueServices/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default", "action": "Microsoft.Storage/storageAccounts/queueServices/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default", "action": "Microsoft.Storage/storageAccounts/queueServices/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q", "action": "Microsoft.Storage/storageAccounts/queueServices/queues/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q", "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q", "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q", "action": "Microsoft.Storage/storageAccounts/queueServices/queues/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default", "action": "Microsoft.Storage/storageAccounts/fileServices/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default", "action": "Microsoft.Storage/storageAccounts/fileServices/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default", "action": "Microsoft.Storage/storageAccounts/fileServices/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v", "action": "Microsoft.Network/virtualNetworks/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v", "action": "Microsoft.Network/virtualNetworks/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v", "action": "Microsoft.Network/virtualNetworks/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v", "action": "Microsoft.Network/virtualNetworks/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s", "action": "Microsoft.Network/virtualNetworks/subnets/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s", "action": "Microsoft.Network/virtualNetworks/subnets/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s", "action": "Microsoft.Network/virtualNetworks/subnets/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s", "action": "Microsoft.Network/virtualNetworks/subnets/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n", "action": "Microsoft.Network/networkSecurityGroups/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n", "action": "Microsoft.Network/networkSecurityGroups/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n", "action": "Microsoft.Network/networkSecurityGroups/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n", "action": "Microsoft.Network/networkSecurityGroups/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r", "action": "Microsoft.Network/networkSecurityGroups/securityRules/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r", "action": "Microsoft.Network/networkSecurityGroups/securityRules/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r", "action": "Microsoft.Network/networkSecurityGroups/securityRules/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r", "action": "Microsoft.Network/networkSecurityGroups/securityRules/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r", "action": "Microsoft.Network/routeTables/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r", "action": "Microsoft.Network/routeTables/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r", "action": "Microsoft.Network/routeTables/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r", "action": "Microsoft.Network/routeTables/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x", "action": "Microsoft.Network/routeTables/routes/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x", "action": "Microsoft.Network/routeTables/routes/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x", "action": "Microsoft.Network/routeTables/routes/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x", "action": "Microsoft.Network/routeTables/routes/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p", "action": "Microsoft.Network/publicIPAddresses/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p", "action": "Microsoft.Network/publicIPAddresses/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p", "action": "Microsoft.Network/publicIPAddresses/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p", "action": "Microsoft.Network/publicIPAddresses/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n", "action": "Microsoft.Network/networkInterfaces/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n", "action": "Microsoft.Network/networkInterfaces/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n", "action": "Microsoft.Network/networkInterfaces/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n", "action": "Microsoft.Network/networkInterfaces/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n", "action": "Microsoft.Network/natGateways/read", "undocumented": "Microsoft lists only natGateways/join/action."},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n", "action": "Microsoft.Network/natGateways/write", "undocumented": "Microsoft lists only natGateways/join/action."},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n", "action": "Microsoft.Network/natGateways/write", "undocumented": "Microsoft lists only natGateways/join/action."},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n", "action": "Microsoft.Network/natGateways/delete", "undocumented": "Microsoft lists only natGateways/join/action."},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l", "action": "Microsoft.Network/loadBalancers/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l", "action": "Microsoft.Network/loadBalancers/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l", "action": "Microsoft.Network/loadBalancers/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l", "action": "Microsoft.Network/loadBalancers/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t", "action": "Microsoft.Network/trafficManagerProfiles/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t", "action": "Microsoft.Network/trafficManagerProfiles/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t", "action": "Microsoft.Network/trafficManagerProfiles/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t", "action": "Microsoft.Network/trafficManagerProfiles/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e", "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e", "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e", "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e", "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z", "action": "Microsoft.Network/privateDnsZones/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z", "action": "Microsoft.Network/privateDnsZones/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z", "action": "Microsoft.Network/privateDnsZones/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z", "action": "Microsoft.Network/privateDnsZones/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v", "action": "Microsoft.Compute/virtualMachines/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v", "action": "Microsoft.Compute/virtualMachines/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v", "action": "Microsoft.Compute/virtualMachines/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v", "action": "Microsoft.Compute/virtualMachines/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/instanceView", "action": "Microsoft.Compute/virtualMachines/instanceView/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d", "action": "Microsoft.Compute/disks/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d", "action": "Microsoft.Compute/disks/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d", "action": "Microsoft.Compute/disks/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d", "action": "Microsoft.Compute/disks/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c", "action": "Microsoft.ContainerService/managedClusters/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c", "action": "Microsoft.ContainerService/managedClusters/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c", "action": "Microsoft.ContainerService/managedClusters/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c", "action": "Microsoft.ContainerService/managedClusters/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p", "action": "Microsoft.ContainerService/managedClusters/agentPools/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p", "action": "Microsoft.ContainerService/managedClusters/agentPools/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p", "action": "Microsoft.ContainerService/managedClusters/agentPools/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p", "action": "Microsoft.ContainerService/managedClusters/agentPools/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r", "action": "Microsoft.ContainerRegistry/registries/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r", "action": "Microsoft.ContainerRegistry/registries/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r", "action": "Microsoft.ContainerRegistry/registries/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r", "action": "Microsoft.ContainerRegistry/registries/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v", "action": "Microsoft.KeyVault/vaults/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v", "action": "Microsoft.KeyVault/vaults/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v", "action": "Microsoft.KeyVault/vaults/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v", "action": "Microsoft.KeyVault/vaults/delete"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v/accessPolicies/add", "action": "Microsoft.KeyVault/vaults/accessPolicies/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v/accessPolicies/add", "action": "Microsoft.KeyVault/vaults/accessPolicies/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f", "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r", "action": "Microsoft.Authorization/roleAssignments/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r", "action": "Microsoft.Authorization/roleAssignments/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r", "action": "Microsoft.Authorization/roleAssignments/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r", "action": "Microsoft.Authorization/roleAssignments/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e", "action": "microsoft.app/managedenvironments/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e", "action": "microsoft.app/managedenvironments/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e", "action": "microsoft.app/managedenvironments/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e", "action": "microsoft.app/managedenvironments/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a", "action": "microsoft.app/containerapps/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a", "action": "microsoft.app/containerapps/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a", "action": "microsoft.app/containerapps/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a", "action": "microsoft.app/containerapps/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r", "action": "microsoft.app/containerapps/revisions/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j", "action": "microsoft.app/jobs/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j", "action": "microsoft.app/jobs/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j", "action": "microsoft.app/jobs/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j", "action": "microsoft.app/jobs/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions/e", "action": "microsoft.app/jobs/execution/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s", "action": "Microsoft.Web/sites/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s", "action": "Microsoft.Web/sites/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s", "action": "Microsoft.Web/sites/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s", "action": "Microsoft.Web/sites/Delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s", "action": "Microsoft.Web/serverfarms/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s", "action": "Microsoft.Web/serverfarms/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s", "action": "Microsoft.Web/serverfarms/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s", "action": "Microsoft.Web/serverfarms/Delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs", "action": "Microsoft.Web/sites/config/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs", "action": "microsoft.web/sites/config/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp", "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp", "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp", "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/deploymentStatus/d", "action": "Microsoft.Web/sites/deploymentStatus/read", "undocumented": "Not in the Microsoft.Web list. az webapp deploy polls it."},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web", "action": "Microsoft.Web/sites/sourcecontrols/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web", "action": "Microsoft.Web/sites/sourcecontrols/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web", "action": "Microsoft.Web/sites/sourcecontrols/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web", "action": "Microsoft.Web/sites/sourcecontrols/Delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w", "action": "Microsoft.OperationalInsights/workspaces/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w", "action": "Microsoft.OperationalInsights/workspaces/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w", "action": "Microsoft.OperationalInsights/workspaces/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w", "action": "Microsoft.OperationalInsights/workspaces/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d", "action": "Microsoft.Insights/DiagnosticSettings/Read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d", "action": "Microsoft.Insights/DiagnosticSettings/Write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d", "action": "Microsoft.Insights/DiagnosticSettings/Write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d", "action": "Microsoft.Insights/DiagnosticSettings/Delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s", "action": "Microsoft.DBforPostgreSQL/flexibleServers/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s", "action": "Microsoft.DBforPostgreSQL/flexibleServers/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s", "action": "Microsoft.DBforPostgreSQL/flexibleServers/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s", "action": "Microsoft.DBforPostgreSQL/flexibleServers/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d", "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d", "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d", "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d", "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f", "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f", "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f", "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f", "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r", "action": "Microsoft.Cache/redis/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r", "action": "Microsoft.Cache/redis/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r", "action": "Microsoft.Cache/redis/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r", "action": "Microsoft.Cache/redis/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s", "action": "Microsoft.ApiManagement/service/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s", "action": "Microsoft.ApiManagement/service/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s", "action": "Microsoft.ApiManagement/service/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s", "action": "Microsoft.ApiManagement/service/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup", "action": "Microsoft.ApiManagement/service/portalSettings/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup", "action": "Microsoft.ApiManagement/service/portalSettings/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup", "action": "Microsoft.ApiManagement/service/portalSettings/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access", "action": "Microsoft.ApiManagement/service/tenant/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access", "action": "Microsoft.ApiManagement/service/tenant/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access", "action": "Microsoft.ApiManagement/service/tenant/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access", "action": "Microsoft.ApiManagement/service/tenant/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a", "action": "Microsoft.ApiManagement/service/apis/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a", "action": "Microsoft.ApiManagement/service/apis/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a", "action": "Microsoft.ApiManagement/service/apis/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a", "action": "Microsoft.ApiManagement/service/apis/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t", "action": "Microsoft.EventGrid/topics/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t", "action": "Microsoft.EventGrid/topics/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t", "action": "Microsoft.EventGrid/topics/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t", "action": "Microsoft.EventGrid/topics/delete"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e", "action": "Microsoft.EventGrid/eventSubscriptions/read"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e", "action": "Microsoft.EventGrid/eventSubscriptions/write"},
-    {"plane": "arm", "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e", "action": "Microsoft.EventGrid/eventSubscriptions/write"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e", "action": "Microsoft.EventGrid/eventSubscriptions/delete"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/listKeys", "action": "Microsoft.Storage/storageAccounts/listkeys/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/regenerateKey", "action": "Microsoft.Storage/storageAccounts/regeneratekey/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/listClusterUserCredential", "action": "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/listClusterAdminCredential", "action": "Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r/listCredentials", "action": "Microsoft.ContainerRegistry/registries/listCredentials/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/listSecrets", "action": "microsoft.app/containerapps/listsecrets/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/getAuthToken", "action": "microsoft.app/containerapps/getauthtoken/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/start", "action": "microsoft.app/containerapps/start/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/stop", "action": "microsoft.app/containerapps/stop/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/restart", "action": "microsoft.app/containerapps/revisions/restart/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/start", "action": "microsoft.app/jobs/start/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/stop", "action": "microsoft.app/jobs/stop/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/listSecrets", "action": "microsoft.app/jobs/listsecrets/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/stop/e", "action": "microsoft.app/jobs/stop/execution/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions/e/stop", "action": "microsoft.app/jobs/stop/execution/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/start", "action": "Microsoft.Web/sites/start/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/stop", "action": "Microsoft.Web/sites/stop/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/restart", "action": "Microsoft.Web/sites/restart/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/publishxml", "action": "Microsoft.Web/sites/publishxml/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings/list", "action": "Microsoft.Web/sites/config/list/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings/list", "action": "Microsoft.Web/sites/config/list/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/publishingcredentials/list", "action": "Microsoft.Web/sites/config/list/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings/list", "action": "Microsoft.Web/sites/config/list/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/backup/list", "action": "Microsoft.Web/sites/config/list/Action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w/sharedKeys", "action": "Microsoft.OperationalInsights/workspaces/sharedkeys/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r/listKeys", "action": "Microsoft.Cache/redis/listKeys/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t/listKeys", "action": "Microsoft.EventGrid/topics/listKeys/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access/listSecrets", "action": "Microsoft.ApiManagement/service/tenant/listSecrets/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/delegation/listSecrets", "action": "Microsoft.ApiManagement/service/portalSettings/listSecrets/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/validate", "action": "Microsoft.Resources/deployments/validate/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/whatIf", "action": "Microsoft.Resources/deployments/whatIf/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/start", "action": "Microsoft.Compute/virtualMachines/start/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/deallocate", "action": "Microsoft.Compute/virtualMachines/deallocate/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/powerOff", "action": "Microsoft.Compute/virtualMachines/powerOff/action"},
-    {"plane": "arm", "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/restart", "action": "Microsoft.Compute/virtualMachines/restart/action"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions", "action": "microsoft.app/containerapps/revisions/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/replicas", "action": "microsoft.app/containerapps/revisions/replicas/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/replicas/p", "action": "microsoft.app/containerapps/revisions/replicas/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/eventstream", "action": "Microsoft.App/containerApps/eventstream/read", "undocumented": "Not in the Microsoft.App list."},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions", "action": "microsoft.app/jobs/executions/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config", "action": "Microsoft.Web/sites/config/Read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/deploymentStatus", "action": "Microsoft.Web/sites/deploymentStatus/read", "undocumented": "Not in the Microsoft.Web list. az webapp deploy polls it."},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/slots", "action": "Microsoft.Web/sites/slots/Read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/publishxml", "action": "microsoft.web/sites/publishxml/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleDefinitions", "action": "Microsoft.Authorization/roleDefinitions/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments", "action": "Microsoft.Authorization/roleAssignments/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/operations", "action": "Microsoft.Resources/deployments/operations/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets", "action": "Microsoft.Network/virtualNetworks/subnets/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults", "action": "Microsoft.KeyVault/vaults/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions/e", "action": "microsoft.app/jobs/execution/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.KeyVault/locations/l/deletedVaults/v", "action": "Microsoft.KeyVault/locations/deletedVaults/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.KeyVault/locations/l/deletedVaults/v/purge", "action": "Microsoft.KeyVault/locations/deletedVaults/purge/action"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.KeyVault/deletedVaults", "action": "Microsoft.KeyVault/deletedVaults/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.KeyVault/checkNameAvailability", "action": "Microsoft.KeyVault/checkNameAvailability/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.Storage/checkNameAvailability", "action": "Microsoft.Storage/checknameavailability/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.Web/checknameavailability", "action": "microsoft.web/checknameavailability/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.ContainerRegistry/checkNameAvailability", "action": "Microsoft.ContainerRegistry/checkNameAvailability/read"},
-    {"plane": "arm", "request": "POST /subscriptions/s/providers/Microsoft.DBforPostgreSQL/checkNameAvailability", "action": "Microsoft.DBforPostgreSQL/checkNameAvailability/action"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.ApiManagement/locations/l/deletedservices/v", "action": "Microsoft.ApiManagement/locations/deletedservices/read"},
-    {"plane": "arm", "request": "DELETE /subscriptions/s/providers/Microsoft.ApiManagement/locations/l/deletedservices/v", "action": "Microsoft.ApiManagement/locations/deletedservices/delete"},
-    {"plane": "arm", "request": "GET /providers/Microsoft.Web/webAppStacks", "action": "microsoft.web/webappstacks/read"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.Compute/skus", "action": "Microsoft.Compute/skus/read"},
-    {"plane": "arm", "request": "GET /providers/Microsoft.Management/managementGroups/m", "action": "Microsoft.Management/managementGroups/read"},
-    {"plane": "arm", "request": "PUT /providers/Microsoft.Management/managementGroups/m", "action": "Microsoft.Management/managementGroups/write"},
-    {"plane": "arm", "request": "DELETE /providers/Microsoft.Management/managementGroups/m", "action": "Microsoft.Management/managementGroups/delete"},
-    {"plane": "arm", "request": "PUT /providers/Microsoft.Management/managementGroups/m/subscriptions/s", "action": "Microsoft.Management/managementGroups/subscriptions/write"},
-    {"plane": "arm", "request": "PUT /providers/Microsoft.Management/managementGroups/m/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/write"},
-    {"plane": "arm", "request": "PUT /providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/write"},
-    {"plane": "arm", "request": "PUT /subscriptions/s/providers/Microsoft.Resources/deployments/d", "action": "Microsoft.Resources/deployments/write"},
-    {"plane": "arm", "request": "GET /subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/r", "action": "Microsoft.Authorization/roleDefinitions/read"}
+    {
+      "plane": "keyvault",
+      "request": "GET /secrets",
+      "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /secrets/x",
+      "action": "Microsoft.KeyVault/vaults/secrets/getSecret/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /secrets/x/versions",
+      "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PUT /secrets/x",
+      "action": "Microsoft.KeyVault/vaults/secrets/setSecret/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /secrets/x/v",
+      "action": "Microsoft.KeyVault/vaults/secrets/update/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /secrets/x",
+      "action": "Microsoft.KeyVault/vaults/secrets/delete"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /secrets/x/backup",
+      "action": "Microsoft.KeyVault/vaults/secrets/backup/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /secrets/restore",
+      "action": "Microsoft.KeyVault/vaults/secrets/restore/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /deletedsecrets",
+      "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /deletedsecrets/x",
+      "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /deletedsecrets/x",
+      "action": "Microsoft.KeyVault/vaults/secrets/purge/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /deletedsecrets/x/recover",
+      "action": "Microsoft.KeyVault/vaults/secrets/recover/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /keys",
+      "action": "Microsoft.KeyVault/vaults/keys/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /keys/x",
+      "action": "Microsoft.KeyVault/vaults/keys/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /keys/x/versions",
+      "action": "Microsoft.KeyVault/vaults/keys/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PUT /keys/x",
+      "action": "Microsoft.KeyVault/vaults/keys/import/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /keys/x/v",
+      "action": "Microsoft.KeyVault/vaults/keys/update/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /keys/x",
+      "action": "Microsoft.KeyVault/vaults/keys/delete"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/create",
+      "action": "Microsoft.KeyVault/vaults/keys/create/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/rotate",
+      "action": "Microsoft.KeyVault/vaults/keys/rotate/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/sign",
+      "action": "Microsoft.KeyVault/vaults/keys/sign/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/verify",
+      "action": "Microsoft.KeyVault/vaults/keys/verify/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/encrypt",
+      "action": "Microsoft.KeyVault/vaults/keys/encrypt/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/decrypt",
+      "action": "Microsoft.KeyVault/vaults/keys/decrypt/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/wrapkey",
+      "action": "Microsoft.KeyVault/vaults/keys/wrap/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/v/unwrapkey",
+      "action": "Microsoft.KeyVault/vaults/keys/unwrap/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/x/backup",
+      "action": "Microsoft.KeyVault/vaults/keys/backup/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /keys/restore",
+      "action": "Microsoft.KeyVault/vaults/keys/restore/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /keys/x/rotationpolicy",
+      "action": "Microsoft.KeyVault/vaults/keyrotationpolicies/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PUT /keys/x/rotationpolicy",
+      "action": "Microsoft.KeyVault/vaults/keyrotationpolicies/write"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /deletedkeys/x",
+      "action": "Microsoft.KeyVault/vaults/keys/purge/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /deletedkeys/x/recover",
+      "action": "Microsoft.KeyVault/vaults/keys/recover/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /deletedkeys/x",
+      "action": "Microsoft.KeyVault/vaults/keys/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/x",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/x/versions",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/x/pending",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /certificates/x/pending",
+      "action": "Microsoft.KeyVault/vaults/certificates/update/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /certificates/x/pending",
+      "action": "Microsoft.KeyVault/vaults/certificates/delete"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/x/policy",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /certificates/x/policy",
+      "action": "Microsoft.KeyVault/vaults/certificates/update/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /certificates/x/create",
+      "action": "Microsoft.KeyVault/vaults/certificates/create/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /certificates/x/import",
+      "action": "Microsoft.KeyVault/vaults/certificates/import/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /certificates/x/backup",
+      "action": "Microsoft.KeyVault/vaults/certificates/backup/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /certificates/restore",
+      "action": "Microsoft.KeyVault/vaults/certificates/restore/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /certificates/x/pending/merge",
+      "action": "Microsoft.KeyVault/vaults/certificates/create/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /certificates/x/v",
+      "action": "Microsoft.KeyVault/vaults/certificates/update/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /certificates/x",
+      "action": "Microsoft.KeyVault/vaults/certificates/delete"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/contacts",
+      "action": "Microsoft.KeyVault/vaults/certificatecontacts/read",
+      "undocumented": "Microsoft lists only certificatecontacts/write. azurerm reads contacts after every read of a vault."
+    },
+    {
+      "plane": "keyvault",
+      "request": "PUT /certificates/contacts",
+      "action": "Microsoft.KeyVault/vaults/certificatecontacts/write"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /certificates/contacts",
+      "action": "Microsoft.KeyVault/vaults/certificatecontacts/write"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/issuers",
+      "action": "Microsoft.KeyVault/vaults/certificatecas/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PUT /certificates/issuers/i",
+      "action": "Microsoft.KeyVault/vaults/certificatecas/write"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /deletedcertificates",
+      "action": "Microsoft.KeyVault/vaults/certificates/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /deletedcertificates/x",
+      "action": "Microsoft.KeyVault/vaults/certificates/purge/action"
+    },
+    {
+      "plane": "keyvault",
+      "request": "POST /deletedcertificates/x/recover",
+      "action": "Microsoft.KeyVault/vaults/certificates/recover/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s",
+      "action": "Microsoft.Resources/subscriptions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "HEAD /subscriptions/s/resourceGroups/g",
+      "action": "Microsoft.Resources/subscriptions/resourceGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/resources",
+      "action": "Microsoft.Resources/subscriptions/resourcegroups/resources/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resources",
+      "action": "Microsoft.Resources/subscriptions/resources/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/locations",
+      "action": "Microsoft.Resources/subscriptions/locations/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers",
+      "action": "Microsoft.Resources/providers/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.App",
+      "action": "Microsoft.Resources/providers/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.App/register",
+      "action": "microsoft.app/register/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a",
+      "action": "Microsoft.Storage/storageAccounts/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a",
+      "action": "Microsoft.Storage/storageAccounts/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a",
+      "action": "Microsoft.Storage/storageAccounts/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a",
+      "action": "Microsoft.Storage/storageAccounts/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/blobServices/default/containers/c",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/queueServices/default/queues/q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v",
+      "action": "Microsoft.Network/virtualNetworks/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v",
+      "action": "Microsoft.Network/virtualNetworks/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v",
+      "action": "Microsoft.Network/virtualNetworks/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v",
+      "action": "Microsoft.Network/virtualNetworks/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s",
+      "action": "Microsoft.Network/virtualNetworks/subnets/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s",
+      "action": "Microsoft.Network/virtualNetworks/subnets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s",
+      "action": "Microsoft.Network/virtualNetworks/subnets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets/s",
+      "action": "Microsoft.Network/virtualNetworks/subnets/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n",
+      "action": "Microsoft.Network/networkSecurityGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n",
+      "action": "Microsoft.Network/networkSecurityGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n",
+      "action": "Microsoft.Network/networkSecurityGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n",
+      "action": "Microsoft.Network/networkSecurityGroups/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r",
+      "action": "Microsoft.Network/networkSecurityGroups/securityRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r",
+      "action": "Microsoft.Network/networkSecurityGroups/securityRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r",
+      "action": "Microsoft.Network/networkSecurityGroups/securityRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkSecurityGroups/n/securityRules/r",
+      "action": "Microsoft.Network/networkSecurityGroups/securityRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r",
+      "action": "Microsoft.Network/routeTables/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r",
+      "action": "Microsoft.Network/routeTables/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r",
+      "action": "Microsoft.Network/routeTables/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r",
+      "action": "Microsoft.Network/routeTables/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x",
+      "action": "Microsoft.Network/routeTables/routes/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x",
+      "action": "Microsoft.Network/routeTables/routes/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x",
+      "action": "Microsoft.Network/routeTables/routes/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/routeTables/r/routes/x",
+      "action": "Microsoft.Network/routeTables/routes/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p",
+      "action": "Microsoft.Network/publicIPAddresses/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p",
+      "action": "Microsoft.Network/publicIPAddresses/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p",
+      "action": "Microsoft.Network/publicIPAddresses/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/publicIPAddresses/p",
+      "action": "Microsoft.Network/publicIPAddresses/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n",
+      "action": "Microsoft.Network/networkInterfaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n",
+      "action": "Microsoft.Network/networkInterfaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n",
+      "action": "Microsoft.Network/networkInterfaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/networkInterfaces/n",
+      "action": "Microsoft.Network/networkInterfaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n",
+      "action": "Microsoft.Network/natGateways/read",
+      "undocumented": "Microsoft lists only natGateways/join/action."
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n",
+      "action": "Microsoft.Network/natGateways/write",
+      "undocumented": "Microsoft lists only natGateways/join/action."
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n",
+      "action": "Microsoft.Network/natGateways/write",
+      "undocumented": "Microsoft lists only natGateways/join/action."
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/natGateways/n",
+      "action": "Microsoft.Network/natGateways/delete",
+      "undocumented": "Microsoft lists only natGateways/join/action."
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l",
+      "action": "Microsoft.Network/loadBalancers/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l",
+      "action": "Microsoft.Network/loadBalancers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l",
+      "action": "Microsoft.Network/loadBalancers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/loadBalancers/l",
+      "action": "Microsoft.Network/loadBalancers/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t",
+      "action": "Microsoft.Network/trafficManagerProfiles/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t",
+      "action": "Microsoft.Network/trafficManagerProfiles/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t",
+      "action": "Microsoft.Network/trafficManagerProfiles/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t",
+      "action": "Microsoft.Network/trafficManagerProfiles/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e",
+      "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e",
+      "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e",
+      "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/trafficManagerProfiles/t/azureEndpoints/e",
+      "action": "Microsoft.Network/trafficManagerProfiles/azureEndpoints/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z",
+      "action": "Microsoft.Network/privateDnsZones/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z",
+      "action": "Microsoft.Network/privateDnsZones/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z",
+      "action": "Microsoft.Network/privateDnsZones/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/privateDnsZones/z",
+      "action": "Microsoft.Network/privateDnsZones/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v",
+      "action": "Microsoft.Compute/virtualMachines/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v",
+      "action": "Microsoft.Compute/virtualMachines/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v",
+      "action": "Microsoft.Compute/virtualMachines/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v",
+      "action": "Microsoft.Compute/virtualMachines/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/instanceView",
+      "action": "Microsoft.Compute/virtualMachines/instanceView/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d",
+      "action": "Microsoft.Compute/disks/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d",
+      "action": "Microsoft.Compute/disks/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d",
+      "action": "Microsoft.Compute/disks/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/disks/d",
+      "action": "Microsoft.Compute/disks/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c",
+      "action": "Microsoft.ContainerService/managedClusters/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c",
+      "action": "Microsoft.ContainerService/managedClusters/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c",
+      "action": "Microsoft.ContainerService/managedClusters/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c",
+      "action": "Microsoft.ContainerService/managedClusters/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p",
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p",
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p",
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/agentPools/p",
+      "action": "Microsoft.ContainerService/managedClusters/agentPools/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r",
+      "action": "Microsoft.ContainerRegistry/registries/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r",
+      "action": "Microsoft.ContainerRegistry/registries/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r",
+      "action": "Microsoft.ContainerRegistry/registries/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r",
+      "action": "Microsoft.ContainerRegistry/registries/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v",
+      "action": "Microsoft.KeyVault/vaults/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v",
+      "action": "Microsoft.KeyVault/vaults/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v",
+      "action": "Microsoft.KeyVault/vaults/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v",
+      "action": "Microsoft.KeyVault/vaults/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v/accessPolicies/add",
+      "action": "Microsoft.KeyVault/vaults/accessPolicies/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults/v/accessPolicies/add",
+      "action": "Microsoft.KeyVault/vaults/accessPolicies/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ManagedIdentity/userAssignedIdentities/i/federatedIdentityCredentials/f",
+      "action": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r",
+      "action": "Microsoft.Authorization/roleAssignments/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r",
+      "action": "Microsoft.Authorization/roleAssignments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r",
+      "action": "Microsoft.Authorization/roleAssignments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments/r",
+      "action": "Microsoft.Authorization/roleAssignments/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e",
+      "action": "microsoft.app/managedenvironments/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e",
+      "action": "microsoft.app/managedenvironments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e",
+      "action": "microsoft.app/managedenvironments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e",
+      "action": "microsoft.app/managedenvironments/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a",
+      "action": "microsoft.app/containerapps/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a",
+      "action": "microsoft.app/containerapps/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a",
+      "action": "microsoft.app/containerapps/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a",
+      "action": "microsoft.app/containerapps/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r",
+      "action": "microsoft.app/containerapps/revisions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j",
+      "action": "microsoft.app/jobs/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j",
+      "action": "microsoft.app/jobs/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j",
+      "action": "microsoft.app/jobs/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j",
+      "action": "microsoft.app/jobs/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions/e",
+      "action": "microsoft.app/jobs/execution/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s",
+      "action": "Microsoft.Web/sites/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s",
+      "action": "Microsoft.Web/sites/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s",
+      "action": "Microsoft.Web/sites/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s",
+      "action": "Microsoft.Web/sites/Delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s",
+      "action": "Microsoft.Web/serverfarms/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s",
+      "action": "Microsoft.Web/serverfarms/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s",
+      "action": "Microsoft.Web/serverfarms/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/serverfarms/s",
+      "action": "Microsoft.Web/serverfarms/Delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/web",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/slotConfigNames",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs",
+      "action": "Microsoft.Web/sites/config/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/logs",
+      "action": "microsoft.web/sites/config/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp",
+      "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp",
+      "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/basicPublishingCredentialsPolicies/ftp",
+      "action": "Microsoft.Web/sites/basicPublishingCredentialsPolicies/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/deploymentStatus/d",
+      "action": "Microsoft.Web/sites/deploymentStatus/read",
+      "undocumented": "Not in the Microsoft.Web list. az webapp deploy polls it."
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web",
+      "action": "Microsoft.Web/sites/sourcecontrols/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web",
+      "action": "Microsoft.Web/sites/sourcecontrols/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web",
+      "action": "Microsoft.Web/sites/sourcecontrols/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/sourcecontrols/web",
+      "action": "Microsoft.Web/sites/sourcecontrols/Delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w",
+      "action": "Microsoft.OperationalInsights/workspaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w",
+      "action": "Microsoft.OperationalInsights/workspaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w",
+      "action": "Microsoft.OperationalInsights/workspaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w",
+      "action": "Microsoft.OperationalInsights/workspaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d",
+      "action": "Microsoft.Insights/DiagnosticSettings/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d",
+      "action": "Microsoft.Insights/DiagnosticSettings/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d",
+      "action": "Microsoft.Insights/DiagnosticSettings/Write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Insights/diagnosticSettings/d",
+      "action": "Microsoft.Insights/DiagnosticSettings/Delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/databases/d",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/databases/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.DBforPostgreSQL/flexibleServers/s/firewallRules/f",
+      "action": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r",
+      "action": "Microsoft.Cache/redis/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r",
+      "action": "Microsoft.Cache/redis/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r",
+      "action": "Microsoft.Cache/redis/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r",
+      "action": "Microsoft.Cache/redis/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s",
+      "action": "Microsoft.ApiManagement/service/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s",
+      "action": "Microsoft.ApiManagement/service/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s",
+      "action": "Microsoft.ApiManagement/service/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s",
+      "action": "Microsoft.ApiManagement/service/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup",
+      "action": "Microsoft.ApiManagement/service/portalSettings/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup",
+      "action": "Microsoft.ApiManagement/service/portalSettings/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/signup",
+      "action": "Microsoft.ApiManagement/service/portalSettings/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access",
+      "action": "Microsoft.ApiManagement/service/tenant/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access",
+      "action": "Microsoft.ApiManagement/service/tenant/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access",
+      "action": "Microsoft.ApiManagement/service/tenant/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access",
+      "action": "Microsoft.ApiManagement/service/tenant/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a",
+      "action": "Microsoft.ApiManagement/service/apis/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a",
+      "action": "Microsoft.ApiManagement/service/apis/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a",
+      "action": "Microsoft.ApiManagement/service/apis/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/apis/a",
+      "action": "Microsoft.ApiManagement/service/apis/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t",
+      "action": "Microsoft.EventGrid/topics/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t",
+      "action": "Microsoft.EventGrid/topics/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t",
+      "action": "Microsoft.EventGrid/topics/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t",
+      "action": "Microsoft.EventGrid/topics/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e",
+      "action": "Microsoft.EventGrid/eventSubscriptions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e",
+      "action": "Microsoft.EventGrid/eventSubscriptions/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e",
+      "action": "Microsoft.EventGrid/eventSubscriptions/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/eventSubscriptions/e",
+      "action": "Microsoft.EventGrid/eventSubscriptions/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/listKeys",
+      "action": "Microsoft.Storage/storageAccounts/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/regenerateKey",
+      "action": "Microsoft.Storage/storageAccounts/regeneratekey/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/listClusterUserCredential",
+      "action": "Microsoft.ContainerService/managedClusters/listClusterUserCredential/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/c/listClusterAdminCredential",
+      "action": "Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerRegistry/registries/r/listCredentials",
+      "action": "Microsoft.ContainerRegistry/registries/listCredentials/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/listSecrets",
+      "action": "microsoft.app/containerapps/listsecrets/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/getAuthToken",
+      "action": "microsoft.app/containerapps/getauthtoken/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/start",
+      "action": "microsoft.app/containerapps/start/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/stop",
+      "action": "microsoft.app/containerapps/stop/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/restart",
+      "action": "microsoft.app/containerapps/revisions/restart/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/start",
+      "action": "microsoft.app/jobs/start/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/stop",
+      "action": "microsoft.app/jobs/stop/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/listSecrets",
+      "action": "microsoft.app/jobs/listsecrets/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/stop/e",
+      "action": "microsoft.app/jobs/stop/execution/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions/e/stop",
+      "action": "microsoft.app/jobs/stop/execution/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/start",
+      "action": "Microsoft.Web/sites/start/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/stop",
+      "action": "Microsoft.Web/sites/stop/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/restart",
+      "action": "Microsoft.Web/sites/restart/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/publishxml",
+      "action": "Microsoft.Web/sites/publishxml/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/appsettings/list",
+      "action": "Microsoft.Web/sites/config/list/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/connectionstrings/list",
+      "action": "Microsoft.Web/sites/config/list/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/publishingcredentials/list",
+      "action": "Microsoft.Web/sites/config/list/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/authsettings/list",
+      "action": "Microsoft.Web/sites/config/list/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config/backup/list",
+      "action": "Microsoft.Web/sites/config/list/Action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w/sharedKeys",
+      "action": "Microsoft.OperationalInsights/workspaces/sharedkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Cache/redis/r/listKeys",
+      "action": "Microsoft.Cache/redis/listKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/topics/t/listKeys",
+      "action": "Microsoft.EventGrid/topics/listKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/tenant/access/listSecrets",
+      "action": "Microsoft.ApiManagement/service/tenant/listSecrets/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ApiManagement/service/s/portalsettings/delegation/listSecrets",
+      "action": "Microsoft.ApiManagement/service/portalSettings/listSecrets/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/validate",
+      "action": "Microsoft.Resources/deployments/validate/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/whatIf",
+      "action": "Microsoft.Resources/deployments/whatIf/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/start",
+      "action": "Microsoft.Compute/virtualMachines/start/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/deallocate",
+      "action": "Microsoft.Compute/virtualMachines/deallocate/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/powerOff",
+      "action": "Microsoft.Compute/virtualMachines/powerOff/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/v/restart",
+      "action": "Microsoft.Compute/virtualMachines/restart/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions",
+      "action": "microsoft.app/containerapps/revisions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/replicas",
+      "action": "microsoft.app/containerapps/revisions/replicas/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/revisions/r/replicas/p",
+      "action": "microsoft.app/containerapps/revisions/replicas/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/eventstream",
+      "action": "Microsoft.App/containerApps/eventstream/read",
+      "undocumented": "Not in the Microsoft.App list."
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.App/jobs/j/executions",
+      "action": "microsoft.app/jobs/executions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/config",
+      "action": "Microsoft.Web/sites/config/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/deploymentStatus",
+      "action": "Microsoft.Web/sites/deploymentStatus/read",
+      "undocumented": "Not in the Microsoft.Web list. az webapp deploy polls it."
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/slots",
+      "action": "Microsoft.Web/sites/slots/Read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Web/sites/s/publishxml",
+      "action": "microsoft.web/sites/publishxml/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleDefinitions",
+      "action": "Microsoft.Authorization/roleDefinitions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Authorization/roleAssignments",
+      "action": "Microsoft.Authorization/roleAssignments/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Resources/deployments/d/operations",
+      "action": "Microsoft.Resources/deployments/operations/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/v/subnets",
+      "action": "Microsoft.Network/virtualNetworks/subnets/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.KeyVault/vaults",
+      "action": "Microsoft.KeyVault/vaults/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.KeyVault/locations/l/deletedVaults/v",
+      "action": "Microsoft.KeyVault/locations/deletedVaults/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.KeyVault/locations/l/deletedVaults/v/purge",
+      "action": "Microsoft.KeyVault/locations/deletedVaults/purge/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.KeyVault/deletedVaults",
+      "action": "Microsoft.KeyVault/deletedVaults/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.KeyVault/checkNameAvailability",
+      "action": "Microsoft.KeyVault/checkNameAvailability/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.Storage/checkNameAvailability",
+      "action": "Microsoft.Storage/checknameavailability/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.Web/checknameavailability",
+      "action": "microsoft.web/checknameavailability/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.ContainerRegistry/checkNameAvailability",
+      "action": "Microsoft.ContainerRegistry/checkNameAvailability/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.DBforPostgreSQL/checkNameAvailability",
+      "action": "Microsoft.DBforPostgreSQL/checkNameAvailability/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.ApiManagement/locations/l/deletedservices/v",
+      "action": "Microsoft.ApiManagement/locations/deletedservices/read"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/providers/Microsoft.ApiManagement/locations/l/deletedservices/v",
+      "action": "Microsoft.ApiManagement/locations/deletedservices/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /providers/Microsoft.Web/webAppStacks",
+      "action": "microsoft.web/webappstacks/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.Compute/skus",
+      "action": "Microsoft.Compute/skus/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /providers/Microsoft.Management/managementGroups/m",
+      "action": "Microsoft.Management/managementGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /providers/Microsoft.Management/managementGroups/m",
+      "action": "Microsoft.Management/managementGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /providers/Microsoft.Management/managementGroups/m",
+      "action": "Microsoft.Management/managementGroups/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /providers/Microsoft.Management/managementGroups/m/subscriptions/s",
+      "action": "Microsoft.Management/managementGroups/subscriptions/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /providers/Microsoft.Management/managementGroups/m/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/providers/Microsoft.Resources/deployments/d",
+      "action": "Microsoft.Resources/deployments/write"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/r",
+      "action": "Microsoft.Authorization/roleDefinitions/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "PATCH /certificates/issuers/i",
+      "action": "Microsoft.KeyVault/vaults/certificatecas/write"
+    },
+    {
+      "plane": "keyvault",
+      "request": "GET /certificates/issuers/i",
+      "action": "Microsoft.KeyVault/vaults/certificatecas/read"
+    },
+    {
+      "plane": "keyvault",
+      "request": "DELETE /certificates/issuers/i",
+      "action": "Microsoft.KeyVault/vaults/certificatecas/delete"
+    }
   ]
 }

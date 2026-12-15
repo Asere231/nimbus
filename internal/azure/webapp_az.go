@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -88,15 +89,136 @@ func webAppStacks() map[string]any {
 	return map[string]any{"value": value}
 }
 
-// serveWebAppStacks answers the stacks listing, at the tenant or under a
-// subscription, before the ordinary collection listing would answer it
+// serveWebAppStacks answers either stacks listing, at the tenant or under
+// a subscription, before the ordinary collection listing would answer it
 // with an empty list.
 func (s *Server) serveWebAppStacks(w http.ResponseWriter, t target) bool {
-	if t.Kind != "collection" || !eq(t.Type, "Microsoft.Web/webAppStacks") {
+	if t.Kind != "collection" {
 		return false
 	}
-	writeJSON(w, 200, webAppStacks())
+	switch {
+	case eq(t.Type, "Microsoft.Web/webAppStacks"):
+		writeJSON(w, 200, webAppStacks())
+	case eq(t.Type, "Microsoft.Web/functionAppStacks"):
+		writeJSON(w, 200, functionAppStacks())
+	default:
+		return false
+	}
 	return true
+}
+
+// functionAppStacks answers GET /providers/Microsoft.Web/functionAppStacks,
+// which `az functionapp create` reads before it sends anything.
+//
+// Measured with az 2.90.0 on 2026-12-15: the listing answered {"value":[]}
+// from the ordinary empty-collection path, so
+//
+//	az functionapp create --runtime python --runtime-version 3.11
+//
+// was refused client-side -- "Runtime python not supported for os linux.
+// Supported runtimes for os linux are: []" -- with nothing reaching the
+// server. webAppStacks was populated; this one had never been built. The
+// same shape as `az containerapp env create` refusing every region
+// against a provider listing carrying no locations.
+//
+// The shape is what _FunctionAppStackRuntimeHelper walks
+// (appservice/custom.py, read 2026-12-15), which is the webAppStacks
+// shape with function-specific keys inside linuxRuntimeSettings:
+//
+//   - the runtime NAME comes from appSettingsDictionary's
+//     FUNCTIONS_WORKER_RUNTIME, falling back to the stack's own name;
+//   - the VERSION is the minorVersion's `value` with every character
+//     that is not a digit or "." stripped (_format_version_name), so
+//     "3.11" stays "3.11" and a supported "~4" is matched against
+//     `--functions-version 4`;
+//   - supportedFunctionsExtensionVersions must be non-empty, or
+//     _parse_minor_version drops the version entirely;
+//   - a version marked isHidden or isDeprecated is skipped;
+//   - appInsightsSettings.is_supported and gitHubActionSettings are
+//     dereferenced with no null check, so both objects must be present
+//     even though Nimbus has neither Application Insights nor GitHub
+//     Actions;
+//   - siteConfigPropertiesDictionary carries the linuxFxVersion the
+//     create then sends, which is how az turns `--runtime python
+//     --runtime-version 3.11` back into "PYTHON|3.11".
+//
+// It is DERIVED from functionImages rather than written beside it,
+// because a listing is a promise: a stack az accepts because Nimbus
+// offered it and functionImageFor then refuses is a create that fails
+// after the site exists. One source means the advertised set and the
+// hostable set cannot drift, which is the rule a Key Vault key's
+// advertised key_ops already follow.
+func functionAppStacks() map[string]any {
+	// Grouped by worker runtime, so one stack can carry several
+	// versions as Azure's own listing does.
+	byRuntime := map[string][]string{}
+	for fx := range functionImages {
+		runtime, version, ok := strings.Cut(fx, "|")
+		if !ok {
+			continue
+		}
+		byRuntime[runtime] = append(byRuntime[runtime], version)
+	}
+	runtimes := make([]string, 0, len(byRuntime))
+	for rt := range byRuntime {
+		runtimes = append(runtimes, rt)
+	}
+	// A map's iteration order reshuffles the listing on every read, and
+	// a client comparing two reads of one listing would see it change.
+	sort.Strings(runtimes)
+
+	value := []any{}
+	for _, rt := range runtimes {
+		versions := byRuntime[rt]
+		sort.Sort(sort.Reverse(sort.StringSlice(versions)))
+		display := strings.ToUpper(rt[:1]) + rt[1:]
+		majors := []any{}
+		for _, v := range versions {
+			fx := strings.ToUpper(rt) + "|" + v
+			majors = append(majors, map[string]any{
+				"displayText": display + " " + v,
+				"value":       v,
+				"minorVersions": []any{map[string]any{
+					"displayText": display + " " + v,
+					"value":       v,
+					"stackSettings": map[string]any{
+						"linuxRuntimeSettings": map[string]any{
+							"runtimeVersion": fx,
+							"isHidden":       false,
+							"isDeprecated":   false,
+							"isPreview":      false,
+							"isDefault":      true,
+							// "~4" is what an app setting really carries;
+							// az strips it to "4" before comparing.
+							"supportedFunctionsExtensionVersions": []any{"~4"},
+							"appSettingsDictionary": map[string]any{
+								"FUNCTIONS_WORKER_RUNTIME": rt,
+							},
+							"siteConfigPropertiesDictionary": map[string]any{
+								"use32BitWorkerProcess": false,
+								"linuxFxVersion":        fx,
+							},
+							// Both are dereferenced with no null check.
+							"appInsightsSettings":  map[string]any{"isSupported": false},
+							"gitHubActionSettings": map[string]any{"isSupported": false},
+						},
+					},
+				}},
+			})
+		}
+		value = append(value, map[string]any{
+			"id":   "/providers/Microsoft.Web/functionAppStacks/" + rt,
+			"name": rt,
+			"type": "Microsoft.Web/functionAppStacks",
+			"properties": map[string]any{
+				"displayText":   display,
+				"value":         rt,
+				"preferredOs":   "linux",
+				"majorVersions": majors,
+			},
+		})
+	}
+	return map[string]any{"value": value}
 }
 
 // publishProfile is one <publishProfile> in a publishxml answer.

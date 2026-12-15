@@ -867,7 +867,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 	if s.sitePublishXML(w, t) {
 		return ""
 	}
-	if s.siteLifecycleAction(w, t) {
+	if s.siteLifecycleAction(w, r, t) {
 		return ""
 	}
 	if out, ok := s.webNameAction(t, body); ok {

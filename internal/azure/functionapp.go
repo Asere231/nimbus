@@ -519,6 +519,17 @@ func provisionFunctionApp(s *Server, t target, body map[string]any) error {
 	if !isFunctionApp(body) {
 		return provisionCodeSite(s, t, body)
 	}
+	// A stopped function app stays stopped through an update, as a
+	// container site already did: an update must not bring one back, and
+	// only POST .../start does. The site's own state is already kept
+	// Stopped across the write (see beforeFunctionAppPut); until
+	// 2026-12-15 this branch provisioned anyway, so a stopped function
+	// app read Stopped and served. A zip deploy to a stopped app records
+	// its deployment and does not start it -- the start builds the new
+	// code in.
+	if siteStopped(body) {
+		return nil
+	}
 	image, err := functionImageFor(body)
 	if err != nil {
 		return err
@@ -737,10 +748,22 @@ func (s *Server) serveFunctionApp(w http.ResponseWriter, r *http.Request, name s
 	svc := s.functionAppByName(name)
 	if svc == nil && s.stoppedSiteNamed(name) {
 		// Real App Service shows its own "stopped" page here; no source
-		// gives its status, so this is 403 in Nimbus's own words.
+		// gives its status -- Microsoft's Stop page says nothing about
+		// what a stopped app serves (read 2026-12-15) -- so this is 403
+		// in Nimbus's own words.
+		//
+		// The command named is the one for THIS kind of site. A stopped
+		// function app was told to run `az webapp start` until
+		// 2026-12-15, which is not the command a person with a function
+		// app reaches for, and the message is the whole of the
+		// diagnosis.
+		kind, what := "webapp", "web app"
+		if _, body := s.siteNamed(name); isFunctionApp(body) {
+			kind, what = "functionapp", "function app"
+		}
 		writeError(w, 403, "SiteStopped",
-			"The web app %q is stopped. Start it with `az webapp start` (Nimbus's wording).", name)
-		return "web app " + name + ": stopped"
+			"The %s %q is stopped. Start it with `az %s start` (Nimbus's wording).", what, name, kind)
+		return what + " " + name + ": stopped"
 	}
 	if svc == nil {
 		if _, body := s.siteNamed(name); body != nil && isCodeSite(body) {

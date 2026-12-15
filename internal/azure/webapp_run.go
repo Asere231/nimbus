@@ -259,10 +259,25 @@ func (s *Server) reprovisionSite(siteID string) {
 // while the site -- what every later read, and the engine, looks at --
 // kept the old image and settings: the update was silently lost, for
 // function apps as much as web apps. So `web` MERGES into siteConfig and
-// `appsettings` REPLACES siteConfig.appSettings, for every site. An
-// explicit null in a `web` write is skipped rather than clearing the
-// field: az sends whole SiteConfig objects full of nulls for fields it did
-// not mean to touch.
+// `appsettings` REPLACES siteConfig.appSettings, for every site.
+//
+// An explicit null in a `web` write is SKIPPED rather than clearing the
+// field, and the reason first written here -- that az sends whole
+// SiteConfig objects full of nulls for fields it did not mean to touch --
+// is NOT true of az 2.90.0: measured on 2026-12-15, `az webapp config
+// set` and `az webapp config container set` each send ZERO nulls, and so
+// does azurerm 4.81.0. What is true is that no client needs a null in
+// order to clear anything. az cannot clear at all -- `--startup-file ""`
+// is dropped client-side and the OLD value is sent back, so Nimbus never
+// sees the clear -- and azurerm clears with an EMPTY STRING, which is not
+// nil and passes straight through: measured, removing `app_command_line`
+// sent `"appCommandLine":""`, the field cleared and the next plan was
+// clean. App settings are replaced wholesale, so they need no null
+// either. Only a hand-written `az rest` null is affected, and Microsoft's
+// Update Configuration page states NOTHING about null values, merge
+// semantics or JSON Merge Patch (read 2026-12-15) -- so honouring one
+// would be a guess about ARM that no client is waiting for. Recorded as
+// a Known limit instead.
 //
 // The site is run again only when what it runs changed: a container site
 // since 2026-12-11, a code site and a function app since 2026-12-12.
@@ -340,15 +355,36 @@ func sortNamed(list []any) {
 }
 
 // siteLifecycleAction answers POST .../sites/{name}/stop, /start and
-// /restart for a container site or a code one.
+// /restart for any site Nimbus runs: a container site, a code one, or a
+// function app.
 //
 // They answered 200 and did nothing: measured with az 2.90.0, `az webapp
-// stop` left the site reading Running. On those two they now act:
-// stop removes the container and records state Stopped, start runs it
-// again, restart re-runs it. Any other site keeps the old answer, because
+// stop` left the site reading Running. Code and container sites were
+// fixed on 2026-12-12 and function apps were left out, by a bail-out
+// here -- measured again on 2026-12-15 against the azure-functions
+// example with its real container running, `az functionapp stop` exited
+// 0, the site read Running, the container was Up and the hostname
+// answered 200, while the same verb on the other two kinds left each
+// Stopped with a 403 and no container. Nothing else had to change for
+// them: siteRuns already answered yes, reprovisionSite already goes
+// through the shared Microsoft.Web/sites hook, the 403 SiteStopped a
+// stopped hostname answers is decided by the stored state rather than by
+// the kind, and a stopped site's state already survived a --persist
+// restart. A site Nimbus does NOT run keeps the old answer, because
 // stopping nothing while reporting Stopped would be the same lie turned
 // round.
-func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
+//
+// Microsoft's Stop, Start and Restart pages (read 2026-12-15) give 200
+// for all three and name no other query parameter than api-version,
+// except on Restart: softRestart, "Specify true to apply the
+// configuration settings and restarts the app only if necessary. By
+// default, the API always restarts and reprovisions the app."; and
+// synchronous, "Specify true to block until the app is restarted. By
+// default, it is set to false, and the API responds immediately
+// (asynchronous)." Nimbus's restart is awaited by its caller either way,
+// so synchronous is accepted and changes nothing observable; softRestart
+// is what decides whether an unchanged site is reprovisioned at all.
+func (s *Server) siteLifecycleAction(w http.ResponseWriter, r *http.Request, t target) bool {
 	verb := strings.ToLower(t.Action)
 	if verb != "stop" && verb != "start" && verb != "restart" {
 		return false
@@ -361,7 +397,7 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 		return false
 	}
 	var body map[string]any
-	if json.Unmarshal(res.Body, &body) != nil || isFunctionApp(body) || !siteRuns(body) {
+	if json.Unmarshal(res.Body, &body) != nil || !siteRuns(body) {
 		return false
 	}
 	setState := func(state string) {
@@ -377,6 +413,7 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 			return nil
 		})
 	}
+	note := verb
 	switch verb {
 	case "stop":
 		setState("Stopped")
@@ -385,12 +422,30 @@ func (s *Server) siteLifecycleAction(w http.ResponseWriter, t target) bool {
 		setState("Running")
 		s.reprovisionSite(t.ID)
 	case "restart":
+		// softRestart asks for the configuration to be applied and the
+		// app restarted "only if necessary", where the default "always
+		// restarts and reprovisions the app" (Microsoft's words, read
+		// 2026-12-15). In Nimbus a configuration change is applied by
+		// the write that makes it -- afterSiteConfigPut re-runs the
+		// site when what it runs changed, and a site PUT re-runs it
+		// too -- so a site that is running has nothing left to apply
+		// and a soft restart does nothing to it. That nothing is the
+		// honest answer rather than an inert one: the parameter still
+		// DECIDES, since a plain restart reprovisions the same site.
+		// Microsoft's page says what the parameter asks for and not
+		// what makes a restart necessary, so reading "necessary" as
+		// "the configuration has not been applied yet, which here is
+		// never" is Nimbus's own.
+		if strings.EqualFold(r.URL.Query().Get("softRestart"), "true") {
+			note = "restart (soft: nothing to apply)"
+			break
+		}
 		s.reprovisionSite(t.ID)
 	}
 	s.bus.Publish(core.Event{
 		Kind: "resource", Action: "update", Cloud: "azure",
 		ResourceID: t.ID, ResourceType: typeFunctionApp, Name: res.Name,
-		Note: verb,
+		Note: note,
 	})
 	writeJSON(w, 200, map[string]any{})
 	return true

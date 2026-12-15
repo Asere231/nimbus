@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+### Blob storage: tags, tiers, and three families of ignored condition
+
+- **Blob tags work.** `PUT ?comp=tags` answers 204 and `GET ?comp=tags`
+  200, with Microsoft's limits enforced (10 tags, keys 1-128 and values
+  0-256 characters, the documented character set). Before, the write was
+  refused 400 `InvalidUri` "Unsupported blob operation" -- a code naming a
+  URI problem rather than tags -- and the READ crashed
+  azure-storage-blob with a `DeserializationError`, which is worse than a
+  refusal because a client cannot catch what it cannot recognise. Setting
+  tags changes neither the ETag nor Last-Modified, which Microsoft states,
+  and a snapshot carries the base's tags.
+- **Set Blob Tier works, including on a snapshot.** 200, stored and
+  reported everywhere a blob is read. What a tier does here is
+  bookkeeping -- there is no archive, no rehydration, no latency and no
+  cost offline -- which is stated rather than hidden. A snapshot carries
+  its own tier, as Microsoft's page allows since REST 2019-12-12, and
+  tiering one does not tier the base.
+- **Three families of conditional header were being IGNORED, and each is
+  honoured now.** Snapshot Blob's four `If-*` headers (measured: a
+  snapshot with a deliberately wrong ETag and `IfNotModified` was taken
+  anyway), the page-blob sequence-number conditions (`le`, `lt`, `eq`,
+  with 412 `SequenceNumberConditionNotMet`), and Copy Blob's four
+  `x-ms-source-if-*` headers. Set Sequence Number was accepted and inert
+  and now stores `update`, `increment` and `max`.
+- **`x-ms-if-tags` is refused by name rather than ignored**, 400
+  `UnsupportedHeader`. Evaluating it needs a predicate parser, which is
+  split out with its measurement along with Find Blobs by Tags. A refusal
+  is something a person can read; an ignored condition is not.
+- **Two faults no residual named, found by sweeping the family.** List
+  Blobs reported `AccessTier: "Hot"` and the lease state as CONSTANTS, so
+  `az storage blob show` said a blob was locked while the listing beside
+  it said available, and every blob claimed a tier nobody had set; List
+  Containers had the same lease constants. Both listings read the real
+  values now, and report `LeaseDuration`, which neither sent. And
+  `x-ms-blob-content-length` on a block blob was ignored where Microsoft
+  states 400.
+- **A copy no longer inherits the source's tags or its tier**, which
+  Microsoft states plainly for both; `x-ms-tags` is the only way to give a
+  copy any.
+- Tags and tiers persist with `--persist`, and a blob with neither writes
+  no such key, so a store from before this change loads unchanged.
+- **`nimbus env azure --storage-account` printed a connection string the
+  shell took apart.** Its semicolons ended the command, so `eval` left the
+  variable holding `DefaultEndpointsProtocol=https` and scattered the
+  account name, **the account key** and three endpoints into stray shell
+  variables -- every `az storage` command afterwards failed to
+  authenticate with nothing naming the quoting. Fixed.
+- Recorded as Known limits with their measurements rather than queued:
+  snapshot soft delete and versioning (a second history beside the
+  snapshots that already exist, with no client here waiting on it), and
+  the three copy shapes that are already honest -- a same-account copy
+  finishing at once, a cross-account one refused by name, and every
+  From-URL operation refused by name.
+
 ### Azure web sites: a function app stops, and az can create one
 
 - **Stop, start and restart act on a function app.** Code and container

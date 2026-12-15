@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **122 entries under Shipped** (each saying what it
-leaves out), **39 Known limits** (deliberate, each with its reason) and
+three subsections: **124 entries under Shipped** (each saying what it
+leaves out), **41 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -4189,8 +4189,153 @@ this file is worth re-measuring before it is believed, including ours.
   choices, and they err toward refusing: accepting it is destructive, where
   refusing something Azure may permit is not.
 
+- **Blob tags, tiers, and the three condition families that were ignored
+  (2026-12-15).** Six blob residuals, measured first with the real Python
+  SDK because the `storage-blob-preview` extension alters `az storage blob
+  tag` and `set-tier`. They divided cleanly: three were SILENTLY ignored,
+  which is the shape where the client asks for one thing and gets another
+  with nothing failing, and two were refused with a code that blamed the
+  URI.
+
+  *Ignored.* **Snapshot Blob**'s four conditional headers: measured,
+  `create_snapshot` with a deliberately wrong ETag and `IfNotModified`
+  took a snapshot anyway. **The page sequence-number conditions**:
+  `upload_page(if_sequence_number_lt=0)` wrote the page on a blob whose
+  number was 0, and `set_sequence_number("update", 5)` answered OK and
+  read back `None` -- the counter had existed since page blobs did, was
+  reported on exactly one response (Put Page's, which no read ever sees),
+  and was consulted by nothing. **Copy Blob**'s four `x-ms-source-if-*`
+  headers: a copy asking for the bytes only if the source was unchanged
+  took them regardless. All three are honoured now, each with Microsoft's
+  own status: 412 `ConditionNotMet` for the first and third (every failure
+  on Snapshot Blob is 412, If-None-Match included, because a snapshot is a
+  write), and 412 `SequenceNumberConditionNotMet` for the second, which is
+  the one error Microsoft's Put Page page gives for all three of `le`,
+  `lt` and `eq`. Set Sequence Number rides on Set Blob Properties and
+  stores `update`, `increment` and `max`.
+
+  *Refused with the wrong code.* **Set Blob Tier** and **Set Blob Tags**
+  both answered 400 `InvalidUri` "Unsupported blob operation", and **Get
+  Blob Tags** CRASHED the SDK with a `DeserializationError` -- worse than
+  a refusal, because a client cannot catch what it cannot recognise. Both
+  work now: `PUT ?comp=tier` answers 200 and stores a tier, with the
+  documented set for a general purpose v2 account (Hot, Cool, Cold, Smart,
+  Archive) and the premium page tiers refused by name; `PUT ?comp=tags`
+  answers 204 and `GET ?comp=tags` 200, with Microsoft's limits enforced
+  (10 tags, keys 1-128 and values 0-256 characters, the documented
+  character set). Neither touches the ETag or Last-Modified, which
+  Microsoft states for both.
+
+  *What the tier DOES is bookkeeping, stated rather than hidden:* it is
+  stored and reported, and offline there is no archive, no rehydration,
+  no latency and no cost -- so the 202 and the 409s real Azure answers for
+  a transition out of Archive never arise and every tier change is 200. A
+  SNAPSHOT can be tiered, which is the one place Nimbus's "a snapshot is
+  read-only" refusal diverged from Microsoft's own page ("Setting a tier
+  on a snapshot is allowed as of REST version 2019-12-12"); it carries its
+  own tier, so tiering one does not tier the base. Set Blob Tier is also
+  the one blob write EXEMPT from the leased-write check, because
+  Microsoft's page lists no `x-ms-lease-id` for it at all where Set Blob
+  Tags requires one.
+
+  *Two faults the residuals did not name, found by sweeping the family.*
+  **List Blobs reported `AccessTier: "Hot"` and `LeaseStatus: unlocked` /
+  `LeaseState: available` as CONSTANTS**, so two reads of one blob
+  disagreed: `az storage blob show` said locked and the listing beside it
+  said available, and every blob claimed a tier nobody had set. List
+  Containers had the same two lease constants. Both listings read the real
+  values now, and report `LeaseDuration` as well, which neither sent.
+  **`x-ms-blob-content-length` on a block blob was ignored** where
+  Microsoft states "Setting this property for a block blob or an append
+  blob returns status code 400 (Bad Request)".
+
+  *A copy does not inherit the source's tags or its tier*, which had to be
+  undone deliberately because Nimbus copies with `cloneBlob`. Microsoft is
+  explicit about both: "Tags are not copied from the copy source", and
+  "overwriting the destination blob will inherit the tier from the
+  destination if `x-ms-access-tier` is not provided". `x-ms-tags`, a
+  query-string-encoded set rather than the XML the body uses, is the only
+  way to give a copy any, and it is held to the same limits.
+
+  *`x-ms-if-tags` is REFUSED by name rather than ignored*, on every
+  operation Microsoft lists it for, with 400 `UnsupportedHeader`. Measured
+  ignored on an upload, a download and a get-properties, each carrying a
+  predicate that could not possibly hold. Evaluating it needs a
+  TagsPredicate parser, which is split out with its measurement (Intake,
+  0.5 sessions) along with Find Blobs by Tags, which uses the same
+  grammar; a refusal is something a person can read, and an ignored
+  condition is not.
+
+  Tags and tiers persist, each written as the LAST operation before the
+  restart as this project's own rule requires, and a blob with neither
+  writes no such key, so a manifest from before this change loads
+  unchanged. A snapshot carries its own tier across a restart.
+
+  Proven live: 29 assertions through azure-storage-blob 12.31.1 against a
+  scratch `--persist` server, all passing; `az storage blob tag set/list`
+  and `az storage blob set-tier --tier Cold` reading back correctly; the
+  two refusals no client wraps (Set Sequence Number on a block blob,
+  `increment` with a value) through curl with an az-generated SAS; the
+  tier and the per-snapshot tier read back through az after a restart; and
+  `examples/terraform/azure-storage` and `azure-storage-sas` each applying,
+  planning clean and destroying.
+
+  **Leaves out:** the TagsPredicate parser and Find Blobs by Tags
+  (Intake); snapshot soft delete and versioning, asynchronous and
+  cross-account Copy Blob, and the From-URL operations, each a Known limit
+  below. `x-ms-rehydrate-priority` is accepted and means nothing, because
+  there is no rehydration to prioritise.
+
+- **`nimbus env azure --storage-account` printed a connection string the
+  shell took apart (2026-12-15).** An adjacent fix, found while measuring
+  the blob residuals. The string contains SEMICOLONS and was printed bare,
+  so `eval "$(nimbus env azure --storage-account st)"` left
+  `AZURE_STORAGE_CONNECTION_STRING` holding only
+  `DefaultEndpointsProtocol=https` and set `AccountName`, **`AccountKey`**
+  and the three endpoints as stray shell variables of their own -- every
+  `az storage` command afterwards failed to authenticate, with nothing
+  naming the quoting, and an account key ended up somewhere nobody expects
+  one. The values are single-quoted now (single rather than double,
+  because a `$` or a backtick in a key would still be expanded inside
+  double quotes). The Windows branch was never affected: PowerShell's
+  double quotes already pass a semicolon through. The test drives a real
+  `sh` with the output of `envScript`, not of `shellQuote` -- a
+  teeth-check showed that calling the quoting function directly proved the
+  function and not the WIRING, which is this repo's "unit-tested and
+  called by nobody" trap.
+
 ### Known limits
 
+- **A blob's snapshots are the only history Nimbus keeps: there is no
+  soft delete and no versioning.** Both were measured as residuals and
+  both are left out deliberately rather than queued. A deleted blob is
+  gone -- `x-ms-delete-snapshots` decides what happens to its snapshots
+  and nothing survives either way -- and a write replaces the blob rather
+  than adding a version. Each would be a SECOND history beside the
+  snapshots that already exist, with its own addressing (`versionid`
+  beside `snapshot`), its own listing include, its own retention clock and
+  its own undelete; and neither has a client waiting on it here: no
+  example, no SDK call in any harness, and azurerm reads neither. A
+  snapshot already covers what a learner comes to this for -- "take a
+  copy, read it back, restore it" -- so the cost buys a second way to do
+  it. Stated rather than hidden: a client asking for a version gets the
+  base blob's current bytes, because `versionid` is not a parameter Nimbus
+  reads.
+- **A same-account Copy Blob always finishes at once, and nothing else
+  copies at all.** Measured on 2026-12-15 and all three answers are
+  honest, which is why they stay here rather than in Intake. A copy within
+  one account answers 202 with `x-ms-copy-status: success` and the bytes
+  already in place, where real Azure may answer `pending` and finish
+  later; the divergence is in the harmless direction, since a client that
+  polls finds it done on the first poll, and `Abort Copy Blob` therefore
+  has nothing to abort. A copy whose source is another account -- even one
+  this same Nimbus holds -- is 400 `CopyAcrossAccountsNotSupported`,
+  naming both accounts. And every From-URL operation (Copy Blob From URL,
+  Put Blob From URL, Put Block / Put Page / Append Block From URL) is 400
+  `UnsupportedHeader`, named individually, because each of those headers
+  once truncated or staged nothing while answering success. The code is
+  from azure-storage-blob's own `StorageErrorCode` list; using it for
+  these is Nimbus's choice.
 - **A config write cannot clear a field with an explicit NULL, and no
   client needs it to.** Measured on 2026-12-15, after the residual that
   named this was finally measured rather than carried. A null in a
@@ -4230,8 +4375,15 @@ this file is worth re-measuring before it is believed, including ours.
   Nimbus correctly refuses (403, anonymous delete); with `--account-key` it
   fails before sending ("Unable to determine account name for shared key
   credential") -- the same `.blob.core.` host parsing that breaks
-  `generate-sas --as-user`. Core az without the extension works for every
-  blob command used here. `az extension remove -n storage-blob-preview`.
+  `generate-sas --as-user`. `az extension remove -n storage-blob-preview`.
+
+  **Narrowed on 2026-12-15**, with the extension still installed: `az
+  storage blob tag set`, `tag list` and `set-tier --tier Cold` all work
+  and read back correctly once the server answers those operations, so the
+  extension does not break them -- what had made them look broken was
+  Nimbus's own 400. `az storage blob filter` (Find Blobs by Tags) is still
+  refused, by the server, and is Intake. The measured failures above are
+  about `generate-sas` and an unauthenticated request, and they stand.
 - **A container app runs EVERY container in its template, and `minReplicas`
   copies of the group.** They share one network namespace per replica, so a
   sidecar reaches the main container on localhost exactly as it does in
@@ -4753,14 +4905,33 @@ missing.
     `submit_transaction` -- cannot. Every single-entity operation works and
     `az storage entity` drives them. Their persistence gap was measured and
     closed on 2026-12-15; see Shipped.
-  - **Blob storage**: page-blob tiers and sequence-number conditions (All
-    three blob types work). Snapshots were built on 2026-12-03 and moved to
-    Shipped; of them, soft delete, versioning, tags, tiers and `If-*`
-    conditions on Snapshot Blob stay here (blob operations honour `If-*`
-    since 2026-12-05, except `x-ms-if-tags`, source and sequence-number
-    conditions), and of Copy Blob, asynchronous and cross-account copy and
-    every From-URL operation. The premium snapshot cap was decided on
-    2026-12-08 and is a Known limit.
+  - **Blob storage**: what is left here after 2026-12-15 is the
+    **TagsPredicate parser** -- the `x-ms-if-tags` and
+    `x-ms-source-if-tags` conditional headers, and the **Find Blobs by
+    Tags** operation that uses the same grammar. Both are REFUSED by name
+    rather than ignored, which is the half that was worth doing first:
+    `az storage blob filter` answers 400 `InvalidUri` and a request
+    carrying either header answers 400 `UnsupportedHeader` naming it.
+    Microsoft documents the grammar as "a subset of the ANSI SQL WHERE
+    clause grammar" with `=`, `<>`, `>`, `>=`, `<`, `<=`, `AND` and `OR`,
+    at most 10 logical operations, values in single quotes and names with
+    special characters in double quotes -- so it is a parser, a predicate
+    evaluator over a blob's stored tags, and a listing operation of its
+    own. Measured as **0.5 sessions** on 2026-12-15.
+    Everything else that used to be here was built on 2026-12-15 and is
+    under Shipped: blob tags, blob tiers (on a snapshot too), Snapshot
+    Blob's four conditional headers, the page sequence-number conditions
+    and Set Sequence Number, and Copy Blob's four source conditions. Of
+    SNAPSHOT soft delete and versioning, both stay out and are Known
+    limits rather than Intake: neither has a client waiting on it here and
+    both are a second history beside the snapshots Nimbus already keeps.
+    Asynchronous and cross-account Copy Blob and every From-URL operation
+    were each measured honest on 2026-12-15 -- a same-account copy
+    finishes at once with `x-ms-copy-status: success`, a cross-account one
+    is 400 `CopyAcrossAccountsNotSupported` naming both accounts, and a
+    From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
+    too. The premium snapshot cap was decided on 2026-12-08 and is a Known
+    limit.
   - **SAS**: `sr=d` and service SAS for queue, table or file (A SAS is
     enforced in full). User delegation SAS and stored access policies were
     built on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on

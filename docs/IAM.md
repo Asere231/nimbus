@@ -13,6 +13,7 @@ knows none of their policy languages.
 - [How to try it](#how-to-try-it)
 - [Who you are](#who-you-are)
 - [What each cloud evaluates](#what-each-cloud-evaluates)
+- [An expired credential stops working](#an-expired-credential-stops-working)
 - [Azure Storage: a SAS that decides](#azure-storage-a-sas-that-decides)
 - [Anonymous blob access](#anonymous-blob-access)
 - [Asking why](#asking-why)
@@ -58,7 +59,9 @@ claim:
 way to see a denial.
 
 Nimbus verifies no signature. The question it answers is "would these
-permissions work", not "is this caller genuine".
+permissions work", not "is this caller genuine" — but a credential still
+has to be *current*: see [An expired credential stops
+working](#an-expired-credential-stops-working).
 
 ## What each cloud evaluates
 
@@ -113,6 +116,126 @@ the permissions Google lists for them on the services Nimbus has. Writing
 over an object needs `storage.objects.delete` as well as `create`, so
 **Storage Object Creator adds objects and never replaces one**. `testIamPermissions` tells the truth and itself needs no
 permission.
+
+## An expired credential stops working
+
+Enforcement is about permissions, and a credential has a second half: how
+long it is good for. Until 2026-12-15 Nimbus issued deadlines and read
+none of them.
+
+What that cost, measured on the live server before the fix:
+
+```
+$ # an Azure token whose exp claim reads December 2016
+$ curl -H "Authorization: Bearer $OLD" .../resourcegroups/rg-x
+404          # 404 = the group is absent; authorization PASSED
+```
+
+```
+$ # an AWS session key, with a WRONG secret and a GARBAGE session token
+$ aws sts get-caller-identity
+arn:aws:iam::000000000000:role/reader
+```
+
+Both are refused now, **before any policy check and whether or not
+`--enforce-iam` is on**. That placement is the same one a storage SAS's
+`se` and a presigned URL's deadline already have, and the reason is that
+an expired credential is not a caller whose permissions are in question —
+it is a credential that has stopped being one. Real ARM and real AWS have
+no mode in which an expired one is honoured.
+
+| Cloud | Where the deadline lives | Refusal |
+|---|---|---|
+| Azure | the token's own `exp` / `nbf` claims | **401** `ExpiredAuthenticationToken`, naming the instant (`InvalidAuthenticationToken` for a window that has not opened) |
+| AWS | the **session token**, `nimbus/<session>.<deadline>.<mac>` | **403** `ExpiredTokenException` with AWS's own sentence, plus the instant |
+| GCP | the token registry, since Milestone 26 | an expired token resolves to `nimbus-unknown-token`, which holds nothing |
+
+### Why AWS's deadline is in the session token
+
+The access key is untouched, and three things depend on that: a key maps
+back to its role by derivation rather than by lookup, `--profile
+rolename` resolves because a key that is a role's *name* names it, and
+both survive a restart because neither is stored. A deadline in the key
+would have cost all three and needed a registry to reattach. Real AWS
+puts the expiry in the session token too — it is an opaque blob carrying
+the session's own facts — so the faithful place and the cheap place are
+the same place.
+
+The deadline is HMAC'd with a secret derived from the process's signing
+key, so whoever holds a token cannot move it. That is the one half of an
+AWS credential Nimbus can honestly check: it *minted* the token, so it
+holds the secret. The access key is still derivable by anybody, and a
+presigned URL's signature still is not verified, for the same reason —
+there is no key to check it against.
+
+### Absent is not expired
+
+A credential carrying no deadline has none, and is accepted. That is what
+keeps every example here working (`access_key = "rolename"` sends no
+session token at all), and both clouds answer the question the same way.
+
+Two credentials carry no deadline **on purpose**, and each has an entry
+under Known limits in `docs/ROADMAP.md`:
+
+- **a Lambda's execution-role credentials**, because they are written
+  into the container's environment at `docker run` and Docker cannot
+  change a running container's environment. Real Lambda refreshes them in
+  place; Nimbus cannot, so a deadline would stop a function that merely
+  stayed up, with no way to recover.
+- **a container app's `getAuthToken`**, whose expiry is in the ARM reply
+  rather than in the token, and which `az` fetches afresh on every
+  command.
+
+### Your clients already refresh, which is why this is safe
+
+Measured before it was built, with the token lifetime cut to 60 seconds
+and the check on: an 82-second `terraform apply` presented **zero**
+expired tokens, and `az` at t+80 presented a fresh one. botocore
+refreshes a refreshable credential 15 minutes before its expiry and
+refuses `DurationSeconds` below 900, so it cannot present an expired one
+from an assume-role profile, instance metadata or a projected token.
+
+Where this bites is a credential **pasted into a shell's environment** —
+the output of `aws sts assume-role` copied into `AWS_SESSION_TOKEN`,
+which goes on working for ever in an emulator that ignores the deadline
+and stops working in an hour in the real thing. That is the case worth
+seeing.
+
+### No clock skew allowance
+
+None, matching the SAS path, the presigned-URL path and GCP's registry.
+Client and server are the same machine here, so there is no skew to allow
+for — and an emulator refusing a credential over a clock difference could
+only ever be reporting its own clock.
+
+### The Azure shape is Nimbus's choice
+
+Checked on 2026-12-15. Microsoft's Entra error-code reference gives the
+codes for a token outside its window — AADSTS500133 "Assertion isn't
+within its valid time range", AADSTS50013, AADSTS50173 — and **no HTTP
+status for any of them**, and never mentions Azure Resource Manager,
+`management.azure.com`, `ExpiredAuthenticationToken` or
+`InvalidAuthenticationToken`. The REST API overview describes no error
+body and lists no codes. So the 401 and both code spellings are Nimbus's,
+stated rather than presented as Azure's.
+
+AWS's are **sourced**: `ExpiredTokenException`, HTTP 403 and "The
+security token included in the request has expired. Request a new
+security token and try again." are all on the STS CommonErrors page, and
+botocore's own `sts` model on this machine declares that spelling and no
+other. The bare `ExpiredToken` that S3 is widely reported to send could
+not be sourced — it appears in exactly one unrelated service model in
+botocore's whole data directory — so the sourced spelling is used on
+every service here, and that is a stated divergence.
+
+### On Key Vault's data plane an expired token is *challenged*
+
+Not handed ARM's error document. Every Key Vault SDK reads a 401
+challenge, fetches a token for the resource it names and retries, so a
+stale token **self-heals** there, where `ExpiredAuthenticationToken`
+would stop a client that was one fetch away from working. Real Key Vault
+answers 401 for both, so an expired token and a missing one being
+indistinguishable on that plane is faithful as well as useful.
 
 ## Azure Storage: a SAS that decides
 

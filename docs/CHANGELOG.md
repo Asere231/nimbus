@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Expired credentials stop working
+
+- **An Azure access token past its `exp` is refused**, 401
+  `ExpiredAuthenticationToken`, naming when it expired. One whose window has
+  not opened yet is `InvalidAuthenticationToken`. Before this, a token whose
+  `exp` claim read December 2016 was accepted and authorized exactly as a
+  fresh one did.
+- **An AWS temporary credential past its `Expiration` is refused**, 403
+  `ExpiredTokenException`, with AWS's own wording. Before this, the key `aws
+  sts assume-role` handed back worked for ever -- sent with a wrong secret and
+  a garbage session token it still named its role and still listed S3, because
+  the whole credential was a function of the role's ARN.
+- The AWS deadline rides in the **session token**, where real AWS puts it, and
+  is signed, so it cannot be moved. The **access key is unchanged**: `--profile
+  rolename`, a role's derived key and surviving a restart all cost nothing.
+- Both are refused **before any permission check, with or without
+  `--enforce-iam`** -- the same placement a Shared Access Signature's expiry
+  and a presigned URL's already had. GCP already behaved this way.
+- **Your tools keep working.** `az`, azurerm and botocore all fetch a new
+  credential before the old one expires; measured with the token lifetime cut
+  to 60 seconds, an 82-second apply never presented a stale one. What stops
+  working is a credential pasted into a shell and left there, which is what
+  happens in the real cloud too.
+- **Two credentials deliberately do not expire**: a Lambda's, because its
+  container's environment cannot be rewritten and nothing could refresh it,
+  and a container app's log-stream token, which `az` re-fetches every command.
+  Both are recorded under Known limits.
+- On Key Vault's data plane an expired token gets the usual **401 challenge**
+  instead, so the SDKs fetch a token and retry rather than failing.
+
 ### Key Vault certificates can be backed up
 
 - **`az keyvault certificate backup` and `restore` work.** The certificate comes

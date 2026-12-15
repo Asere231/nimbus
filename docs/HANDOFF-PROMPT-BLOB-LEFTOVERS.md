@@ -296,10 +296,18 @@ which is the right instrument for this surface.
 
 ## CI
 
-Run `49672233907` on `16d947c`. It was still **queued** when this was
-written — the next session should read it with
-`gh run view 49672233907 --log-failed` before anything else, and check
-the `headSha`.
+**Both runs are fully green.** Run `49672233907` on `16d947c` (the
+commit carrying every behaviour change) and run `49673513636` on
+`ddb4f45` (the SAS classification and this handoff): 30 jobs each, no
+failure, no cancellation — including both `--persist` restart jobs, all
+three platform legs, and the **Azure SDK for Python harness**, which is
+the one that exercises this change's own instrument.
+
+Worth knowing for the next session: the two docs-only commits BEFORE this
+job, `ef1771a` and `05d5fa0`, both show `failure`, and both are the
+documented non-failure — `test (macos-latest)` `cancelled` with
+`steps=0`, meaning no runner was allocated. Check `len(steps)` before
+treating a cancelled macOS job as a finding.
 
 Known non-failures are listed under `## Reading CI` in
 `docs/ROADMAP.md`: `test (macos-latest)` is sometimes `cancelled` with

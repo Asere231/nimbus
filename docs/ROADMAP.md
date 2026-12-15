@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **120 entries under Shipped** (each saying what it
-leaves out), **34 Known limits** (deliberate, each with its reason) and
+three subsections: **121 entries under Shipped** (each saying what it
+leaves out), **38 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -4080,6 +4080,64 @@ this file is worth re-measuring before it is believed, including ours.
   lose, and a user-delegation key's secret is written when the account is
   created.
 
+- **A key is imported, a certificate issuer is kept, and a certificate
+  renews itself (2026-12-15).** Three Key Vault residuals, each refused by
+  name before, and two of the refusals' stated reasons did not survive
+  measurement.
+
+  *Import.* `PUT /keys/{name}` answered 501 under a comment saying importing
+  meant parsing PEM and PKCS#12. Reading one file settled it: `az keyvault
+  key import` parses the PEM ITSELF (azure-cli 2.90.0,
+  `command_modules/keyvault/custom.py` `import_key` calls
+  `load_pem_private_key`, then `_private_rsa_key_to_jwk` or
+  `_private_ec_key_to_jwk`), so what arrives is a plain JWK of base64url
+  integers -- RSA n, e, d, p, q, dp, dq, qi, or EC crv, x, y, d -- which the
+  standard library assembles. Proven live: an imported key's RS256 signature
+  verified with `openssl dgst -verify` against the public half of the very
+  PEM that was imported. `dp`, `dq` and `qi` are DERIVED rather than trusted
+  and an EC public point is computed from `d`, so a client whose values
+  disagreed with its own key cannot have the vault publish one public key and
+  sign with another; `rsa.Validate` refuses an inconsistent key at the import
+  rather than at the first signature. Success is **200**, which Microsoft's
+  Import Key reference gives, not the 201 a create-shaped guess would use.
+
+  *Issuers.* `/certificates/issuers` fell through to the certificate handler,
+  so `az keyvault certificate issuer create` answered "PUT is not supported"
+  and `issuer list` answered "A certificate with (name/id) ISSUERS was not
+  found" -- blaming a certificate named `issuers`. azurerm's
+  `azurerm_key_vault_certificate_issuer` failed the apply on the same 405.
+  A record is stored metadata and needs no network, which is what makes it
+  servable offline, and it now round-trips through both clients with its
+  CA password write-only. Permissions are `certificatecas/write`, `/read`
+  and `/delete`, DataActions, transcribed from Microsoft's page.
+
+  *Renewal.* A certificate policy's `lifetime_actions` were stored, echoed
+  back verbatim and never fired. `AutoRenew` now issues a new version of all
+  three objects -- certificate, key and secret -- signed Self with a fresh
+  key for the same subject, carrying the same policy so the next renewal is
+  still scheduled. Triggered on `daysBeforeExpiry` or `lifetimePercentage`,
+  swept every second beside the key rotation sweep.
+
+  **Leaves out:** a certificate issued THROUGH a non-Self issuer, `storage`,
+  `rng`, secret rotation and `EmailContacts` delivery -- the first four under
+  Known limits, the last under Intake. BYOK, `oct`, any `*-HSM` type and
+  `P-256K` are refused by name on import, as they are on create. A renewal is
+  proven at a CHOSEN instant by its tests and not by a live client, and that
+  is forced: no certificate a live client can create is due the moment it is
+  made, so there is nothing for a live run to watch. What the live run did
+  prove is the refusal below, that a valid policy round-trips and does not
+  renew spuriously, and that all three features survive a `--persist`
+  restart with a clean plan.
+
+  A trigger a renewal could never satisfy is **refused at create**, naming
+  both numbers. Found by measuring: `daysBeforeExpiry: 400` on a twelve-month
+  certificate took it from 1 version to 6 in four seconds with az 2.90.0,
+  because every renewal is also due at once -- an unbounded loop generating
+  an RSA key per tick. Microsoft's pages give no bound for either trigger
+  against the validity period, so the refusal and its 400 are Nimbus's
+  choices, and they err toward refusing: accepting it is destructive, where
+  refusing something Azure may permit is not.
+
 ### Known limits
 
 - **`az resource show --ids` cannot read a management group, and the
@@ -4460,6 +4518,39 @@ this file is worth re-measuring before it is believed, including ours.
   already governs a presigned URL, whose expiry is enforced and whose
   signature is not.
 
+- **Key Vault's vault-managed storage accounts are not served, and
+  Microsoft deprecated the feature.** `/storage` answers 501 by name. The az
+  command group is GONE in az 2.90.0 (`az keyvault storage` is "misspelled or
+  not recognized"), and Microsoft's Key Vault What's New page says so in its
+  own words: "Managed storage account keys (deprecated) ... This feature is
+  now deprecated; use Microsoft Entra ID authorization for Azure Storage
+  instead" -- no retirement date given, read 2026-12-15. One client still
+  offers it: `azurerm_key_vault_managed_storage_account` exists, and its
+  presence check hits the 501 and FAILS the apply, measured. Building a record
+  that never regenerates a key would be the "accepted and inert" state this
+  project keeps finding, for a feature Microsoft says not to use.
+- **`POST /rng` is not served.** It answers 501 by name. Microsoft's Get
+  Random Bytes reference describes it as getting bytes "from a managed HSM"
+  and samples a `managedhsm.azure.net` host; `az keyvault key random-bytes`
+  does not exist in az 2.90.0; and the Microsoft.KeyVault permissions table
+  has **no row for it at all** (all read 2026-12-15). So there is no client
+  here that can reach it and no permission name to judge it by, and Nimbus
+  emulates a vault rather than a Managed HSM.
+- **Secrets do not rotate, because Key Vault has no endpoint for it.** Keys
+  have `/keys/{name}/rotationpolicy`; `azure-keyvault-secrets` in az 2.90.0
+  mentions rotation nowhere, and Azure's own secret-rotation tutorial (read
+  2026-12-15) implements it with "a function that's triggered by an Azure
+  Event Grid notification" -- Key Vault publishes a "near expiry" event and
+  somebody else's code writes the new version. There is nothing on the
+  service to emulate.
+- **A certificate cannot be issued through a non-Self issuer.** The issuer
+  RECORD is kept (see Shipped), and issuing through it needs a network call
+  to a public CA, which Nimbus will not make. Refused by name, naming the
+  issuer and pointing at `Self`. Storing a record does not change this, and a
+  test pins it: a client that could store an issuer and then have certificates
+  silently self-signed under its name would be told its corporate CA had
+  signed something it never saw.
+
 ### Intake
 
 Every sub-item here was measured on 2026-12-08; the sizing is outside this
@@ -4566,18 +4657,22 @@ missing.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
-  - **Key Vault**: key IMPORT, `storage`/`rng`, and non-`Self` issuers
-    (Key Vault emulates secrets, keys and certificates). Key and secret
-    BACKUP were built on 2026-12-09 and have an entry of their own under
-    Shipped. The rest stay here: rotation policies were built on
-    2026-12-03 and moved to Shipped, and none of these came with them. Of
-    rotation itself: Notify actions, and rotation of secrets and
-    certificates. HSM key types, P-256K and the numeric policy minimums
-    were decided on 2026-12-08 and are Known limits. A key or a secret is
-    still handed out to readers as the stored object, which a write can change
-    meanwhile; certificates had the same fault until 2026-12-13. Read in the
-    code; three `-race` runs of twelve concurrent writes and reads did not
-    show it.
+  - **Key Vault**: NOTIFICATION DELIVERY. A key rotation policy's `Notify`
+    action and a certificate policy's `EmailContacts` are both stored,
+    round-trip and never fire. In Azure each raises an Event Grid event;
+    Nimbus stores Event Grid topics and delivers nothing, so both need a
+    delivery mechanism that does not exist here -- and it is the same
+    mechanism Azure's own secret rotation uses, which is why that is a Known
+    limit rather than an item here. Key import, certificate issuer records
+    and certificate auto-renewal were built on 2026-12-15 and have an entry
+    of their own under Shipped; `storage`, `rng`, secret rotation and issuing
+    through a non-Self issuer became Known limits the same day, each with its
+    measurement. Key and secret BACKUP were built on 2026-12-09. HSM key
+    types, P-256K and the numeric policy minimums were decided on 2026-12-08
+    and are Known limits. A key or a secret is still handed out to readers as
+    the stored object, which a write can change meanwhile; certificates had
+    the same fault until 2026-12-13. Read in the code; three `-race` runs of
+    twelve concurrent writes and reads did not show it.
   - **Storage tables**: `$batch` (the entity group transaction) is not
     served, so a client that batches writes -- the Table SDK's
     `submit_transaction` -- cannot. Every single-entity operation works and

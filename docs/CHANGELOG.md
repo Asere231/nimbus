@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Key Vault: import a key, keep an issuer, renew a certificate
+
+- **`az keyvault key import` works.** `PUT /keys/{name}` answered 501 under a
+  comment saying importing meant parsing PEM and PKCS#12. It does not: az
+  parses the PEM itself and sends a plain JWK of base64url integers, which the
+  standard library assembles. RSA and EC, success 200. Proven with `openssl
+  dgst -verify`: a signature the vault made with the imported key verifies
+  against the public half of the PEM that was imported. BYOK, `oct`, any
+  `*-HSM` type, `P-256K` and an RSA size the create path would not make are
+  each refused by name.
+- **Certificate issuer records round-trip.** `/certificates/issuers` fell
+  through to the certificate handler, so `az keyvault certificate issuer
+  create` answered "PUT is not supported" and `issuer list` reported a missing
+  certificate named `issuers`; `azurerm_key_vault_certificate_issuer` failed
+  the apply. PUT, PATCH, GET, DELETE and LIST now work through both clients,
+  with the CA password write-only. Issuing a certificate THROUGH a non-Self
+  issuer is still refused: a record is metadata, not a CA.
+- **A certificate with an `AutoRenew` lifetime action renews itself**, issuing
+  a new version of all three objects on `daysBeforeExpiry` or
+  `lifetimePercentage`, swept beside the key rotation sweep. A trigger a
+  renewal could never satisfy is refused at create, naming both numbers --
+  measured, `daysBeforeExpiry: 400` on a twelve-month certificate renewed six
+  times in four seconds.
+- Four things became stated Known limits rather than work: vault-managed
+  storage accounts (Microsoft deprecated the feature and az dropped the
+  command group), `POST /rng` (no az command, no permission row, Managed HSM
+  shaped), secret rotation (Key Vault has no endpoint for it -- Azure's own
+  tutorial uses Event Grid and a Function) and issuing through a non-Self
+  issuer (no CA offline). `Notify` and `EmailContacts` delivery is recorded
+  under Intake: both need an Event Grid delivery Nimbus does not have.
+
 ### Storage tables are saved as they change
 
 - **A storage table and its entities now survive a `--persist` restart.** No

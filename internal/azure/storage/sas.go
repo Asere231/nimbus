@@ -343,6 +343,18 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 	switch {
 	case t.resource != "" && hasAcct:
 		return nil, 0, authFailed("SAS token carries both a signed resource (sr) and account fields (ss/srt).")
+	case hasAcct:
+		if t.services == "" || t.resTypes == "" {
+			return nil, 0, authFailed("An account SAS needs both signed services (ss) and resource types (srt).")
+		}
+		// A stored policy lives on a container, and an account SAS is not
+		// scoped to one. Azure does not support si here either.
+		if t.identifier != "" {
+			return nil, 0, authFailed("An account SAS cannot name a stored access policy (si=" +
+				strconv.Quote(t.identifier) + "); a stored policy belongs to a container, so only a " +
+				"service SAS (sr=c or sr=b) may use one.")
+		}
+		return t, sasAccount, nil
 	case t.resource != "":
 		switch t.resource {
 		case "b", "c":
@@ -358,8 +370,15 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		return t, sasService, nil
 	case svc == ServiceQueue || svc == ServiceTable:
 		// A service SAS for these two, which carry no signed resource.
-		// An account SAS is caught by the hasAcct case above, so
-		// reaching here means a token with no account fields either.
+		// An account SAS really is caught by the hasAcct case above now:
+		// until 2026-12-16 this case sat ABOVE it, so every queue and
+		// table account SAS was judged against the service layout and
+		// could never match its signature, while the blob control -- the
+		// identical token with ss=b -- answered 200. The comment here
+		// claimed the account case was above and only the both-fields
+		// refusal was, which is the evidence the order was never
+		// intended, and it is why the bug survived: anyone reading the
+		// branch was told the case could not arise.
 		if t.identifier != "" {
 			// `si` names a stored access policy, and Nimbus serves no
 			// queue or table ACL at all -- there is no Set Queue ACL or
@@ -377,18 +396,6 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 				"created by. Put the permissions, start and expiry in the token itself.")
 		}
 		return t, sasService, nil
-	case hasAcct:
-		if t.services == "" || t.resTypes == "" {
-			return nil, 0, authFailed("An account SAS needs both signed services (ss) and resource types (srt).")
-		}
-		// A stored policy lives on a container, and an account SAS is not
-		// scoped to one. Azure does not support si here either.
-		if t.identifier != "" {
-			return nil, 0, authFailed("An account SAS cannot name a stored access policy (si=" +
-				strconv.Quote(t.identifier) + "); a stored policy belongs to a container, so only a " +
-				"service SAS (sr=c or sr=b) may use one.")
-		}
-		return t, sasAccount, nil
 	}
 	return nil, 0, authFailed("SAS token has neither a signed resource (sr) nor account fields (ss/srt).")
 }

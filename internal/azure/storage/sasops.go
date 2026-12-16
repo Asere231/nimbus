@@ -28,21 +28,16 @@ import (
 // place is refused by authorizeSAS naming the request, never waved
 // through.
 
-// sasCannot marks an operation Microsoft says a service SAS can never
-// perform, whatever letters the token carries. Verbatim, from the
-// create-service-sas page (read 2026-12-15): "A service SAS can't grant
-// access to certain operations: - Containers, queues, and tables can't be
-// created, deleted, or listed. - Container metadata and properties can't
-// be read or written. - Queues can't be cleared, and their metadata can't
-// be written. - Containers can't be leased."
+// sasForbidden marks an operation on Microsoft's "a service SAS can't
+// grant access to" list -- see sasOp.serviceCannot for the verbatim quote.
 //
-// Expressed as a permission set no token can hold rather than as a flag,
-// so one check in checkPermission covers it and nothing has to remember a
-// second branch. The refusal says which it is.
-const sasCannot = "\x00"
-
-func sasForbidden(name string) sasOp {
-	return sasOp{name: name, perms: sasCannot, level: 'c'}
+// It still carries the letter and the resource type an ACCOUNT SAS needs,
+// because the list is about the token's kind and not about its letters.
+// Until 2026-12-16 these carried a permission set no token could hold, so
+// an account SAS -- which may do every one of them -- was refused by a
+// message telling it to use an account SAS.
+func sasForbidden(name, perms string, level byte) sasOp {
+	return sasOp{name: name, perms: perms, level: level, serviceCannot: true}
 }
 
 // queueSASOperation classifies a queue data-plane request.
@@ -60,11 +55,33 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 	q := r.URL.Query()
 	comp := q.Get("comp")
 
-	// Account level: the only thing there is List Queues, which a service
-	// SAS can never do.
+	// Account level. "List Queues | Queue (q) | Service (s) | List (l)",
+	// and the service-properties document Nimbus serves for all four
+	// services -- unclassifiable until 2026-12-16, so it was reachable by
+	// no SAS at all, where the blob classifier has had a restype=="service"
+	// case since it was written.
+	//
+	// Get and Set Queue Service Properties are a documented CONFLICT and
+	// the choice is stated: the operation's own REST page says only "Only
+	// the storage account owner may call this operation" and has no SAS
+	// section at all, while create-account-sas's queue table lists "Get
+	// Queue Service Properties | Queue (q) | Service (s) | Read (r)" and
+	// "Set ... | Write (w)". The queue page carries one sentence where
+	// the blob page carries a full Authorization section with RBAC and
+	// SAS subsections, so it is read as stale and the page specifically
+	// about the account SAS wins -- which is also what the blob
+	// classifier already does with the same two sources. Marked
+	// serviceCannot, so the owner-only reading still holds for a service
+	// or delegation SAS and only an account SAS reaches it.
 	if queue == "" {
-		if comp == "list" {
-			return sasForbidden("listing queues"), true
+		switch {
+		case r.URL.Query().Get("restype") == "service":
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				return sasForbidden("getting queue service properties", "r", 's'), true
+			}
+			return sasForbidden("setting queue service properties", "w", 's'), true
+		case comp == "list":
+			return sasForbidden("listing queues", "l", 's'), true
 		}
 		return sasOp{}, false
 	}
@@ -72,12 +89,15 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 	// The queue itself.
 	if rest == "" {
 		switch {
+		// "Set Queue Metadata | Queue (q) | Container (c) | Write (w)",
+		// "Create Queue | ... | Create(c) or Write (w)",
+		// "Delete Queue | ... | Delete (d)".
 		case r.Method == http.MethodPut && comp == "metadata":
-			return sasForbidden("writing queue metadata"), true
+			return sasForbidden("writing queue metadata", "w", 'c'), true
 		case r.Method == http.MethodPut:
-			return sasForbidden("creating a queue"), true
+			return sasForbidden("creating a queue", "cw", 'c'), true
 		case r.Method == http.MethodDelete:
-			return sasForbidden("deleting a queue"), true
+			return sasForbidden("deleting a queue", "d", 'c'), true
 		case r.Method == http.MethodGet || r.Method == http.MethodHead:
 			// Get Queue Metadata and Get Queue Properties both answer
 			// here, and both are Read -- "Read metadata and properties,
@@ -94,7 +114,7 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 	}
 	switch {
 	case r.Method == http.MethodPost:
-		return sasOp{name: "put message", perms: "a", level: 'c'}, true
+		return sasOp{name: "put message", perms: "a", level: 'o'}, true
 	case r.Method == http.MethodGet:
 		// A PEEK is Read and a GET is Process, and the difference is one
 		// query parameter -- a peek leaves the message visible to
@@ -102,19 +122,22 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 		// visibility timeout. Reading them alike would let a token with
 		// `r` alone dequeue.
 		if strings.EqualFold(q.Get("peekonly"), "true") {
-			return sasOp{name: "peek messages", perms: "r", level: 'c'}, true
+			return sasOp{name: "peek messages", perms: "r", level: 'o'}, true
 		}
-		return sasOp{name: "get messages", perms: "p", level: 'c'}, true
+		return sasOp{name: "get messages", perms: "p", level: 'o'}, true
+	// "Clear Messages | Queue (q) | Object (o) | Delete (d)" -- the one
+	// queue operation `d` is for, and the only message operation that is
+	// not available to a service SAS.
 	case r.Method == http.MethodDelete && messageID == "":
-		return sasForbidden("clearing a queue"), true
+		return sasForbidden("clearing a queue", "d", 'o'), true
 	case r.Method == http.MethodDelete:
-		return sasOp{name: "delete message", perms: "p", level: 'c'}, true
+		return sasOp{name: "delete message", perms: "p", level: 'o'}, true
 	case r.Method == http.MethodPut:
 		// Update Message needs Process as well, which is Microsoft's own
 		// note on the Update row: the update carries the pop receipt that
 		// only a GET hands out, so a client cannot update a message it was
 		// never allowed to receive.
-		return sasOp{name: "update message", perms: "u", also: 'p', level: 'c'}, true
+		return sasOp{name: "update message", perms: "u", also: 'p', level: 'o'}, true
 	}
 	return sasOp{}, false
 }
@@ -132,16 +155,35 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 func tableSASOperation(r *http.Request) (sasOp, bool) {
 	path := strings.TrimPrefix(r.URL.Path, "/")
 
+	// The service-properties document, which one handler serves for all
+	// four services. Unclassifiable until 2026-12-16; see the queue
+	// classifier above for the documented conflict and the choice taken --
+	// "Get Table Service Properties | Table (t) | Service (s) | Read (r)",
+	// "Set ... | Write (w)" on create-account-sas, against "Only the
+	// storage account owner" on the operation's own page.
+	if path == "" && r.URL.Query().Get("restype") == "service" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			return sasForbidden("getting table service properties", "r", 's'), true
+		}
+		return sasForbidden("setting table service properties", "w", 's'), true
+	}
+
 	// "/Tables" and "/Tables('name')" manage the tables themselves, none
 	// of which a service SAS may do.
+	//
+	// Note "Query Tables | Table (t) | Container (c) | List (l)" -- the
+	// listing is CONTAINER level here, where List Queues and List
+	// Containers are Service level. The one row on the page a guess gets
+	// wrong, and nothing had exercised it because only an account SAS
+	// reads the level.
 	if name, isTables := tablesPath(path); isTables {
 		switch {
 		case r.Method == http.MethodPost:
-			return sasForbidden("creating a table"), true
+			return sasForbidden("creating a table", "cw", 'c'), true
 		case r.Method == http.MethodDelete:
-			return sasForbidden("deleting a table"), true
+			return sasForbidden("deleting a table", "d", 'c'), true
 		case r.Method == http.MethodGet && name == "":
-			return sasForbidden("listing tables"), true
+			return sasForbidden("listing tables", "l", 'c'), true
 		case r.Method == http.MethodGet:
 			// Reading one table's own entry is still a table operation
 			// rather than an entity one, and the page's list covers
@@ -158,22 +200,22 @@ func tableSASOperation(r *http.Request) (sasOp, bool) {
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		return sasOp{name: "query entities", perms: "r", level: 'c'}, true
+		return sasOp{name: "query entities", perms: "r", level: 'o'}, true
 	case http.MethodPost:
-		return sasOp{name: "insert entity", perms: "a", level: 'c'}, true
+		return sasOp{name: "insert entity", perms: "a", level: 'o'}, true
 	case http.MethodPut:
 		// A PUT on an entity is an UPSERT: it creates when the entity is
 		// absent and replaces when it is there, so one letter cannot say
 		// what it may do. Microsoft says so on both rows -- "Add and
 		// Update permissions are required for upsert operations" -- and
 		// `also` is what expresses it, the same field x-ms-if-tags needed.
-		return sasOp{name: "upsert entity", perms: "u", also: 'a', level: 'c'}, true
+		return sasOp{name: "upsert entity", perms: "u", also: 'a', level: 'o'}, true
 	case "MERGE", http.MethodPatch:
 		// A merge updates an entity that must already exist, so Update
 		// alone is enough.
-		return sasOp{name: "merge entity", perms: "u", level: 'c'}, true
+		return sasOp{name: "merge entity", perms: "u", level: 'o'}, true
 	case http.MethodDelete:
-		return sasOp{name: "delete entity", perms: "d", level: 'c'}, true
+		return sasOp{name: "delete entity", perms: "d", level: 'o'}, true
 	}
 	return sasOp{}, false
 }

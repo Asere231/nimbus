@@ -278,7 +278,15 @@ func TestEveryBlobOperationIsClassifiableForASAS(t *testing.T) {
 		{"GET", "/", "restype=service&comp=properties", "r", 's'},
 		{"PUT", "/", "restype=service&comp=properties", "w", 's'},
 		{"GET", "/", "comp=list", "l", 's'},
-		{"PUT", "/docs", "restype=container", "c", 'c'},
+		// "Create Container | Blob (b) | Container (c) | Create(c) or
+		// Write (w)" -- `c` alone until 2026-12-16, which refused an
+		// account SAS minted with --permissions w.
+		{"PUT", "/docs", "restype=container", "cw", 'c'},
+		// Classified 2026-12-16. Microsoft's service-SAS list says
+		// "Containers can't be leased"; the account-SAS page gives
+		// "Lease Container | Blob (b) | Container (c) | Write (w) or
+		// Delete (d)". Unclassified before, so it was refused to both.
+		{"PUT", "/docs", "restype=container&comp=lease", "wd", 'c'},
 		{"PUT", "/docs", "restype=container&comp=metadata", "w", 'c'},
 		{"PUT", "/docs", "restype=container&comp=acl", "w", 'c'},
 		{"DELETE", "/docs", "restype=container", "d", 'c'},

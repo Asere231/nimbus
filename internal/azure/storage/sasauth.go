@@ -40,6 +40,24 @@ type sasOp struct {
 	// enough to allow reading or writing its index tags."
 	also  byte
 	level byte // 's' service, 'c' container, 'o' object -- the srt required
+	// serviceCannot marks an operation only an ACCOUNT SAS may perform.
+	// Microsoft's create-service-sas page names the list verbatim: "A
+	// service SAS can't grant access to certain operations: - Containers,
+	// queues, and tables can't be created, deleted, or listed. -
+	// Container metadata and properties can't be read or written. -
+	// Queues can't be cleared, and their metadata can't be written. -
+	// Containers can't be leased." Every one of them IS available to an
+	// account SAS -- create-account-sas tabulates each with a resource
+	// type and a letter -- so this is about the token's KIND and not
+	// about its letters, which is what the old spelling got wrong: it
+	// was a permission set no token could hold, so an account SAS was
+	// refused by a message telling it to use an account SAS.
+	//
+	// A user delegation SAS counts as a service SAS here. Microsoft, on
+	// create-account-sas: "All of the operations available via a service
+	// or user delegation SAS are also available via an account SAS" --
+	// the availability runs one way.
+	serviceCannot bool
 }
 
 // blobSASOperation classifies a blob data-plane request.
@@ -125,7 +143,18 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 	case blob == "" && restype == "container":
 		switch {
 		case r.Method == http.MethodPut && comp == "":
-			return sasOp{name: "create container", perms: "c", level: 'c'}, true
+			// "Create Container | Blob (b) | Container (c) | Create(c) or
+			// Write (w)". Either letter, which az's own --permissions w
+			// relies on.
+			return sasOp{name: "create container", perms: "cw", level: 'c'}, true
+		case r.Method == http.MethodPut && comp == "lease":
+			// "Containers can't be leased" by a service SAS, and
+			// "Lease Container | Blob (b) | Container (c) | Write (w) or
+			// Delete (d)" for an account one. Unclassifiable until
+			// 2026-12-16, so it was refused to BOTH -- the fail-closed
+			// direction, and still a refusal of something a token should
+			// be able to do.
+			return sasOp{name: "lease container", perms: "wd", level: 'c', serviceCannot: true}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "acl"):
 			return sasOp{name: "set container " + comp, perms: "w", level: 'c'}, true
 		case r.Method == http.MethodDelete:
@@ -315,7 +344,7 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 	if ref := tok.checkRequestBound(r); ref != nil {
 		return nil, ref
 	}
-	if ref := tok.checkPermission(op); ref != nil {
+	if ref := tok.checkPermission(kind, op); ref != nil {
 		return nil, ref
 	}
 	// The table key range, which bounds WHICH ENTITIES the token reaches
@@ -527,7 +556,7 @@ func sasIPAllowed(sip string, caller net.IP) bool {
 //
 // The refusal names the letter it wanted and the operation it was for,
 // because "403" tells you nothing about which of sp's letters was missing.
-func (t *sasToken) checkPermission(op sasOp) *accessRefusal {
+func (t *sasToken) checkPermission(kind sasKind, op sasOp) *accessRefusal {
 	held := false
 	for _, want := range op.perms {
 		if strings.ContainsRune(t.perms, want) {
@@ -535,14 +564,17 @@ func (t *sasToken) checkPermission(op sasOp) *accessRefusal {
 			break
 		}
 	}
-	// An operation no letter can grant. Expressed as a permission set a
-	// token cannot hold, so this one check covers Microsoft's whole
-	// "can't grant access to" list without a second branch anywhere.
-	if op.perms == sasCannot {
+	// An operation only an account SAS may perform. Decided by the token's
+	// KIND, because the letters are not the question: the account-SAS
+	// page gives each of these a resource type and a letter, so an
+	// account SAS carrying them goes on to the ordinary check below.
+	if op.serviceCannot && kind != sasAccount {
 		return refuse("AuthorizationPermissionMismatch",
 			"A service SAS cannot grant "+op.name+". Microsoft's own list: containers, queues "+
-				"and tables cannot be created, deleted or listed, a queue cannot be cleared and "+
-				"its metadata cannot be written. Use an account SAS, or the account key.")
+				"and tables cannot be created, deleted or listed, container metadata and "+
+				"properties cannot be read or written, a queue cannot be cleared and its "+
+				"metadata cannot be written, and containers cannot be leased. Use an account "+
+				"SAS, or the account key.")
 	}
 	if !held {
 		return refuse("AuthorizationPermissionMismatch",

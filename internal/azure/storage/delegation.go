@@ -333,7 +333,9 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 // and it matches Microsoft's "Version 2026-04-06 and later" listing.
 func (t *sasToken) userDelegationStringToSign(account, container, blob string) string {
 	res := "/blob/" + account + "/" + container
-	if t.resource == "b" && blob != "" {
+	// As in the service layout: sr=d signs the directory, already derived
+	// from the request by the caller.
+	if (t.resource == "b" || t.resource == "d") && blob != "" {
 		res += "/" + blob
 	}
 	fields := []string{

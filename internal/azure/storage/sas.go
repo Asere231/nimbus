@@ -49,6 +49,7 @@ import (
 // mismatch that names nothing, and guessing is how you get one.
 const (
 	sasVerEncryptionScope = "2020-12-06" // adds ses
+	sasVerDirectory       = "2020-02-10" // adds sr=d and sdd
 	sasVerSignedResource  = "2018-11-09" // adds sr, sst
 	sasVerOldest          = "2015-04-05" // adds sip, spr
 )
@@ -74,9 +75,20 @@ type sasToken struct {
 	permsFrom string
 
 	// Service SAS only.
-	resource string // sr: "b" one blob, "c" one container
+	resource string // sr: "b" one blob, "c" one container, "d" one directory
 	snapshot string // sst
 	encScope string // ses
+
+	// dirDepth is sdd, the number of path segments the signed directory
+	// has. It is NOT signed -- measured 2026-12-16 against a real token
+	// from `az storage fs directory generate-sas`, reproduced offline
+	// from the account key -- and it does not need to be, because it is
+	// an INPUT to the signed string: the directory is reconstructed as
+	// the first sdd segments of the path the request addresses, so a
+	// token presented with any other depth builds a different canonical
+	// resource and fails the signature. Held as the raw string so a
+	// malformed one can be named in the refusal.
+	dirDepth string // sdd
 
 	// Table service SAS only: the key range the token reaches.
 	//
@@ -287,6 +299,7 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		start: q.Get("st"), expiry: q.Get("se"),
 		ip: q.Get("sip"), protocol: q.Get("spr"), identifier: q.Get("si"),
 		resource: q.Get("sr"), snapshot: q.Get("sst"), encScope: q.Get("ses"),
+		dirDepth: q.Get("sdd"),
 		services: q.Get("ss"), resTypes: q.Get("srt"),
 		startPK: q.Get("spk"), startRK: q.Get("srk"),
 		endPK: q.Get("epk"), endRK: q.Get("erk"),
@@ -333,9 +346,14 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 	case t.resource != "":
 		switch t.resource {
 		case "b", "c":
+		case "d":
+			if ref := t.checkDirectoryShape(); ref != nil {
+				return nil, 0, ref
+			}
 		default:
 			return nil, 0, authFailed("SAS signed resource sr=" + strconv.Quote(t.resource) +
-				" is not implemented; Nimbus supports sr=b (one blob) and sr=c (one container).")
+				" is not implemented; Nimbus supports sr=b (one blob), sr=c (one container) " +
+				"and sr=d (one directory).")
 		}
 		return t, sasService, nil
 	case svc == ServiceQueue || svc == ServiceTable:
@@ -425,7 +443,11 @@ func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, conta
 		name = strings.ToLower(name)
 	}
 	res := "/" + serviceLabel(svc) + "/" + account + "/" + name
-	if t.resource == "b" && blob != "" {
+	// sr=d signs the DIRECTORY, which the caller has already derived from
+	// the request -- see directoryOf. A depth of 0 is the container root,
+	// which Microsoft's own example gives, so the directory is empty and
+	// the resource is the container itself with NO trailing slash.
+	if (t.resource == "b" || t.resource == "d") && blob != "" {
 		res += "/" + blob
 	}
 

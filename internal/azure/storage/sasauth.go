@@ -260,6 +260,20 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 	if ref := tok.checkScope(kind, svc, op); ref != nil {
 		return nil, ref
 	}
+	// A directory SAS signs the DIRECTORY, which the request does not
+	// state: it is the first sdd segments of the blob's name, or of the
+	// listing's prefix. Derived here, before the signature, because the
+	// signature is computed over it -- which is also what makes an
+	// unsigned sdd safe, since any other depth builds another resource
+	// and fails. A path too shallow to hold a directory that deep is
+	// refused BY NAME, because a signature mismatch would blame the key.
+	if tok.resource == "d" {
+		dir, ok, why := directoryOf(r, tok, blob, op.level)
+		if !ok {
+			return nil, refuse("AuthorizationResourceTypeMismatch", why)
+		}
+		blob = dir
+	}
 	now := time.Now().UTC()
 	if kind == sasUserDelegation {
 		// The signed extras are resolved BEFORE the signature, because
@@ -355,6 +369,23 @@ func (t *sasToken) checkScope(kind sasKind, svc Service, op sasOp) *accessRefusa
 			return refuse("AuthorizationResourceTypeMismatch",
 				"This SAS is scoped to one container (sr=c) and "+op.name+
 					" is an account-level operation.")
+		}
+	case "d":
+		// A directory sits inside a container, so it reaches no further
+		// up than one does.
+		if op.level == 's' {
+			return refuse("AuthorizationResourceTypeMismatch",
+				"This SAS is scoped to one directory (sr=d) and "+op.name+
+					" is an account-level operation.")
+		}
+		// And some operations are not available at directory scope at
+		// all, whatever letters the token carries -- see
+		// directoryCanReach for Microsoft's Resource column.
+		if ok, letter := directoryCanReach(op); !ok {
+			return refuse("AuthorizationResourceTypeMismatch",
+				"This SAS is scoped to one directory (sr=d), and "+op.name+" needs "+letter+
+					", which Microsoft's permission table does not make available at directory "+
+					"scope. A directory SAS may carry r a c w d l m e o p and not x y t f i.")
 		}
 	}
 	return nil

@@ -305,6 +305,10 @@ func TestEveryBlobOperationIsClassifiableForASAS(t *testing.T) {
 		{"PUT", "/docs/x.txt", "comp=tier", "w", 'o'},
 		{"PUT", "/docs/x.txt", "comp=tags", "t", 'o'},
 		{"GET", "/docs/x.txt", "comp=tags", "t", 'o'},
+		// Find Blobs by Tags, both routes. The container-level one is not
+		// in Microsoft's REST page; both real clients send it.
+		{"GET", "/", "comp=blobs&where=x", "f", 's'},
+		{"GET", "/docs", "restype=container&comp=blobs&where=x", "f", 'c'},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequest(c.method, c.path+"?"+c.query, nil)
@@ -660,6 +664,96 @@ func TestTheTagsPermissionIsItsOwnLetter(t *testing.T) {
 			}
 			if tc.want == 403 && !strings.Contains(rec.Body.String(), "AuthorizationPermissionMismatch") {
 				t.Errorf("the refusal is not a permission mismatch: %s", rec.Body)
+			}
+		})
+	}
+}
+
+// A TAG CONDITION needs the tags permission ON TOP of the operation's own
+// letter, which is the first AND in this file: every other check is "any
+// one of these letters".
+//
+// Microsoft, on the conditional-headers page (read 2026-12-15): "The
+// caller must have permission to read the tags on a blob to use the
+// `x-ms-if-tags` or `x-ms-source-if-tags` conditional headers." So a token
+// holding `r` may read a blob and may not read it only-if its tags match
+// -- and that is not a technicality, because the condition's OUTCOME
+// discloses the tags: a caller who may not read them can otherwise learn
+// them a comparison at a time by watching which predicates answer 412.
+func TestATagConditionAlsoNeedsTheTagsPermission(t *testing.T) {
+	for _, tc := range []struct {
+		name, perms string
+		pred        string
+		want        int
+	}{
+		{"r reads a blob", "r", "", 200},
+		{"r cannot read it conditionally on its tags", "r", `"Status" = 'x'`, 403},
+		{"rt can", "rt", `"Status" = 'x'`, 412},
+		{"t alone still cannot read the blob", "t", `"Status" = 'x'`, 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, a := sasFixtureStore(t)
+			tok := &sasToken{perms: tc.perms, expiry: sasFar, resource: "b"}
+			q := sasQuery(t, a, tok, sasService, "docs", "hello.txt")
+			req := httptest.NewRequest(http.MethodGet, "/docs/hello.txt?"+q, nil)
+			if tc.pred != "" {
+				req.Header.Set(ifTagsHeader, tc.pred)
+			}
+			rec := httptest.NewRecorder()
+			h.Serve(rec, req, Target{Account: "stnimbus", Service: ServiceBlob})
+			if rec.Code != tc.want {
+				t.Fatalf("sp=%q pred=%q = %d, want %d: %s",
+					tc.perms, tc.pred, rec.Code, tc.want, rec.Body)
+			}
+			// The refusal has to say that the operation was permitted and
+			// the CONDITION was not: "needs t" and "also needs t" send a
+			// person to two different places.
+			if tc.want == 403 && tc.perms == "r" && !strings.Contains(rec.Body.String(), "also needs") {
+				t.Errorf("the refusal does not say the extra letter is an ADDITION: %s", rec.Body)
+			}
+		})
+	}
+}
+
+// Find Blobs by Tags needs `f`, on both of its routes.
+//
+// Microsoft's REST page gives the account-SAS row verbatim: "Find Blobs by
+// Tags | Blob (b) | Service (s) | Filter (f)", and the find-blobs guide
+// adds "The blob list (`i`) permission isn't enough to allow filtering
+// blobs by their index tags" -- the same asymmetry that makes `t` a letter
+// of its own.
+func TestFindBlobsByTagsNeedsTheFilterPermission(t *testing.T) {
+	for _, tc := range []struct {
+		name, perms, path string
+		kind              sasKind
+		container         string
+		want              int
+	}{
+		{"f at the account level", "f", "/", sasAccount, "", 200},
+		{"l is not enough", "l", "/", sasAccount, "", 403},
+		{"r is not enough", "r", "/", sasAccount, "", 403},
+		{"t is not enough", "t", "/", sasAccount, "", 403},
+		{"f on a container", "f", "/docs", sasService, "docs", 200},
+		{"l is not enough on a container", "l", "/docs", sasService, "docs", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, a := sasFixtureStore(t)
+			tok := &sasToken{perms: tc.perms, expiry: sasFar}
+			if tc.kind == sasAccount {
+				tok.services, tok.resTypes = "b", "sco"
+			} else {
+				tok.resource = "c"
+			}
+			q := sasQuery(t, a, tok, tc.kind, tc.container, "")
+			target := tc.path + "?comp=blobs&where=%22Status%22%3D%27x%27&" + q
+			if tc.container != "" {
+				target = tc.path + "?restype=container&comp=blobs&where=%22Status%22%3D%27x%27&" + q
+			}
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			rec := httptest.NewRecorder()
+			h.Serve(rec, req, Target{Account: "stnimbus", Service: ServiceBlob})
+			if rec.Code != tc.want {
+				t.Fatalf("sp=%q %s = %d, want %d: %s", tc.perms, target, rec.Code, tc.want, rec.Body)
 			}
 		})
 	}

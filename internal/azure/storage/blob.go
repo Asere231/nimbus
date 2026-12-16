@@ -43,10 +43,19 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 		return h.serviceProperties(w, r, a, ServiceBlob, comp)
 	case container == "" && comp == "list":
 		return h.listContainers(w, a, q)
+	case container == "" && comp == "blobs":
+		// Find Blobs by Tags, account level -- the one URI Microsoft's
+		// page documents (tagfilter.go).
+		return h.findBlobsByTags(w, r, a, "")
 	case container == "":
 		WriteError(w, 400, "InvalidUri", "The request URI is not valid.")
 		return "blob: unrecognised account-level request"
 
+	case blob == "" && restype == "container" && comp == "blobs":
+		// Find Blobs by Tags, CONTAINER level. Microsoft's REST page does
+		// not document this URI at all; both real clients send it (see
+		// tagfilter.go).
+		return h.findBlobsByTags(w, r, a, container)
 	case blob == "" && restype == "container":
 		return h.containerOp(w, r, a, container, comp)
 	case blob == "":

@@ -122,6 +122,11 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	// destination alone. The DESTINATION's own If-* headers were already
 	// decided in blobOp, against the destination -- which is the whole
 	// reason there are two sets.
+	// x-ms-source-if-tags is a SECOND predicate against a SECOND blob, so
+	// a copy may be refused by either and the refusal has to say which.
+	if !checkSourceIfTags(w, r, src) {
+		return "copy: source tag condition not met"
+	}
 	if !sourceConditionsHold(w, r, src) {
 		return "copy: source condition not met"
 	}

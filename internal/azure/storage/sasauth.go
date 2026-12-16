@@ -28,7 +28,18 @@ import (
 type sasOp struct {
 	name  string // named in a refusal, so the message says what was attempted
 	perms string // any ONE of these letters permits it
-	level byte   // 's' service, 'c' container, 'o' object -- the srt required
+	// also is a letter required IN ADDITION to one of perms -- an AND
+	// rather than an OR, which the rest of this file has no need of and
+	// x-ms-if-tags does. Microsoft, on the conditional-headers page (read
+	// 2026-12-15): "The caller must have permission to read the tags on a
+	// blob to use the `x-ms-if-tags` or `x-ms-source-if-tags` conditional
+	// headers." So a token holding `r` may read a blob and may NOT read
+	// it conditionally on its tags, which is the same asymmetry that
+	// makes `t` a letter of its own in the first place: Microsoft says
+	// "The blob read (`r`) and write (`w`) permissions alone aren't
+	// enough to allow reading or writing its index tags."
+	also  byte
+	level byte // 's' service, 'c' container, 'o' object -- the srt required
 }
 
 // blobSASOperation classifies a blob data-plane request.
@@ -44,6 +55,30 @@ type sasOp struct {
 // permission nobody granted -- the FilterExpression rule, which this project
 // has now paid for in four subsystems.
 func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
+	op, ok := blobSASOperationBase(r, container, blob)
+	if !ok {
+		return op, false
+	}
+	// A TAG CONDITION needs the tags permission ON TOP of the operation's
+	// own letter, and it is decided from the REQUEST rather than from the
+	// operation: Microsoft lists x-ms-if-tags for twenty operations whose
+	// permissions are `r`, `w`, `d`, `a` and `c`, and the rule is about
+	// the header, not about any of them. "The caller must have permission
+	// to read the tags on a blob to use the `x-ms-if-tags` or
+	// `x-ms-source-if-tags` conditional headers."
+	//
+	// So a token holding `r` may read a blob and may not read it only-if
+	// its tags match -- which is not a technicality: the condition's
+	// OUTCOME discloses the tags. A client that may not read a blob's
+	// tags can otherwise learn them a comparison at a time, by watching
+	// which predicates answer 412.
+	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" {
+		op.also = 't'
+	}
+	return op, true
+}
+
+func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool) {
 	q := r.URL.Query()
 	restype, comp := q.Get("restype"), q.Get("comp")
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
@@ -52,27 +87,41 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 	// --- account level ---
 	case container == "" && restype == "service":
 		if get {
-			return sasOp{"get service properties", "r", 's'}, true
+			return sasOp{name: "get service properties", perms: "r", level: 's'}, true
 		}
-		return sasOp{"set service properties", "w", 's'}, true
+		return sasOp{name: "set service properties", perms: "w", level: 's'}, true
 	case container == "" && comp == "list":
-		return sasOp{"list containers", "l", 's'}, true
+		return sasOp{name: "list containers", perms: "l", level: 's'}, true
+	case container == "" && comp == "blobs":
+		// Find Blobs by Tags. Microsoft's REST page gives the account-SAS
+		// row verbatim: "Find Blobs by Tags | Blob (b) | Service (s) |
+		// Filter (f)", and the find-blobs guide adds "The blob list (`i`)
+		// permission isn't enough to allow filtering blobs by their index
+		// tags" -- so `f` and nothing else, the same argument as `t`.
+		return sasOp{name: "find blobs by tags", perms: "f", level: 's'}, true
 	case container == "":
 		return sasOp{}, false
 
 	// --- container level ---
+	case blob == "" && restype == "container" && comp == "blobs":
+		// The container-level Find Blobs by Tags, which Microsoft's REST
+		// page does not document and both real clients send. The find
+		// guide lists `f` on a SERVICE SAS for a container as well --
+		// "Index tags | f | Find blobs with index tags" -- so the letter
+		// is the same and only the level differs.
+		return sasOp{name: "find blobs by tags", perms: "f", level: 'c'}, true
 	case blob == "" && restype == "container":
 		switch {
 		case r.Method == http.MethodPut && comp == "":
-			return sasOp{"create container", "c", 'c'}, true
+			return sasOp{name: "create container", perms: "c", level: 'c'}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "acl"):
-			return sasOp{"set container " + comp, "w", 'c'}, true
+			return sasOp{name: "set container " + comp, perms: "w", level: 'c'}, true
 		case r.Method == http.MethodDelete:
-			return sasOp{"delete container", "d", 'c'}, true
+			return sasOp{name: "delete container", perms: "d", level: 'c'}, true
 		case get && comp == "list":
-			return sasOp{"list blobs", "l", 'c'}, true
+			return sasOp{name: "list blobs", perms: "l", level: 'c'}, true
 		case get && (comp == "" || comp == "metadata" || comp == "acl"):
-			return sasOp{"read container properties", "r", 'c'}, true
+			return sasOp{name: "read container properties", perms: "r", level: 'c'}, true
 		}
 		return sasOp{}, false
 	case blob == "":
@@ -84,17 +133,17 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 		case r.Method == http.MethodPut && (comp == "block" || comp == "blocklist"):
 			// Put Block and Put Block List are the multi-part upload path, and
 			// real Azure accepts add or create for them as well as write.
-			return sasOp{"put " + comp, "wac", 'o'}, true
+			return sasOp{name: "put " + comp, perms: "wac", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "page":
 			// A page write needs write. Real Azure does NOT accept add
 			// here: `a` exists for appending, and a page write can
 			// overwrite bytes that are already there.
-			return sasOp{"put page", "w", 'o'}, true
+			return sasOp{name: "put page", perms: "w", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "appendblock":
 			// Append Block is what the ADD permission is for -- the one
 			// letter that means "may extend and may not overwrite", and
 			// the reason `a` is not simply a weaker `w`.
-			return sasOp{"append block", "wa", 'o'}, true
+			return sasOp{name: "append block", perms: "wa", level: 'o'}, true
 		case comp == "tags":
 			// The TAGS permission is one letter for both directions --
 			// Microsoft's service-SAS table (read 2026-12-15): "Tags |
@@ -106,10 +155,10 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 			// exists because folding it into `r`/`w` would make it
 			// meaningless.
 			if get {
-				return sasOp{"get blob tags", "t", 'o'}, true
+				return sasOp{name: "get blob tags", perms: "t", level: 'o'}, true
 			}
 			if r.Method == http.MethodPut {
-				return sasOp{"set blob tags", "t", 'o'}, true
+				return sasOp{name: "set blob tags", perms: "t", level: 'o'}, true
 			}
 			return sasOp{}, false
 		case r.Method == http.MethodPut && comp == "tier":
@@ -120,29 +169,29 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 			// So `w` is NIMBUS'S CHOICE, and it is the stricter of the
 			// two readings: a read-only token must not be able to move a
 			// blob to Archive.
-			return sasOp{"set blob tier", "w", 'o'}, true
+			return sasOp{name: "set blob tier", perms: "w", level: 'o'}, true
 		case get && comp == "pagelist":
 			// Named rather than left to the generic read, so a refusal
 			// says which operation was refused.
-			return sasOp{"get page ranges", "r", 'o'}, true
+			return sasOp{name: "get page ranges", perms: "r", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "" && r.Header.Get(copySourceHeader) != "":
 			// Copy Blob writes the destination, new or existing. Reading
 			// the SOURCE is decided separately, against the source URL
 			// (copySourceAuthorized), not by this token.
-			return sasOp{"copy blob", "wc", 'o'}, true
+			return sasOp{name: "copy blob", perms: "wc", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "snapshot":
 			// Microsoft's SAS permission table lists "snapshot a blob" under
 			// both Create and Write.
-			return sasOp{"snapshot blob", "wc", 'o'}, true
+			return sasOp{name: "snapshot blob", perms: "wc", level: 'o'}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "properties"):
-			return sasOp{"set blob " + comp, "w", 'o'}, true
+			return sasOp{name: "set blob " + comp, perms: "w", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "":
 			// Put Blob creates or overwrites, so either letter permits it.
-			return sasOp{"put blob", "wc", 'o'}, true
+			return sasOp{name: "put blob", perms: "wc", level: 'o'}, true
 		case r.Method == http.MethodDelete:
-			return sasOp{"delete blob", "d", 'o'}, true
+			return sasOp{name: "delete blob", perms: "d", level: 'o'}, true
 		case get:
-			return sasOp{"read blob", "r", 'o'}, true
+			return sasOp{name: "read blob", perms: "r", level: 'o'}, true
 		}
 		return sasOp{}, false
 	}
@@ -408,14 +457,29 @@ func sasIPAllowed(sip string, caller net.IP) bool {
 // The refusal names the letter it wanted and the operation it was for,
 // because "403" tells you nothing about which of sp's letters was missing.
 func (t *sasToken) checkPermission(op sasOp) *accessRefusal {
+	held := false
 	for _, want := range op.perms {
 		if strings.ContainsRune(t.perms, want) {
-			return nil
+			held = true
+			break
 		}
 	}
-	return refuse("AuthorizationPermissionMismatch",
-		"This SAS grants sp="+strconv.Quote(t.perms)+t.permsFrom+" and "+op.name+
-			" needs "+sasPermsPhrase(op.perms)+".")
+	if !held {
+		return refuse("AuthorizationPermissionMismatch",
+			"This SAS grants sp="+strconv.Quote(t.perms)+t.permsFrom+" and "+op.name+
+				" needs "+sasPermsPhrase(op.perms)+".")
+	}
+	// A letter required IN ADDITION, which only a tag condition asks for.
+	// The refusal names it apart from the first, because "needs t" and
+	// "ALSO needs t" send a person to two different places: the first says
+	// the operation is the wrong one for this token, the second that the
+	// operation is permitted and the CONDITION on it is not.
+	if op.also != 0 && !strings.ContainsRune(t.perms, rune(op.also)) {
+		return refuse("AuthorizationPermissionMismatch",
+			"This SAS grants sp="+strconv.Quote(t.perms)+t.permsFrom+" and "+op.name+
+				" also needs "+sasPermsPhrase(string(op.also))+".")
+	}
+	return nil
 }
 
 // withStoredPolicy returns a copy of the token with sp, st and se taken

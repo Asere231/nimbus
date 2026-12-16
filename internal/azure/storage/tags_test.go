@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/xml"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -212,69 +213,110 @@ func TestTagsAreReportedAndCopiedToASnapshot(t *testing.T) {
 	}
 }
 
-// x-ms-if-tags is REFUSED by name rather than ignored.
+// x-ms-if-tags DECIDES, and the three outcomes are told apart.
 //
-// Measured on 2026-12-15 with the real SDK: an upload, a download and a
-// get-properties each carrying a predicate that could not possibly hold
-// (the blob had no tags at all) every one SUCCEEDED. So the client said
-// "only if the tags match" and Nimbus wrote and read regardless -- the
-// FilterExpression trap on a condition, and the worst shape available
-// here, because nothing fails and the caller cannot tell.
+// Measured on 2026-12-15 with the real SDK, before any of this existed: an
+// upload, a download and a get-properties each carrying a predicate that
+// could not possibly hold -- the blob had no tags at all -- every one
+// SUCCEEDED. The client said "only if the tags match" and Nimbus read and
+// wrote regardless, which is the FilterExpression trap on a condition.
+// Replaced the refusal that stood in its place until the predicate parser
+// existed; the refusal's own test is gone, because a test asserting that a
+// working feature is refused is worse than none (CLAUDE.md says so about
+// KQL's dcount and DynamoDB's parentheses, twice).
 //
-// Evaluating it needs a TagsPredicate parser: Microsoft documents "a
-// subset of the ANSI SQL WHERE clause grammar" with =, <>, >, >=, <, <=,
-// AND and OR, at most 10 logical operations, values in single quotes and
-// names with special characters in double quotes. That is its own job.
-// Until then the header is refused, because a refusal is a thing a person
-// can read and an ignored condition is not.
-func TestIfTagsIsRefusedRatherThanIgnored(t *testing.T) {
-	for _, tc := range []struct{ name, method, query string }{
-		{"Get Blob", "GET", ""},
-		{"Get Blob Properties", "HEAD", ""},
-		{"Put Blob", "PUT", ""},
-		{"Delete Blob", "DELETE", ""},
-		{"Set Blob Metadata", "PUT", "comp=metadata"},
-		{"Set Blob Properties", "PUT", "comp=properties"},
-		{"Snapshot Blob", "PUT", "comp=snapshot"},
-		{"Get Blob Tags", "GET", "comp=tags"},
-		{"Set Blob Tags", "PUT", "comp=tags"},
-		{"Set Blob Tier", "PUT", "comp=tier"},
+// 412 ConditionNotMet and 400 InvalidHeaderValue are Nimbus's choices:
+// Microsoft gives both STATUSES and names no code for either.
+func TestIfTagsDecides(t *testing.T) {
+	// A blob carrying tags, so the predicate has something to be about.
+	setTags := func(t *testing.T, h *Handler) {
+		t.Helper()
+		rec := condCall(t, h, http.MethodPut, "/docs/"+condBlob, "comp=tags",
+			`<Tags><TagSet><Tag><Key>Status</Key><Value>In Progress</Value></Tag></TagSet></Tags>`, nil)
+		if rec.Code != 204 {
+			t.Fatalf("set tags = %d: %s", rec.Code, rec.Body)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, method, query string
+		headers             map[string]string
+		okStatus            int
+	}{
+		{"Get Blob", "GET", "", nil, 200},
+		{"Get Blob Properties", "HEAD", "", nil, 200},
+		{"Get Blob Tags", "GET", "comp=tags", nil, 200},
+		{"Set Blob Metadata", "PUT", "comp=metadata", nil, 200},
+		{"Set Blob Tier", "PUT", "comp=tier", map[string]string{"x-ms-access-tier": "Cool"}, 200},
+		{"Set Blob Tags", "PUT", "comp=tags", nil, 204},
+		{"Snapshot Blob", "PUT", "comp=snapshot", nil, 201},
+		{"Delete Blob", "DELETE", "", nil, 202},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _ := newCondHandler(t)
-			headers := map[string]string{"x-ms-if-tags": `"Status" = 'In Progress'`}
-			if tc.query == "comp=tier" {
-				headers["x-ms-access-tier"] = "Cool"
+			body := ""
+			if tc.query == "comp=tags" && tc.method == http.MethodPut {
+				body = `<Tags><TagSet><Tag><Key>Status</Key><Value>In Progress</Value></Tag></TagSet></Tags>`
 			}
-			if tc.method == http.MethodPut && tc.query == "" {
-				headers["x-ms-blob-type"] = "BlockBlob"
-			}
-			rec := condCall(t, h, tc.method, "/docs/"+condBlob, tc.query, "", headers)
-			if rec.Code != 400 {
-				t.Fatalf("%s with x-ms-if-tags = %d, want a refusal: %s", tc.name, rec.Code, rec.Body)
-			}
-			// A HEAD carries no body, so the only place its refusal can
-			// say anything is x-ms-error-code (service.go's headlessWriter
-			// is why the promised length is not a lie either). Every other
-			// method names the header in the body, which is where a person
-			// reads it.
-			if tc.method == http.MethodHead {
-				if got := rec.Header().Get("x-ms-error-code"); got != "UnsupportedHeader" {
-					t.Errorf("x-ms-error-code = %q on a HEAD refusal", got)
+			call := func(t *testing.T, pred string) *httptest.ResponseRecorder {
+				t.Helper()
+				h, _ := newCondHandler(t)
+				setTags(t, h)
+				headers := map[string]string{}
+				for k, v := range tc.headers {
+					headers[k] = v
 				}
-				return
+				if pred != "" {
+					headers[ifTagsHeader] = pred
+				}
+				return condCall(t, h, tc.method, "/docs/"+condBlob, tc.query, body, headers)
 			}
-			if !strings.Contains(rec.Body.String(), "x-ms-if-tags") {
-				t.Errorf("the refusal does not name the header: %s", rec.Body)
+
+			// A predicate that HOLDS lets the operation through.
+			if rec := call(t, `"Status" = 'In Progress'`); rec.Code != tc.okStatus {
+				t.Errorf("a predicate that holds = %d, want %d: %s", rec.Code, tc.okStatus, rec.Body)
+			}
+			// One that does not is 412, and says which header.
+			rec := call(t, `"Status" = 'Done'`)
+			if rec.Code != 412 {
+				t.Fatalf("a predicate that does not hold = %d, want 412: %s", rec.Code, rec.Body)
+			}
+			// A HEAD carries no body, so x-ms-error-code is the ONLY
+			// place its reason can be read and it cannot name the header
+			// at all -- which is why the code is asserted for every
+			// method and the header's name only where there is a body to
+			// carry it.
+			if tc.method != http.MethodHead && !refusalNames(rec, ifTagsHeader) {
+				t.Errorf("the 412 does not name %s: %s %s", ifTagsHeader,
+					rec.Header().Get("x-ms-error-code"), rec.Body)
+			}
+			if code := errorCodeOf(rec); code != "ConditionNotMet" {
+				t.Errorf("the 412's code is %q, want ConditionNotMet", code)
+			}
+			// One that cannot be PARSED is 400, which is a different
+			// fault from a condition that is simply unmet -- a client
+			// told "not met" would go looking at its blob's tags rather
+			// than at its own expression.
+			rec = call(t, `"Status" = Done`)
+			if rec.Code != 400 {
+				t.Fatalf("an unparseable predicate = %d, want 400: %s", rec.Code, rec.Body)
+			}
+			if code := errorCodeOf(rec); code != "InvalidHeaderValue" {
+				t.Errorf("the 400's code is %q, want InvalidHeaderValue", code)
 			}
 		})
 	}
-	// The blob is untouched by a refused write.
+}
+
+// A malformed predicate is 400 even when the blob is not there: a request
+// whose condition cannot be read is a bad request whatever it addresses,
+// and answering 404 would send somebody to look for a blob when the fault
+// is in their expression.
+func TestAMalformedPredicateIsJudgedBeforeTheBlobIsLookedUp(t *testing.T) {
 	h, _ := newCondHandler(t)
-	condCall(t, h, http.MethodDelete, "/docs/"+condBlob, "",
-		"", map[string]string{"x-ms-if-tags": `"a" = 'b'`})
-	if blobNow(h, condBlob) == nil {
-		t.Error("a refused delete removed the blob anyway")
+	rec := condCall(t, h, http.MethodGet, "/docs/nosuchblob", "", "",
+		map[string]string{ifTagsHeader: `"Status" = Done`})
+	if rec.Code != 400 {
+		t.Fatalf("= %d, want 400: %s", rec.Code, rec.Body)
 	}
 }
 
@@ -379,4 +421,41 @@ func TestACopyDoesNotInheritTheSourcesTagsOrTier(t *testing.T) {
 			t.Errorf("x-ms-access-tier on a copy = %q, want Cold", got)
 		}
 	})
+}
+
+// x-ms-if-tags on a `?snapshot=` request is judged against the SNAPSHOT's
+// tags, not the base's.
+//
+// A snapshot carries its own tags, copied at the moment it was taken, and
+// the base's may have moved on since -- so judging the base would answer a
+// question about a different object, and the two answers differ exactly
+// when the tags have changed, which is the case somebody takes a snapshot
+// for.
+func TestIfTagsOnASnapshotJudgesTheSnapshot(t *testing.T) {
+	h, _ := newCondHandler(t)
+	// Tag the blob, snapshot it, then retag the base differently.
+	condCall(t, h, http.MethodPut, "/docs/"+condBlob, "comp=tags",
+		`<Tags><TagSet><Tag><Key>Status</Key><Value>old</Value></Tag></TagSet></Tags>`, nil)
+	rec := condCall(t, h, http.MethodPut, "/docs/"+condBlob, "comp=snapshot", "", nil)
+	snap := rec.Header().Get("x-ms-snapshot")
+	if snap == "" {
+		t.Fatal("no snapshot was taken")
+	}
+	condCall(t, h, http.MethodPut, "/docs/"+condBlob, "comp=tags",
+		`<Tags><TagSet><Tag><Key>Status</Key><Value>new</Value></Tag></TagSet></Tags>`, nil)
+
+	// The snapshot still holds the OLD value.
+	rec = condCall(t, h, http.MethodGet, "/docs/"+condBlob, "snapshot="+snap, "",
+		map[string]string{ifTagsHeader: `"Status" = 'old'`})
+	if rec.Code != 200 {
+		t.Errorf("a predicate matching the snapshot's own tags = %d, want 200: %s", rec.Code, rec.Body)
+	}
+	// The BASE's value does not let it through, which is the assertion
+	// with teeth: judging the base would make this one 200.
+	rec = condCall(t, h, http.MethodGet, "/docs/"+condBlob, "snapshot="+snap, "",
+		map[string]string{ifTagsHeader: `"Status" = 'new'`})
+	if rec.Code != 412 {
+		t.Errorf("a predicate matching the BASE's tags = %d, want 412 -- the base was judged "+
+			"instead of the snapshot: %s", rec.Code, rec.Body)
+	}
 }

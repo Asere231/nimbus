@@ -235,6 +235,15 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 			"The snapshot query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
 		return "snapshot: unreadable time"
 	}
+	// x-ms-if-tags against the SNAPSHOT's tags, not the base's. A snapshot
+	// carries its own tags -- they are copied at the moment it is taken
+	// and the base's may have moved on since -- so judging the base here
+	// would answer a question about a different object. The MALFORMED
+	// case is already 400 in blobOp, before the snapshot is even looked
+	// up; what is decided here is whether the predicate holds.
+	if sn := c.SnapshotOf(name, at); sn != nil && !checkIfTags(w, r, sn) {
+		return "snapshot: tag condition not met"
+	}
 	switch r.Method {
 	case http.MethodPut:
 		// The ONE exception to "a snapshot is read-only": Microsoft's Set

@@ -17,18 +17,40 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return ""
 	}
 
-	// x-ms-if-tags is refused before anything else, on every method and
-	// every comp: it is a CONDITION, so a request carrying one must not
-	// be served as though it were unconditional. Measured ignored on
-	// reads, writes and deletes alike (tags.go).
-	if refuseIfTags(w, r) {
-		return "blob: x-ms-if-tags"
+	// A MALFORMED x-ms-if-tags is 400 before anything else, on every
+	// method and every comp, and before any 404: a request whose
+	// condition cannot be read is a bad request whatever it addresses.
+	// Whether the predicate HOLDS is decided further down, against the
+	// blob it is about -- which for a `?snapshot=` request is the
+	// snapshot, so that path parses here and evaluates in snapshotOp.
+	if _, ok := parseIfTags(w, r, ifTagsHeader); !ok {
+		return "blob: bad " + ifTagsHeader
+	}
+	if _, ok := parseIfTags(w, r, srcIfTagsHeader); !ok {
+		return "blob: bad " + srcIfTagsHeader
 	}
 
 	// `?snapshot=` changes what the request is ABOUT, so it is decided
 	// before anything else: without this, the base answered instead.
 	if q := r.URL.Query(); q.Has("snapshot") {
 		return h.snapshotOp(w, r, a, c, blobName, comp, q.Get("snapshot"))
+	}
+
+	// x-ms-if-tags against the BASE blob. Microsoft lists it for twenty
+	// operations and Nimbus serves them all through this one function, so
+	// one call covers every one of them -- pinned by
+	// TestEveryOperationThatTakesIfTagsIsDecidedByIt, which was written
+	// against the refusal that used to stand here so that replacing it
+	// could not quietly drop an operation.
+	//
+	// An absent blob is judged only for the operations that may CREATE
+	// one, which is the same rule and the same list the other conditional
+	// headers use below; for the rest its own 404 is the better answer
+	// than a precondition failure about a blob that is not there.
+	if b := c.Blob(blobName); b != nil || comp == "" || comp == "blocklist" {
+		if !checkIfTags(w, r, b) {
+			return "blob: tag condition not met"
+		}
 	}
 
 	switch r.Method {

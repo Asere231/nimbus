@@ -214,41 +214,95 @@ func (h *Handler) setBlobTags(w http.ResponseWriter, r *http.Request, a *Account
 	return ""
 }
 
-// refuseIfTags refuses x-ms-if-tags (and a copy's x-ms-source-if-tags)
-// rather than ignoring it. Returns true when it wrote a response.
+// The x-ms-if-tags and x-ms-source-if-tags conditional headers.
 //
-// Measured on 2026-12-15 with the real SDK: an upload, a download and a
-// get-properties each carrying a predicate that could not possibly hold
-// -- the blob had no tags at all -- every one SUCCEEDED. The client had
-// said "only if the tags match" and Nimbus read and wrote regardless,
-// which is the FilterExpression trap on a condition: nothing fails, and
-// the caller cannot tell.
+// Microsoft, on the conditional-headers page (read 2026-12-15): "Specify
+// this header to perform the operation only if the predicate evaluates to
+// `true` against the blob's tags", and "If the `x-ms-if-tags` or
+// `x-ms-source-if-tags` conditional header is present in a request and the
+// `TagsPredicate` evaluates to `false`, the Blob service returns error
+// code 412 (Precondition Failed) for the operation." An invalid expression
+// is 400.
 //
-// Evaluating it needs a TagsPredicate parser. Microsoft documents "a
-// subset of the ANSI SQL WHERE clause grammar" with =, <>, >, >=, <, <=,
-// AND and OR, values in single quotes, names with special characters in
-// double quotes, and "at most 10 logical operations", with an invalid
-// expression refused 400 and an unmet one 412. That is its own job; until
-// it exists the header is refused, because a refusal is something a
-// person can read and an ignored condition is not.
-func refuseIfTags(w http.ResponseWriter, r *http.Request) bool {
-	which := ""
-	switch {
-	case r.Header.Get(ifTagsHeader) != "":
-		which = ifTagsHeader
-	case r.Header.Get(srcIfTagsHeader) != "":
-		which = srcIfTagsHeader
-	default:
+// Measured BEFORE any of this existed, on 2026-12-15 with the real SDK: an
+// upload, a download and a get-properties each carrying a predicate that
+// could not possibly hold -- the blob had no tags at all -- every one
+// SUCCEEDED. The header was read by nothing. That is the FilterExpression
+// trap on a condition: the client said "only if the tags match", Nimbus
+// read and wrote regardless, and nothing anywhere failed.
+//
+// Microsoft names NO error code for either status, on any page, so both
+// are Nimbus's choices. 412 is ConditionNotMet, which is what every other
+// conditional header here already answers -- consistency with Nimbus's own
+// vocabulary rather than an invention. 400 is InvalidHeaderValue, because
+// the fault is in a header's value; the `where` parameter of Find Blobs by
+// Tags answers InvalidQueryParameterValue for the same fault in a query
+// parameter, which is the same split as InvalidXmlDocument against
+// InvalidInput on Set Blob Tags: a person sent to look at the wrong thing
+// loses the afternoon.
+
+// parseIfTags reads a tag predicate out of one header. ok is false when it
+// wrote a 400; pred is nil when the header is absent, which is NOT a
+// failure -- an absent condition is no condition.
+func parseIfTags(w http.ResponseWriter, r *http.Request, header string) (pred *tagPredicate, ok bool) {
+	raw := r.Header.Get(header)
+	if raw == "" {
+		return nil, true
+	}
+	p, err := parseTagPredicate(raw, tagDialectHeader)
+	if err != nil {
+		WriteError(w, 400, "InvalidHeaderValue", header+" is not a valid TagsPredicate: "+err.Error())
+		return nil, false
+	}
+	return p, true
+}
+
+// checkIfTags decides x-ms-if-tags against one blob's tags. A nil blob is
+// judged as a blob with no tags, which makes every comparison false: that
+// is the same rule conditionsHold already applies to If-Match against an
+// absent blob, and the callers decide whether an absent blob is judged at
+// all or answers its own 404 first.
+func checkIfTags(w http.ResponseWriter, r *http.Request, b *Blob) bool {
+	p, ok := parseIfTags(w, r, ifTagsHeader)
+	if !ok {
 		return false
 	}
-	// UnsupportedHeader is in azure-storage-blob's own StorageErrorCode
-	// list; using it for this is Nimbus's choice, as it is for the
-	// From-URL operations next door.
-	WriteError(w, 400, "UnsupportedHeader",
-		which+" is not implemented by Nimbus, and is REFUSED rather than ignored: a condition "+
-			"silently treated as met would let a write through that the caller asked to be "+
-			"prevented. Evaluating it needs a TagsPredicate parser.")
-	return true
+	if p == nil {
+		return true
+	}
+	var tags map[string]string
+	if b != nil {
+		tags = b.Tags
+	}
+	if p.matches(tags, "") {
+		return true
+	}
+	WriteError(w, 412, "ConditionNotMet",
+		"The condition specified using "+ifTagsHeader+" was not met.")
+	return false
+}
+
+// checkSourceIfTags is the same for a copy's SOURCE blob, which is a
+// second predicate against a second blob -- so a copy may be refused by
+// either, and the refusal has to say which.
+func checkSourceIfTags(w http.ResponseWriter, r *http.Request, src *Blob) bool {
+	p, ok := parseIfTags(w, r, srcIfTagsHeader)
+	if !ok {
+		return false
+	}
+	if p == nil {
+		return true
+	}
+	var tags map[string]string
+	if src != nil {
+		tags = src.Tags
+	}
+	if p.matches(tags, "") {
+		return true
+	}
+	WriteError(w, 412, "ConditionNotMet",
+		"The condition specified using "+srcIfTagsHeader+" was not met.")
+	return false
 }
 
 // parseQueryTags reads the query-string-encoded form Copy Blob's x-ms-tags

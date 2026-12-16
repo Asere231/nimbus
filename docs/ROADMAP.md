@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **124 entries under Shipped** (each saying what it
-leaves out), **41 Known limits** (deliberate, each with its reason) and
+three subsections: **125 entries under Shipped** (each saying what it
+leaves out), **42 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -4189,6 +4189,96 @@ this file is worth re-measuring before it is believed, including ours.
   choices, and they err toward refusing: accepting it is destructive, where
   refusing something Azure may permit is not.
 
+- **The TagsPredicate parser, and Find Blobs by Tags.** Built 2026-12-15,
+  the half that was split out of blob tags the same morning. `x-ms-if-tags`
+  and `x-ms-source-if-tags` are PARSED AND EVALUATED now, on every one of
+  the twenty operations Microsoft lists them for, and `az storage blob
+  filter` and `find_blobs_by_tags` answer.
+
+  *TWO GRAMMARS, and Microsoft says so outright.* On the find-blobs guide,
+  verbatim: "There are two additional operators, not equal and logical or,
+  that are allowed in the conditional `x-ms-if-tags` header for blob
+  operations but do not exist in the `Find Blobs by Tags` operation." So
+  the header takes `=`, `<>`, `>`, `>=`, `<`, `<=`, `AND` and `OR` with
+  parentheses and "at most 10 logical operations", while the `where`
+  parameter takes neither `<>` nor `OR` and adds `@container`. The filter
+  dialect **refuses its two missing operators by name** rather than
+  accepting them, because accepting one would make an expression that
+  works against Nimbus fail against real Azure -- the one direction this
+  emulator must not fail in. One parser, two dialects; the previous entry's
+  claim that a single grammar covered both is corrected there.
+
+  *A container-level route Microsoft's REST page does not document.* The
+  page gives one URI, the account-level `GET /?comp=blobs&where=`.
+  Measured with az 2.90.0 and azure-storage-blob 12.31.1: `az storage blob
+  filter -c docs` and `ContainerClient.find_blobs_by_tags` both send `GET
+  /docs?restype=container&comp=blobs&where=`. Real clients are the spec, so
+  both are served. The response SHAPE is pinned by the SDK's own generated
+  model rather than by the page -- `FilterBlobSegment` declares
+  `ServiceEndpoint` as an attribute, then `Where`, `Blobs` (wrapped, items
+  named `Blob`) and `NextMarker`, with the first three required in its
+  validation -- because the model is what will refuse a document.
+
+  *Three things Microsoft states nowhere, each Nimbus's and said so.*
+  **Precedence**: `AND` binds tighter than `OR`, which is the SQL subset
+  the page claims to be; it gives no precedence at all, only that
+  parentheses "control canonical order of operation". A flat left-to-right
+  fold computes `(A OR B) AND C` where SQL computes `A OR (B AND C)`, and
+  this project has already shipped that bug twice, in DynamoDB's condition
+  parser and CloudWatch's filter patterns. **An absent tag**: every
+  comparison against a tag the blob does not carry is false, `<>` included
+  -- SQL's three-valued UNKNOWN collapsed to false, and what "the predicate
+  evaluates to true against the blob's tags" reads as; reading `<>` as true
+  would make a predicate ABOUT a tag match a blob that has never heard of
+  it. **The codes**: 412 `ConditionNotMet` for an unmet predicate, which is
+  what every other conditional header here already answers, and 400
+  `InvalidHeaderValue` for a header that cannot be parsed against 400
+  `InvalidQueryParameterValue` for a `where` that cannot -- the same split
+  as `InvalidXmlDocument` against `InvalidInput` on Set Blob Tags, because
+  a person sent to look at the wrong thing loses the afternoon.
+
+  *The tags permission is required IN ADDITION, which is the first AND in
+  the SAS classifier.* Microsoft: "The caller must have permission to read
+  the tags on a blob to use the `x-ms-if-tags` or `x-ms-source-if-tags`
+  conditional headers." So a token holding `r` may read a blob and may not
+  read it only-if its tags match, and the refusal says "also needs t" apart
+  from "needs t" -- the first means the operation is wrong for this token,
+  the second that the operation is permitted and the condition on it is
+  not. Not a technicality: the condition's OUTCOME discloses the tags, so a
+  caller who may not read them could otherwise learn them a comparison at a
+  time by watching which predicates answer 412. Find needs `f` on both
+  routes ("Find Blobs by Tags | Blob (b) | Service (s) | Filter (f)", and
+  "The blob list (`i`) permission isn't enough").
+
+  *A snapshot is judged by its OWN tags* on a `?snapshot=` request, and is
+  never a find result -- "those tags aren't passed to the blob index
+  engine". The test for that had to be rewritten before it could see the
+  fault: a snapshot keeps its base's name, so a walk that included one
+  produced a key the base had already consumed and the paging marker
+  dropped it. Measured as no teeth, then made discriminating by retagging
+  the base after the snapshot was taken.
+
+  **Proven live** on 2026-12-15: az filtering across containers, through
+  the undocumented container route, with `@container` and with a range, and
+  refusing `OR`, `<>`, a same-sided range pair and an unparseable
+  expression, each 400 `InvalidQueryParameterValue`; 11/11 assertions
+  through azure-storage-blob 12.31.1, including that only the MATCHED tags
+  come back and that a forbidden write leaves the bytes untouched; real
+  az-minted SAS tokens showing `sp=r` reading a blob and refused a tag
+  condition naming the additional letter, `sp=rt` deciding it 200/412, `t`
+  alone still unable to read, and an account SAS with `f` finding where one
+  with `l` is refused; a `--persist` restart with both filters answering;
+  and `examples/terraform/azure-storage` and `azure-storage-sas` each
+  applying, planning clean and destroying.
+
+  **Leaves out:** `NOT`, which neither surface has. The index is
+  IMMEDIATE where Microsoft's is "eventually consistent", which is the
+  prompter direction and a Known limit. The RBAC data action
+  `.../blobs/filter/action` is recorded and not enforced, for the standing
+  reason that storage's Shared Key carries no principal. Microsoft's
+  "Same sided range operations on the same key are invalid" is enforced for
+  the filter and not the header, because only the find-blobs page states
+  it.
 - **Blob tags, tiers, and the three condition families that were ignored
   (2026-12-15).** Six blob residuals, measured first with the real Python
   SDK because the `storage-blob-preview` extension alters `az storage blob
@@ -4260,11 +4350,11 @@ this file is worth re-measuring before it is believed, including ours.
   *`x-ms-if-tags` is REFUSED by name rather than ignored*, on every
   operation Microsoft lists it for, with 400 `UnsupportedHeader`. Measured
   ignored on an upload, a download and a get-properties, each carrying a
-  predicate that could not possibly hold. Evaluating it needs a
-  TagsPredicate parser, which is split out with its measurement (Intake,
-  0.5 sessions) along with Find Blobs by Tags, which uses the same
-  grammar; a refusal is something a person can read, and an ignored
-  condition is not.
+  predicate that could not possibly hold. A refusal is something a person
+  can read, and an ignored condition is not. **Superseded the same day**:
+  the predicate is parsed and evaluated now, so the header DECIDES -- see
+  the TagsPredicate entry below, which also corrects this entry's claim
+  that one grammar covers both surfaces.
 
   Tags and tiers persist, each written as the LAST operation before the
   restart as this project's own rule requires, and a blob with neither
@@ -4293,8 +4383,8 @@ this file is worth re-measuring before it is believed, including ours.
   `examples/terraform/azure-storage` and `azure-storage-sas` each applying,
   planning clean and destroying.
 
-  **Leaves out:** the TagsPredicate parser and Find Blobs by Tags
-  (Intake); snapshot soft delete and versioning, asynchronous and
+  **Leaves out:** the TagsPredicate parser and Find Blobs by Tags, both
+  built later the same day (see below); snapshot soft delete and versioning, asynchronous and
   cross-account Copy Blob, and the From-URL operations, each a Known limit
   below. `x-ms-rehydrate-priority` is accepted and means nothing, because
   there is no rehydration to prioritise.
@@ -4349,6 +4439,23 @@ this file is worth re-measuring before it is believed, including ours.
   once truncated or staged nothing while answering success. The code is
   from azure-storage-blob's own `StorageErrorCode` list; using it for
   these is Nimbus's choice.
+- **The blob index is IMMEDIATE, where real Azure's is eventually
+  consistent.** Microsoft: "The secondary index that `Find Blobs by Tags`
+  uses is eventually consistent. Updates to blob tags via `Set Blob Tags`
+  might not be immediately visible to `Find Blobs by Tags` operations."
+  There is no index in Nimbus -- `where` walks the blobs -- so a tag set a
+  moment ago is found at once, and no amount of waiting changes an answer.
+  The prompter direction, and the same choice the DynamoDB TTL sweep and
+  Key Vault's stored access policies already make: anything correct
+  against an eventually consistent index is correct against an immediate
+  one, where the reverse is not true. What it costs is that a client
+  written to RETRY a find until its tags appear cannot be observed
+  retrying here, so a bug in that retry stays hidden -- stated rather than
+  discovered. `NOT` is absent from both grammars because it is absent from
+  both of Microsoft's, and the RBAC data action
+  `Microsoft.Storage/.../blobs/filter/action` is recorded and not
+  enforced, for the standing reason that storage's Shared Key carries no
+  principal to judge.
 - **A config write cannot clear a field with an explicit NULL, and no
   client needs it to.** Measured on 2026-12-15, after the residual that
   named this was finally measured rather than carried. A null in a
@@ -4394,8 +4501,9 @@ this file is worth re-measuring before it is believed, including ours.
   storage blob tag set`, `tag list` and `set-tier --tier Cold` all work
   and read back correctly once the server answers those operations, so the
   extension does not break them -- what had made them look broken was
-  Nimbus's own 400. `az storage blob filter` (Find Blobs by Tags) is still
-  refused, by the server, and is Intake. The measured failures above are
+  Nimbus's own 400. `az storage blob filter` (Find Blobs by Tags) works
+  through the extension too, measured the same day once the server answered
+  it. The measured failures above are
   about `generate-sas` and an unauthenticated request, and they stand.
 - **A container app runs EVERY container in its template, and `minReplicas`
   copies of the group.** They share one network namespace per replica, so a
@@ -4918,20 +5026,9 @@ missing.
     `submit_transaction` -- cannot. Every single-entity operation works and
     `az storage entity` drives them. Their persistence gap was measured and
     closed on 2026-12-15; see Shipped.
-  - **Blob storage**: what is left here after 2026-12-15 is the
-    **TagsPredicate parser** -- the `x-ms-if-tags` and
-    `x-ms-source-if-tags` conditional headers, and the **Find Blobs by
-    Tags** operation that uses the same grammar. Both are REFUSED by name
-    rather than ignored, which is the half that was worth doing first:
-    `az storage blob filter` answers 400 `InvalidUri` and a request
-    carrying either header answers 400 `UnsupportedHeader` naming it.
-    Microsoft documents the grammar as "a subset of the ANSI SQL WHERE
-    clause grammar" with `=`, `<>`, `>`, `>=`, `<`, `<=`, `AND` and `OR`,
-    at most 10 logical operations, values in single quotes and names with
-    special characters in double quotes -- so it is a parser, a predicate
-    evaluator over a blob's stored tags, and a listing operation of its
-    own. Measured as **0.5 sessions** on 2026-12-15.
-    Everything else that used to be here was built on 2026-12-15 and is
+  - **Blob storage**: the TagsPredicate parser and Find Blobs by Tags were
+    built on 2026-12-15 and are under Shipped, which closes what this entry
+    was opened for. Everything else that used to be here was built on 2026-12-15 and is
     under Shipped: blob tags, blob tiers (on a snapshot too), Snapshot
     Blob's four conditional headers, the page sequence-number conditions
     and Set Sequence Number, and Copy Blob's four source conditions. Of

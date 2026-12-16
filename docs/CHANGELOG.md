@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Blob index: the TagsPredicate parser and Find Blobs by Tags
+
+- **`x-ms-if-tags` and `x-ms-source-if-tags` are evaluated, not refused.**
+  All twenty operations Microsoft lists them for now decide on the
+  predicate: 412 `ConditionNotMet` when it does not hold, 400
+  `InvalidHeaderValue` when it cannot be parsed. They had been refused by
+  name since earlier the same day, and ignored outright before that -- an
+  upload, a download and a get-properties each carrying a predicate that
+  could not possibly hold all SUCCEEDED.
+- **Find Blobs by Tags works, on both of its routes.** `GET
+  /?comp=blobs&where=` is the account-level URI Microsoft's REST page
+  documents; `GET /{container}?restype=container&comp=blobs&where=` is a
+  container-level one the page does not mention at all, and which both `az
+  storage blob filter -c` and `ContainerClient.find_blobs_by_tags` send.
+  Real clients are the spec, so both are served, with real paging
+  (`marker`/`NextMarker`, `maxresults` defaulting to and capped at 5,000,
+  a value at or below zero refused 400).
+- **TWO grammars, because Microsoft documents two.** Verbatim, on the
+  find-blobs guide: "There are two additional operators, not equal and
+  logical or, that are allowed in the conditional `x-ms-if-tags` header
+  for blob operations but do not exist in the `Find Blobs by Tags`
+  operation." The header takes `=`, `<>`, `>`, `>=`, `<`, `<=`, `AND` and
+  `OR` with parentheses and at most 10 logical operations; the `where`
+  parameter takes neither `<>` nor `OR` and adds `@container`. One parser,
+  two dialects -- and the filter dialect refuses its two missing operators
+  **by name**, because accepting one would make an expression that works
+  here fail against real Azure.
+- **A tag condition needs the tags permission ON TOP of the operation's
+  own letter.** Microsoft: "The caller must have permission to read the
+  tags on a blob to use the `x-ms-if-tags` or `x-ms-source-if-tags`
+  conditional headers." So a SAS granting `r` reads a blob and is refused
+  a tag condition on it, with a refusal that says "also needs t" rather
+  than "needs t". The condition's outcome discloses the tags, so without
+  this a caller who may not read them could learn them a comparison at a
+  time. Find needs `f`, on both routes.
+- **Three choices Microsoft states nowhere, and this says which they
+  are.** `AND` binds tighter than `OR` (the page gives no precedence at
+  all). A comparison against a tag the blob does not carry is false, `<>`
+  included. And both error codes are Nimbus's, taken from
+  azure-storage-blob's own enum for consistency with what the other
+  conditional headers here already answer.
+- **A snapshot is judged by its own tags** on a `?snapshot=` request, and
+  never appears in a find result, which is what Microsoft says of the
+  index.
+
 ### Blob storage: tags, tiers, and three families of ignored condition
 
 - **Blob tags work.** `PUT ?comp=tags` answers 204 and `GET ?comp=tags`

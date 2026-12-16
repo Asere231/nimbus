@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **125 entries under Shipped** (each saying what it
-leaves out), **42 Known limits** (deliberate, each with its reason) and
+three subsections: **126 entries under Shipped** (each saying what it
+leaves out), **43 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1647,12 +1647,12 @@ this file is worth re-measuring before it is believed, including ours.
   nothing here exercises it.
 - **A SAS is enforced in full** since Milestone 22 — signature, window,
   permissions, scope, `sip` and `spr` — and unconditionally, not behind
-  `--enforce-iam`. What is *not* implemented is refused by name rather than
-  waved through: `sr=d`, a service version older than `2015-04-05`, and a
-  **service** SAS for
-  queue, table or file — whose layouts are documented and which no client here
-  has been measured against. An **account** SAS covers every service, its
-  layout being service-independent.
+  `--enforce-iam`. The **blob, queue and table** services each have a
+  measured service-SAS layout and are enforced; the **file** service has
+  none, because Nimbus serves no file operation to authorize. What is *not*
+  implemented is refused by name rather than waved through: `sr=d` and a
+  service version older than `2015-04-05`. An **account** SAS covers every
+  service, its layout being service-independent.
 - The **visualizer re-renders on `requestAnimationFrame`**, which browsers
   pause in a hidden tab — and coming forward with a render outstanding now
   draws immediately, through a `visibilitychange` listener. Browsers do
@@ -4189,6 +4189,106 @@ this file is worth re-measuring before it is believed, including ours.
   choices, and they err toward refusing: accepting it is destructive, where
   refusing something Azure may permit is not.
 
+- **The queue and table service SAS.** Built 2026-12-15, the last of the
+  five Azure residual jobs. Both were refused wholesale until then, and the
+  refusal was MISLEADING rather than merely absent: a real queue or table
+  service SAS carries **no `sr` at all**, so Nimbus answered "SAS token has
+  neither a signed resource (sr) nor account fields (ss/srt)" — blaming a
+  field the token is not supposed to have, with the gate that names the real
+  reason never reached. Measured against a live server with az 2.90.0 before
+  anything was changed.
+
+  *The layouts were settled by ORACLE before a line was written*,
+  reproducing each real signature offline from the account key and trying
+  the documented candidates in turn. Two independent clients agree on each,
+  at two different service versions apiece — four client/version pairs for
+  two layouts:
+
+  ```
+  QUEUE   8 fields, no trailing newline
+          sp|st|se|/queue/{account}/{queue}|si|sip|spr|sv
+          az 2026-04-06 · azure-storage-queue 12.18.1 2026-10-06
+  TABLE  12 fields, no trailing newline
+          sp|st|se|/table/{account}/{table}|si|sip|spr|sv|spk|srk|epk|erk
+          az 2019-02-02 · azure-data-tables 12.7.0 2019-02-02
+  ```
+
+  So neither takes the `sr`/`sst`/`ses` fields or the five response-header
+  overrides the blob layout carries, and the table's four key-range fields
+  are present **even when unset** — Microsoft: "String-to-sign for a table
+  must include the additional parameters, even if they're empty strings."
+  The table name is lower-cased in the canonical resource, which the page
+  states.
+
+  *The letters are PER SERVICE and share nothing, because the same letter
+  means different things.* `p` is Process on a queue (get and delete
+  messages) and Permissions on a blob; `r` is Query on a table and Read on a
+  blob. A single table keyed by letter would have to pick one meaning and
+  would be wrong on the other service — the CloudWatch-tag trap, where two
+  vocabularies describe one idea and each is invisible to the other's
+  client. Queue: `r` read and peek, `a` add, `u` update, `p` process.
+  Table: `r` query, `a` add, `u` update, `d` delete. A PEEK is `r` and a GET
+  is `p`, separated by one query parameter — reading them alike would let a
+  token with `r` alone dequeue.
+
+  *Microsoft's "can't grant access to" list is enforced*, verbatim:
+  containers, queues and tables cannot be created, deleted or listed, a
+  queue cannot be cleared and its metadata cannot be written. Expressed as a
+  permission set no token can hold, so one check covers the whole list and
+  nothing has to remember a second branch; the refusal quotes the list.
+
+  *The table KEY RANGES are the table SAS's own mechanism and have no
+  equivalent on any other service*, and both halves are enforced as
+  Microsoft describes them: "Table queries return only results that are
+  within the range, and attempts to use the shared access signature to add,
+  update, or delete entities outside this range will fail." A named entity
+  outside the range is 403; a QUERY answers 200 with fewer rows, because a
+  query names no entity to refuse and refusing it would error where the page
+  says it should succeed. Filtering the query is the half that is easy to
+  skip and silently wrong — a token scoped to one partition would otherwise
+  read the whole table with nothing failing anywhere. The comparison is
+  Microsoft's own constraint table, so a range naming only the partition
+  keys bounds the partition and says nothing about the row, and both ends
+  are inclusive.
+
+  Two halves cannot be decided where the token is: an INSERT names its
+  entity in the body, which only the handler has decoded, and a query names
+  none at all. The range rides on the request's context from the one place
+  that has the token to the one place that has the entities, and a token
+  with no range puts nothing there, so every other path is unchanged.
+
+  *`si` is refused by name on both services.* Nimbus serves no queue or
+  table ACL at all — there is no Set Queue ACL or Set Table ACL operation
+  here — so a policy could never have been created for a token to name.
+  Refused rather than resolved to nothing, because a policy that resolved to
+  nothing would silently supply no permissions and a token that deliberately
+  omits `sp` because its policy carries it would read as granting nothing,
+  which is a refusal whose reason points nowhere.
+
+  **Proven live** on 2026-12-15 with real az-minted tokens and both SDKs:
+  `r` reads queue metadata and peeks while `a` cannot and `r` cannot
+  dequeue; `p` dequeues; no combination of letters deletes or clears a
+  queue; `r` queries a table and `a` cannot; a ranged token's query returns
+  exactly the two in-range rows out of five, with `a/0` below `srk`, `m/6`
+  above `erk` and `z/9` outside all refused, and an out-of-range insert
+  refused through the SDK; 13/13 assertions through azure-storage-queue
+  12.18.1 and azure-data-tables 12.7.0; everything again after a `--persist`
+  restart; and the controls unchanged — blob, container and account SAS, the
+  `f` letter for Find Blobs by Tags, and `x-ms-if-tags` still needing `t` in
+  addition.
+
+  **Leaves out:** `sr=d`, still refused by name and now measured (Intake).
+  The FILE service, which has no SAS because it has no operations to
+  authorize — a Known limit rather than work. **Update Message is
+  classified and Nimbus does not serve it**: `PUT /{queue}/messages/{id}`
+  answers 400, so the letters (`u` with `p` in addition) are asserted
+  against the classifier rather than through a request. It is classified
+  anyway because the classifier fails closed, so an Update Message added
+  later would otherwise be refused to everybody — the shape this project
+  has now hit three times. A queue or table token used on the wrong queue or
+  table fails the SIGNATURE rather than a scope check, which is correct and
+  is the same limit `sr=b` has: the only evidence of the intended scope is
+  the signature that just failed.
 - **The TagsPredicate parser, and Find Blobs by Tags.** Built 2026-12-15,
   the half that was split out of blob tags the same morning. `x-ms-if-tags`
   and `x-ms-source-if-tags` are PARSED AND EVALUATED now, on every one of
@@ -4439,6 +4539,20 @@ this file is worth re-measuring before it is believed, including ours.
   once truncated or staged nothing while answering success. The code is
   from azure-storage-blob's own `StorageErrorCode` list; using it for
   these is Nimbus's choice.
+- **The FILE service has no SAS, because it has no operations to
+  authorize.** Measured on 2026-12-15 while building the queue and table
+  service SAS, which were the other half of the same job. Nimbus serves the
+  file service's `restype=service` properties document — azurerm reads it
+  alongside the blob and queue ones and will not finish an apply without it
+  — and answers 501 `FeatureNotYetImplemented` for every other file
+  operation. So a SAS classifier there would be deciding about shares,
+  directories and files that do not exist, and the letters Microsoft
+  documents for them (`r`, `c`, `w`, `d` for a file; those plus `l` for a
+  share) would govern nothing. A token for the file service is refused by
+  name, saying which services ARE enforced and that this one is unserved.
+  This closes as a Known limit rather than as work for the same reason
+  `sr=d` does not: the gap is the file service itself, and a SAS over it
+  would be the authorization half of a feature whose other half is absent.
 - **The blob index is IMMEDIATE, where real Azure's is eventually
   consistent.** Microsoft: "The secondary index that `Find Blobs by Tags`
   uses is eventually consistent. Updates to blob tags via `Set Blob Tags`
@@ -5042,13 +5156,32 @@ missing.
     From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
     too. The premium snapshot cap was decided on 2026-12-08 and is a Known
     limit.
-  - **SAS**: `sr=d` and service SAS for queue, table or file (A SAS is
-    enforced in full). User delegation SAS and stored access policies were
-    built on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
+  - **SAS**: `sr=d`, the directory-scoped service SAS (A SAS is enforced in
+    full). The queue and table service SAS were built on 2026-12-15 and are
+    under Shipped; the FILE service SAS closed the same day as a Known limit
+    rather than as work, because Nimbus serves no file operation for a token
+    to authorize. User delegation SAS and stored access policies were built
+    on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
     2026-12-08, and of the rest the `saoid`/`suoid`/`skdutid`/`sduoid`
     fields are refused by name and are a Known limit. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
+
+    `sr=d` was MEASURED on 2026-12-15 and is smaller than it was billed as.
+    It is not an ADLS Gen2 feature: Microsoft's own `sr` table says nothing
+    about a hierarchical namespace in the `d` row (the only HNS mentions on
+    that page are the `e`, `o` and `p` permission letters), and a real token
+    from `az storage fs directory generate-sas` verifies against the
+    ORDINARY blob string-to-sign with the canonical resource
+    `/blob/{account}/{container}/{dirpath}` and `sdd` NOT among the signed
+    fields — reproduced offline from the account key. So it is a
+    prefix-scoped container SAS, and the work is accepting `sr=d`, requiring
+    `sdd` as a non-negative integer, signing the directory path and scoping
+    to blobs beneath it. What makes it its own job is not size: Nimbus has no
+    directories, so "directory" becomes a name-prefix convention, and because
+    `sdd` is unsigned it cannot be trusted and must be checked against the
+    path. Both are design choices rather than transcriptions, which is why it
+    was split rather than squeezed in. Measured as **0.5 sessions**.
   - **Azure web sites**: `az functionapp create` offers ONE runtime,
     python 3.11, because that is the one Functions host image Nimbus has
     -- the listing is derived from `functionImages`, so a runtime it

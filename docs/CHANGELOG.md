@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+### Storage: the queue and table service SAS
+
+- **A queue or table service SAS is enforced.** Both were refused
+  wholesale, and the refusal was MISLEADING: a real token for either
+  carries **no `sr` at all**, so Nimbus answered "SAS token has neither a
+  signed resource (sr) nor account fields (ss/srt)" — blaming a field the
+  token is not supposed to have, with the gate that names the real reason
+  never reached.
+- **The layouts were settled by oracle before anything was built**,
+  reproducing each real signature offline from the account key. Two
+  independent clients at two different service versions agree on each:
+  queue is 8 fields (`sp|st|se|/queue/{account}/{queue}|si|sip|spr|sv`),
+  table is 12 (the same eight plus `spk|srk|epk|erk`, present even when
+  unset), neither with a trailing newline and neither carrying the
+  `sr`/`sst`/`ses` fields or the five response-header overrides the blob
+  layout has.
+- **The permission letters are per service and share nothing**, because
+  the same letter means different things: `p` is Process on a queue and
+  Permissions on a blob, `r` is Query on a table and Read on a blob. A peek
+  is `r` and a get is `p`, separated by one query parameter.
+- **Microsoft's "can't grant access to" list is enforced**: no creating,
+  deleting or listing a queue or table, no clearing a queue and no writing
+  its metadata, whatever letters the token carries.
+- **Table key ranges are enforced both ways.** A named entity outside
+  `spk`/`srk`/`epk`/`erk` is refused; a query answers 200 with only the
+  in-range rows, which is what Microsoft describes and the half that is
+  easy to skip and silently wrong.
+- **`si` is refused by name** on queue and table: Nimbus serves no ACL for
+  either, so a stored access policy could never have been created for a
+  token to name.
+- **The file service has no SAS**, recorded as a Known limit: Nimbus serves
+  its properties document and answers 501 for every other file operation,
+  so there is nothing for a token to authorize.
+- **`sr=d` remains refused by name, and is now measured.** It is not an
+  ADLS Gen2 feature — a real directory token verifies against the ordinary
+  blob string-to-sign with `sdd` unsigned — so it is a prefix-scoped
+  container SAS, split into its own job because "directory" on a flat
+  namespace and an unsigned depth are design choices rather than
+  transcriptions.
+
 ### Blob index: the TagsPredicate parser and Find Blobs by Tags
 
 - **`x-ms-if-tags` and `x-ms-source-if-tags` are evaluated, not refused.**

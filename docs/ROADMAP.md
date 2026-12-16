@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **126 entries under Shipped** (each saying what it
-leaves out), **43 Known limits** (deliberate, each with its reason) and
+three subsections: **127 entries under Shipped** (each saying what it
+leaves out), **44 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -1649,10 +1649,11 @@ this file is worth re-measuring before it is believed, including ours.
   permissions, scope, `sip` and `spr` — and unconditionally, not behind
   `--enforce-iam`. The **blob, queue and table** services each have a
   measured service-SAS layout and are enforced; the **file** service has
-  none, because Nimbus serves no file operation to authorize. What is *not*
-  implemented is refused by name rather than waved through: `sr=d` and a
-  service version older than `2015-04-05`. An **account** SAS covers every
-  service, its layout being service-independent.
+  none, because Nimbus serves no file operation to authorize. Every signed
+  resource is served: `sr=b` one blob, `sr=c` one container and `sr=d` one
+  directory. A service version older than `2015-04-05` is refused by name.
+  An **account** SAS covers every service, its layout being
+  service-independent.
 - The **visualizer re-renders on `requestAnimationFrame`**, which browsers
   pause in a hidden tab — and coming forward with a render outstanding now
   draws immediately, through a `visibilitychange` listener. Browsers do
@@ -4189,6 +4190,105 @@ this file is worth re-measuring before it is believed, including ours.
   choices, and they err toward refusing: accepting it is destructive, where
   refusing something Azure may permit is not.
 
+- **The directory service SAS, `sr=d`.** Built 2026-12-16, the last SAS
+  shape and the last of the five Azure residual jobs. It was refused by
+  name until then, and the refusal was HONEST -- unlike the queue and
+  table one, which blamed a missing `sr` a real token is not supposed to
+  carry.
+
+  **It is not an ADLS Gen2 feature, which is how it had been carried here
+  for several milestones.** Microsoft's `sr` table says nothing about a
+  hierarchical namespace in the `d` row -- the only HNS mentions on
+  create-service-sas are the `e`, `o` and `p` permission letters -- and a
+  real token from `az storage fs directory generate-sas` verifies against
+  the ORDINARY blob string-to-sign, reproduced offline from the account
+  key on 2026-12-16:
+
+  ```
+  sp|st|se|/blob/{account}/{container}/{dirpath}|si|sip|spr|sv|
+    sr|sst|ses|rscc|rscd|rsce|rscl|rsct
+  ```
+
+  with no trailing slash on the resource and **`sdd` NOT among the signed
+  fields**. So it is a prefix-scoped container SAS.
+
+  *The design turns on one observation, and it corrects the handoff this
+  job was split out with.* That handoff said `sdd` "cannot be trusted and
+  must be checked against the path", and the check it needs is narrower
+  than that: `sdd` is unsigned and does not need to be trusted, because it
+  is an **input to the signed string**. The directory is reconstructed as
+  the first `sdd` segments of the path the request addresses, so a client
+  presenting any other depth builds a different canonical resource and
+  fails the signature. Measured against the real token:
+
+  ```
+  inside   d1/d2/inside.txt     sdd=2 -> docs/d1/d2            VERIFIES
+  nested   d1/d2/sub/deeper.txt sdd=2 -> docs/d1/d2            VERIFIES
+  sibling  d1/d2x/sibling.txt   sdd=2 -> docs/d1/d2x           mismatch
+  tampered d1/d2/inside.txt     sdd=1 -> docs/d1               mismatch
+  tampered d1/d2/inside.txt     sdd=3 -> docs/d1/d2/inside.txt mismatch
+  ```
+
+  So there is no prefix matching anywhere, and the boundary between
+  `d1/d2` and a sibling `d1/d2x` is **structural** rather than a
+  trailing-slash convention -- which is the trap a `strings.HasPrefix`
+  implementation walks into, since `d1/d2x/sibling.txt` does begin with
+  `d1/d2`. A nested blob deeper down verifies, which is correct: Microsoft
+  grants the directory "and any files and subdirectories within it".
+
+  *What the signature cannot decide is refused BY NAME.* A path with fewer
+  segments than the depth cannot name a directory that deep, and a
+  signature mismatch there would blame the account key for what is a scope
+  error. `sdd` itself is required and must be a non-negative integer --
+  Microsoft's own words -- and an ABSENT one is blamed on its absence
+  rather than on its format, because an absent field reported as malformed
+  sends somebody to correct a value they never wrote.
+
+  *A LISTING takes its directory from the `prefix` parameter*, because a
+  container-level request carries no blob to reconstruct from. Microsoft
+  grants `l` at directory scope ("the list of blobs in the directory") and
+  documents no blob-endpoint form of a directory listing at all, so this
+  is **Nimbus's choice**; it is tamper-proof by the same mechanism, since
+  the prefix feeds the signed string. An absent or too-shallow prefix is
+  refused by name, except at depth 0, where the root IS the directory the
+  token names and there is nothing for a prefix to say.
+
+  *Which letters a directory SAS may carry comes from Microsoft's Resource
+  column*, and `az` independently agrees: `r a c w d l m e o p`, not
+  `x y t f i`. Measured 2026-12-16 -- `az storage fs directory
+  generate-sas --permissions rwdltf` is refused CLIENT-side, naming
+  exactly "(a)dd (c)reate (d)elete (e)xecute (l)ist (m)ove (o)wnership
+  (p)ermissions (r)ead (w)rite". Of the five it may not carry, Nimbus
+  serves the tag operations (`t`) and Find Blobs by Tags (`f`), so those
+  two are refused at directory scope whatever the token carries.
+
+  **Proven live** with a real az-minted token: a read inside the directory
+  and a nested one answer 200, the sibling directory and another directory
+  at the same depth are refused, a one-segment blob is refused naming the
+  depth, a tampered `sdd` is refused in both directions, a removed `sdd`
+  is refused naming the field, and a list with `prefix=d1/d2/` returns
+  exactly the two blobs in the directory and nothing else. Two cases az
+  cannot mint -- a token carrying `t`/`f`, and a depth-0 token -- were
+  signed by hand from the account key: the first is refused naming the
+  letter and Microsoft's table, the second reads the whole container and
+  is refused `list containers` as account-level. Everything again after a
+  `--persist` restart, with the controls unchanged: blob, container and
+  account SAS, the `f` letter for Find Blobs by Tags, and `x-ms-if-tags`
+  still needing `t` in addition.
+
+  **Leaves out:** the ADLS endpoint itself. `{account}.dfs.{suffix}` maps
+  to no storage service at all -- measured 2026-12-16, it falls through to
+  ARM and answers `InvalidResourceType` -- so a directory SAS can only
+  ever arrive on the blob endpoint, which is where every client that
+  mints one would NOT send it. Nimbus also has no directories, so
+  "directory" is a name-prefix convention over a flat key space; that is
+  the one place this diverges from ADLS, where a directory is a real
+  object, and it is why a blob named exactly `d1/d2` is reachable with a
+  token scoped to that directory (its path reconstructs to the signed
+  resource, so the signature already says yes). Stated rather than
+  refused, since refusing it would refuse a request whose signature
+  verifies for the exact path its holder signed for.
+
 - **The queue and table service SAS.** Built 2026-12-15, the last of the
   five Azure residual jobs. Both were refused wholesale until then, and the
   refusal was MISLEADING rather than merely absent: a real queue or table
@@ -4539,6 +4639,29 @@ this file is worth re-measuring before it is believed, including ours.
   once truncated or staged nothing while answering success. The code is
   from azure-storage-blob's own `StorageErrorCode` list; using it for
   these is Nimbus's choice.
+- **The ADLS Gen2 endpoint is not served, so a directory SAS can only
+  arrive on the blob endpoint.** Measured 2026-12-16 while building
+  `sr=d`: `{account}.dfs.{suffix}` maps to no storage service at all --
+  `targetFor` knows blob, queue, table and file -- so the request falls
+  through to ARM and answers `InvalidResourceType`, naming the path and
+  nothing about ADLS. The hostname is in the certificate's SANs and the
+  account's `primaryEndpoints` advertises a `dfs` URL, which is what makes
+  this worth stating rather than leaving to be discovered: the endpoint
+  looks present and answers nothing.
+
+  The consequence for `sr=d` is specific. Every client that MINTS a
+  directory SAS is an ADLS client -- `az storage fs`,
+  azure-storage-file-datalake -- and those clients send their requests to
+  the dfs endpoint, so they can mint a token Nimbus honours and then not
+  reach it. The token itself is ordinary blob-endpoint material (its
+  canonical resource is `/blob/...`), so it works with the blob SDK, `az
+  storage blob`, or a URL built by hand, which is how it is proven. Nimbus
+  also has no directories: "directory" is a name-prefix convention over a
+  flat key space, where ADLS has a real directory object, POSIX ACLs and
+  atomic rename -- which is why the `e`, `o`, `p` and `m` permission
+  letters name operations Nimbus serves nothing for. Serving the dfs
+  endpoint is a data plane of its own and is not planned.
+
 - **The FILE service has no SAS, because it has no operations to
   authorize.** Measured on 2026-12-15 while building the queue and table
   service SAS, which were the other half of the same job. Nimbus serves the
@@ -5156,8 +5279,9 @@ missing.
     From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
     too. The premium snapshot cap was decided on 2026-12-08 and is a Known
     limit.
-  - **SAS**: `sr=d`, the directory-scoped service SAS (A SAS is enforced in
-    full). The queue and table service SAS were built on 2026-12-15 and are
+  - **SAS**: nothing is left. `sr=d` was built on 2026-12-16 and is under
+    Shipped, which was the last of it. The queue and table service SAS were
+    built on 2026-12-15 and are
     under Shipped; the FILE service SAS closed the same day as a Known limit
     rather than as work, because Nimbus serves no file operation for a token
     to authorize. User delegation SAS and stored access policies were built
@@ -5167,21 +5291,6 @@ missing.
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
 
-    `sr=d` was MEASURED on 2026-12-15 and is smaller than it was billed as.
-    It is not an ADLS Gen2 feature: Microsoft's own `sr` table says nothing
-    about a hierarchical namespace in the `d` row (the only HNS mentions on
-    that page are the `e`, `o` and `p` permission letters), and a real token
-    from `az storage fs directory generate-sas` verifies against the
-    ORDINARY blob string-to-sign with the canonical resource
-    `/blob/{account}/{container}/{dirpath}` and `sdd` NOT among the signed
-    fields — reproduced offline from the account key. So it is a
-    prefix-scoped container SAS, and the work is accepting `sr=d`, requiring
-    `sdd` as a non-negative integer, signing the directory path and scoping
-    to blobs beneath it. What makes it its own job is not size: Nimbus has no
-    directories, so "directory" becomes a name-prefix convention, and because
-    `sdd` is unsigned it cannot be trusted and must be checked against the
-    path. Both are design choices rather than transcriptions, which is why it
-    was split rather than squeezed in. Measured as **0.5 sessions**.
   - **Azure web sites**: `az functionapp create` offers ONE runtime,
     python 3.11, because that is the one Functions host image Nimbus has
     -- the listing is derived from `functionImages`, so a runtime it

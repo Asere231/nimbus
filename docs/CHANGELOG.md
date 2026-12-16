@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+### Storage: the directory service SAS (sr=d)
+
+- **A directory SAS is enforced.** `sr=d` was refused by name until now,
+  and it was the last SAS shape left.
+- **It is not an ADLS Gen2 feature**, which is how it had been carried in
+  the roadmap for several milestones. Microsoft's `sr` table says nothing
+  about a hierarchical namespace in the `d` row, and a real token from
+  `az storage fs directory generate-sas` verifies against the **ordinary
+  blob string-to-sign** with the canonical resource
+  `/blob/{account}/{container}/{dirpath}`, no trailing slash, and `sdd`
+  **not** among the signed fields -- reproduced offline from the account
+  key. So it is a prefix-scoped container SAS.
+- **`sdd` is unsigned and does not need to be trusted**, because it is an
+  input to the signed string: the directory is reconstructed as the first
+  `sdd` segments of the path the request addresses, so a tampered depth
+  builds a different canonical resource and fails the signature. There is
+  no prefix matching, and the boundary between `d1/d2` and a sibling
+  `d1/d2x` is structural rather than a trailing-slash convention.
+- **What the signature cannot decide is refused by name**: a path with
+  fewer segments than the depth, an absent `sdd` (blamed on its absence
+  rather than its format), a non-integer or negative one, and a service
+  version below 2020-02-10.
+- **A listing takes its directory from the `prefix` parameter**, because a
+  container-level request carries no blob. Microsoft documents no
+  blob-endpoint directory listing, so this is Nimbus's choice; an absent
+  or too-shallow prefix is refused by name, except at depth 0, where the
+  root is the directory the token names.
+- **The permission letters come from Microsoft's Resource column**, and
+  `az` independently agrees by refusing the others client-side: a
+  directory SAS may carry `r a c w d l m e o p` and not `x y t f i`, so
+  the tag operations and Find Blobs by Tags are refused at directory
+  scope.
+- **A blob named exactly like the directory is reachable**, stated rather
+  than refused: its path reconstructs to the signed resource, so the
+  signature already says yes for the exact path its holder signed for.
+- **The ADLS endpoint itself is not served**, recorded as a Known limit:
+  `{account}.dfs.{suffix}` maps to no storage service and answers
+  `InvalidResourceType`, so a directory SAS can only arrive on the blob
+  endpoint -- which is not where the clients that mint one send it.
+
 ### Storage: the queue and table service SAS
 
 - **A queue or table service SAS is enforced.** Both were refused

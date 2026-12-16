@@ -350,6 +350,12 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 			WriteError(w, 400, "InvalidInput", err.Error())
 			return ""
 		}
+		// An insert names its entity in the BODY, so a ranged SAS can
+		// only be judged here -- authorizeSAS has not read it.
+		if !entityInReach(r, e.PartitionKey, e.RowKey) {
+			refuseOutOfRange(w, r, e.PartitionKey, e.RowKey)
+			return "table: insert outside the SAS key range"
+		}
 		if t.Entity(e.PartitionKey, e.RowKey) != nil {
 			WriteError(w, 409, "EntityAlreadyExists", "The specified entity already exists.")
 			return ""
@@ -403,6 +409,16 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		}
 		items := []any{}
 		for _, e := range t.Query(r.URL.Query().Get("$filter")) {
+			// A ranged SAS answers 200 with FEWER ROWS rather than 403:
+			// Microsoft says "Table queries return only results that are
+			// within the range". Refusing the whole query would answer an
+			// error to a request the page says should succeed, and
+			// returning everything would let a token scoped to one
+			// partition read the whole table with nothing failing -- the
+			// FilterExpression trap on an authorization boundary.
+			if !entityInReach(r, e.PartitionKey, e.RowKey) {
+				continue
+			}
 			items = append(items, entityJSON(e))
 		}
 		writeJSON(w, 200, map[string]any{"value": items})

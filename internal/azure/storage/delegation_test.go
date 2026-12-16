@@ -55,7 +55,7 @@ func TestARealClientsUserDelegationSASVerifies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tok, kind, ref := parseSAS(q)
+			tok, kind, ref := parseSAS(q, ServiceBlob)
 			if ref != nil {
 				t.Fatalf("a real client's user delegation SAS was refused: %s", ref)
 			}
@@ -78,7 +78,7 @@ func TestARealClientsUserDelegationSASVerifies(t *testing.T) {
 // everything after it and fails with a mismatch that names nothing.
 func TestTheUserDelegationLayoutHas28Fields(t *testing.T) {
 	q, _ := url.ParseQuery(udFixtureBlobAz)
-	tok, kind, _ := parseSAS(q)
+	tok, kind, _ := parseSAS(q, ServiceBlob)
 	sts, layout := tok.stringToSign(kind, "stnimbus", ServiceBlob, "docs", "hello.txt")
 	// The COUNT is the check, and it also catches a trailing newline (that
 	// would be 28). A suffix test cannot: the last five fields are empty

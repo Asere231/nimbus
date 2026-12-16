@@ -78,6 +78,17 @@ type sasToken struct {
 	snapshot string // sst
 	encScope string // ses
 
+	// Table service SAS only: the key range the token reaches.
+	//
+	// Microsoft: "The `startPk`, `startRk`, `endPk`, and `endRk` fields
+	// define a range of table entities that are associated with a shared
+	// access signature. Table queries return only results that are within
+	// the range, and attempts to use the shared access signature to add,
+	// update, or delete entities outside this range will fail." They are
+	// SIGNED -- they sit at the end of the table layout, and the page is
+	// explicit that they take their newlines even when empty.
+	startPK, startRK, endPK, endRK string // spk, srk, epk, erk
+
 	// Account SAS only.
 	services string // ss: which services, e.g. "bqtf"
 	resTypes string // srt: service / container / object, e.g. "sco"
@@ -262,13 +273,23 @@ func hasSAS(r *http.Request) bool {
 // rather than attempting one and reporting a signature mismatch. The
 // FilterExpression rule: a refusal that names the construct is debuggable and
 // a wrong answer is not.
-func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
+// parseSAS reads a token out of a query string. The SERVICE is needed
+// because the token's SHAPE differs by it: a blob service SAS always
+// carries `sr`, and a queue or table service SAS carries NONE -- the page
+// has no `q` or `t` value for sr, and measurement confirms it (az and both
+// SDKs send se, sp, sv, sig, plus `tn` for a table, and nothing else).
+// Without the service, "neither sr nor ss/srt" could only be read as
+// malformed, which is what made a real queue token answer a refusal
+// blaming a field it is not supposed to have.
+func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 	t := &sasToken{
 		sig: q.Get("sig"), version: q.Get("sv"), perms: q.Get("sp"),
 		start: q.Get("st"), expiry: q.Get("se"),
 		ip: q.Get("sip"), protocol: q.Get("spr"), identifier: q.Get("si"),
 		resource: q.Get("sr"), snapshot: q.Get("sst"), encScope: q.Get("ses"),
 		services: q.Get("ss"), resTypes: q.Get("srt"),
+		startPK: q.Get("spk"), startRK: q.Get("srk"),
+		endPK: q.Get("epk"), endRK: q.Get("erk"),
 		rscc: q.Get("rscc"), rscd: q.Get("rscd"), rsce: q.Get("rsce"),
 		rscl: q.Get("rscl"), rsct: q.Get("rsct"),
 		keyObjectID: q.Get("skoid"), keyTenantID: q.Get("sktid"),
@@ -315,6 +336,27 @@ func parseSAS(q url.Values) (*sasToken, sasKind, *accessRefusal) {
 		default:
 			return nil, 0, authFailed("SAS signed resource sr=" + strconv.Quote(t.resource) +
 				" is not implemented; Nimbus supports sr=b (one blob) and sr=c (one container).")
+		}
+		return t, sasService, nil
+	case svc == ServiceQueue || svc == ServiceTable:
+		// A service SAS for these two, which carry no signed resource.
+		// An account SAS is caught by the hasAcct case above, so
+		// reaching here means a token with no account fields either.
+		if t.identifier != "" {
+			// `si` names a stored access policy, and Nimbus serves no
+			// queue or table ACL at all -- there is no Set Queue ACL or
+			// Set Table ACL operation here, so a policy could never have
+			// been created for a token to name. Refused BY NAME rather
+			// than resolved to nothing: a policy that resolved to
+			// nothing would silently supply no permissions, and a token
+			// that deliberately omits sp because its policy carries it
+			// would then be read as granting nothing at all, which is a
+			// refusal whose reason points nowhere.
+			return nil, 0, authFailed("This SAS names a stored access policy (si=" +
+				strconv.Quote(t.identifier) + "), and Nimbus serves no stored access policy for " +
+				"the " + serviceLabel(svc) + " service -- there is no " +
+				aclOperationName(svc) + " operation here for one to have been " +
+				"created by. Put the permissions, start and expiry in the token itself.")
 		}
 		return t, sasService, nil
 	case hasAcct:
@@ -373,14 +415,46 @@ func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, conta
 	//
 	// The service name goes in front and there is no trailing slash. It is the
 	// URL-DECODED path, which is what r.URL.Path already holds.
-	res := "/" + serviceLabel(svc) + "/" + account + "/" + container
+	name := container
+	if svc == ServiceTable {
+		// Microsoft: "If the signed resource is a table, ensure that the
+		// table name is lowercase in the canonicalized format." So a
+		// token signed over "T1" and one signed over "t1" are the same
+		// token, which is consistent with Nimbus matching table names
+		// without regard to case everywhere else.
+		name = strings.ToLower(name)
+	}
+	res := "/" + serviceLabel(svc) + "/" + account + "/" + name
 	if t.resource == "b" && blob != "" {
 		res += "/" + blob
 	}
 
-	// sp, st, se, resource, si, sip, spr, sv [, sr, sst [, ses]] then the five
-	// response-header overrides. No trailing newline.
+	// The first eight fields are the same on every service, and what
+	// follows them is NOT. Settled by oracle on 2026-12-15, reproducing
+	// each real signature offline from the account key, with two
+	// independent clients agreeing on each:
+	//
+	//	QUEUE  8 fields and nothing more.
+	//	       az 2.90.0 sv=2026-04-06, azure-storage-queue 12.18.1
+	//	       sv=2026-10-06. Two different versions, same layout, so no
+	//	       newer version adds a field.
+	//	TABLE  the eight plus spk, srk, epk, erk -- twelve. Microsoft:
+	//	       "String-to-sign for a table must include the additional
+	//	       parameters, even if they're empty strings." az 2.90.0 and
+	//	       azure-data-tables 12.7.0, both sv=2019-02-02.
+	//	BLOB   the eight plus sr, sst [, ses] and the five response-header
+	//	       overrides, as measured in Milestone 22.
+	//
+	// Neither queue nor table carries `sr` AT ALL, which is why a real
+	// token for either arrives with no signed resource -- see parseSAS.
 	fields := []string{t.perms, t.start, t.expiry, res, t.identifier, t.ip, t.protocol, t.version}
+	switch svc {
+	case ServiceQueue:
+		return strings.Join(fields, "\n"), "queue/" + sasVerOldest
+	case ServiceTable:
+		fields = append(fields, t.startPK, t.startRK, t.endPK, t.endRK)
+		return strings.Join(fields, "\n"), "table/" + sasVerOldest
+	}
 	layout = "service/" + sasVerOldest
 	if t.version >= sasVerSignedResource {
 		fields = append(fields, t.resource, t.snapshot)
@@ -434,7 +508,9 @@ func (t *sasToken) verifySignature(a *Account, kind sasKind, svc Service, contai
 // name rather than attempted. An unproven layout is a claim, and this project
 // has learned what an untested claim is worth. An ACCOUNT SAS covers every
 // service, because its layout is service-independent and ss gates them.
-func sasServiceSupported(svc Service) bool { return svc == ServiceBlob }
+func sasServiceSupported(svc Service) bool {
+	return svc == ServiceBlob || svc == ServiceQueue || svc == ServiceTable
+}
 
 // clientIP is the caller's address without its port, for sip.
 func clientIP(r *http.Request) string {
@@ -443,4 +519,17 @@ func clientIP(r *http.Request) string {
 		host = host[:i]
 	}
 	return strings.Trim(host, "[]")
+}
+
+// aclOperationName is the Set ACL operation a service would have, named in
+// the refusal so somebody can search for it rather than guess.
+func aclOperationName(svc Service) string {
+	switch svc {
+	case ServiceQueue:
+		return "Set Queue ACL"
+	case ServiceTable:
+		return "Set Table ACL"
+	default:
+		return "Set Container ACL"
+	}
 }

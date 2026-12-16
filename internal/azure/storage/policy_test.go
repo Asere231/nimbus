@@ -43,7 +43,7 @@ func TestARealClientsStoredPolicySASVerifies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tok, kind, ref := parseSAS(q)
+			tok, kind, ref := parseSAS(q, ServiceBlob)
 			if ref != nil {
 				t.Fatalf("a real client's stored-policy SAS was refused: %s", ref)
 			}
@@ -225,7 +225,7 @@ func TestAStoredPolicyIsOnlyForAServiceSAS(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			q, _ := url.ParseQuery(raw)
-			_, _, ref := parseSAS(q)
+			_, _, ref := parseSAS(q, ServiceBlob)
 			if ref == nil {
 				t.Fatalf("an %s naming a stored policy was accepted", name)
 			}

@@ -226,7 +226,7 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) 
 	syn.Host, syn.RemoteAddr, syn.TLS = r.Host, r.RemoteAddr, r.TLS
 	switch res, msg := Authenticate(syn, a, ServiceBlob); res {
 	case AuthSAS:
-		if ref := authorizeSAS(syn, a, ServiceBlob, h.Authorize); ref != nil {
+		if _, ref := authorizeSAS(syn, a, ServiceBlob, h.Authorize); ref != nil {
 			return "The SAS on the source refused it: " + ref.Msg, false
 		}
 		return "", true

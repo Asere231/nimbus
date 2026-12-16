@@ -132,10 +132,18 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// authorization, so it decides here -- unconditionally, not behind
 		// --enforce-iam, because it needs no principal and real Azure has no
 		// mode in which it does not decide.
-		if ref := authorizeSAS(r, a, t.Service, h.Authorize); ref != nil {
+		tok, ref := authorizeSAS(r, a, t.Service, h.Authorize)
+		if ref != nil {
 			WriteError(w, ref.status(), ref.Code, ref.Msg)
 			return "storage SAS refused (" + ref.Code + "): " + t.Account
 		}
+		// A table SAS may carry a key range, which bounds which entities
+		// the request may touch. It travels on the context because the two
+		// halves it decides are in the handler: an insert names its
+		// entity in the body, and a query names none at all and must
+		// answer 200 with fewer rows. Nothing is put there for a token
+		// with no range, so every other path is unchanged.
+		r = withTableRange(r, tok)
 
 	case AuthAnonymous:
 		// Whether an unauthenticated request is allowed depends on the

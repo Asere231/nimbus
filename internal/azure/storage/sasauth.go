@@ -211,35 +211,54 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 // authorize is the Azure server's RBAC evaluator, consulted only for a user
 // delegation SAS, whose authority is its principal's as well as its sp. Nil
 // means nothing is refused on that axis.
-func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACRequest) (bool, string)) *accessRefusal {
-	tok, kind, ref := parseSAS(r.URL.Query())
+// authorizeSAS also returns the token it accepted, so the caller can carry
+// a table key range to the handler -- an insert names its entity in the
+// body and a query names none at all, so neither can be decided here.
+func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACRequest) (bool, string)) (*sasToken, *accessRefusal) {
+	tok, kind, ref := parseSAS(r.URL.Query(), svc)
 	if ref != nil {
-		return ref
+		return nil, ref
 	}
 
-	// Only the blob service's SAS has been measured against a real client.
-	// Queue, table and file have documented layouts and operation sets that
-	// nothing here has ever exercised, and an unproven layout is a claim this
-	// project has learned not to make. Refused by name on both kinds, because
-	// an account SAS's ss would otherwise appear to cover a service whose
-	// operations nothing can classify.
+	// The FILE service has no SAS, because it has no operations to
+	// authorize: Nimbus serves its service-properties document and
+	// nothing else (other.go answers 501 for the rest), so a classifier
+	// here would be deciding about operations that do not exist.
+	// Measured on 2026-12-15 and recorded rather than guessed at.
 	if !sasServiceSupported(svc) {
-		return authFailed("Nimbus enforces a SAS for the blob service only; this request is for " +
-			serviceLabel(svc) + ". Use Shared Key, or an account key, for that service.")
+		return nil, authFailed("Nimbus enforces a SAS for the blob, queue and table services; this " +
+			"request is for " + serviceLabel(svc) + ", whose operations Nimbus does not serve at " +
+			"all. Use Shared Key, or an account key, for that service.")
 	}
 
+	// The resource the token is scoped to, and the operation, both come
+	// from the service's own router -- see sasops.go for why nothing is
+	// shared between them.
 	container, blob := splitBlobPath(r.URL.Path)
-	op, known := blobSASOperation(r, container, blob)
+	var op sasOp
+	var known bool
+	switch svc {
+	case ServiceQueue:
+		op, known = queueSASOperation(r, container, blob)
+	case ServiceTable:
+		op, known = tableSASOperation(r)
+		// A table's signed resource is the table the PATH addresses,
+		// which is not the first path segment: an entity is addressed as
+		// `t1(PartitionKey='a',RowKey='1')`.
+		container, blob = tableOfPath(r.URL.Path), ""
+	default:
+		op, known = blobSASOperation(r, container, blob)
+	}
 	if !known {
 		// A gap in the classifier, stated as one. It names the request so the
 		// missing case can be added, rather than granting it by silence.
-		return authFailed("Nimbus cannot classify this operation for a SAS, so it is refused: " +
+		return nil, authFailed("Nimbus cannot classify this operation for a SAS, so it is refused: " +
 			r.Method + " " + strconv.Quote(r.URL.Path) + " " + strconv.Quote(r.URL.RawQuery) +
 			". A request a SAS cannot be reasoned about must not be permitted by default.")
 	}
 
 	if ref := tok.checkScope(kind, svc, op); ref != nil {
-		return ref
+		return nil, ref
 	}
 	now := time.Now().UTC()
 	if kind == sasUserDelegation {
@@ -247,13 +266,13 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 		// they are part of what it covers: srh and srq carry only the
 		// NAMES, and the values come off the request in front of us.
 		if ref := tok.resolveSignedExtras(r); ref != nil {
-			return ref
+			return nil, ref
 		}
 		if ref := tok.verifyDelegated(a, container, blob, now); ref != nil {
-			return ref
+			return nil, ref
 		}
 	} else if ref := tok.verifySignature(a, kind, svc, container, blob); ref != nil {
-		return ref
+		return nil, ref
 	}
 	// A stored policy is resolved AFTER the signature, which covers the
 	// token's own fields including si, and BEFORE the window and the
@@ -261,17 +280,26 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 	if tok.identifier != "" {
 		var ref *accessRefusal
 		if tok, ref = tok.withStoredPolicy(a, container); ref != nil {
-			return ref
+			return nil, ref
 		}
 	}
 	if ref := tok.checkWindow(now); ref != nil {
-		return ref
+		return nil, ref
 	}
 	if ref := tok.checkRequestBound(r); ref != nil {
-		return ref
+		return nil, ref
 	}
 	if ref := tok.checkPermission(op); ref != nil {
-		return ref
+		return nil, ref
+	}
+	// The table key range, which bounds WHICH ENTITIES the token reaches
+	// rather than what it may do to them. A write outside it fails here;
+	// a QUERY is filtered as it is served, because a query names no
+	// entity to refuse -- see rangeFilter.
+	if svc == ServiceTable {
+		if ref := tok.checkTableRange(r); ref != nil {
+			return nil, ref
+		}
 	}
 	// Last, because it is about the principal rather than the token: a user
 	// delegation SAS may do only what BOTH its sp and its principal's role
@@ -281,14 +309,14 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 		if ok, why := authorize(RBACRequest{
 			ObjectID: tok.keyObjectID, Account: a.Name, Container: container, Action: action, Data: data,
 		}); !ok {
-			return refuse("AuthorizationPermissionMismatch",
+			return nil, refuse("AuthorizationPermissionMismatch",
 				"This user delegation SAS was issued to principal "+tok.keyObjectID+
 					", whose role assignments do not grant "+action+" on container "+
 					strconv.Quote(container)+": "+why+
 					". A user delegation SAS can do only what both its sp and its principal may.")
 		}
 	}
-	return nil
+	return tok, nil
 }
 
 // checkScope is what the token is scoped TO, against what the request touches.
@@ -463,6 +491,15 @@ func (t *sasToken) checkPermission(op sasOp) *accessRefusal {
 			held = true
 			break
 		}
+	}
+	// An operation no letter can grant. Expressed as a permission set a
+	// token cannot hold, so this one check covers Microsoft's whole
+	// "can't grant access to" list without a second branch anywhere.
+	if op.perms == sasCannot {
+		return refuse("AuthorizationPermissionMismatch",
+			"A service SAS cannot grant "+op.name+". Microsoft's own list: containers, queues "+
+				"and tables cannot be created, deleted or listed, a queue cannot be cleared and "+
+				"its metadata cannot be written. Use an account SAS, or the account key.")
 	}
 	if !held {
 		return refuse("AuthorizationPermissionMismatch",

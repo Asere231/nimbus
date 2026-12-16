@@ -348,22 +348,34 @@ func TestAnUnclassifiableOperationIsRefused(t *testing.T) {
 	}
 }
 
-// A SAS is refused for the services whose layout has never been measured.
-func TestASASIsRefusedForUnmeasuredServices(t *testing.T) {
+// A SAS is refused for the FILE service, and the reason is that there is
+// nothing to authorize: Nimbus serves the file service's properties
+// document and answers 501 for every other file operation, so a classifier
+// would be deciding about operations that do not exist. Measured on
+// 2026-12-15 and recorded rather than guessed at.
+//
+// Queue and table were in this test until the same day, under the heading
+// "services whose layout has never been measured". Both layouts are
+// measured now -- byte for byte against two independent clients each --
+// and both are served, so a test asserting they are refused would be a
+// test asserting that a working feature does not work.
+func TestASASIsRefusedForTheFileService(t *testing.T) {
 	h, a := sasFixtureStore(t)
 	tok := &sasToken{perms: "r", expiry: sasFar, services: "bqtf", resTypes: "sco"}
 	q := sasQuery(t, a, tok, sasAccount, "", "")
-	for _, svc := range []Service{ServiceQueue, ServiceTable, ServiceFile} {
-		req := httptest.NewRequest(http.MethodGet, "/q1/messages?"+q, nil)
-		rec := httptest.NewRecorder()
-		h.Serve(rec, req, Target{Account: "stnimbus", Service: svc})
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("a SAS was accepted for %s, whose layout has never been measured: %d",
-				serviceLabel(svc), rec.Code)
-		}
-		if !strings.Contains(rec.Body.String(), "blob service only") {
-			t.Errorf("the refusal for %s does not say why: %s", serviceLabel(svc), rec.Body.String())
-		}
+	req := httptest.NewRequest(http.MethodGet, "/share1/file.txt?"+q, nil)
+	rec := httptest.NewRecorder()
+	h.Serve(rec, req, Target{Account: "stnimbus", Service: ServiceFile})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a SAS was accepted for the file service, which Nimbus does not serve: %d %s",
+			rec.Code, rec.Body)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "does not serve") {
+		t.Errorf("the refusal does not say the service is unserved: %s", body)
+	}
+	if !strings.Contains(body, "queue and table") {
+		t.Errorf("the refusal does not say which services ARE enforced: %s", body)
 	}
 }
 

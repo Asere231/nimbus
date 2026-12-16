@@ -34,7 +34,67 @@ const (
 	sasFixtureBlob      = "se=2030-01-01T00%3A00%3A00Z&sp=r&sv=2026-04-06&sr=b&sig=FzEyfbfbfS68zdVk8X4ewZPGVzOMJ%2BQgp6ANBQzZL1Q%3D"
 	sasFixtureContainer = "se=2030-01-01T00%3A00%3A00Z&sp=rl&sv=2026-04-06&sr=c&sig=xLHK06wPzdLCXbvoatBwqLNPgt85iUm0Kt%2FYiBAiNTY%3D"
 	sasFixtureAcctSAS   = "se=2030-01-01T00%3A00%3A00Z&sp=rl&sv=2026-04-06&ss=b&srt=sco&sig=yJ9%2F7o3wTHJSBq73hsAk3BXruBwZd3legR4o%2BVeDXcM%3D"
+
+	// Added 2026-12-15 with the queue and table service SAS. Note the
+	// service VERSIONS differ: az's queue client sends 2026-04-06 and its
+	// table client 2019-02-02, and the SDKs send 2026-10-06 and
+	// 2019-02-02, so four client/version pairs agree on two layouts.
+	//
+	//	AZURE_STORAGE_CONNECTION_STRING=...AccountName=demo;AccountKey=K... 	//	  az storage queue generate-sas -n q1 --permissions raup 	//	      --expiry 2030-01-01T00:00:00Z
+	//	az storage table generate-sas --account-name demo --account-key K 	//	      -n t1 --permissions raud --expiry 2030-01-01T00:00:00Z
+	//	az storage table generate-sas --account-name demo --account-key K 	//	      -n t1 --permissions r --expiry 2030-01-01T00:00:00Z 	//	      --start-pk a --start-rk 1 --end-pk m --end-rk 5
+	//
+	// The queue command needs a CONNECTION STRING rather than
+	// --account-name/--account-key: with the flags it fails inside az with
+	// "Unable to determine account name for shared key credential", the
+	// same `.blob.core.` host parsing that breaks `generate-sas --as-user`.
+	sasFixtureQueue      = "se=2030-01-01T00%3A00%3A00Z&sp=raup&sv=2026-04-06&sig=Me47uEnRUUjYmreu30ruW/waWegQbfiSrIEKUFULqWU%3D"
+	sasFixtureTable      = "se=2030-01-01T00%3A00%3A00Z&sp=raud&sv=2019-02-02&tn=t1&sig=0KOVnfmNTjt8bg52XPLW7P/2lvdnrmWTsdrV64meI4k%3D"
+	sasFixtureTableRange = "se=2030-01-01T00%3A00%3A00Z&sp=r&sv=2019-02-02&tn=t1&spk=a&srk=1&epk=m&erk=5&sig=udQCcmfbJ9E8d46lBlMrpfBR4t17OUWrKM8alUid8P0%3D"
 )
+
+// A real queue or table token verifies here, which is the only thing in
+// this package that can say the LAYOUT is right -- the tests that build
+// their own tokens sign with the same function they are testing.
+//
+// The layouts were settled by reproducing each signature offline from the
+// account key before anything was built, trying the documented candidates
+// in turn; these fixtures pin the answer so it cannot drift.
+func TestARealQueueOrTableSASVerifies(t *testing.T) {
+	a := sasFixtureAccount()
+	for _, c := range []struct {
+		name, token, resource string
+		svc                   Service
+		wantLayout            string
+	}{
+		{"queue service SAS", sasFixtureQueue, "q1", ServiceQueue, "queue/"},
+		{"table service SAS", sasFixtureTable, "t1", ServiceTable, "table/"},
+		{"table service SAS with key ranges", sasFixtureTableRange, "t1", ServiceTable, "table/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q, err := url.ParseQuery(c.token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tok, kind, ref := parseSAS(q, c.svc)
+			if ref != nil {
+				t.Fatalf("a real client's token was refused: %s", ref)
+			}
+			if kind != sasService {
+				t.Fatalf("kind = %v, want a service SAS -- a queue or table token carries no sr, "+
+					"so nothing but the service says which it is", kind)
+			}
+			sts, layout := tok.stringToSign(kind, a.Name, c.svc, c.resource, "")
+			if !strings.HasPrefix(layout, c.wantLayout) {
+				t.Errorf("layout = %q, want one starting %q", layout, c.wantLayout)
+			}
+			if ref := tok.verifySignature(a, kind, c.svc, c.resource, ""); ref != nil {
+				t.Fatalf("the signature did not verify, so the layout is wrong.\n"+
+					"string-to-sign was %q\n%s", sts, ref)
+			}
+		})
+	}
+}
 
 // A signature a real client computed must verify here. Nothing else in this
 // package can tell you whether the layout is right.
@@ -58,7 +118,7 @@ func TestARealClientsSASVerifies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tok, kind, ref := parseSAS(q)
+			tok, kind, ref := parseSAS(q, ServiceBlob)
 			if ref != nil {
 				t.Fatalf("parseSAS: %v", ref)
 			}
@@ -87,7 +147,7 @@ func TestARealClientsSASVerifies(t *testing.T) {
 func TestANewerServiceVersionTakesTheNewestLayout(t *testing.T) {
 	a := sasFixtureAccount()
 	q, _ := url.ParseQuery(sasFixtureBlob)
-	tok, kind, ref := parseSAS(q)
+	tok, kind, ref := parseSAS(q, ServiceBlob)
 	if ref != nil {
 		t.Fatal(ref)
 	}
@@ -143,6 +203,34 @@ func TestSASLayoutFieldCounts(t *testing.T) {
 				layout, c.sv, got, c.wantNewlines, c.layoutIs)
 		}
 	}
+
+	// The queue and table layouts, added 2026-12-15. They take NEITHER the
+	// sr/sst/ses fields NOR the five response-header overrides the blob
+	// layout carries, which is why counting is the assertion: the table
+	// layout ends in four fields that are empty whenever no key range was
+	// signed, so a trailing-newline check could not tell twelve fields
+	// from eight followed by blanks.
+	for _, c := range []struct {
+		svc          Service
+		wantNewlines int
+		layoutIs     string
+	}{
+		{ServiceQueue, 7, "8 fields, no trailing newline"},
+		{ServiceTable, 11, "12 fields (the four key ranges included, empty or not)"},
+	} {
+		tok := &sasToken{version: "2026-04-06", perms: "r", expiry: "2030-01-01T00:00:00Z"}
+		sts, layout := tok.stringToSign(sasService, "demo", c.svc, "q1", "")
+		if got := strings.Count(sts, "\n"); got != c.wantNewlines {
+			t.Errorf("%s: %d newlines, want %d -- %s", layout, got, c.wantNewlines, c.layoutIs)
+		}
+		// And the count does not move when the key range IS signed: the
+		// fields are always there.
+		tok.startPK, tok.startRK, tok.endPK, tok.endRK = "a", "1", "m", "5"
+		sts, _ = tok.stringToSign(sasService, "demo", c.svc, "q1", "")
+		if got := strings.Count(sts, "\n"); got != c.wantNewlines {
+			t.Errorf("%s with a key range: %d newlines, want %d", layout, got, c.wantNewlines)
+		}
+	}
 }
 
 // The ACCOUNT layout's trailing newline is load-bearing.
@@ -167,7 +255,7 @@ func TestSASLayoutFieldCounts(t *testing.T) {
 func TestTheAccountSASTrailingNewlineIsLoadBearing(t *testing.T) {
 	a := sasFixtureAccount()
 	q, _ := url.ParseQuery(sasFixtureAcctSAS)
-	tok, kind, ref := parseSAS(q)
+	tok, kind, ref := parseSAS(q, ServiceBlob)
 	if ref != nil {
 		t.Fatal(ref)
 	}
@@ -209,7 +297,7 @@ func TestTheAccountSASTrailingNewlineIsLoadBearing(t *testing.T) {
 func TestATamperedSASSignatureIsRefused(t *testing.T) {
 	a := sasFixtureAccount()
 	q, _ := url.ParseQuery(sasFixtureBlob)
-	tok, kind, ref := parseSAS(q)
+	tok, kind, ref := parseSAS(q, ServiceBlob)
 	if ref != nil {
 		t.Fatal(ref)
 	}
@@ -244,7 +332,7 @@ func TestATamperedSASSignatureIsRefused(t *testing.T) {
 func TestAServiceSASDoesNotVerifyAgainstAnotherContainer(t *testing.T) {
 	a := sasFixtureAccount()
 	q, _ := url.ParseQuery(sasFixtureContainer)
-	tok, kind, _ := parseSAS(q)
+	tok, kind, _ := parseSAS(q, ServiceBlob)
 	if err := tok.verifySignature(a, kind, ServiceBlob, "c1", ""); err != nil {
 		t.Fatalf("the token did not verify against its own container: %v", err)
 	}
@@ -280,7 +368,7 @@ func TestAnUnimplementedSASIsRefusedByName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, _, ref := parseSAS(q)
+			_, _, ref := parseSAS(q, ServiceBlob)
 			if ref == nil {
 				t.Fatalf("%s was accepted", c.name)
 			}
@@ -291,19 +379,26 @@ func TestAnUnimplementedSASIsRefusedByName(t *testing.T) {
 	}
 }
 
-// Queue and table SERVICE SAS are refused; an ACCOUNT SAS covers every service.
+// Which services have a SAS, and why the FILE service does not.
 //
-// Their service layouts are documented and no client here has been measured
-// against them, and an unproven layout is a claim. An account SAS is different:
-// one layout regardless of service, with ss saying which services it covers.
-func TestOnlyBlobHasAServiceSAS(t *testing.T) {
-	for _, svc := range []Service{ServiceQueue, ServiceTable, ServiceFile} {
-		if sasServiceSupported(svc) {
-			t.Errorf("service %v claims a service SAS layout that has never been measured", svc)
+// Blob, queue and table each have a measured layout and operations to
+// authorize. The file service has neither: Nimbus serves its
+// service-properties document and answers 501 for everything else, so a
+// SAS there would be deciding about operations that do not exist.
+//
+// This test used to be TestOnlyBlobHasAServiceSAS and asserted that queue
+// and table were refused, which was true until 2026-12-15 -- both layouts
+// were settled by oracle that day, against two independent clients each,
+// so the old assertion would now be a test asserting that a working
+// feature does not work.
+func TestWhichServicesHaveASAS(t *testing.T) {
+	for _, svc := range []Service{ServiceBlob, ServiceQueue, ServiceTable} {
+		if !sasServiceSupported(svc) {
+			t.Errorf("service %v has a measured layout and is refused", svc)
 		}
 	}
-	if !sasServiceSupported(ServiceBlob) {
-		t.Error("blob is the one service SAS that WAS measured and it is refused")
+	if sasServiceSupported(ServiceFile) {
+		t.Error("the file service has no operations to authorize and claims a SAS")
 	}
 }
 
@@ -319,7 +414,7 @@ func TestOnlyBlobHasAServiceSAS(t *testing.T) {
 func TestAContainerSASSignsTheContainerWhenReadingABlob(t *testing.T) {
 	a := sasFixtureAccount()
 	q, _ := url.ParseQuery(sasFixtureContainer)
-	tok, kind, ref := parseSAS(q)
+	tok, kind, ref := parseSAS(q, ServiceBlob)
 	if ref != nil {
 		t.Fatal(ref)
 	}

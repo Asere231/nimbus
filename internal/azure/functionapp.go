@@ -438,7 +438,7 @@ func registerFunctionAppHooks(s *Server) {
 }
 
 func beforeFunctionAppPut(s *Server, t target, body, existing map[string]any) *armError {
-	plan := s.sitePlan(body)
+	plan := s.sitePlan(t, body)
 	if existing == nil {
 		// Only on create: a kind is fixed with the resource, and an
 		// update without one must not rewrite what the create decided.

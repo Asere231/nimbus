@@ -201,3 +201,72 @@ func TestASiteNamesItsResourceGroup(t *testing.T) {
 		t.Errorf("%s", rec.Body)
 	}
 }
+
+// A site whose serverFarmId is a BARE PLAN NAME still reports
+// properties.sku, because az sends one.
+//
+// Measured with az 2.90.0 on 2026-12-16, which is what found this:
+// `az functionapp create --plan planE2E` sends `"serverFarmId":
+// "planE2E"` -- the name alone -- while `az webapp create --plan
+// planE2E` sends the FULL ARM id for the same plan, created moments
+// earlier by the same CLI. So the two site kinds arrive in different
+// shapes from one client.
+//
+// sitePlan looked the reference up in the store verbatim, and the store
+// keys by full lowercased ARM id, so the bare name missed, the plan read
+// as nil, setSiteSku returned early and `properties.sku` was absent.
+// az's is_flex_functionapp (appservice/utils.py, read 2026-12-16) then
+// reads it with no default:
+//
+//	if app["properties"]["serverFarmId"] is None:
+//	    return False
+//	sku = app["properties"]["sku"]
+//	return sku and sku.lower() == 'flexconsumption'
+//
+// and `az functionapp show` died with `KeyError: 'sku'`. It has thirteen
+// callers in custom.py, so the surface is wider than one command.
+//
+// Both shapes are asserted here, with the full id as the control: it is
+// what already worked, so a fix that broke it would be trading one gap
+// for another.
+func TestASiteReportsItsSkuWhateverShapeThePlanReferenceTakes(t *testing.T) {
+	s, rg := newTestServerWithGroup(t)
+	base := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/" + rg + "/providers/Microsoft.Web/"
+	plan := putResource(t, s, base+"serverfarms/planone", `{"location":"eastus","sku":{"name":"B1"},"properties":{"reserved":true}}`)
+	// The tier is read off the plan rather than written here: Nimbus
+	// derives it from the sku name, and the site's sku must be whatever
+	// the plan says, not a casing this test chose.
+	planSku, _ := plan["sku"].(map[string]any)
+	wantTier, _ := planSku["tier"].(string)
+	if wantTier == "" {
+		t.Fatal("the plan has no sku.tier to compare against")
+	}
+
+	for _, c := range []struct{ name, farm string }{
+		{"bare name, as az functionapp create sends it", "planone"},
+		{"full ARM id, as az webapp create sends it", base + "serverfarms/planone"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			site := base + "sites/site-" + strings.Map(func(r rune) rune {
+				if r >= 'a' && r <= 'z' {
+					return r
+				}
+				return -1
+			}, c.name)
+			putResource(t, s, site, `{"location":"eastus","kind":"functionapp,linux","properties":{"serverFarmId":"`+c.farm+
+				`","siteConfig":{"linuxFxVersion":"PYTHON|3.11"}}}`)
+			body, _ := getResource(t, s, site)
+			props, _ := body["properties"].(map[string]any)
+			if props == nil {
+				t.Fatal("the site has no properties")
+			}
+			sku, ok := props["sku"]
+			if !ok {
+				t.Fatalf("properties.sku is ABSENT, which is what crashes az functionapp show with KeyError: 'sku'")
+			}
+			if sku != wantTier {
+				t.Errorf("properties.sku = %v, want the plan's tier %q", sku, wantTier)
+			}
+		})
+	}
+}

@@ -277,11 +277,28 @@ func (s *Server) sitePublishXML(w http.ResponseWriter, t target) bool {
 }
 
 // sitePlan reads the App Service plan a site names, or nil.
-func (s *Server) sitePlan(body map[string]any) map[string]any {
+//
+// The reference arrives in two shapes from ONE client, measured with az
+// 2.90.0 on 2026-12-16: `az functionapp create --plan planE2E` sends
+// `"serverFarmId": "planE2E"`, the bare name, while `az webapp create
+// --plan planE2E` sends the full ARM id for the same plan, created
+// moments earlier by the same CLI. azurerm sends a full id for both.
+// The store keys by full lowercased ARM id, so a bare name missed and
+// the plan read as nil -- which left properties.sku unset and crashed
+// `az functionapp show` with `KeyError: 'sku'`.
+//
+// A bare name is resolved against the SITE'S OWN group, which is the
+// only place a plan named without a scope can be: a site and its plan
+// must share a resource group.
+func (s *Server) sitePlan(t target, body map[string]any) map[string]any {
 	props, _ := body["properties"].(map[string]any)
 	farm := str(props["serverFarmId"])
 	if farm == "" {
 		return nil
+	}
+	if !strings.Contains(farm, "/") {
+		farm = "/subscriptions/" + t.Subscription + "/resourceGroups/" + t.ResourceGroup +
+			"/providers/Microsoft.Web/serverfarms/" + farm
 	}
 	res, err := s.store.Get(farm)
 	if err != nil {

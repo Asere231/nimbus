@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Azure web sites: a site reports its SKU whatever shape the plan reference takes
+
+- **`az functionapp show` crashed with `KeyError: 'sku'`.** Found by an
+  end-to-end test run, not by a unit test. az 2.90.0's
+  `is_flex_functionapp` reads `app["properties"]["sku"]` with no default
+  once `serverFarmId` is set, and the field was absent.
+- **The cause is two shapes from one client.** `az functionapp create
+  --plan P` sends `"serverFarmId": "P"` -- the bare name -- while `az
+  webapp create --plan P` sends the full ARM id for the same plan.
+  `sitePlan` looked the reference up verbatim in a store keyed by full
+  lowercased ARM id, so the bare name missed and `setSiteSku` returned
+  early. A bare name now resolves against the site's own resource group,
+  which is the only place a plan named without a scope can be.
+- **The web app was the oracle**, and not because its body carried
+  anything extra: it worked because az happened to send the other shape.
+- `serverFarmId` is still echoed as the client sent it. az only checks it
+  for `None`, and azurerm sends a full id, so normalising it would change
+  a value clients read for no measured gain.
+
 ### Storage: the directory service SAS (sr=d)
 
 - **A directory SAS is enforced.** `sr=d` was refused by name until now,

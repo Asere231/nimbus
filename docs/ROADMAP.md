@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **127 entries under Shipped** (each saying what it
+three subsections: **128 entries under Shipped** (each saying what it
 leaves out), **44 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -848,6 +848,43 @@ this file is worth re-measuring before it is believed, including ours.
   Milestone 28 on the same hardware with a newer image digest it applies,
   answers, fires a timer, plans clean and destroys clean. Slower than
   native, and dependent on an image Nimbus does not control.
+- **A site reports its SKU whatever shape the plan reference takes.** Fixed
+  2026-12-16, found by an end-to-end test run rather than by a unit test --
+  which is the point worth keeping: every unit test for sites passed,
+  because they all send a full ARM id.
+
+  `az functionapp show` crashed with **`KeyError: 'sku'`**. az 2.90.0's
+  `is_flex_functionapp` (`appservice/utils.py`, read 2026-12-16) reads
+  `app["properties"]["sku"]` with no default once `serverFarmId` is
+  non-nil, and the field was absent.
+
+  *The cause is that ONE client sends the plan reference in two shapes.*
+  `az functionapp create --plan planE2E` sends `"serverFarmId":
+  "planE2E"`, the bare name, while `az webapp create --plan planE2E`
+  sends the full ARM id for the same plan, created moments earlier by the
+  same CLI; azurerm sends a full id for both. `sitePlan` looked the
+  reference up with `store.Get` verbatim, and the store keys by full
+  lowercased ARM id, so the bare name missed, the plan read as nil and
+  `setSiteSku` returned early. A bare name now resolves against the
+  site's own resource group, which is the only place a plan named without
+  a scope can be.
+
+  **The web app was the oracle, and not for the reason it looked like.**
+  `az webapp show` worked throughout -- not because the web app's body
+  carried something the function app's lacked, but because az happened to
+  send the other shape. That is the kind of difference that reads as "the
+  other command is fine" until somebody asks why, and it is why the fix
+  pins both shapes with the full id as the control.
+
+  `is_flex_functionapp` has **thirteen callers** in `custom.py`, so the
+  surface was wider than the single command that was run. Measured after
+  the fix: `functionapp show`, `list`, `config appsettings list`, `stop`,
+  `start`, `restart` and `webapp show` all answer, and both site kinds
+  report `sku` as the plan's tier. `serverFarmId` is still echoed as the
+  client sent it -- az only checks it for `None` and azurerm sends a full
+  id, so normalising it would change a value clients read for no
+  measured gain.
+
 - **Stop, start and restart act on a FUNCTION APP, and `az functionapp
   create` works (2026-12-15).** Code and container sites were fixed on
   2026-12-12 and function apps were left out, by one bail-out. Measured

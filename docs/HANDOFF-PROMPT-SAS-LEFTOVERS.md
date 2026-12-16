@@ -257,6 +257,50 @@ for macOS only.
 `go test ./internal/core/` ok, so the ROADMAP head counts match
 (**126 Shipped, 43 Known limits, 1 Intake**).
 
+## CI
+
+Both pushed runs are **green**, read on their own `headSha`:
+
+- `e5c9a04` (code + docs) — run `49723523622`, **30 jobs, 0 failed**.
+- `1909632` (handoff, docs-only) — run `49723721811`, **30 jobs, 0 failed**.
+
+Neither showed the `steps=0` macOS cancellation, the closed-pipe chain, or
+the Windows `waitSettled` failure.
+
+### A method error in the PREVIOUS job's CI report, found here
+
+While waiting, `gh run list` showed `c72eb31` — the last commit of the
+TagsPredicate job, "Handoff: record the CI results" — as **failure**. That
+job's report called CI green on the strength of the two runs that existed at
+the time (`49713681179` and `49714177643`) and never looked at the run for
+the commit pushed after them. That is the exact mistake this brief warns
+about, and it is recorded here rather than left as luck.
+
+The conclusion survives: the job was `terraform azure-aks (k3s)` with
+`steps=12` — so it really ran, not a no-runner cancellation — and the log
+reads
+
+```
+Error response from daemon: failed to resolve reference
+"docker.io/library/alpine:3.20": failed to authorize: failed to fetch oauth
+token: Post "https://auth.docker.io/token": read tcp
+10.1.0.68:57076->172.64.144.78:443: read: connection reset by peer
+```
+
+— an image pull failing before Nimbus runs, on a docs-only commit that could
+not have caused it. Rerunning that job alone made run `49715811489`
+**success**.
+
+**And the entry for it was not in the repo.** The brief described Docker Hub
+auth outages as a known non-failure already recorded in ROADMAP's `## Reading
+CI`, and a draft of this handoff repeated that; checking the file found four
+known reds there and none of them this. It is recorded now, with this
+occurrence's own text — note that the shape usually quoted is a **504** and
+this one was a **connection reset** on the same `auth.docker.io/token`
+endpoint, which is the same cause and a wider symptom than "504" suggests.
+The same edit corrects that section's prose, which said "the three reds
+below" above four of them.
+
 ---
 
 ## What remains

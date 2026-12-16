@@ -5244,9 +5244,26 @@ you pushed -- `gh run list` shows several, and the run on the commit
 before HEAD says nothing about HEAD. Then `gh api
 repos/<owner>/<repo>/actions/runs/<id>/jobs` for each job's conclusion
 and STEP COUNT, and check the step count before blaming a change. The
-three reds below are known and have each been read to the end; anything
-else red is a finding until shown otherwise.
+reds below are known and have each been read to the end; anything else red
+is a finding until shown otherwise.
 
+- **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
+  all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit
+  that could not have caused it: `terraform azure-aks (k3s)` failed with
+  `Error response from daemon: failed to resolve reference
+  "docker.io/library/alpine:3.20": failed to authorize: failed to fetch
+  oauth token: Post "https://auth.docker.io/token": read tcp ...: read:
+  connection reset by peer`. The job reported **`steps=12`**, so it really
+  ran -- this is not the no-runner cancellation below. The shape is usually
+  quoted as a **504** from that endpoint; this occurrence was a connection
+  reset instead, which is the same cause with a different symptom, so match
+  on `auth.docker.io/token` rather than on the status. Nothing Nimbus serves
+  is involved: the pull happens before the server starts. Rerun the FAILED
+  JOBS only (`gh run rerun <id> --failed`), which made that run green. Worth
+  checking the step count and the first error line before reading it as a
+  regression -- and worth knowing that a docs-only commit can go red this
+  way, which is why the rule about reading the run on the commit you pushed
+  applies to those too.
 - **The macOS CI job is intermittently CANCELLED, and it is not a
   failure.** Four runs in one day were marked `failure` overall with
   `test (macos-latest)` cancelled and **zero test failures**, interleaved

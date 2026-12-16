@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **128 entries under Shipped** (each saying what it
+three subsections: **129 entries under Shipped** (each saying what it
 leaves out), **45 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -53,7 +53,7 @@ loopback, **zero UDP** so no DNS query was made, and nothing on 53, 80 or
 443. `-race` did not run on Windows -- it needs cgo and there is no gcc
 -- which is expected there and is what CI's Linux leg covers.
 
-**Three defects came out of it, two fixed and ONE OPEN.** The Mac found
+**Three defects came out of it, and all three are now fixed.** The Mac found
 `az functionapp show` crashing on a site whose `properties.sku` was
 missing, because `az functionapp create` sends `serverFarmId` as a bare
 plan NAME where `az webapp create` and azurerm send a full ARM id; fixed
@@ -62,15 +62,31 @@ and both site kinds report their plan's tier. Windows found `x-ms-tags`
 accepted with 201 and discarded by Put Blob and Put Block List, so `az
 storage blob upload --tags` exited 0 and stored no tags at all -- fixed,
 with the header now honoured by every operation Microsoft lists it for
-that Nimbus serves. **The open one: an ACCOUNT SAS is refused on the
-queue and table services.** An az-minted token carrying `ss=q&srt=sco` is
-judged as a queue SERVICE SAS -- measured, 403 `AuthenticationFailed`
-naming `Layout queue/2015-04-05` -- because in `sas.go` the
-`svc == ServiceQueue || svc == ServiceTable` case precedes the `hasAcct`
-case, and its own comment claims the account case is "above" when it is
-below. The identical token shape works on blob (200), which is the
-control. It is a defect rather than a limit, it is NOT fixed, and the
-comment that misdescribes the ordering is why it survived.
+that Nimbus serves. **The third was an ACCOUNT SAS refused on the
+queue and table services**, and it was not one defect but FOUR -- fixed on
+2026-12-16, with two more found in the same sweep. An az-minted token
+carrying `ss=q&srt=sco` was judged as a queue SERVICE SAS -- measured, 403
+`AuthenticationFailed` naming `Layout queue/2015-04-05` -- because in
+`sas.go` the `svc == ServiceQueue || svc == ServiceTable` case preceded the
+`hasAcct` case, and its own comment claimed the account case was "above"
+when it was below. The identical token shape worked on blob (200), which
+is the control, and the comment that misdescribed the ordering is why it
+survived. **Reordering the switch alone would have fixed none of the
+rest**: `sasForbidden` marked Microsoft's "a service SAS can't grant
+access to" list as a permission set no token can hold and `checkPermission`
+refused it without regard to the token's KIND, so an account SAS -- which
+may do every one of them -- was refused by a message telling it to use an
+account SAS; every queue and table operation carried resource type `'c'`,
+never exercised because only an account SAS reads the level, so List Queues
+was not service-level and a message was not object-level; and Get and Set
+Service Properties were unclassifiable on both services, so the document
+Nimbus serves was reachable by no SAS at all. The sweep then found Create
+Container refusing `--permissions w` where Microsoft's row reads
+"Create(c) or Write (w)", and Lease Container unclassifiable, so it was
+refused to every SAS including the account one that may perform it. All six
+are fixed and proven live with az-minted tokens; two further residuals the
+same sweep turned up are under Intake rather than fixed, because tightening
+or widening them was outside what was approved.
 
 **Three live checks could not be run on Windows at all, and the refusal
 is CLIENT-side.** az 2.92.0 cannot mint a queue service SAS, a table
@@ -4377,6 +4393,84 @@ this file is worth re-measuring before it is believed, including ours.
   refused, since refusing it would refuse a request whose signature
   verifies for the exact path its holder signed for.
 
+- **The ACCOUNT SAS on queue and table.** Built 2026-12-16, from the one
+  defect the Windows end-to-end test left open -- and it was four defects
+  rather than one, with two more in the same sweep. Each was measured live
+  with az-minted tokens before anything was changed, and the blob control
+  answering 200 to the identical token shape is what made the first one
+  findable.
+
+  1. **The layout switch was ordered wrongly.** `case svc == ServiceQueue
+     || svc == ServiceTable` sat above `case hasAcct`, so a queue or table
+     token with `ss`/`srt` and no `sr` never reached the account branch and
+     was judged against the service layout: 403 `AuthenticationFailed`
+     naming `Layout queue/2015-04-05`. That case's own comment said the
+     account case was above it; only the both-fields refusal was.
+  2. **`sasForbidden` refused an account SAS too.** Microsoft's "a service
+     SAS can't grant access to" list was expressed as a permission set no
+     token can hold, and `checkPermission` refused it without regard to the
+     token's KIND -- so an account SAS, which may do every one of them, was
+     refused by a message reading "Use an account SAS". `sasOp` carries
+     `serviceCannot` now, with the real letter and resource type beside it,
+     and the refusal fires only when `kind != sasAccount`. A user
+     delegation SAS counts as a service SAS there: Microsoft, on
+     create-account-sas, "All of the operations available via a service or
+     user delegation SAS are also available via an account SAS" -- the
+     availability runs one way.
+  3. **Every queue and table operation carried resource type `'c'`.** Only
+     an account SAS reads the level, so nothing had ever exercised it. The
+     letters and levels now come from create-account-sas's own
+     per-operation tables (fetched 2026-12-16), which that page introduces
+     as "the various APIs for each service and the signed resource types
+     and signed permissions that are supported for each operation". The row
+     a guess gets wrong: **"Query Tables | Table (t) | Container (c) | List
+     (l)"** -- container level, where List Queues and List Containers are
+     both service level.
+  4. **Get and Set Service Properties were unclassifiable on both
+     services**, so the document Nimbus serves for all four was reachable
+     by no SAS at all, where the blob classifier has had a
+     `restype == "service"` case since it was written. A documented
+     CONFLICT, and the choice is stated: the operation's own REST page says
+     only "Only the storage account owner may call this operation" and has
+     no SAS section, while create-account-sas tabulates "Get Queue Service
+     Properties | Queue (q) | Service (s) | Read (r)". The queue page
+     carries one sentence where the blob page carries a full Authorization
+     section with RBAC and SAS subsections, so it is read as stale and the
+     page specifically about the account SAS wins -- which is what the blob
+     classifier already did with those same two sources. Marked
+     `serviceCannot`, so the owner-only reading still holds for a service
+     or delegation SAS.
+
+  Two more from the sweep. **Create Container took `c` alone** where
+  Microsoft's row reads "Create(c) or Write (w)", so an account SAS minted
+  with `--permissions w` was refused "create container needs c (create)";
+  Create Queue and Create Table had the same under-grant. And **Lease
+  Container was unclassifiable**, so it was refused to every SAS including
+  the account one -- "Lease Container | Blob (b) | Container (c) | Write
+  (w) or Delete (d)", with `serviceCannot` because the service-SAS list
+  says "Containers can't be leased".
+
+  Seventeen injections, each confirmed in effect by the old text's ABSENCE
+  before the run, all biting. Proven live on all three services: the eight
+  calls that were 403 answer 200, create and delete a queue and a table,
+  set queue metadata, clear a queue and lease a container all succeed under
+  an account SAS, and the controls are unchanged -- a blob service SAS
+  still cannot lease a container (403, naming it), `ss=b` on the queue
+  endpoint is `AuthorizationServiceMismatch`, each of `srt=s`, `srt=c` and
+  `srt=o` refuses the two levels that are not its own, and put, get,
+  snapshot, list and delete through a container SAS are byte-for-byte what
+  they were.
+
+  **Leaves out:** Get Queue Service Stats and Get Table Service Stats,
+  which Nimbus does not serve, so there is nothing for a token to reach.
+  Two residuals the sweep turned up are under Intake rather than here,
+  both because they change behaviour outside what this job approved: a
+  blob LEASE is still unclassifiable for a SAS, and a blob service SAS can
+  still create and delete a container and read and write its metadata,
+  which Microsoft's list forbids. Microsoft's row for Lease Blob reads
+  "Write (w) or Delete (d)" and Nimbus keeps `w`, a stated divergence
+  rather than a silent one.
+
 - **The queue and table service SAS.** Built 2026-12-15, the last of the
   five Azure residual jobs. Both were refused wholesale until then, and the
   refusal was MISLEADING rather than merely absent: a real queue or table
@@ -5381,7 +5475,26 @@ missing.
     From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
     too. The premium snapshot cap was decided on 2026-12-08 and is a Known
     limit.
-  - **SAS**: nothing is left. `sr=d` was built on 2026-12-16 and is under
+  - **SAS**: two residuals, both found by the account-SAS sweep on
+    2026-12-16 and both left deliberately, because each is a behaviour
+    change on an authorization path that was outside what that job
+    approved. (a) **A blob LEASE is unclassifiable for a SAS**, so
+    `PUT /{container}/{blob}?comp=lease` is refused to every token --
+    measured live, "Nimbus cannot classify this operation for a SAS"
+    under an `az`-minted container SAS carrying `rwdlc`. The blob-level
+    classifier matches `comp == "metadata" || comp == "properties"` and
+    not `lease`. It fails closed, which is the right direction, and
+    Microsoft gives "Lease Blob | Blob (b) | Object (o) | Write (w) or
+    Delete (d)", so a token should be able to. (b) **A blob SERVICE SAS
+    can create and delete a container and read and write its metadata**,
+    which Microsoft's service-SAS list forbids: "Containers, queues, and
+    tables can't be created, deleted, or listed. Container metadata and
+    properties can't be read or written." Those four carry real letters
+    and no `serviceCannot`, where Lease Container gained one on
+    2026-12-16. Tightening them NARROWS a service SAS, so it wants its
+    own change rather than a passing edit. The account SAS on queue and
+    table was fixed on 2026-12-16 and is under Shipped. `sr=d` was built
+    on 2026-12-16 and is under
     Shipped, which was the last of it. The queue and table service SAS were
     built on 2026-12-15 and are
     under Shipped; the FILE service SAS closed the same day as a Known limit

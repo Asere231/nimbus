@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+### Storage: an account SAS works on the queue and table services
+
+- **Every account SAS on queue and table was refused, and the blob control
+  is what made it findable.** Measured live with az 2.90.0 on 2026-12-16:
+  `az storage account generate-sas --permissions rl --services q
+  --resource-types sco` produced a token that answered 403
+  `AuthenticationFailed` naming `Layout queue/2015-04-05` on all eight
+  calls tried, while the identical token shape with `ss=b` answered 200 on
+  blob. In `parseSAS` the arm `case svc == ServiceQueue ||
+  ServiceTable` sat above `case hasAcct`, so such a token never reached
+  the account branch -- and that arm's own comment claimed the account
+  case was "above" it when only the both-fields refusal is, which is why
+  the bug survived being read.
+- **Reordering the switch would have fixed none of the other three.**
+  `sasForbidden` expressed Microsoft's "a service SAS can't grant access
+  to" list as a permission set no token can hold, and `checkPermission`
+  refused it without regard to the token's KIND -- so an account SAS,
+  which may perform every operation on that list, was refused by a
+  message reading "Use an account SAS". Every queue and table operation
+  carried resource type `'c'`, never exercised because `checkScope` reads
+  the level only for an account SAS. And Get and Set Service Properties
+  were unclassifiable on both services, so the document Nimbus serves for
+  all four was reachable by no SAS at all.
+- **The letters and resource types are Microsoft's own, per operation.**
+  From the tables on `create-account-sas`, fetched 2026-12-16. The row a
+  guess gets wrong: "Query Tables | Table (t) | Container (c) | List (l)"
+  -- container level, where List Queues and List Containers are both
+  service level. `sasOp` gained `serviceCannot`, which decides by the
+  token's kind rather than by its letters; a user delegation SAS counts as
+  a service SAS there, since the page reads "All of the operations
+  available via a service or user delegation SAS are also available via an
+  account SAS".
+- **Service properties are a documented conflict, resolved and stated.**
+  `Get Queue Service Properties` says only "Only the storage account owner
+  may call this operation" and has no SAS section; `create-account-sas`
+  tabulates it as Service (s), Read (r). The queue page carries one
+  sentence where the blob page carries a full Authorization section, so it
+  is read as stale and the page about the account SAS wins -- which is
+  what the blob classifier already did with the same two sources.
+- **Two more from the same sweep.** Create Container took `c` alone where
+  the row reads "Create(c) or Write (w)", so `--permissions w` was refused
+  "create container needs c (create)"; Create Queue and Create Table had
+  it too. Lease Container was unclassifiable, so it was refused to every
+  SAS including the account one that may perform it.
+- **Controls unchanged**, proven live: a blob service SAS still cannot
+  lease a container (403, naming it), `ss=b` on the queue endpoint is
+  `AuthorizationServiceMismatch`, each of `srt=s`, `srt=c` and `srt=o`
+  refuses the two levels that are not its own, and put, get, snapshot,
+  list and delete through a container SAS are what they were.
+
 ### Storage: x-ms-tags is honoured by every write Microsoft lists it for
 
 - **Put Blob and Put Block List accepted the header with 201 and

@@ -72,7 +72,19 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 	// OUTCOME discloses the tags. A client that may not read a blob's
 	// tags can otherwise learn them a comparison at a time, by watching
 	// which predicates answer 412.
-	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" {
+	//
+	// SETTING tags on a write is the same rule from the other side, and
+	// Microsoft states it in the same place -- Put Blob's Authorization
+	// section, read 2026-12-16: "If a request specifies tags with the
+	// `x-ms-tags` request header, the caller must meet the authorization
+	// requirements of the Set Blob Tags operation." Put Block List, Copy
+	// Blob and Copy Blob From URL carry the identical sentence.
+	//
+	// Without it `t` would be needed to set tags through ?comp=tags and
+	// not needed to set the same tags through the upload beside it, which
+	// makes the permission decorative.
+	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" ||
+		r.Header.Get(tagsHeader) != "" {
 		op.also = 't'
 	}
 	return op, true

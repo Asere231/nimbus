@@ -51,6 +51,7 @@ const (
 	maxTagKeyLen    = 128
 	maxTagValueLen  = 256
 	tagCountHeader  = "x-ms-tag-count"
+	tagsHeader      = "x-ms-tags"
 	ifTagsHeader    = "x-ms-if-tags"
 	srcIfTagsHeader = "x-ms-source-if-tags"
 )
@@ -305,12 +306,23 @@ func checkSourceIfTags(w http.ResponseWriter, r *http.Request, src *Blob) bool {
 	return false
 }
 
-// parseQueryTags reads the query-string-encoded form Copy Blob's x-ms-tags
-// header carries: `key1=value1&key2=value2`, percent-encoded. Microsoft's
-// Copy Blob page calls it "query-string-encoded tags" and documents no
-// separate limits, so the same ones the XML body is held to apply --
-// otherwise a client could put a tag through a copy that Set Blob Tags
+// parseQueryTags reads the query-string-encoded form the x-ms-tags header
+// carries: `key1=value1&key2=value2`, percent-encoded. Every page that lists
+// the header says the keys and values "must conform to the naming and length
+// requirements as specified in Set Blob Tags", so the XML body's limits apply
+// -- otherwise a client could put a tag through an upload that Set Blob Tags
 // would refuse.
+//
+// The one limit NOT enforced is the header's own SIZE, and that is because
+// Microsoft's pages disagree about it by a factor of eight: read 2026-12-16,
+// Put Blob says "up to 2kb of tags", Put Block List and Put Blob From URL say
+// "up to 2 KiB", and Copy Blob and Copy Blob From URL both say "up to 2
+// kilobits" -- 256 bytes, which contradicts the other three. Ten tags at the
+// documented maxima come to 3840 bytes, so a set can pass the per-tag limits
+// and exceed every reading of the size one. Guessing which number is real
+// risks refusing a set real Azure accepts, which is the works-locally-fails-
+// in-production direction inverted and the one this emulator must not invent;
+// accepting slightly too much is the harmless side.
 func parseQueryTags(raw string) (map[string]string, error) {
 	vals, err := url.ParseQuery(raw)
 	if err != nil {
@@ -338,4 +350,29 @@ func (c *Container) setTags(b *Blob, tags map[string]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	b.Tags = tags
+}
+
+// requestTags reads the x-ms-tags header a WRITE may carry, refusing a set
+// Set Blob Tags itself would refuse. Returns (nil, true) when the header is
+// absent, so a caller can tell "no tags asked for" from "these tags".
+//
+// One helper rather than three copies because the three operations that
+// accept the header here -- Put Blob, Put Block List and Copy Blob -- must
+// agree about what a tag may be: a set one of them took and another refused
+// would be a tag whose legality depended on how the blob was written.
+//
+// Every caller must ask BEFORE it writes. A 400 beside a stored blob is the
+// worst of both answers: the client is told its tags were refused and the
+// untagged bytes are live anyway.
+func requestTags(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
+	raw := r.Header.Get(tagsHeader)
+	if raw == "" {
+		return nil, true
+	}
+	tags, err := parseQueryTags(raw)
+	if err != nil {
+		WriteError(w, 400, "InvalidHeaderValue", tagsHeader+": "+err.Error())
+		return nil, false
+	}
+	return tags, true
 }

@@ -147,12 +147,11 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	// query-string-encoded set, not the XML the Set Blob Tags body uses --
 	// is the only way to give the destination any.
 	b.Tags = nil
-	if raw := r.Header.Get("x-ms-tags"); raw != "" {
-		tags, err := parseQueryTags(raw)
-		if err != nil {
-			WriteError(w, 400, "InvalidHeaderValue", "x-ms-tags: "+err.Error())
-			return "copy: bad x-ms-tags"
-		}
+	tags, ok := requestTags(w, r)
+	if !ok {
+		return "copy: bad x-ms-tags"
+	}
+	if tags != nil {
 		b.Tags = tags
 	}
 	// Tier: "For block blobs, overwriting the destination blob will

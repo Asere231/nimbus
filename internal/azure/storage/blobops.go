@@ -248,12 +248,19 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, a *Account, c 
 			"x-ms-blob-type must be BlockBlob, PageBlob or AppendBlob; got "+t+".")
 		return "blob: unknown blob type " + t
 	}
+	// Tags are read BEFORE the body, so a set Set Blob Tags would refuse
+	// costs nothing and, more to the point, stores nothing: putBlob builds
+	// a fresh Blob and would otherwise have replaced the blob already.
+	tags, ok := requestTags(w, r)
+	if !ok {
+		return "blob: bad x-ms-tags"
+	}
 	content, err := io.ReadAll(r.Body)
 	if err != nil {
 		WriteError(w, 400, "InvalidInput", "The request body could not be read.")
 		return ""
 	}
-	b := &Blob{Name: name, Content: content, BlobType: "BlockBlob", Metadata: metadataFrom(r.Header)}
+	b := &Blob{Name: name, Content: content, BlobType: "BlockBlob", Metadata: metadataFrom(r.Header), Tags: tags}
 	applyBlobHeaders(b, r.Header)
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
@@ -448,6 +455,13 @@ func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, a *Accoun
 		WriteError(w, 400, "InvalidXmlDocument", "The block list could not be parsed.")
 		return ""
 	}
+	// Before the commit, for the reason the helper gives: CommitBlocks
+	// mutates the blob in place, so a refusal after it would report 400
+	// over bytes the client is now serving.
+	tags, ok := requestTags(w, r)
+	if !ok {
+		return "blocklist: bad x-ms-tags"
+	}
 	// Order matters and is taken from the document; Latest is the common case.
 	ids := append(append(append([]string{}, req.Committed...), req.Uncommitted...), req.Latest...)
 	b, ok := c.CommitBlocks(name, ids)
@@ -458,6 +472,9 @@ func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, a *Accoun
 	applyBlobHeaders(b, r.Header)
 	if m := metadataFrom(r.Header); len(m) > 0 {
 		b.Metadata = m
+	}
+	if tags != nil {
+		c.setTags(b, tags)
 	}
 	// Saved like every other write: without it a blob committed from
 	// blocks -- every large upload an SDK makes -- was gone after a

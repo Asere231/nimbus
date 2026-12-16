@@ -15,7 +15,7 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **128 entries under Shipped** (each saying what it
-leaves out), **44 Known limits** (deliberate, each with its reason) and
+leaves out), **45 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -36,6 +36,57 @@ defect that leg turned up was in the test suite rather than the server --
 OpenSSH wrote a real file named `NUL` wherever a test asked it to discard
 a host key -- and it is fixed: one code path on all three platforms, with
 three guards behind it.
+
+**Nimbus was tested end to end as it is actually used, Mac on 2026-12-16
+and Windows the same day**, before the shortcomings page is written. Both
+halves passed the acceptance contract: the whole NovaBank IaC `us-a`
+applied, re-planned clean, survived a `--persist` restart, re-planned
+clean and destroyed to nothing (40 and 40), and one example per other
+cloud -- `aws-serverless`, whose Lambda really ran and wrote through
+Nimbus's own DynamoDB, and `gcp-run-pubsub`, whose service answered 200
+from its container -- applied, re-planned clean and destroyed. The
+Windows leg ran against **az 2.92.0, aws-cli 2.40.0 and Docker Desktop
+4.99.0** where the Mac had 2.90.0, 1.40.33 and 4.98.0, which is most of
+the point of running it twice. Offline was judged on Nimbus's own sockets
+rather than asserted: 26,326 samples over the whole session, every peer
+loopback, **zero UDP** so no DNS query was made, and nothing on 53, 80 or
+443. `-race` did not run on Windows -- it needs cgo and there is no gcc
+-- which is expected there and is what CI's Linux leg covers.
+
+**Three defects came out of it, two fixed and ONE OPEN.** The Mac found
+`az functionapp show` crashing on a site whose `properties.sku` was
+missing, because `az functionapp create` sends `serverFarmId` as a bare
+plan NAME where `az webapp create` and azurerm send a full ARM id; fixed
+in `b860a91` and re-proven on Windows, where the bare name now resolves
+and both site kinds report their plan's tier. Windows found `x-ms-tags`
+accepted with 201 and discarded by Put Blob and Put Block List, so `az
+storage blob upload --tags` exited 0 and stored no tags at all -- fixed,
+with the header now honoured by every operation Microsoft lists it for
+that Nimbus serves. **The open one: an ACCOUNT SAS is refused on the
+queue and table services.** An az-minted token carrying `ss=q&srt=sco` is
+judged as a queue SERVICE SAS -- measured, 403 `AuthenticationFailed`
+naming `Layout queue/2015-04-05` -- because in `sas.go` the
+`svc == ServiceQueue || svc == ServiceTable` case precedes the `hasAcct`
+case, and its own comment claims the account case is "above" when it is
+below. The identical token shape works on blob (200), which is the
+control. It is a defect rather than a limit, it is NOT fixed, and the
+comment that misdescribes the ordering is why it survived.
+
+**Three live checks could not be run on Windows at all, and the refusal
+is CLIENT-side.** az 2.92.0 cannot mint a queue service SAS, a table
+service SAS or a directory SAS against Nimbus's hostname: every az
+command that builds a storage *service client* derives the account name
+by splitting the host on `.{service}.core.`, and
+`ste2ewin.queue.storage.nimbus.localhost` has no `.core.` in it, so it
+fails with `Unable to determine account name for shared key credential`
+before any request is sent -- with the account name and key passed
+explicitly and with nothing in the environment. The same az has no
+`az storage blob tag` subgroup and no blob `filter` command either, where
+the Mac's 2.90.0 had both, so blob tags were driven over REST with
+az-minted SAS instead. Those layouts are still covered on Windows by the
+unit tests that carry real az-minted token fixtures, which pass; what is
+missing is the live leg, and that is worth knowing before anyone reads a
+missing Windows measurement as a server gap.
 
 **No milestone is current.** The next one starts from Intake, when a
 study design needs something there -- not before.
@@ -4645,6 +4696,20 @@ this file is worth re-measuring before it is believed, including ours.
   called by nobody" trap.
 
 ### Known limits
+
+- **`x-ms-tags`'s own SIZE limit is not enforced, because Microsoft's
+  pages disagree about it by a factor of eight.** Read 2026-12-16, Put
+  Blob says the header "may contain up to 2kb of tags", Put Block List
+  and Put Blob From URL say "up to 2 KiB", and Copy Blob and Copy Blob
+  From URL both say "up to 2 kilobits" -- 256 bytes, which contradicts
+  the other three. The per-tag limits ARE enforced (10 tags, keys 1-128
+  and values 0-256 characters, as Set Blob Tags documents), and ten tags
+  at those maxima come to 3840 bytes, so a set can pass them and exceed
+  every reading of the size one. Guessing which number is real risks
+  refusing a tag set real Azure accepts, which is the
+  works-locally-fails-in-production rule inverted and the one direction
+  this emulator must not invent; accepting slightly too much is the
+  harmless side. Stated here rather than hidden in the parser.
 
 - **A blob's snapshots are the only history Nimbus keeps: there is no
   soft delete and no versioning.** Both were measured as residuals and

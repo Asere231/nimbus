@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+### Storage: x-ms-tags is honoured by every write Microsoft lists it for
+
+- **Put Blob and Put Block List accepted the header with 201 and
+  discarded it.** Measured on Windows against a live server, 2026-12-16:
+  a `PUT` carrying `x-ms-tags: dept=eng&tier=gold` under a `sp=rwt` SAS
+  answered 201 and `GET ?comp=tags` then returned an empty TagSet. `az
+  storage blob upload --tags dept=eng tier=gold` exited 0 the same way.
+  The tag STORE was never at fault -- `PUT ?comp=tags` answered 204 and
+  round-tripped -- so this was accepted-and-inert: a client whose own
+  configuration asked for tags is told the write succeeded and gets none.
+- **Microsoft lists the header for five operations**, read 2026-12-16:
+  Put Blob, Put Block List, Put Blob From URL, Copy Blob and Copy Blob
+  From URL. It is absent from Append Block and from Set Blob Tags itself,
+  which takes an XML body. Of those five Nimbus serves three; the two From
+  URL operations are refused BY NAME, so they could never drop anything
+  silently. Copy Blob already honoured it; the other two now do, through
+  one shared `requestTags` helper so a tag set one operation takes and
+  another refuses cannot arise.
+- **Setting tags on a write needs the `t` permission.** Put Blob's
+  Authorization section: "If a request specifies tags with the
+  `x-ms-tags` request header, the caller must meet the authorization
+  requirements of the Set Blob Tags operation." It is the `x-ms-if-tags`
+  rule from the other side, decided from the request rather than the
+  operation. Without it `t` would be needed to set tags through
+  `?comp=tags` and not needed to set the same tags through the upload
+  beside it.
+- **Every caller parses BEFORE it writes**, and for Put Block List that
+  is load-bearing: `CommitBlocks` mutates the blob in place, so an
+  injection moving the parse after it fails with "a refused commit wrote
+  the content anyway".
+- **`parseQueryTags`'s comment denied a limit that exists.** It said
+  Microsoft "documents no separate limits"; the pages document a size
+  limit and disagree about it by a factor of eight (2kb / 2 KiB / 2
+  kilobits). It is still not enforced -- guessing wrong would refuse a set
+  real Azure accepts -- and the reason is now written down, with the
+  limit under Known limits in the roadmap.
+- **az's `--debug` does not log data-plane request headers**, so whether
+  az sent the header could not be read from the client at all. The fix's
+  own live pass is what establishes that it does.
+
+### The end-to-end test, Windows leg
+
+- **The Windows half of the 2026-12-16 end-to-end run passed**, against
+  az 2.92.0, aws-cli 2.40.0 and Docker Desktop 4.99.0 where the Mac had
+  2.90.0, 1.40.33 and 4.98.0. NovaBank `us-a`: 40 applied, plan clean,
+  `--persist` restart, plan clean, 40 destroyed, no containers left.
+  `aws-serverless` and `gcp-run-pubsub` both applied, answered for real
+  and destroyed. Offline judged on Nimbus's own sockets: 26,326 samples,
+  every peer loopback, zero UDP, nothing on 53/80/443.
+- **`-race` did not run**: it needs cgo and there is no gcc on this
+  machine. Expected on Windows; CI's Linux leg covers it.
+- **One defect is OPEN.** An account SAS is refused on the queue and
+  table services, because `sas.go`'s queue/table case precedes the
+  `hasAcct` case while its comment claims the account case is above it.
+  The same token shape works on blob. Not fixed; recorded in
+  `docs/ROADMAP.md`.
+- **Three live checks could not be run, client-side.** az 2.92.0 cannot
+  mint a queue service SAS, a table service SAS or a directory SAS
+  against a hostname with no `.core.` in it, and has no `az storage blob
+  tag` subgroup or blob `filter` command, which 2.90.0 had. Those layouts
+  remain covered by the unit tests carrying real az-minted fixtures.
+
+
 ### Azure web sites: a site reports its SKU whatever shape the plan reference takes
 
 - **`az functionapp show` crashed with `KeyError: 'sku'`.** Found by an

@@ -355,6 +355,22 @@ concluding that a SAS feature is broken.
 123 pass, 0 fail · `go test ./internal/core/` ok, so the ROADMAP head counts
 match (**125 Shipped, 42 Known limits, 1 Intake**).
 
+## CI
+
+Both pushed runs are **green**, read on their own `headSha` as the brief
+requires:
+
+- `4e63941` (code + docs) — run `49713681179`, **30 jobs, 0 failed**, no
+  cancellation. Includes both `--persist` restart jobs, all three platform
+  legs and the Azure SDK for Python harness.
+- `a3a008b` (handoff, docs-only) — run `49714177643`, success. Worth noting
+  because a docs-only commit is exactly where this repo's documented
+  non-failure shows up: `test (macos-latest)` sometimes reports `cancelled`
+  with `steps=0`, meaning no runner was allocated. It did not this time.
+
+Neither run showed the Windows `waitSettled` failure recorded once on
+2026-12-11, and neither hit a Docker Hub auth outage.
+
 ---
 
 ## What this deliberately leaves out

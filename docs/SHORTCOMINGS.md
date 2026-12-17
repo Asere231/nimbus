@@ -1,7 +1,7 @@
 # Shortcomings
 
-**77 things are wrong with Nimbus, or chosen to stay wrong.** 24 pieces of
-deferred work, **45 Known limits**, and 8 findings reported and not fixed.
+**74 things are wrong with Nimbus, or chosen to stay wrong.** 24 pieces of
+deferred work, **45 Known limits**, and 5 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -271,49 +271,31 @@ a page giving the number. None is invented, and none is a promise.
 
 ## 3. Reported and not fixed
 
-Eight findings a session surfaced and deliberately left. Each is open as
-of 2026-12-16. Two are not defects in Nimbus at all and say so.
+Five findings a session surfaced and deliberately left. Each is open as of
+2026-12-17. Two are not defects in Nimbus at all and say so.
 
-1. **A blob LEASE is unclassifiable for a SAS**, so
-   `PUT /{container}/{blob}?comp=lease` is refused to every token. Found
-   2026-12-16 while sweeping the account SAS; measured live under an
-   `az`-minted container SAS carrying `rwdlc`. The classifier matches
-   `comp == "metadata" || comp == "properties"` and not `lease`. It fails
-   closed, which is the right direction, and Microsoft gives Lease Blob
-   as Object (o), Write (w) or Delete (d), so a token should be able to.
-   Left because it is a behaviour change on an authorization path outside
-   what that job approved. In ROADMAP under Intake → SAS.
-2. **A blob SERVICE SAS can create and delete a container and read and
-   write its metadata**, which Microsoft's service-SAS list forbids:
-   "Containers, queues, and tables can't be created, deleted, or listed.
-   Container metadata and properties can't be read or written." Those
-   four carry real letters and no `serviceCannot`, where Lease Container
-   gained one on 2026-12-16. Left because tightening them **narrows** a
-   service SAS, which wants its own change. In ROADMAP under Intake →
-   SAS.
-3. **Lease Blob keeps `w` where Microsoft's row reads "Write (w) or
-   Delete (d)".** A stated divergence rather than a silent one, recorded
-   in its Shipped entry; widening it is one edit. It also corrects a
-   claim made in the same session: Lease Blob was reported as
-   under-granted at `w` and is in fact not granted at all, which is
-   finding 1.
-4. **Key Vault hands a key or a secret out as the stored object**, which
+Three left on 2026-12-17: a blob lease is classifiable for a SAS, the five
+container operations only an account SAS may perform are refused to a service
+SAS, and Lease Blob's letters are decided per lease action, which settles the
+divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
+
+1. **Key Vault hands a key or a secret out as the stored object**, which
    a write can change meanwhile. Read in the code, not reproduced: three
    `-race` runs of twelve concurrent writes and reads did not show it.
    Certificates had the same fault until 2026-12-13. In ROADMAP under
    Intake → Key Vault.
-5. **`newETag` is `time.Now().UnixNano()`**, so two blobs written in one
+2. **`newETag` is `time.Now().UnixNano()`**, so two blobs written in one
    nanosecond bucket share an ETag — verified still true in
    `internal/azure/storage/blobdata.go:206`. Harmless for a client, which
    compares an ETag only between reads of one blob, and it was found by a
    test's own guard rather than by a client. Open, judged not worth a
    change.
-6. **No Postgres server runs.** A flexible server's
+3. **No Postgres server runs.** A flexible server's
    `fullyQualifiedDomainName` is derived and nothing listens on it, so a
    design's database query cannot be exercised. That is an engine rather
    than a hook, and it is recorded rather than faked. From the NovaBank
    IaC work; in CLAUDE.md.
-7. **Windows cannot run two of the checks**, and neither is a Nimbus
+4. **Windows cannot run two of the checks**, and neither is a Nimbus
    defect. `go test -race` needs cgo and there is no C toolchain, so the
    race leg runs on CI's Linux leg instead. And az 2.92.0 cannot mint a
    queue, table or directory SAS against Nimbus's hostname — every az
@@ -322,7 +304,7 @@ of 2026-12-16. Two are not defects in Nimbus at all and say so.
    were not run there; the layouts are covered on Windows by unit tests
    carrying real az-minted token fixtures, which pass. **Stated as
    verification gaps, not as behaviour.**
-8. **A "still unfixed" that had been false for five days.** CLAUDE.md's
+5. **A "still unfixed" that had been false for five days.** CLAUDE.md's
    GCE verb-permissions note ended "Still unfixed and recorded:
    `operations/{op}/wait` gives `compute.wait.create` and Cloud Storage's
    `b/{bucket}/iam` gives `storage.iam.list`". Both were fixed on

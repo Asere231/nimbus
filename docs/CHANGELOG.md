@@ -2,10 +2,36 @@
 
 ## Unreleased
 
+### Blob leases through a SAS, and the container operations only an account SAS may do
+
+- **A blob LEASE is classifiable for a SAS.** It was unclassifiable, so
+  `PUT /{container}/{blob}?comp=lease` was refused to every token --
+  measured under an `az`-minted container SAS carrying `rwdlc`. It failed
+  closed, which is the right direction, and a token should be able to
+  lease.
+- **The letters are per lease ACTION**, which neither earlier reading of
+  the question got right. `w` permits every action and `d` additionally
+  permits BREAK, which three Microsoft sources agree on once read
+  carefully. A flat "wd" lets a delete-only token ACQUIRE, which no page
+  grants -- and that is what `lease container` carried from the day it
+  was first classified until now, an over-grant this project introduced.
+- **Five container operations are refused to a service SAS.** Create,
+  delete, set metadata, read properties and read metadata each say
+  "supports authorization using an account SAS only" on its own page; a
+  service SAS could do all five, measured. List Blobs is untouched,
+  because its own page says it supports all three kinds of SAS.
+- **Put Block and Put Block List take `c` or `w` and not `a`.** The `a`
+  was carried on the strength of a claim no Microsoft page makes, and an
+  `sp=a` token uploaded a block with 201.
+- **The container ACL is read as container properties**, Nimbus's choice:
+  it is in neither SAS table and has no SAS section on either of its own
+  pages, so there is no sourced letter for it at all.
+
 ### docs/SHORTCOMINGS.md: everything that is wrong, counted
 
-- **One page, three categories, 77 entries.** 24 pieces of deferred work,
-  45 Known limits and 8 findings reported and not fixed. The three
+- **One page, three categories, 77 entries at the time** (74 once the SAS
+  findings above closed). 24 pieces of deferred work, 45 Known limits and
+  8 findings reported and not fixed. The three
   numbers measure different kinds of thing and adding them gives a size,
   not a score; the page says so, and says how each was counted.
 - **It indexes rather than restates.** `LIMITATIONS.md` answers "cannot",

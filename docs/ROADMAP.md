@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **129 entries under Shipped** (each saying what it
+three subsections: **130 entries under Shipped** (each saying what it
 leaves out), **45 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -571,6 +571,59 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **A blob LEASE is classifiable for a SAS, the five container operations
+  only an account SAS may perform are refused to a service SAS, and a
+  lease's letters are decided per ACTION.** Three findings closed and one
+  over-grant of this project's own undone, all on the blob SAS
+  classifier, all reproduced live with `az`-minted tokens first. A blob
+  lease was unclassifiable, so `PUT /{container}/{blob}?comp=lease` was
+  refused to every token -- measured under a container SAS carrying
+  `rwdlc`. A blob SERVICE SAS could create a container (201), delete one
+  (202) and read and write container metadata and properties (200 each),
+  which Microsoft's service-SAS list forbids. **The letters are per lease
+  action**, which is what neither earlier reading of the question got
+  right: `lease-blob`'s Service SAS section says the operation "requires
+  the **Write (w)** permission as part of the service SAS token" and its
+  own account-SAS row gives "Write (w)" alone, while `create-account-sas`
+  gives "Write (w) or Delete (d)" with the footnote "The `Delete`
+  permission allows breaking a lease on a blob or container with version
+  2017-07-29 and later", which `create-service-sas`'s Delete row repeats.
+  All three agree once read carefully -- `w` permits every action, `d`
+  additionally permits BREAK -- so a flat "wd" lets a delete-only token
+  ACQUIRE, which no page grants. That is exactly what `lease container`
+  carried from the day it was first classified (2026-12-16) until now, an
+  over-grant introduced by the job that classified it, and one assertion
+  from that job is corrected rather than deleted. The five container
+  operations are refused per operation rather than by reading the prose
+  list: `create-container`, `delete-container`,
+  `set-container-metadata`, `get-container-properties` and
+  `get-container-metadata` each say "supports authorization using an
+  account SAS only. Service SAS and user delegation SAS aren't supported
+  for this operation" on its own page. **What it leaves out**: List Blobs
+  is untouched, because its own page says it "supports three types of
+  shared access signatures", and so is the container-level Find Blobs by
+  Tags. The container ACL is in NEITHER SAS table and has no SAS section
+  on either of its own pages, which name only Shared Key, so there is no
+  sourced letter for it at all; it is read as container PROPERTIES --
+  **Nimbus's choice**, from the forbidden list's "Container metadata and
+  properties can't be read or written" -- which keeps
+  `az storage container set-permission` working under an account SAS
+  where refusing it to every SAS would not. Put Block and Put Block List
+  now take `c` or `w` and not `a`: their own pages split the case
+  `create-account-sas` flattens ("Put Block (create new block blob) |
+  Create (c) or Write (w)", "(overwrite existing block blob) | Write
+  (w)"), and `a` is sourced nowhere, `create-service-sas`'s Add row
+  reading "Add a block to an append blob", which is Append Block -- an
+  over-grant measured live at 201 under an `sp=a` token. List Containers
+  gains `serviceCannot` as belt-and-braces, changing no behaviour, since
+  level `'s'` is already outside an `sr=c` or `sr=b` token's scope.
+  Seventeen injections, each confirmed in effect by the old text's
+  absence, all bite. Live: every lease action by every letter (`w` does
+  all five, `d` only break, `r` nothing), the five refused to a service
+  SAS carrying `racwdl` and permitted to an account SAS, put block 201
+  for `w` and `c` and 403 for `a` and `r`, and the controls -- plain put,
+  get, delete, snapshot, metadata, blob leases, `az` upload and download,
+  and a `terraform` apply, clean plan and destroy -- unchanged.
 - **An instance's operation is DONE when the instance is (2026-12-12).**
   Measured first, with gcloud 592.0.0 and the google provider 6.x: a create,
   stop, start or reset answered an operation that said RUNNING and stored
@@ -5479,24 +5532,13 @@ missing.
     From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
     too. The premium snapshot cap was decided on 2026-12-08 and is a Known
     limit.
-  - **SAS**: two residuals, both found by the account-SAS sweep on
-    2026-12-16 and both left deliberately, because each is a behaviour
-    change on an authorization path that was outside what that job
-    approved. (a) **A blob LEASE is unclassifiable for a SAS**, so
-    `PUT /{container}/{blob}?comp=lease` is refused to every token --
-    measured live, "Nimbus cannot classify this operation for a SAS"
-    under an `az`-minted container SAS carrying `rwdlc`. The blob-level
-    classifier matches `comp == "metadata" || comp == "properties"` and
-    not `lease`. It fails closed, which is the right direction, and
-    Microsoft gives "Lease Blob | Blob (b) | Object (o) | Write (w) or
-    Delete (d)", so a token should be able to. (b) **A blob SERVICE SAS
-    can create and delete a container and read and write its metadata**,
-    which Microsoft's service-SAS list forbids: "Containers, queues, and
-    tables can't be created, deleted, or listed. Container metadata and
-    properties can't be read or written." Those four carry real letters
-    and no `serviceCannot`, where Lease Container gained one on
-    2026-12-16. Tightening them NARROWS a service SAS, so it wants its
-    own change rather than a passing edit. The account SAS on queue and
+  - **SAS**: nothing outstanding. The two residuals the account-SAS sweep
+    left on 2026-12-16 -- a blob LEASE unclassifiable for a SAS, and a
+    blob SERVICE SAS able to create and delete a container and read and
+    write its metadata -- were both built on 2026-12-17 and are under
+    Shipped, along with two more that sweep turned up: Put Block's
+    unsourced `a`, and the over-grant the first job's own flat "wd" on
+    Lease Container had introduced. The account SAS on queue and
     table was fixed on 2026-12-16 and is under Shipped. `sr=d` was built
     on 2026-12-16 and is under
     Shipped, which was the last of it. The queue and table service SAS were

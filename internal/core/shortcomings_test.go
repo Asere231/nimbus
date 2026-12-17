@@ -87,6 +87,65 @@ func TestTheShortcomingsPageCountsWhatTheRoadmapHolds(t *testing.T) {
 	}
 }
 
+// The page opens with a total and a breakdown, and NOTHING checked them:
+// the first version of this guard compared only the Known-limits claim, so a
+// stale total or a stale category-3 count would have sat there unnoticed --
+// which is the exact drift this page exists to record about other files. The
+// deferred-work count is NOT checked, because it counts a listed GROUP as one
+// item by a judgement the page states in prose and no test can make.
+//
+// The category-3 count is checked against the numbered entries under its own
+// heading, so closing a finding without renumbering, or renumbering without
+// changing the opening sentence, fails.
+func TestTheShortcomingsPageAddsUp(t *testing.T) {
+	page := readDoc(t, filepath.Join(repoRoot(t), "docs", "SHORTCOMINGS.md"))
+
+	total := claimedNumber(t, page, `\*\*(\d+) things are wrong with Nimbus`)
+	deferred := claimedNumber(t, page, `(\d+) pieces of\s+deferred work`)
+	limits := claimedNumber(t, page, `\*\*(\d+) Known limits\*\*`)
+	findings := claimedNumber(t, page, `(\d+) findings reported and not fixed`)
+
+	if got := deferred + limits + findings; got != total {
+		t.Errorf("the page claims %d things in total and its breakdown adds to %d (%d + %d + %d)",
+			total, got, deferred, limits, findings)
+	}
+
+	// The numbered entries of category 3, counted between its heading and
+	// the next one.
+	section := page[strings.Index(page, "\n## 3."):]
+	if next := strings.Index(section[1:], "\n## "); next >= 0 {
+		section = section[:next+1]
+	}
+	n := 0
+	for _, line := range strings.Split(section, "\n") {
+		if regexp.MustCompile(`^\d+\. \*\*`).MatchString(line) {
+			n++
+		}
+	}
+	if n != findings {
+		t.Errorf("the page claims %d findings reported and not fixed and lists %d under its own heading",
+			findings, n)
+	}
+}
+
+// claimedNumber reads one number the page states about itself.
+func claimedNumber(t *testing.T, page, pattern string) int {
+	t.Helper()
+	// Over collapsed whitespace, so a claim that has wrapped across a line
+	// still matches: a guard that breaks on reflow teaches people to fight
+	// the formatter.
+	flat := strings.Join(strings.Fields(page), " ")
+	m := regexp.MustCompile(strings.Join(strings.Fields(pattern), " ")).FindStringSubmatch(flat)
+	if m == nil {
+		t.Fatalf("docs/SHORTCOMINGS.md no longer states %q", pattern)
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatalf("%q is not a number: %v", m[1], err)
+	}
+	return n
+}
+
 // countRoadmapBullets counts the top-level bullets of one "Later"
 // subsection, by the same rule TestTheRoadmapHeadCountsWhatLaterHolds
 // uses -- so the two tests cannot disagree about what an entry is.

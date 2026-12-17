@@ -218,6 +218,38 @@ limits/Intake numbers were not touched by this change.
 - `~/.nimbus/data.bak-20261216` is still Bryan's to keep or delete, from
   the Mac end-to-end session.
 
+## CI on the pushed commit, and the one red
+
+Run `49962252917` on `fb3a836` came back **failure**: 29 of 30 jobs
+success, and `terraform azure-app (ACR + Key Vault + AKS)` failed at
+`steps=11` with `ProvisioningFailed: only 0 of 1 nodes joined within
+5m0s`. It is **not** one of the documented non-failures, so it was read
+to the end rather than rerun past:
+
+- The pushed diff holds **zero files that are not markdown or a
+  `_test.go`** (`git diff --name-only 142f97d..fb3a836`), so the change
+  provably cannot have caused it.
+- It is **not** the Docker Hub auth shape: `rancher/k3s:v1.34.12-k3s1`
+  pulled and completed in two seconds in that same job's log.
+- Every other k3s job in the same run passed — `aws-irsa`, `azure-aks`,
+  and the GCP ones.
+- The same job passed on each of the five runs before it.
+- The failed job was **rerun on the same commit and passed**, so it is
+  intermittent rather than a regression. The rerun was evidence, not a
+  verdict, and both results are stated here.
+
+**It could not be diagnosed, and that is the useful part.** The refusal
+names `docker logs nimbus-aks-aks-app-dev-d360d50f` and the workflow
+never runs it, so the agent's own output is gone by the time the job
+ends — the evidence the message asks for is exactly what CI does not
+keep. It is recorded in `docs/ROADMAP.md` § Reading CI with all of the
+above, deliberately WITHOUT a claim about the cause, and with the note
+that the first thing a second occurrence needs is that log. Dumping the
+cluster containers' logs on failure would make the next one answerable;
+that is a change to `.github/workflows`, outside this docs-only job.
+
+After that entry was added, CI was read again on the commit carrying it.
+
 ## What is next
 
 Nothing is queued. The Azure residuals are closed, the end-to-end test

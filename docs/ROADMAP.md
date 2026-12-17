@@ -5575,6 +5575,30 @@ and STEP COUNT, and check the step count before blaming a change. The
 reds below are known and have each been read to the end; anything else red
 is a finding until shown otherwise.
 
+- **A k3s agent sometimes does not join inside the 5-minute deadline, and
+  the log that would say why is never captured.** Seen ONCE, on 2026-12-16
+  on run `49962252917`, a DOCS-ONLY commit whose diff holds zero files
+  that are not markdown or a `_test.go` -- so it provably cannot have
+  caused it. `terraform azure-app (ACR + Key Vault + AKS)` failed with
+  `ProvisioningFailed: only 0 of 1 nodes joined within 5m0s; check
+  "docker logs nimbus-aks-aks-app-dev-d360d50f"`, at **`steps=11`**, so
+  the job really ran. **It is not the Docker Hub shape below**: the log
+  shows `rancher/k3s:v1.34.12-k3s1` pulling and completing in two seconds,
+  and every other k3s job in that same run -- `aws-irsa`, `azure-aks`,
+  the GCP ones -- passed. The same job passed on each of the five runs
+  before it, and the failed job RERUN on the same commit passed, so it is
+  intermittent rather than a regression.
+
+  **Recorded rather than diagnosed, because it cannot be diagnosed after
+  the fact.** The refusal names `docker logs <container>` and the workflow
+  never runs it, so the agent's own output is gone when the job ends: the
+  evidence the message asks for is exactly the evidence CI does not keep.
+  A SECOND occurrence is a finding to measure, not a flake to rerun past,
+  and the first thing it needs is that log -- dumping the cluster
+  containers' logs on failure would make the next one answerable. Until
+  then nothing here says WHY the agent did not join, and this entry is
+  deliberately not a claim that it is a runner-capacity problem.
+
 - **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
   all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit
   that could not have caused it: `terraform azure-aks (k3s)` failed with

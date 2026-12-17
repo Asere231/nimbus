@@ -148,7 +148,9 @@ commit — the head counts are untouched by this change.
 
 ## Housekeeping
 
-- **Disk**: 8.5 GiB free at the start, 7.6 GiB at the end. The difference
+- **Disk**: 8.5 GiB free at the start, **7.3 GiB at the end** (an earlier
+  draft of this line said 7.6, which was the reading taken before the last
+  commit and before the CI waits; the final figure is the one that counts). The difference
   is Go's build cache and the k3s cluster this job started locally; the
   containers were removed with `-v` and `docker volume prune -f`
   reclaimed 0 B. `docker system df` shows 11.71 GB of reclaimable IMAGES,

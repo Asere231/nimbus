@@ -286,7 +286,9 @@ func TestEveryBlobOperationIsClassifiableForASAS(t *testing.T) {
 		// "Containers can't be leased"; the account-SAS page gives
 		// "Lease Container | Blob (b) | Container (c) | Write (w) or
 		// Delete (d)". Unclassified before, so it was refused to both.
-		{"PUT", "/docs", "restype=container&comp=lease", "wd", 'c'},
+		// A lease's letters are per ACTION -- see leasePerms. With no
+		// x-ms-lease-action header this row gets the strict "w".
+		{"PUT", "/docs", "restype=container&comp=lease", "w", 'c'},
 		{"PUT", "/docs", "restype=container&comp=metadata", "w", 'c'},
 		{"PUT", "/docs", "restype=container&comp=acl", "w", 'c'},
 		{"DELETE", "/docs", "restype=container", "d", 'c'},
@@ -295,8 +297,13 @@ func TestEveryBlobOperationIsClassifiableForASAS(t *testing.T) {
 		{"GET", "/docs", "restype=container&comp=metadata", "r", 'c'},
 		{"GET", "/docs", "restype=container&comp=acl", "r", 'c'},
 		{"PUT", "/docs/x.txt", "", "wc", 'o'},
-		{"PUT", "/docs/x.txt", "comp=block&blockid=AA", "wac", 'o'},
-		{"PUT", "/docs/x.txt", "comp=blocklist", "wac", 'o'},
+		// "Put Block (create new block blob) | Create (c) or Write (w)"
+		// and "(overwrite existing block blob) | Write (w)" on their own
+		// pages, Put Block List the same. `a` was carried here on the
+		// strength of a claim no page makes; see the classifier.
+		{"PUT", "/docs/x.txt", "comp=block&blockid=AA", "wc", 'o'},
+		{"PUT", "/docs/x.txt", "comp=blocklist", "wc", 'o'},
+		{"PUT", "/docs/x.txt", "comp=lease", "w", 'o'},
 		{"PUT", "/docs/x.txt", "comp=metadata", "w", 'o'},
 		{"PUT", "/docs/x.txt", "comp=properties", "w", 'o'},
 		{"GET", "/docs/x.txt", "", "r", 'o'},

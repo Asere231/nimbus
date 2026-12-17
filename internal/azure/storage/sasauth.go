@@ -108,6 +108,35 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 	return op, true
 }
 
+// leasePerms is the letters one lease action needs, which is finer than
+// either SAS page alone reads.
+//
+// Three sources agree once read carefully (all fetched 2026-12-16).
+// lease-blob's Service SAS section: "Calling the `Lease Blob` operation
+// using a SAS token delegated to a container or blob resource requires the
+// **Write (w)** permission as part of the service SAS token", and its own
+// account-SAS row gives "Write (w)" alone. create-account-sas gives
+// "Write (w) or Delete (d)" with the footnote "The `Delete` permission
+// allows breaking a lease on a blob or container with version 2017-07-29
+// and later", and create-service-sas's Delete row says the same: "the
+// Delete permission also allows breaking a lease on a blob".
+//
+// So `w` permits every action and `d` additionally permits BREAK. A flat
+// "wd" would let a delete-only token ACQUIRE a lease, which no page grants
+// -- and that is what `lease container` carried from the day it was first
+// classified until this one.
+//
+// An unreadable or absent action takes the strict letter: the action is
+// what decides whether `d` is enough, so a request that does not say
+// cannot be given the break's wider set. Compared without regard to case,
+// because the header's value is a spelling the client chooses.
+func leasePerms(r *http.Request) string {
+	if strings.EqualFold(r.Header.Get("x-ms-lease-action"), "break") {
+		return "wd"
+	}
+	return "w"
+}
+
 func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool) {
 	q := r.URL.Query()
 	restype, comp := q.Get("restype"), q.Get("comp")
@@ -121,7 +150,13 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 		}
 		return sasOp{name: "set service properties", perms: "w", level: 's'}, true
 	case container == "" && comp == "list":
-		return sasOp{name: "list containers", perms: "l", level: 's'}, true
+		// "Containers, queues, and tables can't be created, deleted, or
+		// listed" by a service SAS. The flag is belt-and-braces and
+		// changes no behaviour: level 's' is already outside an sr=c or
+		// sr=b token's scope, so checkScope refuses it first. It is set
+		// so the classifier STATES the fact rather than relying on a
+		// neighbouring rule to imply it.
+		return sasOp{name: "list containers", perms: "l", level: 's', serviceCannot: true}, true
 	case container == "" && comp == "blobs":
 		// Find Blobs by Tags. Microsoft's REST page gives the account-SAS
 		// row verbatim: "Find Blobs by Tags | Blob (b) | Service (s) |
@@ -142,27 +177,50 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 		return sasOp{name: "find blobs by tags", perms: "f", level: 'c'}, true
 	case blob == "" && restype == "container":
 		switch {
+		// Five of these say "supports authorization using an account SAS
+		// only. Service SAS and user delegation SAS aren't supported for
+		// this operation" on their OWN pages -- create-container,
+		// delete-container, set-container-metadata,
+		// get-container-properties and get-container-metadata, all
+		// fetched 2026-12-16. That is a stronger source than
+		// create-service-sas's prose list, which names the same
+		// operations without saying it per operation, and it is why
+		// each carries serviceCannot here. Measured before the change: a
+		// service SAS created a container (201), deleted one (202) and
+		// read and wrote container metadata (200), all of which
+		// Microsoft forbids it.
 		case r.Method == http.MethodPut && comp == "":
 			// "Create Container | Blob (b) | Container (c) | Create(c) or
 			// Write (w)". Either letter, which az's own --permissions w
 			// relies on.
-			return sasOp{name: "create container", perms: "cw", level: 'c'}, true
+			return sasOp{name: "create container", perms: "cw", level: 'c', serviceCannot: true}, true
 		case r.Method == http.MethodPut && comp == "lease":
-			// "Containers can't be leased" by a service SAS, and
 			// "Lease Container | Blob (b) | Container (c) | Write (w) or
-			// Delete (d)" for an account one. Unclassifiable until
-			// 2026-12-16, so it was refused to BOTH -- the fail-closed
-			// direction, and still a refusal of something a token should
-			// be able to do.
-			return sasOp{name: "lease container", perms: "wd", level: 'c', serviceCannot: true}, true
+			// Delete (d)" with the break footnote -- see leasePerms, and
+			// note lease-container is itself account-SAS only.
+			return sasOp{name: "lease container", perms: leasePerms(r), level: 'c', serviceCannot: true}, true
 		case r.Method == http.MethodPut && (comp == "metadata" || comp == "acl"):
-			return sasOp{name: "set container " + comp, perms: "w", level: 'c'}, true
+			// The ACL is in NEITHER SAS table and has no SAS section on
+			// get-container-acl or set-container-acl, which name only
+			// Shared Key -- so there is no sourced letter for it at all.
+			// Read as container PROPERTIES, which is NIMBUS'S CHOICE from
+			// the forbidden list's "Container metadata and properties
+			// can't be read or written": r and w at container level, and
+			// account-SAS only. Refusing it to an account SAS instead
+			// would fail closed and lose `az storage container
+			// set-permission`, which has no other route here.
+			return sasOp{name: "set container " + comp, perms: "w", level: 'c', serviceCannot: true}, true
 		case r.Method == http.MethodDelete:
-			return sasOp{name: "delete container", perms: "d", level: 'c'}, true
+			return sasOp{name: "delete container", perms: "d", level: 'c', serviceCannot: true}, true
 		case get && comp == "list":
+			// List Blobs is the container-level operation that is NOT on
+			// the list, and its own page says so in those terms:
+			// "supports three types of shared access signatures". So it
+			// keeps `l` for a service SAS while the four around it do
+			// not.
 			return sasOp{name: "list blobs", perms: "l", level: 'c'}, true
 		case get && (comp == "" || comp == "metadata" || comp == "acl"):
-			return sasOp{name: "read container properties", perms: "r", level: 'c'}, true
+			return sasOp{name: "read container properties", perms: "r", level: 'c', serviceCannot: true}, true
 		}
 		return sasOp{}, false
 	case blob == "":
@@ -171,10 +229,31 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 	// --- blob level ---
 	default:
 		switch {
+		case r.Method == http.MethodPut && comp == "lease":
+			// A blob lease, where a CONTAINER lease is account-SAS only:
+			// lease-blob documents a Service SAS section and
+			// lease-container says "Service SAS and user delegation SAS
+			// aren't supported". That difference is the whole reason this
+			// case carries no serviceCannot and the container's does.
+			// Unclassifiable until 2026-12-17, so it was refused to every
+			// token -- measured under an az-minted container SAS carrying
+			// rwdlc.
+			return sasOp{name: "lease blob", perms: leasePerms(r), level: 'o'}, true
 		case r.Method == http.MethodPut && (comp == "block" || comp == "blocklist"):
-			// Put Block and Put Block List are the multi-part upload path, and
-			// real Azure accepts add or create for them as well as write.
-			return sasOp{name: "put " + comp, perms: "wac", level: 'o'}, true
+			// Their OWN pages split the case create-account-sas flattens:
+			// "Put Block (create new block blob) | Create (c) or Write
+			// (w)" and "Put Block (overwrite existing block blob) | Write
+			// (w)", Put Block List the same, where create-account-sas
+			// gives Write (w) for all three rows. Both letters are
+			// therefore sourced.
+			//
+			// `a` is sourced NOWHERE. create-service-sas's Add row reads
+			// "Add a block to an append blob", which is Append Block.
+			// This carried "wac" under a comment asserting real Azure
+			// accepts add, and measured live on 2026-12-16 an sp=a token
+			// uploaded a block with 201 -- an over-grant on the strength
+			// of a claim no page makes.
+			return sasOp{name: "put " + comp, perms: "wc", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "page":
 			// A page write needs write. Real Azure does NOT accept add
 			// here: `a` exists for appending, and a page write can

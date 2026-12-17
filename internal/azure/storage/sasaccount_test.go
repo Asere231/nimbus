@@ -296,11 +296,15 @@ func TestWhatOnlyAnAccountSASMayDo(t *testing.T) {
 
 		// The blob service's own member of the list: "Containers can't be
 		// leased." The account-SAS page: "Lease Container | Blob (b) |
-		// Container (c) | Write (w) or Delete (d)".
+		// Container (c) | Write (w) or Delete (d)*", and the asterisk on
+		// lease-container reads "Note that the `Delete` permission allows
+		// breaking a lease on a blob or container" -- so `d` covers BREAK
+		// and nothing else. This file asserted on 2026-12-16 that `d`
+		// alone could lease a container, which was the over-grant a flat
+		// "wd" produced; the per-action letters are in
+		// TestAContainerLeaseTakesTheSamePerActionLetters.
 		{name: "lease a container", svc: ServiceBlob, method: "PUT", path: "/docs",
 			query: "restype=container&comp=lease", resource: "docs", perms: "w", resTypes: "c"},
-		{name: "lease a container with delete", svc: ServiceBlob, method: "PUT", path: "/docs",
-			query: "restype=container&comp=lease", resource: "docs", perms: "d", resTypes: "c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// An account SAS may.

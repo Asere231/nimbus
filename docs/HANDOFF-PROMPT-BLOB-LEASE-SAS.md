@@ -223,7 +223,13 @@ parentheses, so the record stays true without being rewritten.
 
 ## Housekeeping
 
-- **Disk**: 7.5 GiB free at the start, 7.4 GiB at the end. `docker system
+- **Disk**: 7.5 GiB free at the start and **7.0 GiB at the end** -- about
+  half a gigabyte to Go's build cache (4.2 GB now) and the Terraform plugin
+  cache (1.2 GB), both of which this job's test and apply cycles grew. An
+  earlier draft of this line said 7.4, which was the reading taken before
+  the last two commits; the final figure is the one that counts, and
+  correcting it here rather than leaving it is the point of the rule about
+  stale claims. `docker system
   df` showed 11.69 GB of reclaimable IMAGES, deliberately kept (the App
   Service and .NET SDK images stay, per the standing instruction), and
   8.46 GB of build cache with 0 B reclaimable. `docker volume prune -f`

@@ -547,6 +547,71 @@ jobs:
           test "$left" = "0"
           test "$imgs" = "0"
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   keyvault:
     name: terraform azure-keyvault (keys, certs, az crypto)
     runs-on: ubuntu-latest
@@ -1147,6 +1212,71 @@ jobs:
             exit 1
           fi
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   # The milestone 4 example: a registry, a vault and a cluster together. Needs
   # Docker for both the registry and k3s, so it joins the aks job's shape
   # rather than the plain terraform matrix.
@@ -1225,6 +1355,71 @@ jobs:
               exit 1
             fi
           done
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
 
   # Milestone 11's instance example. An instance is a container, so this
   # needs Docker and sits with the other engine-backed jobs rather than in
@@ -1334,6 +1529,71 @@ jobs:
             exit 1
           fi
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   # Milestone 11's Azure VM example. Needs the CA trusted, like the other
   # azurerm jobs, because azurerm talks to Nimbus over TLS.
   azure-vm:
@@ -1418,6 +1678,71 @@ jobs:
             echo "::error::destroy left instance containers running:"
             docker ps -a --filter label=nimbus.role=instance
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   # Milestone 26: the OAuth token endpoint, proven with gcloud.
@@ -1636,6 +1961,71 @@ jobs:
             echo "::error::destroy left instance containers running:"
             docker ps -a --filter label=nimbus.role=instance
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   # Milestone 8's two examples. Both need Docker -- a Lambda is a container
@@ -2114,6 +2504,71 @@ jobs:
             exit 1
           fi
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   url-shortener:
     name: terraform url-shortener (the app, five services)
     runs-on: ubuntu-latest
@@ -2284,6 +2739,71 @@ jobs:
             exit 1
           fi
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   eks:
     name: terraform aws-eks (k3s)
     runs-on: ubuntu-latest
@@ -2361,6 +2881,71 @@ jobs:
             echo "::error::destroy left containers running:"
             docker ps -a --filter label=nimbus.cluster
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   irsa:
@@ -2466,6 +3051,71 @@ jobs:
             echo "::error::destroy left containers running:"
             docker ps -a --filter label=nimbus.cluster
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   gcp-compute:
@@ -2674,6 +3324,71 @@ jobs:
             echo "::error::destroy left containers running:"
             docker ps -a --filter label=nimbus.resource-id
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   terraform:
@@ -3092,6 +3807,71 @@ jobs:
             echo "::error::destroy left $left nimbus container(s) behind"
             docker ps -a --filter "name=nimbus-"
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi
 
   iam-enforced:
@@ -4212,6 +4992,71 @@ jobs:
             exit 1
           fi
 
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
+          fi
+
   containerapp:
     name: terraform azure-containerapp (run engine + Log Analytics)
     runs-on: ubuntu-latest
@@ -4553,4 +5398,69 @@ jobs:
             echo "::error::destroy left $left container(s) behind:"
             docker ps -a --filter label=nimbus.resource-id
             exit 1
+          fi
+
+      # Dumped on FAILURE only, so a green run's output is unchanged.
+      #
+      # The evidence a failure asks for is exactly what CI discarded.
+      # Measured 2026-12-16 on run 49715811489's successor: `terraform
+      # azure-app` failed with `only 0 of 1 nodes joined within 5m0s`, a
+      # refusal that names `docker logs <container>` -- and the runner was
+      # gone by the time anyone read it, so the cause could not be
+      # established at all. A second occurrence had nothing more to offer
+      # than the first.
+      #
+      # ONE label filter. Docker ANDs repeated label filters, so asking for
+      # two at once matches nothing and prints nothing, as the "No
+      # containers left behind" steps already record. Every container
+      # Nimbus starts carries nimbus.role, whatever the cloud and whatever
+      # the engine, so one filter finds all of them.
+      #
+      # Through a FILE, never `docker logs | head`. Under pipefail that
+      # pipe fails whenever head exits while docker logs is still writing
+      # -- docker logs dies of SIGPIPE -- which this workflow works around
+      # in two other places.
+      #
+      # Bound: the first 120 and the last 400 lines of each container,
+      # about 80 KB for a k3s pair. Measured, a k3s server writes 792 lines
+      # in 105 seconds, so a five-minute failure is nearer 2000. BOTH ends
+      # are kept deliberately: a startup fault is at the START (the version,
+      # the flags, a port clash) and the giving-up is at the END, and a tail
+      # alone would have missed the cause of the failure this exists for.
+      #
+      # `set +e` FIRST, and every command tolerant. GitHub's default shell
+      # for `run:` is `/usr/bin/bash -e {0}` -- measured, that line is in
+      # the step's own log -- so without this a failing `docker inspect`,
+      # on a container that vanished between the listing and the inspect,
+      # would abort the dump at the first container and lose the rest. A
+      # dump that stops halfway is worse than one that limps.
+      - name: Nimbus containers and their logs
+        if: failure()
+        run: |
+          set +e
+          echo "::group::docker ps -a"
+          docker ps -a
+          echo "::endgroup::"
+
+          found=0
+          for c in $(docker ps -aq --filter label=nimbus.role 2>/dev/null); do
+            found=$((found + 1))
+            name=$(docker inspect -f '{{.Name}} [{{index .Config.Labels "nimbus.role"}}] {{.State.Status}}' "$c" 2>/dev/null | tr -d '/')
+            [ -n "$name" ] || name="$c"
+            echo "::group::docker logs $name"
+            : > "$RUNNER_TEMP/container.log"
+            docker logs "$c" > "$RUNNER_TEMP/container.log" 2>&1
+            total=$(wc -l < "$RUNNER_TEMP/container.log" | tr -d ' ')
+            [ -n "$total" ] || total=0
+            if [ "$total" -gt 520 ]; then
+              head -120 "$RUNNER_TEMP/container.log"
+              echo "... $((total - 520)) of $total lines omitted ..."
+              tail -400 "$RUNNER_TEMP/container.log"
+            else
+              cat "$RUNNER_TEMP/container.log"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No container carries the nimbus.role label, so Nimbus started none that outlived the failure."
           fi

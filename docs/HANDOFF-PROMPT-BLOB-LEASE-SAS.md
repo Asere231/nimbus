@@ -286,5 +286,31 @@ the commit you pushed**, checking the `headSha`; the known non-failures
 are in `docs/ROADMAP.md` § Reading CI. No secrets. Do not invent progress
 you did not verify.
 
+## CI on the pushed commits
+
+Three runs, all read on the commit they were pushed on:
+
+- `9466305` and `cd1fca6` went out together as one push, so the run on
+  **`cd1fca6`** (`49971930736`) is the one that covers the fix: **29 of 30
+  jobs success**, with `terraform azure-containerapp` failing at `steps=12`
+  in its "Docker and the app images" step -- `unknown: failed to copy:
+  httpReadSeeker: failed open: unexpected status from GET request to
+  https://registry-1.docker.io/v2/library/redis/blobs/sha256:...: 502 Bad
+  Gateway`. A Docker Hub outage, before Nimbus starts.
+- **`c7f5788`** (the handoff, `49972282374`): **30 of 30 success**, which
+  includes the same `terraform azure-containerapp` job. That is what
+  settled the one above without a rerun -- a later run over the same tree
+  plus docs is cheaper evidence than rerunning the failed job, and it is
+  stronger, because it is a fresh pull rather than a retry of one.
+- **`97b4521`** (the § Reading CI entry below): **30 of 30 success**.
+
+The outage shape was already documented at `auth.docker.io/token`; this
+occurrence hit the LAYER host instead, after several layers of the same
+image had already downloaded, which reads nothing like an auth failure. One
+sentence was added to `docs/ROADMAP.md` § Reading CI saying to match on
+`docker.io` and on the step being the image pull rather than on the endpoint
+or the status, and recording that a later run covering the same job is the
+cheaper answer. That is `97b4521`, its own commit.
+
 Scratchpad for this session (cleared by a reboot):
 `/private/tmp/claude-501/s/352343293704/scratchpad/lease`

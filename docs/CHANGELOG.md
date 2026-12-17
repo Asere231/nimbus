@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### docs/SHORTCOMINGS.md: everything that is wrong, counted
+
+- **One page, three categories, 77 entries.** 24 pieces of deferred work,
+  45 Known limits and 8 findings reported and not fixed. The three
+  numbers measure different kinds of thing and adding them gives a size,
+  not a score; the page says so, and says how each was counted.
+- **It indexes rather than restates.** `LIMITATIONS.md` answers "cannot",
+  ROADMAP's Known limits answer "chose not to", and about five entries
+  are the same fact read both ways. A third copy of either would drift --
+  the failure this repository keeps finding in itself -- so each entry is
+  one line and a pointer.
+- **The new content is the reopening condition.** Grepped 2026-12-16, not
+  one of the 45 Known limits states what would reopen it. Each is now
+  DERIVED from that entry's own stated reason: where the reason is "no
+  Microsoft page gives the number", the condition is a page giving the
+  number. None is invented and none is a promise. Each also carries a
+  one-word blocker from a fixed vocabulary -- evidence, ground rule, no
+  client, architecture, by design, client bug, curation, scope, shipped
+  -- which is the page's own analysis rather than anything ROADMAP says.
+- **Guarded.** `TestTheShortcomingsPageCountsWhatTheRoadmapHolds` checks
+  the stated count against ROADMAP's own section, by the same
+  bullet-counting rule the head-count guard uses so the two cannot
+  disagree about what an entry is; that every Known limit carries a
+  reopening condition; that the three categories are present; and that
+  the page still points at both files it indexes. Seven injections, all
+  biting. Two are worth keeping: the marker is counted over collapsed
+  whitespace, because the first version reported 38 of 45 for seven rows
+  that were present and merely wrapped; and the pointer check is the
+  weakest assertion there, which its comment states -- removing ONE of
+  several links does not bite, removing every mention does.
+- **Category 3 found its own eighth member.** CLAUDE.md's GCE
+  verb-permissions note ended "Still unfixed and recorded" about two
+  permission names that had been fixed on 2026-12-11, one day after the
+  note was written. Corrected in its own commit, kept as a quotation
+  inside the correction, and listed on the page because the genre is the
+  point: nothing reads prose.
+
 ### Storage: an account SAS works on the queue and table services
 
 - **Every account SAS on queue and table was refused, and the blob control

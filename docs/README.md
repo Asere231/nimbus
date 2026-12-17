@@ -21,6 +21,7 @@ it never calls a real cloud endpoint.
 | know exactly what it supports | [RESOURCES.md](RESOURCES.md) |
 | fix something that went wrong | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
 | know what it cannot do, and where that differs by platform | [LIMITATIONS.md](LIMITATIONS.md) |
+| know everything that is wrong with it, counted | [SHORTCOMINGS.md](SHORTCOMINGS.md) |
 
 ## The full set
 
@@ -53,6 +54,11 @@ it never calls a real cloud endpoint.
   differs by operating system or CPU architecture, and whether the claim
   was measured or reasoned. Ends with the claims that turned out to be
   wrong, because the genre of mistake is worth knowing.
+- **[SHORTCOMINGS.md](SHORTCOMINGS.md)** — one page for everything that
+  is wrong or chosen to stay wrong, with a count: deferred work, every
+  known limit with the condition that would reopen it, and the findings
+  reported and not fixed. It indexes the two files above rather than
+  restating them.
 
 ### How it works
 

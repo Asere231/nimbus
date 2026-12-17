@@ -21,6 +21,10 @@ entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
+[SHORTCOMINGS.md](SHORTCOMINGS.md) indexes all three of those against
+`LIMITATIONS.md` in one place, with a count, and adds for every Known
+limit the condition that would reopen it -- which no entry here states.
+
 **Terraform tells the truth, last re-measured 2026-12-08.** The whole
 NovaBank IaC -- 40 resources, `us-a` and `eu-a` -- applied, re-planned
 with no diff, survived a `--persist` restart with the Key Vault, queue and

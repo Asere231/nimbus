@@ -5657,7 +5657,19 @@ is a finding until shown otherwise.
   checking the step count and the first error line before reading it as a
   regression -- and worth knowing that a docs-only commit can go red this
   way, which is why the rule about reading the run on the commit you pushed
-  applies to those too.
+  applies to those too. **A second endpoint, measured 2026-12-17 on run
+  `49971930736`** -- also a docs-only commit: `terraform azure-containerapp`
+  failed at `steps=12` in the same "Docker and the app images" step with
+  `unknown: failed to copy: httpReadSeeker: failed open: unexpected status
+  from GET request to
+  https://registry-1.docker.io/v2/library/redis/blobs/sha256:...: 502 Bad
+  Gateway`. So the outage can hit the LAYER host (`registry-1.docker.io`)
+  rather than the token host, after several layers of the same image have
+  already downloaded -- which reads nothing like an auth failure. Match on
+  `docker.io` and on the step being the image pull, not on the endpoint or
+  the status. That one needed no rerun: the next commit's run exercised the
+  same job and it passed, which is the cheaper answer whenever a later run
+  already covers it.
 - **The macOS CI job is intermittently CANCELLED, and it is not a
   failure.** Four runs in one day were marked `failure` overall with
   `test (macos-latest)` cancelled and **zero test failures**, interleaved

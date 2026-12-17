@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### CI keeps the evidence a failure asks for
+
+- **Every job that runs Docker dumps `docker ps -a` and each Nimbus
+  container's log when it fails** -- fourteen jobs; the other fourteen
+  start no container. Nothing is dumped on a green run.
+- **It exists because a failure could not be diagnosed at all.** A k3s
+  agent did not join inside its deadline on 2026-12-16; the refusal names
+  `docker logs <container>` and the runner was gone by the time anyone
+  read it, so the evidence the message asked for was exactly what CI
+  discarded.
+- **One label filter, a file not a pipe, and both ends of the log.** Every
+  Nimbus container carries `nimbus.role`, and docker ANDs repeated label
+  filters, so one filter is both sufficient and necessary. `docker logs |
+  head` dies of SIGPIPE under pipefail. The bound is the first 120 and
+  last 400 lines, about 80 KB for a k3s pair: measured, a k3s server
+  writes 792 lines in 105 seconds, and a startup fault is at the start
+  where the giving-up is at the end.
+- **Proven on a throwaway branch**, with one step forced to fail: the step
+  fired and printed the instance container's whole boot log. A green run
+  skips it, so main's CI cannot show that it works.
+
 ### Blob leases through a SAS, and the container operations only an account SAS may do
 
 - **A blob LEASE is classifiable for a SAS.** It was unclassifiable, so

@@ -5631,15 +5631,24 @@ is a finding until shown otherwise.
   before it, and the failed job RERUN on the same commit passed, so it is
   intermittent rather than a regression.
 
-  **Recorded rather than diagnosed, because it cannot be diagnosed after
-  the fact.** The refusal names `docker logs <container>` and the workflow
-  never runs it, so the agent's own output is gone when the job ends: the
-  evidence the message asks for is exactly the evidence CI does not keep.
-  A SECOND occurrence is a finding to measure, not a flake to rerun past,
-  and the first thing it needs is that log -- dumping the cluster
-  containers' logs on failure would make the next one answerable. Until
-  then nothing here says WHY the agent did not join, and this entry is
-  deliberately not a claim that it is a runner-capacity problem.
+  **Recorded rather than diagnosed, because at the time it could not be
+  diagnosed after the fact.** The refusal names `docker logs <container>`
+  and the workflow did not run it, so the agent's own output was gone when
+  the job ended: the evidence the message asks for was exactly the evidence
+  CI did not keep. Nothing here says WHY the agent did not join, and this
+  entry is deliberately not a claim that it is a runner-capacity problem.
+
+  **CLOSED as a gap on 2026-12-17: every job that runs Docker now dumps
+  `docker ps -a` and each Nimbus container's log when it fails.** So a
+  SECOND occurrence is answerable, and it is still a finding to measure
+  rather than a flake to rerun past -- the difference is that the first
+  thing it needs is now in the run. Read the "Nimbus containers and their
+  logs" step at the end of the failing job: it prints the first 120 and
+  the last 400 lines of every container carrying `nimbus.role`, which for
+  a count-1 pool is the k3s server alone, since the server container is
+  itself a node and a cluster of N nodes needs N-1 agents. The failure
+  above left exactly one container and its log is the whole of the
+  evidence. Nothing is dumped on a green run.
 
 - **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
   all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit

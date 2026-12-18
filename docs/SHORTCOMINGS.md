@@ -1,7 +1,7 @@
 # Shortcomings
 
-**73 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
-deferred work, **46 Known limits**, and 4 findings reported and not fixed.
+**74 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
+deferred work, **47 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 46 known limits also appear in LIMITATIONS.md, because
+About five of the 47 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -35,7 +35,7 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 73 was counted.** 46 is the count of top-level bullets under
+**How the 74 was counted.** 47 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
 `TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 23 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
@@ -56,7 +56,7 @@ empty-looking milestone is not a reason to start on it.
 
 | area | what is deferred |
 |---|---|
-| **Event Grid** | Only Key Vault, storage blob and resource-group and subscription events to a storage queue are delivered. Custom-topic publishing, Function and webhook destinations, dead-lettering and advanced filters are refused by name at create |
+| **Event Grid** | Custom-topic publishing and advanced filters are refused by name at create. Service Bus, Event Hubs, Hybrid Connection, Monitor alert and namespace-topic destinations are refused, as Nimbus serves none of those services |
 | **Cloud Run** | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -83,7 +83,7 @@ after the milestones since.
 
 ## 2. Known limits
 
-All 46, in ROADMAP's own order so the two can be compared line for line.
+All 47, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -269,6 +269,9 @@ a page giving the number. None is invented, and none is a promise.
     issuing needs a network call to a public CA, which Nimbus will not
     make. The issuer record is kept and storing one deliberately does not
     make it able to issue. *ground rule* | reopens: never.
+47. **An Event Grid webhook off this machine is refused** — Event Grid
+    would POST to it, which is the network. A webhook must be https on a
+    `*.nimbus.localhost` name Nimbus serves. *ground rule* | reopens: never.
 
 ---
 
@@ -320,7 +323,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 
 **Shipped work and what each entry leaves out** is in
 [ROADMAP.md](ROADMAP.md) under Shipped — 131 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 73: an entry that
+own gaps. Those per-entry gaps are not counted in the 74: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

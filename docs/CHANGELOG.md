@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Event Grid delivers to webhooks and Azure Functions, and retries and dead-letters
+
+- **Webhooks** on hostnames Nimbus serves, with the validation handshake
+  at create for both schemas; anything off the machine is refused.
+  `getFullUrl` answers the URL, which a read hides.
+- **Azure Functions**: the event goes to the Functions host's Event Grid
+  endpoint with its `eventgrid_extension` key, read from (or created into)
+  the host's own secrets blob; `host/default/listkeys` is served from it.
+- **Retries and dead-lettering** on Microsoft's schedule and retry policy,
+  with dead-letter blobs in Microsoft's path and shape, persisted under
+  `--persist`.
+- **Fixed**: `az eventgrid event-subscription update` (unwrapped body,
+  201) and `az ... show` on a subscription azurerm made (empty
+  `expirationTimeUtc`).
+
 ### Event Grid delivers storage blob events and resource events
 
 - **Blob events**: `BlobCreated` on Put Blob, Put Block List and Copy

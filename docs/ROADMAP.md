@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **133 entries under Shipped** (each saying what it
-leaves out), **46 Known limits** (deliberate, each with its reason) and
+three subsections: **134 entries under Shipped** (each saying what it
+leaves out), **47 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -570,6 +570,72 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid delivers to webhooks and Azure Functions, and retries and
+  dead-letters (2026-12-18).** Only a storage queue received events; every
+  other destination was refused at create, a failed delivery was dropped,
+  and `deadLetterDestination` was refused. az 2.90.0 sends a webhook as
+  `{"endpointType":"WebHook","properties":{"endpointUrl":...}}`, a function
+  as `AzureFunction` with `resourceId` `.../sites/{app}/functions/{fn}`, a
+  dead-letter as `StorageBlob` with `blobContainerName`, and
+  `retryPolicy {30, 1440}` on every create; azurerm reads a webhook URL
+  back through POST `getFullUrl` (measured and read 2026-12-18).
+  **Webhooks** must be `https://` on a `*.nimbus.localhost` name at
+  Nimbus's own port -- a web app, a function app's HTTP trigger, a
+  container app -- because "Event Grid only supports HTTPS webhook
+  endpoints" and anything else would be the network (a Known limit). The
+  validation handshake is synchronous at create: EventGridSchema POSTs a
+  `SubscriptionValidationEvent` with `aeg-event-type: SubscriptionValidation`
+  and wants 200 (not 202) echoing `validationResponse`; CloudEvents sends
+  the OPTIONS abuse-protection request and wants `WebHook-Allowed-Origin`.
+  A failure is 400, worded by Nimbus. The full URL is kept beside the
+  body, a read shows `endpointBaseUrl`, and `getFullUrl` answers the URL.
+  Delivery is served by Nimbus's own handler in process. **Functions**:
+  measured against mcr.microsoft.com/azure-functions/python:4-python3.11,
+  the host keeps its keys itself in `azure-webjobs-secrets/{hostId}/host.json`
+  in its AzureWebJobsStorage (Nimbus's storage), writes them only once a
+  request PRESENTS a key, and took its host id from the container's
+  hostname. Nimbus sets `AzureFunctionsWebHost__hostid` to the site name,
+  reads the master key from that blob, creates `eventgrid_extension`
+  through `POST /admin/host/systemkeys/eventgrid_extension` (201, then kept
+  by the host) and posts to `/runtime/webhooks/eventgrid?functionName=...&code=...`;
+  a 404 there is `InvalidAzureFunctionDestination`, retried. ARM's
+  `sites/{app}/host/default/listkeys` is answered from the same blob; at
+  create the site must exist and be a function app. **Retries and
+  dead-lettering**, for every destination: Microsoft's schedule (10s, 30s,
+  1m, 5m, 10m, 30m, 1h, 3h, 6h, every 12h) at real times;
+  `maxDeliveryAttempts` 1-30 and `eventTimeToLiveInMinutes` 1-1440 enforced
+  at create; the TTL checked at the next attempt; no retry on 400, 413 or
+  403, nor 401 for a webhook. A dead-letter is a blob
+  `{SUBSCRIPTION UPPER-CASED}/{yyyy}/{M}/{d}/{H}/{guid}.json` holding a JSON
+  array with `deadLetterReason`, `deliveryAttempts`, `lastDeliveryOutcome`,
+  `publishTime` and `lastDeliveryAttemptTime` (lower case for CloudEvents).
+  The retry queue persists under `--persist`, and an event stays on disk
+  while its attempt is in flight. **Two existing gaps went with it**: az's
+  `event-subscription update` PATCHes its fields UNWRAPPED at the top level
+  and accepts only 201 (azure-mgmt-eventgrid: create_or_update and update
+  both `[201]`), so every update changed nothing and failed with "invalid
+  status 'OK'"; and azurerm's empty `expirationTimeUtc` was echoed back and
+  broke every `az ... show` ("Invalid datetime string"). Measured live:
+  azurerm applied a function app with an Event Grid trigger and an HTTP
+  trigger plus three system-topic subscriptions (function, webhook, and a
+  missing queue with `max_delivery_attempts = 1` and a dead-letter
+  container), the plan after was clean, and a blob upload ran the function,
+  fired the webhook and wrote a `NOWHERE-SUB/...` dead-letter; az created a
+  webhook and a function subscription, was refused `https://example.com`
+  and an HTTP trigger that does not answer the handshake (500), updated all
+  three, and wrote an `AZDL/...` dead-letter; `listkeys` answered the
+  master, `default` and `eventgrid_extension` keys; and an event held for a
+  missing queue survived two `--persist` restarts and was delivered once
+  the queue existed. Blob put/get/delete, snapshots and leases unchanged.
+  **Leaves out:** Microsoft's five-minute delay before a dead-letter write
+  (skipped); `TimeToLiveExceeded` and `NonRetriableError` are Nimbus's
+  wording, as Microsoft names only `MaxDeliveryAttemptsExceeded`; the
+  asynchronous handshake through `validationUrl`; batching (one event per
+  request whatever `maxEventsPerBatch` says); probation; a dead-letter blob
+  raises no blob event; the extra `aeg-*` delivery headers no page names;
+  Microsoft Entra-protected webhooks; and what stays under Intake -> Event
+  Grid.
 
 - **Event Grid delivers storage blob events and resource events
   (2026-12-18).** A subscription on a storage account, a resource group
@@ -5532,6 +5598,13 @@ this file is worth re-measuring before it is believed, including ours.
   test pins it: a client that could store an issuer and then have certificates
   silently self-signed under its name would be told its corporate CA had
   signed something it never saw.
+- **An Event Grid webhook off this machine is refused.** Event Grid would
+  POST to it, and any URL Nimbus does not serve is the network, which
+  Nimbus never reaches. A webhook must be `https://` on a
+  `*.nimbus.localhost` name at Nimbus's own port -- a web app, a function
+  app's HTTP trigger or a container app -- and anything else is refused at
+  create by name. Microsoft's own rule already excludes plain HTTP and
+  self-signed certificates.
 
 ### Intake
 
@@ -5652,18 +5725,18 @@ missing.
     snapshot since 2026-12-17; see Shipped. A certificate DELETE answered
     with the ordinary bundle, so `recoveryId` read null; fixed on
     2026-12-18, see Shipped.
-  - **Event Grid**: delivery is Key Vault, storage blob and resource-group
-    and subscription events to a storage queue (2026-12-18, both Shipped).
-    Measured and split out, each a job of its own: CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
+  - **Event Grid**: Key Vault, storage blob and resource-group and
+    subscription events are delivered to a storage queue, a webhook on a
+    Nimbus hostname or an Azure Function, with retries and dead-lettering
+    (2026-12-18, Shipped). What is left, each a job of its own:
+    CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
     `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`,
-    which carries no port, has no certificate SAN (curl:
-    "subjectAltName does not match") and has no handler, so nothing can
-    publish to it; an AZURE FUNCTION destination, which needs the
-    Functions host's system key for its Event Grid webhook and Nimbus
-    models no function keys; a WEBHOOK destination, which needs the
-    validation handshake and must never call a URL off the machine; and
-    dead-lettering, advanced filters and retries. Every one of these is
-    refused by name rather than accepted and inert.
+    which carries no port, has no certificate SAN (curl: "subjectAltName
+    does not match") and has no handler, so nothing can publish to it; and
+    ADVANCED FILTERS. Both are refused by name rather than accepted and
+    inert. Service Bus, Event Hubs, Hybrid Connection, Monitor alert and
+    namespace-topic destinations are refused too, because Nimbus serves
+    none of those services.
   - **Storage tables**: nothing outstanding. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.

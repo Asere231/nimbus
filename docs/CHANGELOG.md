@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### A stop during a start leaves what the stop asked for
+
+- **Fixed**: a web app or function app stopped while a restart was starting
+  could end `Stopped` and `Creating` with no container, for good -- 70 of
+  400 runs under load. The restart's late re-mark now writes only while it
+  is still the newest change.
+- **Fixed**: two EC2 or GCE instance verbs asked back to back (a stop then a
+  start, say) could end in the state of the FIRST -- 394 and 544 of 800 runs
+  under load. The newest verb decides; an older GCE verb's operation still
+  finishes DONE.
+- **Recorded**: six restart and readiness tests fail under the same load on
+  unchanged code; see ROADMAP "Reading CI".
+
 ### Event Grid custom topics publish, and advanced filters decide
 
 - **Custom topics**: the endpoint carries Nimbus's port and gets a

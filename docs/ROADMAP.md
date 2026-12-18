@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **135 entries under Shipped** (each saying what it
+three subsections: **136 entries under Shipped** (each saying what it
 leaves out), **48 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -571,6 +571,45 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **A stop during a start leaves the state the stop asked for, on web apps,
+  function apps, EC2 and GCE (2026-12-18).** `TestAStopDuringAStart`
+  failed under load on CI's macOS leg (run 50365014527) and at the commit
+  before Event Grid's, so it predated that work. Reproduced with eight
+  parallel copies of 50 runs: **70 of 400** ended `Stopped` and `Creating`
+  with no container. Instrumented, every failure had the same order: the
+  restart took turn 2, the stop took turn 3, removed the container and
+  settled `Succeeded`, and only then did the restart's goroutine run
+  `provisionSite`'s re-mark -- written for "an older start ended between
+  this change's save and its turn" -- and write `Creating` for a turn it was
+  about to find superseded. Nothing was left to settle it. The test itself
+  could not see this reliably: it waited for "a container", which the
+  create's container satisfied at once, so whether the stop landed before,
+  during or after the restart's start was timing. **Fixed** by making the
+  re-mark one `store.Update` that writes only while the turn is still the
+  newest; a stop takes its turn before it settles, so the two can no longer
+  cross. Function apps share the hook and the fix. The test now holds the
+  restart inside `docker run` and lets it go once the stop has taken its
+  turn, and a second test runs the late goroutine by hand after a stop --
+  the order the scheduler chose for those 70.
+  **The same shape, swept:** an EC2 stop, start, reboot or terminate answers
+  at once and does the work in a goroutine, and two asked back to back ran
+  in either order -- a stop then a start ended stopped for **394 of 800**
+  (8 copies, 50 runs, two orderings), and **0 of 100** unloaded. GCE's
+  stop, start and reset had it worse, **544 of 800**, every operation
+  reading DONE. Each verb is now numbered where it is asked, in the same
+  step as writing the state its answer gave, and the background work of all
+  but the newest does nothing: an older EC2 verb's answer stands, an older
+  GCE operation finishes DONE with no error (no Google page says what GCE
+  answers here; that is Nimbus's choice), and a reboot a later verb
+  overtakes no longer reads as under way. **After, at the same load: 0 of
+  400, 0 of 800 and 0 of 800**, twice. Tests hold the background work and
+  run it newest first and in order. Azure VMs, AKS, container apps, EKS and
+  GKE have no stop or start verb to interleave; a node pool's size is
+  already read when its turn comes. **Left out:** a restart of Nimbus
+  finishing an interrupted verb still applies it whatever was asked since,
+  because after a restart nothing newer can be in flight; and the
+  load-dependent restart test failures the same sweep found are a separate
+  finding (SHORTCOMINGS section 3, "Reading CI" below), not fixed here.
 - **Event Grid custom topics publish, and advanced filters decide
   (2026-12-18).** A topic's endpoint,
   `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`, had no
@@ -5925,6 +5964,33 @@ repos/<owner>/<repo>/actions/runs/<id>/jobs` for each job's conclusion
 and STEP COUNT, and check the step count before blaming a change. The
 reds below are known and have each been read to the end; anything else red
 is a finding until shown otherwise.
+
+- **Restart and readiness tests fail under load on unchanged code (a
+  FINDING, measured 2026-12-18, not fixed).** Sweeping every lifecycle test
+  (names matching Stop, Start, Restart, During, Interrupt, Deallocat or
+  Power: 72 in `internal/azure`, 58 in `internal/aws`, 35 in
+  `internal/gcp`) with eight parallel copies of five runs each -- 40 runs
+  per test, the load that reproduces the stop-during-start race -- failed
+  these, at `0112f18`, before that race was fixed:
+  `internal/gcp` `TestARestartFinishesWhatWasAccepted` **25 of 40**
+  (`restart_interrupted_test.go:202-209`: a function "reads FAILED,
+  finished false", the wrong image, "a deployed function still carries a
+  failure"); `internal/azure` `TestARestartFinishesWhatWasAccepted` **2**
+  (a container app "reads Failed ... context deadline exceeded ...
+  connection refused"), `TestARestartDoesNotCallAnAppThatNeverAnsweredSucceeded`
+  **2** (`restart_interrupted_test.go:169`: "fapp reads Succeeded <nil>,
+  want Failed with a reason") and `TestACodeWebAppThatCannotStartIsStillCreated`
+  **1** (`webapp_code_test.go:270`: 503, "did not answer within 30s"); and
+  `internal/aws` `TestARestartFinishesAChangeOfCode` **1**
+  (`restart_interrupted_test.go:251`: "did not answer within 2s"). Every
+  test passes unloaded. Four of the five messages name a readiness limit
+  -- 2 s for a Lambda, 30 s for a site -- that a machine running eight
+  copies at once can miss, which points at the limits rather than at an
+  ordering. **The azure function-app one does not**: an app that never
+  answered reading `Succeeded` is a state that lies, and is unclassified.
+  None has failed on CI's own legs so far; a red there is this entry, and
+  is still a finding to trace rather than a flake to rerun past. Counted in
+  SHORTCOMINGS section 3.
 
 - **A k3s agent sometimes does not join inside the 5-minute deadline, and
   the log that would say why is never captured.** Seen ONCE, on 2026-12-16

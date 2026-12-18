@@ -134,6 +134,11 @@ type Server struct {
 	// was registered under; canonicalType answers a top-level type with it.
 	hookTypes map[string]string
 	storage   *storage.Handler
+	// Event Grid: events waiting for an attempt, one sweep at a time, and
+	// the stand-in tests put in front of Nimbus's own HTTPS endpoints.
+	egRetry   *egRetryQueue
+	egSweepMu sync.Mutex
+	egLocal   func(*http.Request) localReply
 	keyvault  *keyvault.Handler
 	// policyChanged carries a vault update's access-policy change from
 	// its BeforePut to its AfterPut, which reports it (eventgrid_delivery.go).
@@ -442,6 +447,7 @@ func (s *Server) Start() func() {
 	go s.runEvents(ctx)
 	go s.tailAKSPods(ctx)
 	go s.rotateKeys(ctx)
+	go s.runEventGridRetries(ctx)
 	return func() {
 		cancel()
 		s.stopStreams()

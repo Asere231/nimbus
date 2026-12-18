@@ -560,6 +560,9 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	if t.Kind == "resource" && hasSecrets(t.Type) {
 		secrets = takeSecrets(body, s.secretsOf(t.ID))
 	}
+	if t.Kind == "resource" && isEventSubscriptionType(t.Type) {
+		secrets = takeWebhookURL(body)
+	}
 
 	// A type that provisions is saved as unfinished from its first write. The
 	// state is what a restart finishes from, so a kill between saving the
@@ -874,6 +877,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		writeJSON(w, 200, out)
 		return ""
 	}
+	if status, out, ok := s.functionKeysAction(t); ok {
+		writeJSON(w, status, out)
+		return ""
+	}
 	if t.ID != "" && !s.store.Exists(t.ID) {
 		writeError(w, 404, "ResourceNotFound", "The Resource '%s' was not found.", t.ID)
 		return ""
@@ -895,6 +902,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		return ""
 	}
 	if s.secretsAction(w, t) {
+		return ""
+	}
+	if out, ok := s.eventSubscriptionAction(t); ok {
+		writeJSON(w, 200, out)
 		return ""
 	}
 	if out, ok := s.containerAppAction(t); ok {

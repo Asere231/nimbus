@@ -240,15 +240,15 @@ func TestWhatCannotBeDeliveredIsRefusedAtCreate(t *testing.T) {
 		name, id, want string
 		props          map[string]any
 	}{
-		{"webhook", f.scoped("a"), "WebHook", map[string]any{"destination": map[string]any{
+		{"webhook", f.scoped("a"), "nimbus.localhost", map[string]any{"destination": map[string]any{
 			"endpointType": "WebHook", "properties": map[string]any{"endpointUrl": "https://example.invalid/hook"}}}},
-		{"function", f.scoped("b"), "AzureFunction", map[string]any{"destination": map[string]any{
+		{"function", f.scoped("b"), "function app", map[string]any{"destination": map[string]any{
 			"endpointType": "AzureFunction", "properties": map[string]any{"resourceId": f.rg + "/providers/Microsoft.Web/sites/fn/functions/f"}}}},
 		{"service bus", f.scoped("c"), "ServiceBusQueue", map[string]any{"destination": map[string]any{
 			"endpointType": "ServiceBusQueue", "properties": map[string]any{"resourceId": "x"}}}},
 		{"advanced filter", f.scoped("d"), "advancedFilters", map[string]any{"destination": queueDest(f.acct, "kv"),
 			"filter": map[string]any{"advancedFilters": []any{map[string]any{"operatorType": "StringContains", "key": "subject", "values": []any{"x"}}}}}},
-		{"dead letter", f.scoped("e"), "deadLetterDestination", map[string]any{"destination": queueDest(f.acct, "kv"),
+		{"dead letter", f.scoped("e"), "blobContainerName", map[string]any{"destination": queueDest(f.acct, "kv"),
 			"deadLetterDestination": map[string]any{"endpointType": "StorageBlob"}}},
 		{"custom schema", f.scoped("g"), "CustomInputSchema", map[string]any{"destination": queueDest(f.acct, "kv"),
 			"eventDeliverySchema": "CustomInputSchema"}},
@@ -322,10 +322,10 @@ func TestAnExpiredSubscriptionDeliversNothing(t *testing.T) {
 	}
 }
 
-// A queue that does not exist loses the event, which is what Azure does with
-// no dead-letter destination ("Event Grid drops events"), and the write that
-// caused it still succeeds. The loss is said in the activity feed.
-func TestAMissingQueueDropsTheEventAndSaysSo(t *testing.T) {
+// A queue that does not exist fails the attempt, which the activity feed
+// says, and the write that caused it still succeeds. The event is then held
+// for a retry (eventgrid_retry.go) rather than dropped.
+func TestAMissingQueueIsReportedAndHeldForRetry(t *testing.T) {
 	srv, _, bus := newTestServerWithBus(t)
 	f := &egFixture{srv: srv, az: serverOf(t, srv), rg: sub + "/resourceGroups/rg-eg"}
 	do(t, srv, "PUT", f.rg, map[string]any{"location": "eastus"})
@@ -344,7 +344,10 @@ func TestAMissingQueueDropsTheEventAndSaysSo(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("the dropped event is not reported in the activity feed")
+		t.Error("the failed attempt is not reported in the activity feed")
+	}
+	if n := f.az.egRetry.len(); n != 1 {
+		t.Errorf("%d events held for retry, want 1", n)
 	}
 }
 

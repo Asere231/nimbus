@@ -1,9 +1,10 @@
 package azure
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,19 +28,20 @@ import (
 //     under a system topic whose `source` is it and whose `topicType`
 //     names its kind. A subscription on any other source is REFUSED at
 //     create; custom-topic publishing is recorded in ROADMAP Intake.
-//   - DESTINATION: a storage queue in a Nimbus storage account. A webhook
-//     would mean calling a URL, and a URL off this machine is the network;
-//     an Azure Function needs the Functions host's system key, which Nimbus
-//     does not model; Service Bus, Event Hubs and Hybrid Connections are not
-//     served. Each is refused at create, naming its endpointType. A
-//     queue-triggered function is the offline route to a function.
+//   - DESTINATION: a storage queue in a Nimbus storage account, a webhook on
+//     a hostname Nimbus serves, or an Azure Function in a Nimbus function
+//     app (eventgrid_webhook.go, eventgrid_function.go). A webhook
+//     anywhere else would be the network and is refused at create; Service
+//     Bus, Event Hubs, Hybrid Connections, Monitor alerts and namespace
+//     topics are not served, and each is refused at create, naming its
+//     endpointType.
 //   - FILTERS: includedEventTypes, subjectBeginsWith, subjectEndsWith and
 //     isSubjectCaseSensitive decide. advancedFilters are REFUSED by name:
 //     ignoring one would deliver what it was written to exclude.
-//   - Refused too, each by name: deadLetterDestination (a local queue
-//     delivery fails only when the queue is gone, and the loss is reported
-//     in the activity feed instead), deliveryWithResourceIdentity, and
-//     CustomInputSchema.
+//   - RETRIES and DEAD-LETTERING follow the subscription's retryPolicy and
+//     its StorageBlob deadLetterDestination (eventgrid_retry.go).
+//   - Refused too, each by name: deliveryWithResourceIdentity,
+//     deadLetterWithResourceIdentity and CustomInputSchema.
 //
 // The message is the event as ONE JSON object, base64-encoded. Neither half
 // is stated on any Microsoft page read (handler-storage-queues.md shows only
@@ -58,11 +60,21 @@ const (
 )
 
 func registerEventGridDelivery(s *Server) {
-	hook := Hook{BeforePut: beforeEventSubscriptionPut}
+	// 201 for an update too: azure-mgmt-eventgrid (inside az 2.90.0)
+	// accepts only 201 from both create_or_update and update, on both
+	// subscription types, so a 200 made `az eventgrid event-subscription
+	// update` -- and a second create -- fail with "Operation returned an
+	// invalid status 'OK'" (measured 2026-12-18).
+	hook := Hook{BeforePut: beforeEventSubscriptionPut, UpdateStatus: http.StatusCreated}
 	s.registerHook(typeEventGridSubscription, hook)
 	s.registerHook(typeEventGridSystemTopicSub, hook)
 	s.keyvault.Store().SetEventSink(s.deliverKeyVaultEvent)
 	s.storage.OnBlobEvent = s.deliverBlobEvent
+	path := ""
+	if s.cfg.DataDir != "" {
+		path = filepath.Join(s.cfg.DataDir, "eventgrid-retries.json")
+	}
+	s.egRetry = newEgRetryQueue(path)
 }
 
 func badSubscription(format string, args ...any) *armError {
@@ -75,6 +87,20 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	props, _ := body["properties"].(map[string]any)
 	if props == nil {
 		props = map[string]any{}
+		body["properties"] = props
+	}
+	// An UPDATE's body is EventSubscriptionUpdateParameters, whose fields
+	// sit at the TOP level, not under properties: az 2.90.0's
+	// `event-subscription update` PATCHes
+	// {"destination": ..., "filter": ..., "retryPolicy": ...} (measured
+	// 2026-12-18). Merged as they came, they landed beside properties and
+	// the update changed nothing. They are moved to where they belong.
+	for _, k := range []string{"destination", "filter", "labels", "expirationTimeUtc", "eventDeliverySchema",
+		"retryPolicy", "deadLetterDestination", "deliveryWithResourceIdentity", "deadLetterWithResourceIdentity"} {
+		if v, ok := body[k]; ok {
+			props[k] = v
+			delete(body, k)
+		}
 	}
 	if _, ok := s.subscriptionSource(t); !ok {
 		return badSubscription("Nimbus delivers Event Grid events from a Key Vault, a storage account, a resource group or a subscription, "+
@@ -85,8 +111,11 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	if props["deliveryWithResourceIdentity"] != nil {
 		return badSubscription("deliveryWithResourceIdentity is not supported by Nimbus; give the storage queue as 'destination'.")
 	}
-	if props["deadLetterDestination"] != nil || props["deadLetterWithResourceIdentity"] != nil {
-		return badSubscription("deadLetterDestination is not supported by Nimbus: a queue delivery is lost only when the queue is gone, and the loss is reported in the activity feed.")
+	if props["deadLetterWithResourceIdentity"] != nil {
+		return badSubscription("deadLetterWithResourceIdentity is not supported by Nimbus; give the container as 'deadLetterDestination'.")
+	}
+	if aerr := checkRetryAndDeadLetter(props); aerr != nil {
+		return aerr
 	}
 	switch schema := str(props["eventDeliverySchema"]); {
 	case schema == "", eq(schema, "EventGridSchema"), eq(schema, "CloudEventSchemaV1_0"):
@@ -95,15 +124,24 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	}
 	dest, _ := props["destination"].(map[string]any)
 	if dest == nil {
-		return badSubscription("The subscription has no destination; Nimbus delivers to a storage queue (endpointType StorageQueue).")
-	}
-	if et := str(dest["endpointType"]); !eq(et, "StorageQueue") {
-		return badSubscription("Nimbus delivers Event Grid events to a storage queue only; destination endpointType %s is not delivered. "+
-			"A queue-triggered function is the offline route to a function.", et)
+		return badSubscription("The subscription has no destination; Nimbus delivers to a storage queue, a webhook on a Nimbus hostname or an Azure Function.")
 	}
 	dp, _ := dest["properties"].(map[string]any)
-	if str(dp["resourceId"]) == "" || str(dp["queueName"]) == "" {
-		return badSubscription("A StorageQueue destination needs properties.resourceId (the storage account) and properties.queueName.")
+	switch et := str(dest["endpointType"]); {
+	case eq(et, "StorageQueue"):
+		if str(dp["resourceId"]) == "" || str(dp["queueName"]) == "" {
+			return badSubscription("A StorageQueue destination needs properties.resourceId (the storage account) and properties.queueName.")
+		}
+	case eq(et, "AzureFunction"):
+		if aerr := s.checkFunctionDestination(str(dp["resourceId"])); aerr != nil {
+			return aerr
+		}
+	case eq(et, "WebHook"):
+		// Validated last: the handshake calls the endpoint, which should
+		// not happen for a subscription refused for another reason.
+	default:
+		return badSubscription("Nimbus delivers Event Grid events to a storage queue, a webhook on a Nimbus hostname or an Azure Function; "+
+			"destination endpointType %s is not delivered, as Nimbus does not serve that service.", et)
 	}
 	if filt, _ := props["filter"].(map[string]any); filt != nil {
 		if af, _ := filt["advancedFilters"].([]any); len(af) > 0 {
@@ -116,6 +154,40 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 		setDefault(filt, "subjectBeginsWith", "")
 		setDefault(filt, "subjectEndsWith", "")
 		setDefault(filt, "isSubjectCaseSensitive", false)
+	}
+	// azurerm sends "expirationTimeUtc": "" for a subscription that does
+	// not expire; echoed back, az's deserializer fails every show on it
+	// ("Invalid datetime string: ", measured with az 2.90.0 2026-12-18).
+	// Absent is what means "never".
+	if e, ok := props["expirationTimeUtc"].(string); ok && e == "" {
+		delete(props, "expirationTimeUtc")
+	}
+	if eq(str(dest["endpointType"]), "WebHook") {
+		source, _ := s.subscriptionSource(t)
+		return s.checkWebhook(t, props, dp, source, existing)
+	}
+	return nil
+}
+
+// checkRetryAndDeadLetter holds a retry policy to Microsoft's ranges and a
+// dead-letter destination to the one shape Nimbus writes.
+func checkRetryAndDeadLetter(props map[string]any) *armError {
+	if rp, _ := props["retryPolicy"].(map[string]any); rp != nil {
+		if v, ok := rp["maxDeliveryAttempts"].(float64); ok && (v < 1 || v > 30) {
+			return badSubscription("retryPolicy.maxDeliveryAttempts must be between 1 and 30; got %v.", v)
+		}
+		if v, ok := rp["eventTimeToLiveInMinutes"].(float64); ok && (v < 1 || v > 1440) {
+			return badSubscription("retryPolicy.eventTimeToLiveInMinutes must be between 1 and 1440; got %v.", v)
+		}
+	}
+	if dl, _ := props["deadLetterDestination"].(map[string]any); dl != nil {
+		if !eq(str(dl["endpointType"]), "StorageBlob") {
+			return badSubscription("deadLetterDestination must be endpointType StorageBlob; got %s.", str(dl["endpointType"]))
+		}
+		dp, _ := dl["properties"].(map[string]any)
+		if str(dp["resourceId"]) == "" || str(dp["blobContainerName"]) == "" {
+			return badSubscription("A StorageBlob deadLetterDestination needs properties.resourceId (the storage account) and properties.blobContainerName.")
+		}
 	}
 	return nil
 }
@@ -188,12 +260,18 @@ func (s *Server) vaultAccessPolicyChanged(vaultID string) {
 }
 
 type egSubscription struct {
-	id, account, queue, schema string
-	ttl                        time.Duration
-	types                      []string
-	begins, ends               string
-	caseSensitive              bool
-	expires                    *time.Time
+	id, name, kind, schema string
+	account, queue         string        // queue
+	url                    string        // webhook
+	site, function         string        // function
+	ttl                    time.Duration // the queue message's
+	maxAttempts            int
+	eventTTL               time.Duration
+	dlAccount, dlContainer string
+	types                  []string
+	begins, ends           string
+	caseSensitive          bool
+	expires                *time.Time
 }
 
 func (s *Server) publishVaultEvent(vaultID, vaultURI string, ev keyvault.Event) {
@@ -207,8 +285,19 @@ func (s *Server) publishVaultEvent(vaultID, vaultURI string, ev keyvault.Event) 
 // event nobody hears is never built.
 func (s *Server) publish(sourceID, topicType, eventType, subject string, at time.Time, build func(schema string) []byte) {
 	for _, sub := range s.sourceSubscriptions(sourceID, topicType) {
-		if sub.matches(eventType, subject, at) {
-			s.toQueue(sub, build(sub.schema), eventType)
+		if !sub.matches(eventType, subject, at) {
+			continue
+		}
+		now := time.Now()
+		p := &egPending{Sub: sub.id, Event: build(sub.schema), EventType: eventType, Published: now, Next: now}
+		// A queue is a local write, so its first attempt is made here. A
+		// webhook or a function is an HTTP call that may take thirty
+		// seconds, which must not hold up the write that raised the
+		// event, so it is queued for the retry worker straight away.
+		if sub.kind == "queue" {
+			s.attemptAndFollowUp(sub, p, now)
+		} else {
+			s.egRetry.add(p)
 		}
 	}
 }
@@ -248,16 +337,40 @@ func parseSubscription(r *core.Resource) (egSubscription, bool) {
 	_ = json.Unmarshal(r.Body, &b)
 	p, _ := b["properties"].(map[string]any)
 	dest, _ := p["destination"].(map[string]any)
-	// A subscription stored before delivery existed may name a destination
-	// that is refused today; it delivers nothing rather than something else.
-	if !eq(str(dest["endpointType"]), "StorageQueue") {
+	dp, _ := dest["properties"].(map[string]any)
+	sub := egSubscription{
+		id: r.ID, name: r.Name, schema: str(p["eventDeliverySchema"]), ttl: 7 * 24 * time.Hour,
+		maxAttempts: 30, eventTTL: 1440 * time.Minute,
+	}
+	switch et := str(dest["endpointType"]); {
+	case eq(et, "StorageQueue"):
+		acct := str(dp["resourceId"])
+		sub.kind, sub.account, sub.queue = "queue", acct[strings.LastIndex(acct, "/")+1:], str(dp["queueName"])
+	case eq(et, "WebHook"):
+		sub.kind, sub.url = "webhook", r.Secrets[webhookSecret]
+	case eq(et, "AzureFunction"):
+		site, fn, ok := splitFunctionID(str(dp["resourceId"]))
+		if !ok {
+			return egSubscription{}, false
+		}
+		sub.kind, sub.site, sub.function = "function", site, fn
+	default:
+		// A subscription stored before a destination was refused delivers
+		// nothing rather than something else.
 		return egSubscription{}, false
 	}
-	dp, _ := dest["properties"].(map[string]any)
-	acct := str(dp["resourceId"])
-	sub := egSubscription{
-		id: r.ID, account: acct[strings.LastIndex(acct, "/")+1:], queue: str(dp["queueName"]),
-		schema: str(p["eventDeliverySchema"]), ttl: 7 * 24 * time.Hour,
+	if rp, _ := p["retryPolicy"].(map[string]any); rp != nil {
+		if v, ok := rp["maxDeliveryAttempts"].(float64); ok && v >= 1 {
+			sub.maxAttempts = int(v)
+		}
+		if v, ok := rp["eventTimeToLiveInMinutes"].(float64); ok && v >= 1 {
+			sub.eventTTL = time.Duration(v) * time.Minute
+		}
+	}
+	if dl, _ := p["deadLetterDestination"].(map[string]any); dl != nil {
+		ddp, _ := dl["properties"].(map[string]any)
+		acct := str(ddp["resourceId"])
+		sub.dlAccount, sub.dlContainer = acct[strings.LastIndex(acct, "/")+1:], str(ddp["blobContainerName"])
 	}
 	if n, ok := dp["queueMessageTimeToLiveInSeconds"].(float64); ok && n != 0 {
 		if n < 0 {
@@ -332,23 +445,4 @@ func keyVaultEventJSON(schema, vaultID, vaultURI string, ev keyvault.Event) []by
 		data["EXP"] = ev.Expires.Unix()
 	}
 	return gridEventJSON(schema, vaultID, ev.ObjectName, ev.Type, ev.Time, "1", data)
-}
-
-// toQueue writes one event to a subscription's queue and says so in the
-// activity feed. A queue that is not there drops the event, which is what
-// Event Grid does with no dead-letter destination ("Event Grid drops
-// events"); the write that raised it has already succeeded.
-func (s *Server) toQueue(sub egSubscription, msg []byte, eventType string) {
-	status, note := 201, "delivered "+eventType+" to queue "+sub.account+"/"+sub.queue
-	acct := s.storage.Store().Account(sub.account)
-	if acct == nil || acct.Queue(sub.queue) == nil {
-		status, note = 404, eventType+" not delivered: queue "+sub.account+"/"+sub.queue+" does not exist"
-	} else {
-		acct.Queue(sub.queue).Put(base64.StdEncoding.EncodeToString(msg), sub.ttl, 0)
-		s.storage.Store().SaveQueues(acct)
-	}
-	s.bus.Publish(core.Event{
-		Kind: "request", Action: "push", Cloud: "azure", Method: "POST",
-		Path: sub.id, Status: status, Note: note,
-	})
 }

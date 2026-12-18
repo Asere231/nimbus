@@ -613,6 +613,15 @@ func functionAppEnv(body map[string]any) map[string]string {
 	if _, ok := out["AzureWebJobsFeatureFlags"]; !ok {
 		out["AzureWebJobsFeatureFlags"] = "EnableWorkerIndexing"
 	}
+	// A host id of the site's own name, as Azure gives an app. Without it
+	// the host took the CONTAINER'S hostname as its id (measured), so a
+	// replaced container wrote its keys under a second name and Event
+	// Grid's system key was lost with the old one. See eventgrid_function.go.
+	if _, ok := out["AzureFunctionsWebHost__hostid"]; !ok {
+		if name := str(body["name"]); name != "" {
+			out["AzureFunctionsWebHost__hostid"] = functionHostID(name)
+		}
+	}
 	// EVERY setting, not just AzureWebJobsStorage: a trigger names the
 	// setting its connection lives in (`"connection": "MyStorage"`), so a
 	// queue trigger's storage may be under any name at all. Anything that

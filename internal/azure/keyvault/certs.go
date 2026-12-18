@@ -144,7 +144,17 @@ func (h *Handler) serveCertificates(w http.ResponseWriter, r *http.Request, v *V
 		v.DeleteKey(name, h.baseURI(v)+"deletedkeys/"+name, softDeleteRetention)
 		v.DeleteSecret(name, h.baseURI(v)+"deletedsecrets/"+name, softDeleteRetention)
 		h.store.Save(v)
-		writeJSON(w, 200, h.certBundleJSON(v, c, c.Latest()))
+		// The DELETED bundle, as a key's and a secret's delete answer: the
+		// ordinary one carried no recoveryId and no purge date, so az printed
+		// `"recoveryId": null` (measured 2026-12-17). The bundle's own fields
+		// stay, so cer and policy are still on the reply.
+		out := h.certBundleJSON(v, c, c.Latest())
+		for k, val := range h.deletedCertJSON(v, c) {
+			if _, has := out[k]; !has || k == "recoveryId" {
+				out[k] = val
+			}
+		}
+		writeJSON(w, 200, out)
 		return "deleted certificate " + name
 	}
 	return methodNotAllowed(w, r)

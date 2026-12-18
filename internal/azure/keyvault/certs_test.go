@@ -353,3 +353,28 @@ func TestAPolicyCanAskForPEMInstead(t *testing.T) {
 		t.Errorf("the PEM secret does not carry both halves: %q", value)
 	}
 }
+
+// A certificate DELETE answers with the DELETED bundle, as a key's and a
+// secret's do: az 2.90.0's `keyvault certificate delete` printed
+// `"recoveryId": null` and no scheduledPurgeDate (measured 2026-12-17)
+// because the handler wrote the ordinary bundle. The bundle's own fields
+// stay, so a client reading cer or policy off the reply still finds them.
+func TestACertificateDeleteAnswersWithTheDeletedBundle(t *testing.T) {
+	srv, _ := newTestVault(t)
+	if code, out, _ := call(t, srv, "POST", "/certificates/gone/create?api-version=7.4",
+		renewPolicy("AutoRenew", `"days_before_expiry":30`)); code != 202 {
+		t.Fatalf("create = %d: %v", code, out)
+	}
+	code, body, _ := call(t, srv, "DELETE", "/certificates/gone?api-version=7.4", "")
+	if code != 200 {
+		t.Fatalf("delete = %d: %v", code, body)
+	}
+	if got, _ := body["recoveryId"].(string); got != "https://kv-nimbus.vault.nimbus.localhost:4701/deletedcertificates/gone" {
+		t.Errorf("recoveryId = %v", body["recoveryId"])
+	}
+	for _, k := range []string{"scheduledPurgeDate", "deletedDate", "cer", "policy", "id"} {
+		if body[k] == nil {
+			t.Errorf("the delete reply has no %s: %v", k, body)
+		}
+	}
+}

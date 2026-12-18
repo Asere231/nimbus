@@ -339,6 +339,7 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	if !checkLeaseForWrite(w, r, blobLease{c: c, b: b}) {
 		return "blob: delete without the lease"
 	}
+	gone := mode != "only"
 	switch mode {
 	case "":
 		if len(c.Snapshots(name)) > 0 {
@@ -356,6 +357,11 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	}
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	// `only` leaves the blob where it was, so nothing was deleted that an
+	// Event Grid subscriber would call a blob.
+	if gone {
+		h.blobEvent("BlobDeleted", "DeleteBlob", a, c, b)
+	}
 	setCommonHeaders(w)
 	w.WriteHeader(202)
 	return ""

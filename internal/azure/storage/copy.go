@@ -181,6 +181,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	h.blobEvent("BlobCreated", "CopyBlob", a, c, b)
 	w.Header().Set("x-ms-copy-id", b.CopyID)
 	w.Header().Set("x-ms-copy-status", b.CopyStatus)
 	writeBlobWriteResponse(w, b, http.StatusAccepted)

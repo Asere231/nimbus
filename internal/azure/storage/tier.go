@@ -81,9 +81,17 @@ func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, a *Account
 	// every write. Set Blob Tier's response carries neither, a tier is not
 	// a change to the content, and a client comparing either between reads
 	// would otherwise see the blob change when only its tier did.
+	previous := b.AccessTier
 	c.setTier(b, tier)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	// Only a change is a BlobTierChanged, and only on the base blob:
+	// Microsoft's event names a blob, and its subject has no place for a
+	// snapshot's time, so re-tiering a snapshot raises nothing (Nimbus's
+	// reading -- the page does not say).
+	if previous != tier && b.Snapshot == "" {
+		h.blobEventTier(a, c, b, previous)
+	}
 	setCommonHeaders(w)
 	w.WriteHeader(200)
 	return ""

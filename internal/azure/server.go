@@ -525,6 +525,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// the resource event, so correlating the two backwards finds the
 	// previous call rather than this one.
 	s.ingestActivity(r, rec.status, durationMs)
+	// Event Grid resource events, for the same reason: only here is the
+	// status known. See eventgrid_sources.go.
+	s.resourceEvent(r, rec.status)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
 		Action:     "call",

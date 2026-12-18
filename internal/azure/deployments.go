@@ -382,6 +382,9 @@ func (s *Server) putInternal(caller, id, apiVersion string, body map[string]any)
 	}
 	rec := &capture{header: http.Header{}, status: 200}
 	s.handleARM(rec, req)
+	// A deployment's writes are the client's ARM writes, made for it, so
+	// they raise resource events as the client's own would.
+	s.resourceEvent(req, rec.status)
 	return rec.status, rec.body.Bytes(), nil
 }
 

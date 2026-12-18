@@ -231,9 +231,11 @@ func TestCloudEventSchemaDeliversACloudEvent(t *testing.T) {
 // which is what a webhook to a URL off this machine was until now.
 func TestWhatCannotBeDeliveredIsRefusedAtCreate(t *testing.T) {
 	f := newEventGridFixture(t)
-	topicOnAccount := f.rg + "/providers/Microsoft.EventGrid/systemTopics/st-storage"
+	vnet := f.rg + "/providers/Microsoft.Network/virtualNetworks/vnet-src"
+	do(t, f.srv, "PUT", vnet, vnetBody())
+	topicOnAccount := f.rg + "/providers/Microsoft.EventGrid/systemTopics/st-web"
 	do(t, f.srv, "PUT", topicOnAccount, map[string]any{"location": "eastus",
-		"properties": map[string]any{"source": f.acct, "topicType": "Microsoft.Storage.StorageAccounts"}})
+		"properties": map[string]any{"source": vnet, "topicType": "Microsoft.Web.Sites"}})
 	cases := []struct {
 		name, id, want string
 		props          map[string]any
@@ -253,8 +255,8 @@ func TestWhatCannotBeDeliveredIsRefusedAtCreate(t *testing.T) {
 		{"identity delivery", f.scoped("h"), "deliveryWithResourceIdentity", map[string]any{
 			"deliveryWithResourceIdentity": map[string]any{"destination": queueDest(f.acct, "kv")}}},
 		{"no destination", f.scoped("i"), "destination", map[string]any{}},
-		{"not a vault", f.acct + "/providers/Microsoft.EventGrid/eventSubscriptions/j", "Key Vault", map[string]any{"destination": queueDest(f.acct, "kv")}},
-		{"storage system topic", topicOnAccount + "/eventSubscriptions/k", "Key Vault", map[string]any{"destination": queueDest(f.acct, "kv")}},
+		{"not a source", vnet + "/providers/Microsoft.EventGrid/eventSubscriptions/j", "Key Vault", map[string]any{"destination": queueDest(f.acct, "kv")}},
+		{"other system topic", topicOnAccount + "/eventSubscriptions/k", "Key Vault", map[string]any{"destination": queueDest(f.acct, "kv")}},
 	}
 	for _, c := range cases {
 		code, body := do(t, f.srv, "PUT", c.id, map[string]any{"properties": c.props})

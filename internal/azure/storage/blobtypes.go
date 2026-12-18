@@ -83,6 +83,9 @@ func (h *Handler) putPageBlob(w http.ResponseWriter, r *http.Request, a *Account
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	// Put Blob creates a page or append blob too, and is the operation
+	// Microsoft names; the writes that follow it raise nothing.
+	h.blobEvent("BlobCreated", "PutBlob", a, c, b)
 	writeBlobWriteResponse(w, b, 201)
 	return ""
 }
@@ -103,6 +106,8 @@ func (h *Handler) putAppendBlob(w http.ResponseWriter, r *http.Request, a *Accou
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	// As for a page blob: the create is the event, the appends are not.
+	h.blobEvent("BlobCreated", "PutBlob", a, c, b)
 	writeBlobWriteResponse(w, b, 201)
 	return ""
 }

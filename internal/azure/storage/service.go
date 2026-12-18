@@ -71,6 +71,9 @@ type Handler struct {
 	// its contents change, so the visualizer can mirror containers as
 	// resources without this package knowing anything about core.Store.
 	OnChange func(account, container, action string)
+	// OnBlobEvent, if set, hears each blob created, deleted or re-tiered,
+	// for Event Grid. See blobevents.go.
+	OnBlobEvent func(BlobEvent)
 	// Authorize, if set, is the Azure server's RBAC evaluator: it decides
 	// who may mint a user delegation key and what a user delegation SAS's
 	// principal may do. The server sets it to allow everything unless

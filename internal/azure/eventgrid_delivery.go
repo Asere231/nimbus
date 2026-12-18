@@ -11,7 +11,8 @@ import (
 	"github.com/Asere231/nimbus/internal/core"
 )
 
-// EVENT GRID DELIVERY: Key Vault events to a storage queue, and nothing else.
+// EVENT GRID DELIVERY: Key Vault, storage blob and resource events to a
+// storage queue, and nothing else.
 //
 // Until 2026-12-17 a system topic and an event subscription were stored as
 // plain ARM resources and nothing was ever delivered -- az and azurerm both
@@ -19,12 +20,13 @@ import (
 // and a webhook to a URL off this machine was accepted in silence. What is
 // delivered now, and what is refused:
 //
-//   - SOURCE: a Key Vault. A subscription scoped to the vault
-//     (`{vault}/providers/Microsoft.EventGrid/eventSubscriptions/{n}`) or
-//     under a system topic whose `source` is the vault. A subscription on
-//     any other source is REFUSED at create: storage blob events,
-//     resource-group and subscription events and custom-topic publishing
-//     are recorded in ROADMAP Intake with what each would need.
+//   - SOURCE: a Key Vault, a storage account (blob events, see
+//     eventgrid_sources.go), a resource group or a subscription (resource
+//     events). A subscription scoped to the source
+//     (`{source}/providers/Microsoft.EventGrid/eventSubscriptions/{n}`) or
+//     under a system topic whose `source` is it and whose `topicType`
+//     names its kind. A subscription on any other source is REFUSED at
+//     create; custom-topic publishing is recorded in ROADMAP Intake.
 //   - DESTINATION: a storage queue in a Nimbus storage account. A webhook
 //     would mean calling a URL, and a URL off this machine is the network;
 //     an Azure Function needs the Functions host's system key, which Nimbus
@@ -60,6 +62,7 @@ func registerEventGridDelivery(s *Server) {
 	s.registerHook(typeEventGridSubscription, hook)
 	s.registerHook(typeEventGridSystemTopicSub, hook)
 	s.keyvault.Store().SetEventSink(s.deliverKeyVaultEvent)
+	s.storage.OnBlobEvent = s.deliverBlobEvent
 }
 
 func badSubscription(format string, args ...any) *armError {
@@ -73,9 +76,11 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	if props == nil {
 		props = map[string]any{}
 	}
-	if _, ok := s.subscriptionVault(t); !ok {
-		return badSubscription("Nimbus delivers Event Grid events from a Key Vault only, and %s is not a subscription on one: "+
-			"scope it to a vault, or put it under a system topic of type %s whose source is a vault.", t.ID, keyVaultTopicType)
+	if _, ok := s.subscriptionSource(t); !ok {
+		return badSubscription("Nimbus delivers Event Grid events from a Key Vault, a storage account, a resource group or a subscription, "+
+			"and %s is not a subscription on one: scope it to one of those, or put it under a system topic whose source is one "+
+			"and whose topicType is %s, %s, %s or %s.", t.ID,
+			keyVaultTopicType, storageTopicType, resourceGroupTopicType, subscriptionTopicType)
 	}
 	if props["deliveryWithResourceIdentity"] != nil {
 		return badSubscription("deliveryWithResourceIdentity is not supported by Nimbus; give the storage queue as 'destination'.")
@@ -115,13 +120,13 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	return nil
 }
 
-// subscriptionVault is the vault id a subscription's events come from, or
-// false when it is not on a vault.
-func (s *Server) subscriptionVault(t target) (string, bool) {
+// subscriptionSource is the source a subscription's events come from, or
+// false when Nimbus delivers nothing from it.
+func (s *Server) subscriptionSource(t target) (string, bool) {
 	low := strings.ToLower(t.ID)
 	if i := strings.Index(low, eventGridScopedSubscriptionSeg); i > 0 && eq(t.Type, typeEventGridSubscription) {
 		scope := t.ID[:i]
-		return scope, isVaultID(scope)
+		return scope, sourceTopicType(scope) != ""
 	}
 	if eq(t.Type, typeEventGridSystemTopicSub) {
 		res, err := s.store.Get(t.ParentID)
@@ -132,7 +137,8 @@ func (s *Server) subscriptionVault(t target) (string, bool) {
 		_ = json.Unmarshal(res.Body, &topic)
 		props, _ := topic["properties"].(map[string]any)
 		src := str(props["source"])
-		return src, eq(str(props["topicType"]), keyVaultTopicType) && isVaultID(src)
+		tt := sourceTopicType(src)
+		return src, tt != "" && eq(str(props["topicType"]), tt)
 	}
 	return "", false
 }
@@ -191,24 +197,32 @@ type egSubscription struct {
 }
 
 func (s *Server) publishVaultEvent(vaultID, vaultURI string, ev keyvault.Event) {
-	subject := ev.ObjectName
-	for _, sub := range s.vaultSubscriptions(vaultID) {
-		if !sub.matches(ev.Type, subject, ev.Time) {
-			continue
+	s.publish(vaultID, keyVaultTopicType, ev.Type, ev.ObjectName, ev.Time, func(schema string) []byte {
+		return keyVaultEventJSON(schema, vaultID, vaultURI, ev)
+	})
+}
+
+// publish delivers one event from a source to every subscription that
+// hears it. build makes the message in a subscription's schema, so an
+// event nobody hears is never built.
+func (s *Server) publish(sourceID, topicType, eventType, subject string, at time.Time, build func(schema string) []byte) {
+	for _, sub := range s.sourceSubscriptions(sourceID, topicType) {
+		if sub.matches(eventType, subject, at) {
+			s.toQueue(sub, build(sub.schema), eventType)
 		}
-		msg := keyVaultEventJSON(sub.schema, vaultID, vaultURI, ev)
-		s.toQueue(sub, msg, ev.Type)
 	}
 }
 
-func (s *Server) vaultSubscriptions(vaultID string) []egSubscription {
-	scoped := strings.ToLower(vaultID) + eventGridScopedSubscriptionSeg
+// sourceSubscriptions is every subscription on a source: scoped to it, or
+// under a system topic of its kind whose source it is.
+func (s *Server) sourceSubscriptions(sourceID, topicType string) []egSubscription {
+	scoped := strings.ToLower(sourceID) + eventGridScopedSubscriptionSeg
 	topics := map[string]bool{}
 	for _, r := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeEventGridSystemTopic) }) {
 		var b map[string]any
 		_ = json.Unmarshal(r.Body, &b)
 		p, _ := b["properties"].(map[string]any)
-		if eq(str(p["topicType"]), keyVaultTopicType) && strings.EqualFold(str(p["source"]), vaultID) {
+		if eq(str(p["topicType"]), topicType) && strings.EqualFold(str(p["source"]), sourceID) {
 			topics[strings.ToLower(r.ID)] = true
 		}
 	}
@@ -317,21 +331,7 @@ func keyVaultEventJSON(schema, vaultID, vaultURI string, ev keyvault.Event) []by
 	if ev.Expires != nil {
 		data["EXP"] = ev.Expires.Unix()
 	}
-	when := ev.Time.UTC().Format(time.RFC3339Nano)
-	var out map[string]any
-	if eq(schema, "CloudEventSchemaV1_0") {
-		out = map[string]any{
-			"id": newUUID(), "source": vaultID, "subject": ev.ObjectName, "type": ev.Type,
-			"time": when, "data": data, "specversion": "1.0",
-		}
-	} else {
-		out = map[string]any{
-			"id": newUUID(), "topic": vaultID, "subject": ev.ObjectName, "eventType": ev.Type,
-			"eventTime": when, "data": data, "dataVersion": "1", "metadataVersion": "1",
-		}
-	}
-	raw, _ := json.Marshal(out)
-	return raw
+	return gridEventJSON(schema, vaultID, ev.ObjectName, ev.Type, ev.Time, "1", data)
 }
 
 // toQueue writes one event to a subscription's queue and says so in the

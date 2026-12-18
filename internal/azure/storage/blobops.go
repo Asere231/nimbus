@@ -265,6 +265,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, a *Account, c 
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
+	h.blobEvent("BlobCreated", "PutBlob", a, c, b)
 	writeBlobWriteResponse(w, b, 201)
 	return ""
 }
@@ -480,6 +481,7 @@ func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, a *Accoun
 	// blocks -- every large upload an SDK makes -- was gone after a
 	// --persist restart (measured: 201 on both calls, 404 after).
 	h.persist(a)
+	h.blobEvent("BlobCreated", "PutBlockList", a, c, b)
 	writeBlobWriteResponse(w, b, 201)
 	return ""
 }

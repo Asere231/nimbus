@@ -96,6 +96,19 @@ func (t *Table) Put(e *Entity) *Entity {
 	return e
 }
 
+// Restore puts an entity back exactly as it was, ETag and Timestamp
+// included.
+//
+// Put stamps a fresh ETag and Timestamp, which is right for a write and wrong
+// for a rollback: a transaction that failed must leave the entity as though
+// nothing had touched it, or a client's later If-Match compares against an
+// ETag the service never issued. Only the batch path uses this.
+func (t *Table) Restore(e *Entity) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.entities[entityKey(e.PartitionKey, e.RowKey)] = e
+}
+
 // Merge updates only the properties present, leaving the rest alone.
 func (t *Table) Merge(e *Entity) *Entity {
 	t.mu.Lock()
@@ -242,6 +255,14 @@ func trimFloat(f float64) string {
 
 func (h *Handler) serveTable(w http.ResponseWriter, r *http.Request, a *Account) string {
 	path := strings.TrimPrefix(r.URL.Path, "/")
+
+	// "$batch" is the entity group transaction and is routed FIRST, because
+	// the entity path would otherwise read it as a table name: measured
+	// 2026-12-17, azure-data-tables' submit_transaction got 404
+	// `TableNotFound` about a table called "$batch".
+	if path == "$batch" {
+		return h.batchOp(w, r, a)
+	}
 
 	// "/Tables" and "/Tables('name')" manage tables themselves.
 	if name, isTables := tablesPath(path); isTables {

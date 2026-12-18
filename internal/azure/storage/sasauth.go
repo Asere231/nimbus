@@ -366,6 +366,23 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 		// which is not the first path segment: an entity is addressed as
 		// `t1(PartitionKey='a',RowKey='1')`.
 		container, blob = tableOfPath(r.URL.Path), ""
+		// $batch addresses the account ROOT, not a table, so the path holds
+		// no table for the canonical resource -- and a table SAS is signed
+		// over /table/{account}/{table}. The table comes from `tn`, which
+		// the token carries and the string-to-sign does NOT: an input to
+		// the signed string rather than something trusted, so a wrong one
+		// computes a different string and fails the signature, exactly as
+		// `sdd` does for a directory SAS. Each operation inside is
+		// authorized with its OWN path (authorizeBatchPart), which is what
+		// stops a transaction reaching a table the token never covered.
+		if container == "$batch" {
+			if tok.tableName == "" {
+				return nil, authFailed("A transaction's SAS must carry tn, the table it is scoped " +
+					"to: $batch addresses the account root, so there is no table in the path to " +
+					"verify the signature against.")
+			}
+			container = tok.tableName
+		}
 	default:
 		op, known = blobSASOperation(r, container, blob)
 	}

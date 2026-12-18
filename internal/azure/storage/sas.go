@@ -89,6 +89,13 @@ type sasToken struct {
 	// resource and fails the signature. Held as the raw string so a
 	// malformed one can be named in the refusal.
 	dirDepth string // sdd
+	// tableName is `tn`, which a table SAS carries and the string-to-sign does
+	// NOT. Like `sdd` it is an INPUT to the signed string rather than something
+	// to be trusted: the canonical resource is built from it, so a token
+	// presented with any other table name computes a different string and fails
+	// the signature. Only the $batch envelope needs it -- every other table
+	// request names its table in the path.
+	tableName string
 
 	// Table service SAS only: the key range the token reaches.
 	//
@@ -299,7 +306,7 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		start: q.Get("st"), expiry: q.Get("se"),
 		ip: q.Get("sip"), protocol: q.Get("spr"), identifier: q.Get("si"),
 		resource: q.Get("sr"), snapshot: q.Get("sst"), encScope: q.Get("ses"),
-		dirDepth: q.Get("sdd"),
+		dirDepth: q.Get("sdd"), tableName: q.Get("tn"),
 		services: q.Get("ss"), resTypes: q.Get("srt"),
 		startPK: q.Get("spk"), startRK: q.Get("srk"),
 		endPK: q.Get("epk"), endRK: q.Get("erk"),

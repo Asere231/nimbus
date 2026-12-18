@@ -161,6 +161,22 @@ func tableSASOperation(r *http.Request) (sasOp, bool) {
 	// "Get Table Service Properties | Table (t) | Service (s) | Read (r)",
 	// "Set ... | Write (w)" on create-account-sas, against "Only the
 	// storage account owner" on the operation's own page.
+	// $batch, the entity group transaction. The envelope is NOT an operation
+	// and grants nothing: `$batch` appears in neither create-account-sas nor
+	// create-service-sas, and the entity-group-transactions page says "An
+	// individual request within the change set is identical to a request made
+	// when that operation is being called by itself" -- so each part is
+	// authorized as itself, inside runBatch, which is the only place the
+	// change set has been parsed. This gate only asks that the token be good
+	// for SOMETHING on the table service, so that a token which can do
+	// nothing is refused here rather than per part; the parts are the real
+	// decision and are stricter. Without a case here the classifier would
+	// fail closed and refuse a transaction to every SAS -- the shape this
+	// file already records twice.
+	if path == "$batch" {
+		return sasOp{name: "entity group transaction", perms: "raud", level: 'o'}, true
+	}
+
 	if path == "" && r.URL.Query().Get("restype") == "service" {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			return sasForbidden("getting table service properties", "r", 's'), true

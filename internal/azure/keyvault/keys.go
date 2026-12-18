@@ -133,11 +133,15 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, v *Vault, se
 		return h.updateKey(w, r, v, name, version)
 
 	case http.MethodDelete:
-		k := v.DeleteKey(name, softDeleteRetention)
+		// The recovery id is passed IN, so the mutator fills it under the
+		// lock. It used to be written here, onto whatever came back -- which
+		// was the stored object, so the write went to shared state outside
+		// the lock, and once readers get a copy it would have been written
+		// to a copy nobody keeps.
+		k := v.DeleteKey(name, h.baseURI(v)+"deletedkeys/"+name, softDeleteRetention)
 		if k == nil {
 			return h.keyNotFound(w, v, name)
 		}
-		k.RecoveryID = h.baseURI(v) + "deletedkeys/" + k.Name
 		h.store.Save(v)
 		writeJSON(w, 200, h.deletedKeyJSON(v, k))
 		return "deleted key " + k.Name

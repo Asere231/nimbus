@@ -107,7 +107,7 @@ func (v *Vault) CreateKey(name, kty, curve string, size int, ops []string, tags 
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.addKeyVersion(name, ver)
-	return ver, nil
+	return ver.snapshot(), nil
 }
 
 // newKeyVersion generates a version and stores it nowhere. A certificate
@@ -183,18 +183,66 @@ func applyAttrs(ver *KeyVersion, attrs Attributes) {
 	ver.NotBefore, ver.Expires = attrs.NotBefore, attrs.Expires
 }
 
+// snapshot copies a key, so that a reader is not looking at one a write is
+// changing. Every accessor below hands one out.
+//
+// This copies ONE LEVEL DEEPER than a certificate's snapshot, and the
+// difference is not an inconsistency. A certificate's versions are immutable
+// once stored -- its PATCH handler is inert -- so sharing them is safe there.
+// A KEY's are not: UpdateKey mutates a stored version's Ops, Tags and
+// attributes in place, which is exactly the race this exists for. Measured
+// 2026-12-17, eleven data races from eight readers marshalling versions while
+// eight writers ran UpdateKey; the gap had been recorded as read-in-the-code
+// and not reproduced, because the earlier attempt marshalled the KEY, where
+// the mutation lands on the VERSION.
+//
+// The Policy pointer is copied as a pointer, not cloned: SetRotationPolicy
+// REPLACES k.Policy rather than mutating what is there, so a reader holding
+// the old one is reading a policy that was real when it was read. nil stays
+// nil.
+func (k *Key) snapshot() *Key {
+	if k == nil {
+		return nil
+	}
+	out := *k
+	out.Versions = make([]*KeyVersion, len(k.Versions))
+	for i, ver := range k.Versions {
+		out.Versions[i] = ver.snapshot()
+	}
+	return &out
+}
+
+// snapshot copies one key version. The private half is copied as the
+// interface value it is -- a crypto key is not mutated in place anywhere --
+// and Ops and Tags get their own copies, because UpdateKey replaces both and
+// a reader must not see half of a replacement.
+func (ver *KeyVersion) snapshot() *KeyVersion {
+	if ver == nil {
+		return nil
+	}
+	out := *ver
+	out.Ops = append([]string(nil), ver.Ops...)
+	if ver.Tags != nil {
+		out.Tags = make(map[string]string, len(ver.Tags))
+		for k, v := range ver.Tags {
+			out.Tags[k] = v
+		}
+	}
+	return &out
+}
+
 // Key returns a live key, or nil.
 func (v *Vault) Key(name string) *Key {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.Keys[strings.ToLower(name)]
+	return v.Keys[strings.ToLower(name)].snapshot()
 }
 
 // DeletedKey returns a key from the recycle bin, or nil.
 func (v *Vault) DeletedKey(name string) *Key {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.DeletedKeys[strings.ToLower(name)]
+	return v.DeletedKeys[strings.ToLower(name)].snapshot()
 }
 
 // ListKeys returns the live keys, by name.
@@ -214,7 +262,7 @@ func (v *Vault) ListDeletedKeys() []*Key {
 func sortedKeys(m map[string]*Key) []*Key {
 	out := make([]*Key, 0, len(m))
 	for _, k := range m {
-		out = append(out, k)
+		out = append(out, k.snapshot())
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
@@ -224,7 +272,7 @@ func sortedKeys(m map[string]*Key) []*Key {
 
 // DeleteKey moves a key to the recycle bin and returns it, or nil if there
 // was no such key.
-func (v *Vault) DeleteKey(name string, retention time.Duration) *Key {
+func (v *Vault) DeleteKey(name, recoveryID string, retention time.Duration) *Key {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	k := v.Keys[strings.ToLower(name)]
@@ -234,8 +282,9 @@ func (v *Vault) DeleteKey(name string, retention time.Duration) *Key {
 	delete(v.Keys, strings.ToLower(name))
 	k.Deleted = time.Now().UTC()
 	k.ScheduledFor = k.Deleted.Add(retention)
+	k.RecoveryID = recoveryID
 	v.DeletedKeys[strings.ToLower(name)] = k
-	return k
+	return k.snapshot()
 }
 
 // RecoverKey brings a key back out of the recycle bin.
@@ -250,7 +299,7 @@ func (v *Vault) RecoverKey(name string) *Key {
 	k.Deleted = time.Time{}
 	k.ScheduledFor = time.Time{}
 	v.Keys[strings.ToLower(name)] = k
-	return k
+	return k.snapshot()
 }
 
 // PurgeKey removes a key from the recycle bin for good.
@@ -284,7 +333,7 @@ func (v *Vault) UpdateKey(name, version string, ops []string, tags map[string]st
 	}
 	applyAttrs(ver, attrs)
 	ver.Updated = time.Now().UTC()
-	return ver
+	return ver.snapshot()
 }
 
 // curveFor maps Azure's curve names to the stdlib's curves.

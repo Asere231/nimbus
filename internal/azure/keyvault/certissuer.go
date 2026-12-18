@@ -93,12 +93,24 @@ func (v *Vault) SetIssuer(iss *CertIssuer) {
 	v.Issuers[strings.ToLower(iss.Name)] = iss
 }
 
+// snapshot copies an issuer record, so that a reader is not looking at one
+// SetIssuer is replacing Attributes on. A shallow copy is enough: the record
+// holds no slice of its own, and Attributes and the credentials are REPLACED
+// rather than mutated in place. nil stays nil.
+func (iss *CertIssuer) snapshot() *CertIssuer {
+	if iss == nil {
+		return nil
+	}
+	out := *iss
+	return &out
+}
+
 // Issuer returns one record, or nil. Names are matched without regard to
 // case, as every other name in this vault is.
 func (v *Vault) Issuer(name string) *CertIssuer {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.Issuers[strings.ToLower(name)]
+	return v.Issuers[strings.ToLower(name)].snapshot()
 }
 
 // ListIssuers returns every record, in name order so two listings of one
@@ -108,7 +120,7 @@ func (v *Vault) ListIssuers() []*CertIssuer {
 	defer v.mu.Unlock()
 	out := make([]*CertIssuer, 0, len(v.Issuers))
 	for _, iss := range v.Issuers {
-		out = append(out, iss)
+		out = append(out, iss.snapshot())
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
@@ -125,7 +137,7 @@ func (v *Vault) DeleteIssuer(name string) *CertIssuer {
 	if iss != nil {
 		delete(v.Issuers, key)
 	}
-	return iss
+	return iss.snapshot()
 }
 
 // serveIssuers handles /certificates/issuers and /certificates/issuers/{name}.

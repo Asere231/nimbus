@@ -228,7 +228,7 @@ func (v *Vault) RotateKey(name string, now time.Time, onlyIfLatest string) (*Key
 		return nil, nil
 	}
 	k.Versions = append(k.Versions, ver)
-	return ver, nil
+	return ver.snapshot(), nil
 }
 
 var errKeyMissing = fmt.Errorf("key not found")

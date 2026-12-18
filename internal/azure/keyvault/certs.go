@@ -132,16 +132,17 @@ func (h *Handler) serveCertificates(w http.ResponseWriter, r *http.Request, v *V
 		return "updated certificate " + name
 
 	case http.MethodDelete:
-		c := v.DeleteCertificate(name, softDeleteRetention)
+		// The recovery id is passed IN, so the mutator fills it under the
+		// lock rather than the handler writing to what came back.
+		c := v.DeleteCertificate(name, h.baseURI(v)+"deletedcertificates/"+name, softDeleteRetention)
 		if c == nil {
 			return h.certNotFound(w, v, name)
 		}
-		c.RecoveryID = h.baseURI(v) + "deletedcertificates/" + c.Name
 		// The key and the secret share the certificate's name and go with it,
 		// which is what makes the three-way addressing one object rather than
 		// three that happen to agree.
-		v.DeleteKey(name, softDeleteRetention)
-		v.DeleteSecret(name, softDeleteRetention)
+		v.DeleteKey(name, h.baseURI(v)+"deletedkeys/"+name, softDeleteRetention)
+		v.DeleteSecret(name, h.baseURI(v)+"deletedsecrets/"+name, softDeleteRetention)
 		h.store.Save(v)
 		writeJSON(w, 200, h.certBundleJSON(v, c, c.Latest()))
 		return "deleted certificate " + name

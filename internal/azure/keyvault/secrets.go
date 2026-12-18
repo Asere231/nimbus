@@ -81,11 +81,10 @@ func (h *Handler) serveSecrets(w http.ResponseWriter, r *http.Request, v *Vault,
 	case http.MethodPatch:
 		return h.updateSecret(w, r, v, name, version)
 	case http.MethodDelete:
-		sec := v.DeleteSecret(name, softDeleteRetention)
+		sec := v.DeleteSecret(name, h.baseURI(v)+"deletedsecrets/"+name, softDeleteRetention)
 		if sec == nil {
 			return h.secretNotFound(w, v, name)
 		}
-		sec.RecoveryID = h.baseURI(v) + "deletedsecrets/" + sec.Name
 		h.store.Save(v)
 		writeJSON(w, 200, h.deletedBundleJSON(v, sec, true))
 		return "deleted secret " + sec.Name

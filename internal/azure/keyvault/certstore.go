@@ -233,7 +233,7 @@ func sortedCerts(m map[string]*Certificate) []*Certificate {
 	return out
 }
 
-func (v *Vault) DeleteCertificate(name string, retention time.Duration) *Certificate {
+func (v *Vault) DeleteCertificate(name, recoveryID string, retention time.Duration) *Certificate {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	c := v.Certs[strings.ToLower(name)]
@@ -243,8 +243,12 @@ func (v *Vault) DeleteCertificate(name string, retention time.Duration) *Certifi
 	delete(v.Certs, strings.ToLower(name))
 	c.Deleted = time.Now().UTC()
 	c.ScheduledFor = c.Deleted.Add(retention)
+	c.RecoveryID = recoveryID
 	v.DeletedCerts[strings.ToLower(name)] = c
-	return c
+	// The 2026-12-13 snapshot covered the READ accessors and not these two,
+	// so a delete still handed out the stored object and the handler then
+	// wrote RecoveryID onto it, outside the lock. The id is passed in now.
+	return c.snapshot()
 }
 
 func (v *Vault) RecoverCertificate(name string) *Certificate {
@@ -258,7 +262,7 @@ func (v *Vault) RecoverCertificate(name string) *Certificate {
 	c.Deleted = time.Time{}
 	c.ScheduledFor = time.Time{}
 	v.Certs[strings.ToLower(name)] = c
-	return c
+	return c.snapshot()
 }
 
 func (v *Vault) PurgeCertificate(name string) bool {

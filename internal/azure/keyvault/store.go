@@ -161,7 +161,7 @@ func (v *Vault) SetSecret(name, value, contentType string, tags map[string]strin
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.addSecretVersion(name, ver)
-	return ver
+	return ver.snapshot()
 }
 
 func newSecretVersion(value, contentType string, tags map[string]string, attrs Attributes) *SecretVersion {
@@ -220,18 +220,53 @@ type Attributes struct {
 	Expires   *time.Time
 }
 
+// snapshot copies a secret, so that a reader is not looking at one a write is
+// changing. Every accessor below hands one out.
+//
+// Like a key's and UNLIKE a certificate's, this copies the versions too:
+// UpdateVersion mutates a stored version's ContentType, Tags and attributes
+// in place, where a certificate's versions are immutable once stored. nil
+// stays nil.
+func (sec *Secret) snapshot() *Secret {
+	if sec == nil {
+		return nil
+	}
+	out := *sec
+	out.Versions = make([]*SecretVersion, len(sec.Versions))
+	for i, ver := range sec.Versions {
+		out.Versions[i] = ver.snapshot()
+	}
+	return &out
+}
+
+// snapshot copies one secret version. Tags get their own map, because
+// UpdateVersion replaces it and a reader must not see half a replacement.
+func (ver *SecretVersion) snapshot() *SecretVersion {
+	if ver == nil {
+		return nil
+	}
+	out := *ver
+	if ver.Tags != nil {
+		out.Tags = make(map[string]string, len(ver.Tags))
+		for k, v := range ver.Tags {
+			out.Tags[k] = v
+		}
+	}
+	return &out
+}
+
 // Secret returns a live secret, or nil.
 func (v *Vault) Secret(name string) *Secret {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.Secrets[strings.ToLower(name)]
+	return v.Secrets[strings.ToLower(name)].snapshot()
 }
 
 // DeletedSecret returns a secret from the recycle bin, or nil.
 func (v *Vault) DeletedSecret(name string) *Secret {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.Deleted[strings.ToLower(name)]
+	return v.Deleted[strings.ToLower(name)].snapshot()
 }
 
 // List returns the live secrets in name order.
@@ -251,7 +286,7 @@ func (v *Vault) ListDeleted() []*Secret {
 func sorted(m map[string]*Secret) []*Secret {
 	out := make([]*Secret, 0, len(m))
 	for _, s := range m {
-		out = append(out, s)
+		out = append(out, s.snapshot())
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -260,7 +295,7 @@ func sorted(m map[string]*Secret) []*Secret {
 // DeleteSecret moves a secret to the recycle bin, where it keeps all its
 // versions and can be recovered or purged. Returns nil if there was no such
 // secret.
-func (v *Vault) DeleteSecret(name string, retention time.Duration) *Secret {
+func (v *Vault) DeleteSecret(name, recoveryID string, retention time.Duration) *Secret {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	key := strings.ToLower(name)
@@ -271,8 +306,9 @@ func (v *Vault) DeleteSecret(name string, retention time.Duration) *Secret {
 	delete(v.Secrets, key)
 	sec.Deleted = time.Now().UTC().Truncate(time.Second)
 	sec.ScheduledFor = sec.Deleted.Add(retention)
+	sec.RecoveryID = recoveryID
 	v.Deleted[key] = sec
-	return sec
+	return sec.snapshot()
 }
 
 // RecoverSecret moves a secret back out of the recycle bin.
@@ -288,7 +324,7 @@ func (v *Vault) RecoverSecret(name string) *Secret {
 	sec.Deleted = time.Time{}
 	sec.ScheduledFor = time.Time{}
 	v.Secrets[key] = sec
-	return sec
+	return sec.snapshot()
 }
 
 // PurgeSecret removes a secret from the recycle bin for good.
@@ -335,7 +371,7 @@ func (v *Vault) UpdateVersion(name, version string, contentType *string, tags ma
 		ver.Expires = attrs.Expires
 	}
 	ver.Updated = time.Now().UTC().Truncate(time.Second)
-	return ver
+	return ver.snapshot()
 }
 
 // newVersion makes a Key Vault version identifier: 32 lower-case hex

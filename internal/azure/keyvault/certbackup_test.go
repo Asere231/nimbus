@@ -432,7 +432,10 @@ func TestFiveHundredVersionsFitThroughARestore(t *testing.T) {
 	// One issued version copied, because 500 RSA keys take minutes. Its size
 	// is what matters here.
 	v := h.Store().Vault("kv-nimbus")
-	c, k, s := v.Certs["web"], v.Key("web"), v.Secret("web")
+	// All three from the STORED maps, not from the accessors: those hand out
+	// a snapshot since 2026-12-17, so appending to one would grow a copy and
+	// leave the certificate naming versions the key and secret do not have.
+	c, k, s := v.Certs["web"], v.Keys["web"], v.Secrets["web"]
 	for len(c.Versions) < 500 {
 		cv, kv, sv := *c.Versions[0], *k.Versions[0], *s.Versions[0]
 		cv.Version, kv.Version, sv.Version = newVersion(), newVersion(), newVersion()

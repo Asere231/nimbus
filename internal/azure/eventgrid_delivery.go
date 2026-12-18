@@ -21,13 +21,15 @@ import (
 // and a webhook to a URL off this machine was accepted in silence. What is
 // delivered now, and what is refused:
 //
-//   - SOURCE: a Key Vault, a storage account (blob events, see
-//     eventgrid_sources.go), a resource group or a subscription (resource
-//     events). A subscription scoped to the source
-//     (`{source}/providers/Microsoft.EventGrid/eventSubscriptions/{n}`) or
-//     under a system topic whose `source` is it and whose `topicType`
-//     names its kind. A subscription on any other source is REFUSED at
-//     create; custom-topic publishing is recorded in ROADMAP Intake.
+//   - SOURCE: a custom topic (eventgrid_topics.go), a Key Vault, a storage
+//     account (blob events, see eventgrid_sources.go), a resource group or
+//     a subscription (resource events). A subscription scoped to the source
+//     (`{source}/providers/Microsoft.EventGrid/eventSubscriptions/{n}`),
+//     under a custom topic (`topics/{t}/eventSubscriptions/{n}`, az's
+//     `topic event-subscription`), or under a system topic whose `source`
+//     is it and whose `topicType` names its kind. A subscription on any
+//     other source is REFUSED at create, domains, domain topics, partner
+//     topics and namespace topics by name.
 //   - DESTINATION: a storage queue in a Nimbus storage account, a webhook on
 //     a hostname Nimbus serves, or an Azure Function in a Nimbus function
 //     app (eventgrid_webhook.go, eventgrid_function.go). A webhook
@@ -36,12 +38,14 @@ import (
 //     topics are not served, and each is refused at create, naming its
 //     endpointType.
 //   - FILTERS: includedEventTypes, subjectBeginsWith, subjectEndsWith and
-//     isSubjectCaseSensitive decide. advancedFilters are REFUSED by name:
-//     ignoring one would deliver what it was written to exclude.
+//     isSubjectCaseSensitive decide, and advancedFilters with all eighteen
+//     of Microsoft's operators (eventgrid_filters.go).
 //   - RETRIES and DEAD-LETTERING follow the subscription's retryPolicy and
 //     its StorageBlob deadLetterDestination (eventgrid_retry.go).
-//   - Refused too, each by name: deliveryWithResourceIdentity,
-//     deadLetterWithResourceIdentity and CustomInputSchema.
+//   - SCHEMAS follow event-schema-compatibility.md (checkDeliverySchema);
+//     CustomInputSchema only from a custom topic of CustomEventSchema.
+//   - Refused too, each by name: deliveryWithResourceIdentity and
+//     deadLetterWithResourceIdentity.
 //
 // The message is the event as ONE JSON object, base64-encoded. Neither half
 // is stated on any Microsoft page read (handler-storage-queues.md shows only
@@ -55,6 +59,7 @@ const (
 	typeEventGridSubscription      = "Microsoft.EventGrid/eventSubscriptions"
 	typeEventGridSystemTopic       = "Microsoft.EventGrid/systemTopics"
 	typeEventGridSystemTopicSub    = "Microsoft.EventGrid/systemTopics/eventSubscriptions"
+	typeEventGridTopicSub          = "Microsoft.EventGrid/topics/eventSubscriptions"
 	keyVaultTopicType              = "Microsoft.KeyVault.vaults"
 	eventGridScopedSubscriptionSeg = "/providers/microsoft.eventgrid/eventsubscriptions/"
 )
@@ -68,6 +73,19 @@ func registerEventGridDelivery(s *Server) {
 	hook := Hook{BeforePut: beforeEventSubscriptionPut, UpdateStatus: http.StatusCreated}
 	s.registerHook(typeEventGridSubscription, hook)
 	s.registerHook(typeEventGridSystemTopicSub, hook)
+	s.registerHook(typeEventGridTopicSub, hook)
+	// A subscription under a domain, a domain topic, a partner topic or a
+	// namespace topic went through as a plain ARM resource with no check at
+	// all: measured 2026-12-18, az created domain and domain-topic
+	// subscriptions to a webhook at https://example.com. Nimbus publishes to
+	// none of those (ROADMAP), so each is refused by name.
+	for typ, what := range unservedSubscriptionParents {
+		what := what
+		s.registerHook(typ, Hook{BeforePut: func(*Server, target, map[string]any, map[string]any) *armError {
+			return badSubscription("Nimbus does not deliver events from %s, so a subscription on one is refused; "+
+				"it delivers from a custom topic, a Key Vault, a storage account, a resource group or a subscription.", what)
+		}})
+	}
 	s.keyvault.Store().SetEventSink(s.deliverKeyVaultEvent)
 	s.storage.OnBlobEvent = s.deliverBlobEvent
 	path := ""
@@ -75,6 +93,13 @@ func registerEventGridDelivery(s *Server) {
 		path = filepath.Join(s.cfg.DataDir, "eventgrid-retries.json")
 	}
 	s.egRetry = newEgRetryQueue(path)
+}
+
+var unservedSubscriptionParents = map[string]string{
+	"Microsoft.EventGrid/domains/eventSubscriptions":           "an Event Grid domain",
+	"Microsoft.EventGrid/domains/topics/eventSubscriptions":    "an Event Grid domain topic",
+	"Microsoft.EventGrid/partnerTopics/eventSubscriptions":     "a partner topic",
+	"Microsoft.EventGrid/namespaces/topics/eventSubscriptions": "an Event Grid namespace topic",
 }
 
 func badSubscription(format string, args ...any) *armError {
@@ -102,8 +127,9 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 			delete(body, k)
 		}
 	}
-	if _, ok := s.subscriptionSource(t); !ok {
-		return badSubscription("Nimbus delivers Event Grid events from a Key Vault, a storage account, a resource group or a subscription, "+
+	source, ok := s.subscriptionSource(t)
+	if !ok {
+		return badSubscription("Nimbus delivers Event Grid events from a custom topic, a Key Vault, a storage account, a resource group or a subscription, "+
 			"and %s is not a subscription on one: scope it to one of those, or put it under a system topic whose source is one "+
 			"and whose topicType is %s, %s, %s or %s.", t.ID,
 			keyVaultTopicType, storageTopicType, resourceGroupTopicType, subscriptionTopicType)
@@ -117,10 +143,8 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 	if aerr := checkRetryAndDeadLetter(props); aerr != nil {
 		return aerr
 	}
-	switch schema := str(props["eventDeliverySchema"]); {
-	case schema == "", eq(schema, "EventGridSchema"), eq(schema, "CloudEventSchemaV1_0"):
-	default:
-		return badSubscription("eventDeliverySchema %s is not supported by Nimbus; use EventGridSchema or CloudEventSchemaV1_0.", schema)
+	if aerr := s.checkDeliverySchema(source, props); aerr != nil {
+		return aerr
 	}
 	dest, _ := props["destination"].(map[string]any)
 	if dest == nil {
@@ -144,8 +168,8 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 			"destination endpointType %s is not delivered, as Nimbus does not serve that service.", et)
 	}
 	if filt, _ := props["filter"].(map[string]any); filt != nil {
-		if af, _ := filt["advancedFilters"].([]any); len(af) > 0 {
-			return badSubscription("filter.advancedFilters is not supported by Nimbus; ignoring it would deliver events it was written to exclude.")
+		if _, err := parseAdvancedFilters(asSlice(filt["advancedFilters"])); err != nil {
+			return badSubscription("filter.advancedFilters: %s.", err)
 		}
 		// azurerm hides its subject_filter block only when both come back
 		// as EMPTY STRINGS (FlattenEventSubscriptionSubjectFilter); absent,
@@ -163,7 +187,6 @@ func beforeEventSubscriptionPut(s *Server, t target, body, existing map[string]a
 		delete(props, "expirationTimeUtc")
 	}
 	if eq(str(dest["endpointType"]), "WebHook") {
-		source, _ := s.subscriptionSource(t)
 		return s.checkWebhook(t, props, dp, source, existing)
 	}
 	return nil
@@ -192,13 +215,59 @@ func checkRetryAndDeadLetter(props map[string]any) *armError {
 	return nil
 }
 
+// checkDeliverySchema holds eventDeliverySchema to what the source's input
+// schema can be delivered as: event-schema-compatibility.md's table. A
+// system source is Event Grid input; a custom topic's is its inputSchema.
+// A CloudEvents topic's subscription that names no schema is given
+// CloudEvents, the one it can have.
+func (s *Server) checkDeliverySchema(source string, props map[string]any) *armError {
+	input := "EventGridSchema"
+	if sourceTopicType(source) == customTopicType {
+		if res, err := s.store.Get(source); err == nil {
+			var b map[string]any
+			_ = json.Unmarshal(res.Body, &b)
+			tp, _ := b["properties"].(map[string]any)
+			if v := str(tp["inputSchema"]); v != "" {
+				input = v
+			}
+		}
+	}
+	schema := str(props["eventDeliverySchema"])
+	if schema == "" && eq(input, "CloudEventSchemaV1_0") {
+		props["eventDeliverySchema"] = "CloudEventSchemaV1_0"
+		return nil
+	}
+	switch {
+	case schema == "", eq(schema, "EventGridSchema"):
+		if eq(input, "CloudEventSchemaV1_0") {
+			return badSubscription("A topic whose inputSchema is CloudEventSchemaV1_0 can only deliver CloudEventSchemaV1_0; EventGridSchema was asked for.")
+		}
+	case eq(schema, "CloudEventSchemaV1_0"):
+	case eq(schema, "CustomInputSchema"):
+		if !eq(input, "CustomEventSchema") {
+			return badSubscription("eventDeliverySchema CustomInputSchema is only for a custom topic whose inputSchema is CustomEventSchema; this source's input is %s.", input)
+		}
+	default:
+		return badSubscription("eventDeliverySchema %s is not supported by Nimbus; use EventGridSchema, CloudEventSchemaV1_0 or CustomInputSchema.", schema)
+	}
+	return nil
+}
+
 // subscriptionSource is the source a subscription's events come from, or
 // false when Nimbus delivers nothing from it.
 func (s *Server) subscriptionSource(t target) (string, bool) {
 	low := strings.ToLower(t.ID)
 	if i := strings.Index(low, eventGridScopedSubscriptionSeg); i > 0 && eq(t.Type, typeEventGridSubscription) {
 		scope := t.ID[:i]
+		if sourceTopicType(scope) == customTopicType {
+			// The topic has to exist: an endpoint nothing answers would
+			// leave the subscription waiting for ever.
+			return scope, s.store.Exists(scope)
+		}
 		return scope, sourceTopicType(scope) != ""
+	}
+	if eq(t.Type, typeEventGridTopicSub) {
+		return t.ParentID, s.store.Exists(t.ParentID)
 	}
 	if eq(t.Type, typeEventGridSystemTopicSub) {
 		res, err := s.store.Get(t.ParentID)
@@ -210,7 +279,8 @@ func (s *Server) subscriptionSource(t target) (string, bool) {
 		props, _ := topic["properties"].(map[string]any)
 		src := str(props["source"])
 		tt := sourceTopicType(src)
-		return src, tt != "" && eq(str(props["topicType"]), tt)
+		// A custom topic is not a system topic's source.
+		return src, tt != "" && tt != customTopicType && eq(str(props["topicType"]), tt)
 	}
 	return "", false
 }
@@ -271,6 +341,8 @@ type egSubscription struct {
 	types                  []string
 	begins, ends           string
 	caseSensitive          bool
+	filters                []advFilter // advanced filters (eventgrid_filters.go)
+	arrays                 bool        // enableAdvancedFilteringOnArrays
 	expires                *time.Time
 }
 
@@ -288,8 +360,21 @@ func (s *Server) publish(sourceID, topicType, eventType, subject string, at time
 		if !sub.matches(eventType, subject, at) {
 			continue
 		}
+		event := build(sub.schema)
+		if event == nil {
+			continue // a schema this event cannot be delivered in
+		}
+		if len(sub.filters) > 0 {
+			judged := event
+			if eq(sub.schema, "CustomInputSchema") {
+				judged = build("EventGridSchema")
+			}
+			if !passesAdvancedFilters(sub.filters, sub.arrays, judged) {
+				continue
+			}
+		}
 		now := time.Now()
-		p := &egPending{Sub: sub.id, Event: build(sub.schema), EventType: eventType, Published: now, Next: now}
+		p := &egPending{Sub: sub.id, Event: event, EventType: eventType, Published: now, Next: now}
 		// A queue is a local write, so its first attempt is made here. A
 		// webhook or a function is an HTTP call that may take thirty
 		// seconds, which must not hold up the write that raised the
@@ -322,6 +407,8 @@ func (s *Server) sourceSubscriptions(sourceID, topicType string) []egSubscriptio
 			return strings.HasPrefix(strings.ToLower(r.ID), scoped)
 		case eq(r.Type, typeEventGridSystemTopicSub):
 			return topics[strings.ToLower(r.ParentID)]
+		case eq(r.Type, typeEventGridTopicSub):
+			return strings.EqualFold(r.ParentID, sourceID)
 		}
 		return false
 	}) {
@@ -380,9 +467,14 @@ func parseSubscription(r *core.Resource) (egSubscription, bool) {
 		}
 	}
 	if f, _ := p["filter"].(map[string]any); f != nil {
-		if af, _ := f["advancedFilters"].([]any); len(af) > 0 {
+		filters, err := parseAdvancedFilters(asSlice(f["advancedFilters"]))
+		if err != nil {
+			// Checked at create; one that cannot be read delivers nothing
+			// rather than everything.
 			return egSubscription{}, false
 		}
+		sub.filters = filters
+		sub.arrays, _ = f["enableAdvancedFilteringOnArrays"].(bool)
 		for _, t := range asSlice(f["includedEventTypes"]) {
 			sub.types = append(sub.types, str(t))
 		}

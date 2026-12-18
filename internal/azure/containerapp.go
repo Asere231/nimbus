@@ -584,7 +584,8 @@ func (s *Server) appForHost(host string) *run.Service {
 
 // GetCertificate is a tls.Config.GetCertificate callback that mints a
 // certificate for a live environment's apps:
-// `*.{envlabel}.{region}.containerapps.nimbus.localhost`.
+// `*.{envlabel}.{region}.containerapps.nimbus.localhost`, and for a region
+// that holds an Event Grid topic: `*.{region}-1.eventgrid.nimbus.localhost`.
 //
 // Only for a server name exactly ONE label under a domain some
 // environment in the store reports, so a client cannot obtain a
@@ -596,6 +597,11 @@ func (s *Server) GetCertificate(m *core.Minter) func(*tls.ClientHelloInfo) (*tls
 	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		name := strings.ToLower(hello.ServerName)
 		_, parent, ok := strings.Cut(name, ".")
+		// An Event Grid topic's endpoint, {topic}.{region}-1.eventgrid...,
+		// the same shape a region deep (eventgrid_topics.go).
+		if ok && strings.HasSuffix(parent, "."+EventGridSuffix) && s.topicRegionDomain(parent) {
+			return m.Mint("*." + parent)
+		}
 		if !ok || !strings.HasSuffix(parent, "."+ContainerAppsSuffix) {
 			return nil, nil
 		}

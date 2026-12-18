@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,9 @@ func TestAnEventGridTopicHasAnEndpointAndKeys(t *testing.T) {
 	}
 	_, got := do(t, srv, "GET", id, nil)
 	endpoint := str(got["properties"].(map[string]any)["endpoint"])
-	if want := "https://egt-novabank.eastus-1." + EventGridSuffix + "/api/events"; endpoint != want {
+	// Our port, since 2026-12-18: the endpoint is served (eventgrid_topics.go).
+	u, _ := url.Parse(srv.URL)
+	if want := "https://egt-novabank.eastus-1." + EventGridSuffix + ":" + u.Port() + "/api/events"; endpoint != want {
 		t.Errorf("endpoint = %q, want %q", endpoint, want)
 	}
 	if !strings.HasSuffix(EventGridSuffix, ".nimbus.localhost") {

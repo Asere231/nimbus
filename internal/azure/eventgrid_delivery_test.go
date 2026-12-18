@@ -246,8 +246,8 @@ func TestWhatCannotBeDeliveredIsRefusedAtCreate(t *testing.T) {
 			"endpointType": "AzureFunction", "properties": map[string]any{"resourceId": f.rg + "/providers/Microsoft.Web/sites/fn/functions/f"}}}},
 		{"service bus", f.scoped("c"), "ServiceBusQueue", map[string]any{"destination": map[string]any{
 			"endpointType": "ServiceBusQueue", "properties": map[string]any{"resourceId": "x"}}}},
-		{"advanced filter", f.scoped("d"), "advancedFilters", map[string]any{"destination": queueDest(f.acct, "kv"),
-			"filter": map[string]any{"advancedFilters": []any{map[string]any{"operatorType": "StringContains", "key": "subject", "values": []any{"x"}}}}}},
+		{"advanced filter", f.scoped("d"), "StringRegex", map[string]any{"destination": queueDest(f.acct, "kv"),
+			"filter": map[string]any{"advancedFilters": []any{map[string]any{"operatorType": "StringRegex", "key": "subject", "values": []any{"x"}}}}}},
 		{"dead letter", f.scoped("e"), "blobContainerName", map[string]any{"destination": queueDest(f.acct, "kv"),
 			"deadLetterDestination": map[string]any{"endpointType": "StorageBlob"}}},
 		{"custom schema", f.scoped("g"), "CustomInputSchema", map[string]any{"destination": queueDest(f.acct, "kv"),

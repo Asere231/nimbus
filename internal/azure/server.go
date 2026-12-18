@@ -557,6 +557,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	if name, ok := keyvault.ParseHost(r.Host, s.keyVaultSuffix()); ok {
 		return s.keyvault.Serve(w, r, name)
 	}
+	// And an Event Grid custom topic: {topic}.{region}-1.eventgrid...
+	if res, ok := s.topicForHost(r.Host); ok {
+		return s.serveTopic(w, r, res)
+	}
 	// And for a container app: {app}.{envlabel}.{region}.containerapps...,
 	// or the one-label {app}.containerapps... an older app was given.
 	// Matched on the app's stored fqdn, never on its name alone.

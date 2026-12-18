@@ -100,6 +100,10 @@ func (s *Server) DataPlaneHosts() []string {
 		case strings.ToLower(typeFunctionApp):
 			// The deployment site is a second hostname, two labels deep.
 			add(r.Name+"."+FunctionsSuffix, r.Name+"."+ScmSuffix)
+		case strings.ToLower(typeEventGridTopic):
+			var b map[string]any
+			_ = json.Unmarshal(r.Body, &b)
+			add(topicHost(r.Name, b))
 		case strings.ToLower(typeContainerApp):
 			// Read back rather than recomposed: an app with no ingress
 			// block has no fqdn, as in real Azure, and inventing one

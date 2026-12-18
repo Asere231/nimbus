@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **132 entries under Shipped** (each saying what it
+three subsections: **133 entries under Shipped** (each saying what it
 leaves out), **46 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -570,6 +570,55 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid delivers storage blob events and resource events
+  (2026-12-18).** A subscription on a storage account, a resource group
+  or a subscription, or under a `Microsoft.Storage.StorageAccounts`,
+  `Microsoft.Resources.ResourceGroups` or `Microsoft.Resources.Subscriptions`
+  system topic, was refused as "Key Vault only" -- az 2.90.0 reached the
+  hook for all three scopes and created all three system topics (measured
+  2026-12-18). Both now feed the storage-queue delivery Key Vault events
+  use, with the same filters and both schemas. **Blob events**, from
+  event-schema-blob-storage.md (read 2026-12-18): `BlobCreated` on Put
+  Blob (block, page or append), Put Block List and Copy Blob;
+  `BlobDeleted` when a base blob goes, and not on an
+  `x-ms-delete-snapshots: only` delete, which leaves it; `BlobTierChanged`
+  when Set Blob Tier CHANGES a base blob's tier -- re-tiering a snapshot
+  raises nothing, since the subject has no place for its time (Nimbus's
+  reading). Staged blocks, page writes, appends, metadata, snapshots and
+  leases raise nothing, as Microsoft names only those operations. The
+  subject is `/blobServices/default/containers/{c}/blobs/{name}`, the
+  topic the account, `dataVersion` empty, the data per type as
+  Microsoft's examples carry it, and `sequencer` a 32-hex counter seeded
+  from the clock so it keeps rising across a restart. **Resource events**,
+  from event-schema-resource-groups.md: `ResourceWrite`, `Delete` and
+  `Action` `Success` or `Failure` for a client's ARM PUT, PATCH, POST and
+  DELETE, raised in `ServeHTTP` where the status is known, and for the
+  writes a template deployment makes for its caller (which skip
+  `ServeHTTP`). "GET operations don't create events" and neither does the
+  data plane, so a container made through the data plane and mirrored
+  into ARM, a provisioning goroutine and a parent/child mirror raise
+  nothing: no client asked ARM for them. Delivered to the resource's
+  group and to its subscription, each as the topic. Measured live with az:
+  upload, copy, re-tier, delete delivered exactly four blob events, while
+  a second same-tier call, a metadata update, a snapshot, a lease, a
+  download and a snapshot-only delete delivered none; a vnet create and
+  delete delivered `ResourceWriteSuccess` and `ResourceDeleteSuccess` and
+  the GETs between them nothing. With azurerm 4.81.0 a storage system
+  topic, its subscription (`included_event_types`, `subject_filter`) and
+  an RG-scoped `azurerm_eventgrid_event_subscription` applied with a
+  clean plan after, delivered only the filtered blob events and an az
+  vnet write, and destroyed. Snapshots, leases and plain put/get/delete
+  unchanged. **Leaves out:** `AsyncOperationInitiated`, which never fires
+  (Nimbus has no archive rehydration and no unfinished copy); the
+  `Cancel` resource types, since nothing is cancelled; a 4xx or 5xx is
+  `Failure`, which is Nimbus's reading as the page does not say how ARM
+  decides; a write answered while its resource still provisions is
+  reported then, not when it settles; `httpRequest` is omitted on a PUT,
+  which cannot be told from a create once answered, and `claims` carries
+  only the object id; the blob data omits `requestId`,
+  `clientRequestId` and `storageDiagnostics`; Data Lake events; and what
+  stays under Intake -> Event Grid.
 
 - **Event Grid delivers Key Vault events to a storage queue, and a key's
   `Notify` fires (2026-12-18).** A system topic and an event subscription
@@ -5603,13 +5652,9 @@ missing.
     snapshot since 2026-12-17; see Shipped. A certificate DELETE answered
     with the ordinary bundle, so `recoveryId` read null; fixed on
     2026-12-18, see Shipped.
-  - **Event Grid**: delivery is Key Vault events to a storage queue
-    (2026-12-18, Shipped). Measured the same week and split out, each a
-    job of its own: STORAGE BLOB events (`Microsoft.Storage.BlobCreated`,
-    `BlobDeleted`, `BlobTierChanged`, `AsyncOperationInitiated`, from
-    event-schema-blob-storage.md) and RESOURCE-GROUP and SUBSCRIPTION
-    events -- a subscription on either source is refused at create today;
-    CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
+  - **Event Grid**: delivery is Key Vault, storage blob and resource-group
+    and subscription events to a storage queue (2026-12-18, both Shipped).
+    Measured and split out, each a job of its own: CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
     `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`,
     which carries no port, has no certificate SAN (curl:
     "subjectAltName does not match") and has no handler, so nothing can

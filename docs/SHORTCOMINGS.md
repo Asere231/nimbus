@@ -56,7 +56,7 @@ empty-looking milestone is not a reason to start on it.
 
 | area | what is deferred |
 |---|---|
-| **Event Grid** | Only Key Vault events to a storage queue are delivered. Storage blob events, resource-group and subscription events, custom-topic publishing, Function and webhook destinations, dead-lettering and advanced filters are refused by name at create |
+| **Event Grid** | Only Key Vault, storage blob and resource-group and subscription events to a storage queue are delivered. Custom-topic publishing, Function and webhook destinations, dead-lettering and advanced filters are refused by name at create |
 | **Cloud Run** | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |

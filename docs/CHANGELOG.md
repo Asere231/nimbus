@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Event Grid delivers storage blob events and resource events
+
+- **Blob events**: `BlobCreated` on Put Blob, Put Block List and Copy
+  Blob, `BlobDeleted` when a base blob is deleted, `BlobTierChanged` when
+  Set Blob Tier changes a base blob's tier, delivered to a storage queue
+  from a subscription on the storage account or under its
+  `Microsoft.Storage.StorageAccounts` system topic. Block, page and append
+  writes, metadata, snapshots and leases raise nothing;
+  `AsyncOperationInitiated` never fires.
+- **Resource events**: `ResourceWrite`, `Delete` and `Action` `Success` or
+  `Failure` for client ARM writes and a deployment's writes, delivered from
+  a subscription on the resource group or the subscription, or under their
+  system topics. GETs, the data plane and Nimbus's own bookkeeping raise
+  nothing; a 4xx or 5xx is `Failure` (Nimbus's reading).
+
 ### Event Grid delivers Key Vault events, and a key's Notify fires
 
 - **Key Vault reports Microsoft's events**: new versions, near expiry

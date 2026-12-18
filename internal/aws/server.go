@@ -185,6 +185,13 @@ type Server struct {
 	// reported success, which is the lost update at engine level.
 	vms  *vm.Engine
 	vmMu sync.Mutex
+	// verbs numbers each instance's stop, start, reboot and terminate as
+	// they are asked for, so that their background work, which may run in
+	// any order, carries out only the newest. See ec2_verbs.go.
+	verbs instanceVerbs
+	// instanceWork runs a verb's background work. Nil is s.background; a
+	// test sets it to hold the work and run it in an order of its choosing.
+	instanceWork func(func())
 	// inflight counts the invocations running right now, per function,
 	// which is what makes reserved concurrency a real ceiling rather
 	// than a stored number. Deliberately NOT persisted: it describes

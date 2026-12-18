@@ -179,6 +179,13 @@ type Server struct {
 	// a delete leaves a container running after a destroy reported
 	// success.
 	vmMu sync.Mutex
+	// verbs numbers each instance's stop, start and reset as they are
+	// asked for, so that their background work, which may run in any
+	// order, carries out only the newest. See instance_verbs.go.
+	verbs instanceVerbs
+	// instanceWork runs a verb's background work. Nil is s.background; a
+	// test sets it to hold the work and run it in an order of its choosing.
+	instanceWork func(func())
 	// pubsubMu keeps a subscription's create and its topic's delete apart.
 	pubsubMu sync.Mutex
 	// rollouts holds one lock per Cloud Run service; see rolloutLock.

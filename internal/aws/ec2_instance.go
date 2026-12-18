@@ -553,12 +553,20 @@ func (s *Server) changeInstances(w http.ResponseWriter, p params, action string)
 			InstanceID: id, PreviousState: i.State,
 			CurrentState: instanceState{Code: stateCode(next), Name: next},
 		})
-		if action == "RebootInstances" {
-			s.setRebooting(id, true)
-		} else {
+		n := s.verbs.take(id, func() {
+			if action == "RebootInstances" {
+				s.setRebooting(id, true)
+				return
+			}
 			s.setInstanceState(id, next)
+			// A reboot this overtakes will not run, so it is not under way.
+			s.setRebooting(id, false)
+		})
+		work := s.instanceWork
+		if work == nil {
+			work = s.background
 		}
-		s.background(func() { s.applyInstanceChange(id, action) })
+		work(func() { s.applyNewestInstanceChange(id, action, n) })
 	}
 
 	// RebootInstances answers with a bare return flag, not a state set.
@@ -574,12 +582,29 @@ func (s *Server) changeInstances(w http.ResponseWriter, p params, action string)
 	return nil
 }
 
+// applyNewestInstanceChange is applyInstanceChange for the n'th verb asked of
+// the instance, which does nothing once a later one has been asked: that one
+// carries out what the client asked for last, and this one, run after it,
+// would undo it. Its request was answered already, as asked for; the newer
+// one is what it led to.
+func (s *Server) applyNewestInstanceChange(id, action string, n int) {
+	s.vmMu.Lock()
+	defer s.vmMu.Unlock()
+	if !s.verbs.newest(id, n) {
+		return
+	}
+	s.applyInstanceChangeLocked(id, action)
+}
+
 // applyInstanceChange does the container work and then records the state it
 // reached. Under s.vmMu, so a terminate and a stop cannot interleave.
 func (s *Server) applyInstanceChange(id, action string) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()
+	s.applyInstanceChangeLocked(id, action)
+}
 
+func (s *Server) applyInstanceChangeLocked(id, action string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 

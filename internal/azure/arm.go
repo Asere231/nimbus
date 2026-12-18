@@ -664,9 +664,26 @@ func (s *Server) provisionLater(h Hook, t target, body map[string]any) *operatio
 // the time its turn comes has nothing to do: the newer runs what it would
 // have, and more.
 func (s *Server) provisionSite(h Hook, t target, body map[string]any, op *operation, turn *siteTurn, n int) {
-	if res, err := s.store.Get(t.ID); err == nil && !res.Deleting && provisioningStateOf(res) != stateCreating {
-		// An older start ended between this change's save and its turn.
-		s.setProvisioningState(t.ID, stateCreating)
+	// An older start may have ended between this change's save and its turn,
+	// writing Succeeded over the Creating this change saved. Put it back --
+	// but only while this turn is still the newest, and in the same step as
+	// asking: a stop takes its turn before it settles, so a goroutine the
+	// scheduler ran only after a stop had finished would otherwise write
+	// Creating over a site that is stopped, with nothing left to settle it.
+	// Measured 2026-12-18 under load: Stopped and Creating, no container.
+	if res, err := s.store.Get(t.ID); err == nil && !res.Deleting {
+		_ = s.store.Update(t.ID, func(body map[string]any) error {
+			props, _ := body["properties"].(map[string]any)
+			if props == nil || turn.superseded(n) {
+				return errNoChange
+			}
+			switch props["provisioningState"] {
+			case stateCreating, stateDeleting:
+				return errNoChange
+			}
+			props["provisioningState"] = stateCreating
+			return nil
+		})
 	}
 	turn.run.Lock()
 	defer turn.run.Unlock()

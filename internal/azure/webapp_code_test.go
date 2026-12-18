@@ -713,17 +713,54 @@ func TestAStopDuringADeploy(t *testing.T) {
 	}
 }
 
-// The same for a start that no deploy asked for.
+// The same for a start that no deploy asked for. The start is held inside
+// docker run, so the stop really lands while it is in flight: waiting for "a
+// container" was satisfied at once by the create's, and let the restart's
+// start happen before, during or after the stop by timing alone.
 func TestAStopDuringAStart(t *testing.T) {
 	s, f := newCodeSiteServer(t)
 	id := codeSite(t, s, "sds", "PYTHON|3.11", "")
 	f.Answer = false
+	f.BlockRun = make(chan struct{})
+	before := attempts(f)
 	doReq(t, s, http.MethodPost, id+"/restart", "")
-	for containersFor(f, id) == 0 {
-		time.Sleep(time.Millisecond)
+	waitFor(t, "the restart's start to reach docker", func() bool { return attempts(f) > before })
+	// docker run is never called off (the daemon would make the container
+	// after everyone had looked), so it is let go once the stop has taken
+	// its turn: the start then finds itself called off with a container to
+	// remove, which is the case this is about.
+	turn := s.siteTurns.of(id)
+	turn.mu.Lock()
+	n := turn.latest // the restart's
+	turn.mu.Unlock()
+	stopped := make(chan struct{})
+	go func() { doReq(t, s, http.MethodPost, id+"/stop", ""); close(stopped) }()
+	waitFor(t, "the stop to take its turn", func() bool { return turn.superseded(n) })
+	close(f.BlockRun)
+	<-stopped
+	s.waitForProvisions()
+	if p := siteProps(t, s, id); containersFor(f, id) != 0 || p["state"] != "Stopped" || p["provisioningState"] != "Succeeded" {
+		t.Errorf("%d containers; the site reads %v, %v", containersFor(f, id), p["state"], p["provisioningState"])
 	}
+}
+
+// A start whose goroutine is scheduled only after a later stop has finished
+// must leave the site as the stop left it. Measured 2026-12-18 under eight
+// parallel copies: the restart took its turn, the stop took the next, removed
+// the container and settled Succeeded, and the restart's goroutine then ran
+// the re-mark meant for "an older start ended between this change's save and
+// its turn" and wrote Creating -- for a turn it was about to find superseded.
+// Stopped and Creating with no container, for good. This is that goroutine,
+// run by hand at the moment the scheduler chose.
+func TestAStartSupersededBeforeItRunsLeavesTheStopsState(t *testing.T) {
+	s, f := newCodeSiteServer(t)
+	id := codeSite(t, s, "late", "PYTHON|3.11", "")
+	tg, _ := parseTarget(id)
+	body := siteBody(t, s, id)
+	turn, n := s.takeSiteTurn(id) // what the restart's handler takes
 	doReq(t, s, http.MethodPost, id+"/stop", "")
 	s.waitForProvisions()
+	s.provisionSite(s.hookFor(typeFunctionApp), tg, body, s.ops.start(id), turn, n)
 	if p := siteProps(t, s, id); containersFor(f, id) != 0 || p["state"] != "Stopped" || p["provisioningState"] != "Succeeded" {
 		t.Errorf("%d containers; the site reads %v, %v", containersFor(f, id), p["state"], p["provisioningState"])
 	}
@@ -846,5 +883,32 @@ func TestShutdownRemovesACrashedCodeSite(t *testing.T) {
 	}
 	if len(f.Volumes) != 0 {
 		t.Errorf("its /home is left: %v", f.Volumes)
+	}
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for " + what)
+		}
+	}
+}
+
+// Nor over a delete that has been accepted. The delete marks the resource
+// before it writes Deleting, so a start that read it unmarked can still meet
+// Deleting when it writes; this is that start.
+func TestAStartDoesNotReopenASiteBeingDeleted(t *testing.T) {
+	s, _ := newCodeSiteServer(t)
+	id := codeSite(t, s, "gone", "PYTHON|3.11", "")
+	tg, _ := parseTarget(id)
+	body := siteBody(t, s, id)
+	turn, n := s.takeSiteTurn(id)
+	s.setProvisioningState(id, stateDeleting)
+	f := s.hookFor(typeFunctionApp)
+	f.Provision = func(*Server, target, map[string]any) error { return nil }
+	s.provisionSite(f, tg, body, s.ops.start(id), turn, n)
+	if p := siteProps(t, s, id); p["provisioningState"] != stateDeleting {
+		t.Errorf("the site reads %v, want Deleting", p["provisioningState"])
 	}
 }

@@ -577,14 +577,20 @@ func (s *Server) instanceVerb(w http.ResponseWriter, scope, name, verb string) s
 	}
 
 	// STOPPING and STAGING are the states GCE reports while it happens.
-	switch verb {
-	case "stop":
-		s.setInstanceStatus(link, "STOPPING", "")
-	default:
-		s.setInstanceStatus(link, "STAGING", "")
-	}
+	n := s.verbs.take(link, func() {
+		switch verb {
+		case "stop":
+			s.setInstanceStatus(link, "STOPPING", "")
+		default:
+			s.setInstanceStatus(link, "STAGING", "")
+		}
+	})
 	op := s.newPendingOperation(scope, verb, link)
-	s.background(func() { s.applyInstanceVerb(link, verb, op.SelfLink) })
+	work := s.instanceWork
+	if work == nil {
+		work = s.background
+	}
+	work(func() { s.applyNewestInstanceVerb(link, verb, op.SelfLink, n) })
 	writeJSON(w, http.StatusOK, op)
 	return "instance " + name + " " + verb
 }
@@ -852,9 +858,27 @@ func (s *Server) instanceWrite(w http.ResponseWriter, r *http.Request, scope, na
 	return "instance " + name + " " + verb
 }
 
-// applyInstanceVerb stops, starts or resets an instance, then finishes the
-// operation: in the same breath, so DONE is never said before the instance
-// reads TERMINATED or RUNNING.
+// applyNewestInstanceVerb stops, starts or resets an instance, then finishes
+// the operation: in the same breath, so DONE is never said before the
+// instance reads TERMINATED or RUNNING.
+//
+// Unless a later verb has been asked of the instance since the n'th: that
+// one carries out what the client asked for last, and this one, run after
+// it, would undo it. Its operation finishes DONE with nothing done: what the
+// client asked for last is what happens, and an error would read as this verb
+// failing. No Google page says what GCE answers here; DONE is Nimbus's choice.
+func (s *Server) applyNewestInstanceVerb(link, verb, opLink string, n int) {
+	s.vmMu.Lock()
+	defer s.vmMu.Unlock()
+	if !s.verbs.newest(link, n) {
+		s.operations.finish(opLink, nil)
+		return
+	}
+	s.operations.finish(opLink, s.instanceVerbLocked(link, verb))
+}
+
+// applyInstanceVerb is a verb carried out whatever was asked since: a restart
+// of Nimbus finishing one that was cut short, when nothing newer can be.
 func (s *Server) applyInstanceVerb(link, verb, opLink string) {
 	s.vmMu.Lock()
 	defer s.vmMu.Unlock()

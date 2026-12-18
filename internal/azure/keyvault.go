@@ -201,12 +201,27 @@ func registerKeyVaultHooks(s *Server) {
 			// createMode is an instruction, not state: Azure does not report
 			// it back, and leaving it in would show up in a client's diff.
 			delete(props, "createMode")
+			// An UPDATE that changes the access policies or the permission
+			// model raises VaultAccessPolicyChanged ("It includes a scenario
+			// when Key Vault permission model is changed to/from Azure
+			// role-based access control"). Decided here, where the old body
+			// is, and reported in AfterPut, once the write has happened.
+			if existing != nil {
+				old, _ := existing["properties"].(map[string]any)
+				if string(mustJSON(old["accessPolicies"])) != string(mustJSON(props["accessPolicies"])) ||
+					old["enableRbacAuthorization"] != props["enableRbacAuthorization"] {
+					s.policyChanged.Store(strings.ToLower(t.ID), true)
+				}
+			}
 			return nil
 		},
 		AfterPut: func(s *Server, t target, body map[string]any) {
 			// The data plane's vault is created alongside the ARM resource,
 			// so a client can set a secret the moment the vault exists.
 			s.keyvault.Store().CreateVault(t.Name)
+			if _, changed := s.policyChanged.LoadAndDelete(strings.ToLower(t.ID)); changed {
+				s.vaultAccessPolicyChanged(t.ID)
+			}
 		},
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			// The secrets deliberately stay: the vault is soft-deleted, and a
@@ -478,6 +493,7 @@ func (s *Server) rotateKeys(ctx context.Context) {
 		case now := <-ticker.C:
 			s.keyvault.Store().SweepRotation(now)
 			s.keyvault.Store().SweepCertificates(now)
+			s.keyvault.Store().SweepExpiry(now)
 		}
 	}
 }

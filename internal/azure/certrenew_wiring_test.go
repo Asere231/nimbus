@@ -35,7 +35,7 @@ func TestTheServerRunsBothKeyVaultSweeps(t *testing.T) {
 	src := string(raw)
 
 	body := funcBody(t, src, "rotateKeys")
-	for _, call := range []string{"SweepRotation(now)", "SweepCertificates(now)"} {
+	for _, call := range []string{"SweepRotation(now)", "SweepCertificates(now)", "SweepExpiry(now)"} {
 		if !strings.Contains(body, call) {
 			t.Errorf("rotateKeys does not call %s, so the server never runs that sweep:\n%s",
 				call, body)
@@ -44,7 +44,7 @@ func TestTheServerRunsBothKeyVaultSweeps(t *testing.T) {
 
 	// And nothing else calls them, so this one function is the whole wiring
 	// and there is no second caller to keep in step.
-	for _, name := range []string{"SweepRotation", "SweepCertificates"} {
+	for _, name := range []string{"SweepRotation", "SweepCertificates", "SweepExpiry"} {
 		if got := strings.Count(src, "Store()."+name+"("); got != 1 {
 			t.Errorf("keyvault.go calls Store().%s %d times, want exactly 1 (in rotateKeys)",
 				name, got)

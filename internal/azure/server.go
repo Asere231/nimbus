@@ -132,9 +132,12 @@ type Server struct {
 	hooks map[string]Hook
 	// hookTypes maps a lower-cased registered type to the casing its hook
 	// was registered under; canonicalType answers a top-level type with it.
-	hookTypes     map[string]string
-	storage       *storage.Handler
-	keyvault      *keyvault.Handler
+	hookTypes map[string]string
+	storage   *storage.Handler
+	keyvault  *keyvault.Handler
+	// policyChanged carries a vault update's access-policy change from
+	// its BeforePut to its AfterPut, which reports it (eventgrid_delivery.go).
+	policyChanged sync.Map
 	ops           *operations
 	deploymentOps *deploymentOperations
 	vaults        *deletedVaults
@@ -356,6 +359,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerPostgresHooks(s)
 	registerRedisHooks(s)
 	registerEventGridHooks(s)
+	registerEventGridDelivery(s)
 	registerAPIMHooks(s)
 	registerTrafficManagerHooks(s)
 

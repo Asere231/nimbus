@@ -62,6 +62,9 @@ func (s *Server) putAccessPolicies(w http.ResponseWriter, t target, body map[str
 	if given == nil {
 		given = []any{}
 	}
+	// An access-policy write is the one Key Vault event the keyvault package
+	// cannot see, so it is reported here (eventgrid_delivery.go).
+	s.vaultAccessPolicyChanged(t.ParentID)
 	writeJSON(w, 200, map[string]any{
 		"id": t.ID, "name": t.Name, "type": typeVaultAccessPolicies,
 		"properties": map[string]any{"accessPolicies": given},

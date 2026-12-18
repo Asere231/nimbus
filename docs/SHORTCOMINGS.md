@@ -321,11 +321,12 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    them.
 5. **Restart and readiness tests fail under load on unchanged code.**
    Eight parallel copies of every lifecycle test, five runs each, failed
-   six tests that pass unloaded -- `internal/gcp`
+   five tests that pass unloaded -- `internal/gcp`
    `TestARestartFinishesWhatWasAccepted` 25 of 40, the rest 1 or 2 of 40.
-   Four of the five messages name a readiness limit (2 s, 30 s) a loaded
-   machine misses; one, an Azure function app that never answered reading
-   `Succeeded`, does not, and is unclassified. Found while sweeping for the
+   Three of the five messages name a readiness limit (2 s, 30 s, a
+   deadline) a loaded machine misses; two do not -- the gcp function reads
+   FAILED without saying why, and an Azure function app that never answered
+   reads `Succeeded` -- and both are unclassified. Found while sweeping for the
    stop-during-start race, which is fixed; these are a different family and
    were split out by the job that found them. Numbers and messages in
    ROADMAP "Reading CI".

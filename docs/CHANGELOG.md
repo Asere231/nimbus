@@ -12,7 +12,7 @@
   start, say) could end in the state of the FIRST -- 394 and 544 of 800 runs
   under load. The newest verb decides; an older GCE verb's operation still
   finishes DONE.
-- **Recorded**: six restart and readiness tests fail under the same load on
+- **Recorded**: five restart and readiness tests fail under the same load on
   unchanged code; see ROADMAP "Reading CI".
 
 ### Event Grid custom topics publish, and advanced filters decide

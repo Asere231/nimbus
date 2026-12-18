@@ -7,7 +7,8 @@ Written 2026-12-18 on the Mac, assuming zero context.
 - **This session added:**
   - `6ecd59c` — the code and tests;
   - `8d254b9` — the docs;
-  - this handoff's own commit, whose hash is in the final report rather than guessed here.
+  - `bfe2440` — this handoff;
+  - a follow-up commit correcting two counts in the docs and here (five tests in finding 5, not six; three name a readiness limit, not four), whose hash is in the final report.
 
 ## What the job was
 
@@ -42,7 +43,7 @@ All stress numbers below use the same load: **8 parallel copies of the test bina
 - **GCE.** `instanceVerb` has the same shape. It failed **516 of 800** runs under load (a re-run gave **544 of 800**) and **1 of 100** unloaded. Every operation read DONE.
 - **No verb to interleave.** Azure VMs, AKS, container apps, EKS and GKE have no start or stop verb; grep found none in Azure.
 - **Clusters are already safe.** A node pool scale reads the total when its turn comes.
-- **A different family, unloaded-green.** Every lifecycle test was run with 8 parallel copies × count 5, at `0112f18`. That covers names matching Stop, Start, Restart, During, Interrupt, Deallocat or Power: 72 tests in azure, 58 in aws and 35 in gcp. Six tests failed:
+- **A different family, unloaded-green.** Every lifecycle test was run with 8 parallel copies × count 5, at `0112f18`. That covers names matching Stop, Start, Restart, During, Interrupt, Deallocat or Power: 72 tests in azure, 58 in aws and 35 in gcp. Six tests failed: the race itself, and five that are a different family (finding 5):
 
   | package | test | failures | message |
   |---|---|---|---|
@@ -53,8 +54,8 @@ All stress numbers below use the same load: **8 parallel copies of the test bina
   | azure | `TestACodeWebAppThatCannotStartIsStillCreated` | 1 | 503, "did not answer within 30s" |
   | aws | `TestARestartFinishesAChangeOfCode` | 1 | `:251`: "did not answer within 2s" |
 
-  - Four of the messages name a readiness limit.
-  - The function-app "Succeeded" one does not. It is unclassified.
+  - Three of the five messages name a readiness limit (the container app's deadline, 30 s, 2 s).
+  - Two do not: the gcp function reads FAILED without saying why, and the function app reads "Succeeded". Both are unclassified.
   - **Root cause not traced.** This was recorded and counted as a finding, as Bryan approved.
 
 ## What was built (approved by Bryan before editing)
@@ -148,14 +149,14 @@ The new deterministic tests under the same load all passed: 0 of 1200 for the si
 
 - **ROADMAP:**
   - a Shipped entry, taking the head from 135 to 136;
-  - a "Reading CI" entry for the six load-failing tests, with their numbers and messages.
+  - a "Reading CI" entry for the five load-failing tests, with their numbers and messages.
 - **SHORTCOMINGS:** finding 5, the same tests. The total goes from 75 to 76 (23 + 48 + 5). The stale "131 entries" was corrected to 136.
 - **CHANGELOG:** an entry under Unreleased.
 - **CLAUDE.md:** a fact on deciding "newest" where a request is asked, the check inside the `Update`, and why waiting for "a container" proves nothing.
 
 ## CI
 
-Run **50393845697** on `8d254b9` passed all **30 of 30** jobs, macOS included.
+Run **50393845697** on `8d254b9` passed all **30 of 30** jobs, macOS included. Run **50395761693** on `bfe2440` (the handoff) also passed 30 of 30. The correction commit's run is in the final report.
 
 ## Disk
 
@@ -163,9 +164,9 @@ Free space on `/System/Volumes/Data` was **10 Gi before and 10 Gi after**. Docke
 
 ## What remains
 
-- **The six load-failing restart and readiness tests** (finding 5).
-  - Four of the messages name a readiness limit of 2 s or 30 s.
-  - The function-app test reading `Succeeded` for an app that never answered is a state that lies, and is unclassified.
+- **The five load-failing restart and readiness tests** (finding 5).
+  - Three of the five messages name a readiness limit (2 s, 30 s, a deadline).
+  - Two are unclassified: the gcp function reads FAILED without saying why, and the function-app test reads `Succeeded` for an app that never answered, which is a state that lies.
   - They pass unloaded and have not failed on CI.
   - The next job should start with the gcp `TestARestartFinishesWhatWasAccepted` (25 of 40). Reproduce it at this load, instrument it, and decide whether it is the limit or an ordering.
 - **A restart of Nimbus applies an interrupted instance verb whatever was asked since.** This is deliberate: after a restart, nothing newer can be in flight.

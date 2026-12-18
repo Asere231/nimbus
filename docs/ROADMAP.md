@@ -5983,11 +5983,13 @@ is a finding until shown otherwise.
   **1** (`webapp_code_test.go:270`: 503, "did not answer within 30s"); and
   `internal/aws` `TestARestartFinishesAChangeOfCode` **1**
   (`restart_interrupted_test.go:251`: "did not answer within 2s"). Every
-  test passes unloaded. Four of the five messages name a readiness limit
-  -- 2 s for a Lambda, 30 s for a site -- that a machine running eight
-  copies at once can miss, which points at the limits rather than at an
-  ordering. **The azure function-app one does not**: an app that never
-  answered reading `Succeeded` is a state that lies, and is unclassified.
+  test passes unloaded. Three of the five messages name a readiness limit
+  -- 2 s for a Lambda, 30 s for a site, a container app's deadline -- that
+  a machine running eight copies at once can miss, which points at the
+  limits rather than at an ordering. **Two do not**: the gcp function
+  reads FAILED without the message saying why, and an azure function app
+  that never answered reading `Succeeded` is a state that lies. Both are
+  unclassified.
   None has failed on CI's own legs so far; a red there is this entry, and
   is still a finding to trace rather than a flake to rerun past. Counted in
   SHORTCOMINGS section 3.

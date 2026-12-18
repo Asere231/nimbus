@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Event Grid delivers Key Vault events, and a key's Notify fires
+
+- **Key Vault reports Microsoft's events**: new versions, near expiry
+  (thirty days out for secrets and certificates, at the rotation policy's
+  `Notify` for keys) and expired, for the current version, once each and
+  persisted across a restart. Access-policy changes are reported too.
+- **Event Grid delivers them to a storage queue**, from a subscription on
+  the vault or under its system topic, filtered by event type and subject,
+  in either schema. A queue-triggered function then runs Microsoft's
+  secret-rotation pattern offline, measured live.
+- **Everything else is refused at create, by name**: other destinations,
+  other sources, advanced filters, dead-lettering. They were accepted and
+  did nothing.
+- **azurerm's permanent `subject_filter` diff on an event subscription is
+  gone**, and a certificate DELETE answers with its `recoveryId`.
+- **`EmailContacts` is email, not an Event Grid event**, so it is a Known
+  limit now rather than deferred work.
+
 ### Table `$batch`, and Key Vault readers get a snapshot
 
 - **Storage tables serve `$batch`**, the entity group transaction, so the

@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **131 entries under Shipped** (each saying what it
-leaves out), **45 Known limits** (deliberate, each with its reason) and
+three subsections: **132 entries under Shipped** (each saying what it
+leaves out), **46 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -570,6 +570,56 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid delivers Key Vault events to a storage queue, and a key's
+  `Notify` fires (2026-12-18).** A system topic and an event subscription
+  were stored and delivered nothing -- az 2.90.0 and azurerm 4.x both
+  created them cleanly (measured 2026-12-17), and a webhook to
+  `https://example.invalid` was accepted in silence. The keyvault package
+  now reports Microsoft's events (event-schema-key-vault.md, read
+  2026-12-17) to a sink: `NewVersionCreated` on a key's create, import and
+  rotation (on demand and swept), a secret's set and a certificate's
+  create and renewal -- not a restore or a recover, and a certificate
+  reports itself rather than its key and secret, which is Nimbus's
+  choice; `NearExpiry` thirty days before a secret's or certificate's
+  expiry ("The event is triggered 30 days before the expiration date")
+  and at a key's rotation-policy Notify trigger, and not at all for a key
+  without one; `Expired` at expiry. Only the CURRENT version, once per
+  version, persisted so a `--persist` restart does not repeat one; a new
+  `SweepExpiry` runs on the existing one-second ticker. Access-policy
+  writes, and vault updates that change access or the RBAC model, raise
+  `VaultAccessPolicyChanged`. A subscription scoped to a vault, or under a
+  `Microsoft.KeyVault.vaults` system topic whose source is the vault,
+  delivers to the storage queue it names, filtered by
+  `includedEventTypes` and the subject filters, in `EventGridSchema` or
+  `CloudEventSchemaV1_0`. **The message is one JSON object, base64**:
+  neither half is stated on any Microsoft page read; base64 is what the
+  Functions queue trigger decodes and a single object is what it binds,
+  so both are Nimbus's reading. A missing queue drops the event, as Event
+  Grid does with no dead-letter destination, and says so in the activity
+  feed. Refused at create by name: any destination but `StorageQueue`, any
+  source but a vault, `advancedFilters`, dead-lettering,
+  `deliveryWithResourceIdentity` and `CustomInputSchema`. **A permanent
+  Terraform diff went with it**: azurerm's
+  `FlattenEventSubscriptionSubjectFilter` hides `subject_filter` only when
+  the read carries `subjectBeginsWith` and `subjectEndsWith` as EMPTY
+  STRINGS, so every plan after a clean apply wanted to remove a block
+  nobody wrote; they come back empty now. **And a certificate DELETE
+  answers with the deleted bundle**, so `recoveryId` and
+  `scheduledPurgeDate` are no longer null in `az keyvault certificate
+  delete`. Measured live: azurerm applied a function app, a vault, a
+  system topic and two subscriptions with a clean plan after; `az
+  keyvault secret set` with an expiry five days out put
+  `SecretNewVersionCreated` and `SecretNearExpiry` on the queue and the
+  function app's queue trigger ran on both (`NIMBUS-QUEUE-FIRED`,
+  `Executed 'Functions.queueproc' (Succeeded)`) -- Microsoft's
+  secret-rotation pattern with a queue between event and function; the
+  scoped subscription's `subjectBeginsWith = "never-"` delivered nothing;
+  az created a vault-scoped subscription that delivered
+  `KeyNewVersionCreated` and was refused a webhook and an advanced filter
+  by name. Key Vault and blob controls unchanged. **Leaves out:** what is
+  listed under Intake -> Event Grid, and `EmailContacts`, which is email
+  and a Known limit.
 
 - **Storage tables serve `$batch`, and Key Vault hands readers a snapshot
   (2026-12-17).** Two items, one Intake residual and one reported finding.
@@ -5414,7 +5464,18 @@ this file is worth re-measuring before it is believed, including ours.
   2026-12-15) implements it with "a function that's triggered by an Azure
   Event Grid notification" -- Key Vault publishes a "near expiry" event and
   somebody else's code writes the new version. There is nothing on the
-  service to emulate.
+  service to emulate. Since 2026-12-18 the other half exists: Key Vault's
+  `SecretNearExpiry` is delivered through Event Grid to a storage queue, so
+  Microsoft's pattern runs with a queue-triggered function in place of the
+  Event Grid-triggered one (see Shipped).
+- **A certificate policy's `EmailContacts` sends no mail.** It is EMAIL, not
+  an Event Grid event: Microsoft's renew-certificate page (read 2026-12-17)
+  says certificate contacts "contain contact information to send
+  notifications triggered by certificate lifetime events", and
+  `CertificateNearExpiry` is raised thirty days out whatever the policy says.
+  Nimbus sends no mail and calls no mail server, so the action is stored,
+  round-trips and never fires; Key Vault's own Event Grid events, which are
+  delivered, are the offline way to be told a certificate is expiring.
 - **A certificate cannot be issued through a non-Self issuer.** The issuer
   RECORD is kept (see Shipped), and issuing through it needs a network call
   to a public CA, which Nimbus will not make. Refused by name, naming the
@@ -5529,27 +5590,35 @@ missing.
 - **Residual gaps of shipped entries.** Each of these sits inside an
   entry under Shipped, which says what works around it; they are listed
   here so striking an entry can never lose one.
-  - **Key Vault**: NOTIFICATION DELIVERY. A key rotation policy's `Notify`
-    action and a certificate policy's `EmailContacts` are both stored,
-    round-trip and never fire. In Azure each raises an Event Grid event;
-    Nimbus stores Event Grid topics and delivers nothing, so both need a
-    delivery mechanism that does not exist here -- and it is the same
-    mechanism Azure's own secret rotation uses, which is why that is a Known
-    limit rather than an item here. Key import, certificate issuer records
+  - **Key Vault**: nothing outstanding. A key rotation policy's `Notify`
+    fires since 2026-12-18 as `KeyNearExpiry`, delivered through Event Grid
+    (see Shipped); a certificate policy's `EmailContacts` turned out to be
+    EMAIL rather than an Event Grid event and is a Known limit. Key import, certificate issuer records
     and certificate auto-renewal were built on 2026-12-15 and have an entry
     of their own under Shipped; `storage`, `rng`, secret rotation and issuing
     through a non-Self issuer became Known limits the same day, each with its
     measurement. Key and secret BACKUP were built on 2026-12-09. HSM key
     types, P-256K and the numeric policy minimums were decided on 2026-12-08
     and are Known limits. Readers of a key, a secret or an issuer get a
-    snapshot since 2026-12-17; see Shipped. A certificate DELETE answers
-    with the ordinary certificate bundle rather than the deleted one, so
-    `az keyvault certificate delete` prints `recoveryId: null` and no
-    `scheduledPurgeDate` while a key or secret delete prints both --
-    measured with az 2.90.0 on 2026-12-17, and the same code is at the
-    commit before the reader-copy change, so it predates it. The recovery
-    id itself is stored and `list-deleted`/`show-deleted` carry it; only
-    the delete response is wrong. Not fixed.
+    snapshot since 2026-12-17; see Shipped. A certificate DELETE answered
+    with the ordinary bundle, so `recoveryId` read null; fixed on
+    2026-12-18, see Shipped.
+  - **Event Grid**: delivery is Key Vault events to a storage queue
+    (2026-12-18, Shipped). Measured the same week and split out, each a
+    job of its own: STORAGE BLOB events (`Microsoft.Storage.BlobCreated`,
+    `BlobDeleted`, `BlobTierChanged`, `AsyncOperationInitiated`, from
+    event-schema-blob-storage.md) and RESOURCE-GROUP and SUBSCRIPTION
+    events -- a subscription on either source is refused at create today;
+    CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
+    `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`,
+    which carries no port, has no certificate SAN (curl:
+    "subjectAltName does not match") and has no handler, so nothing can
+    publish to it; an AZURE FUNCTION destination, which needs the
+    Functions host's system key for its Event Grid webhook and Nimbus
+    models no function keys; a WEBHOOK destination, which needs the
+    validation handshake and must never call a URL off the machine; and
+    dead-lettering, advanced filters and retries. Every one of these is
+    refused by name rather than accepted and inert.
   - **Storage tables**: nothing outstanding. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.

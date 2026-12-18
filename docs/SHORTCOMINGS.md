@@ -1,7 +1,7 @@
 # Shortcomings
 
-**72 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
-deferred work, **45 Known limits**, and 4 findings reported and not fixed.
+**73 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
+deferred work, **46 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 45 known limits also appear in LIMITATIONS.md, because
+About five of the 46 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -35,7 +35,7 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 72 was counted.** 45 is the count of top-level bullets under
+**How the 73 was counted.** 46 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
 `TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 23 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
@@ -48,15 +48,15 @@ gives a size, not a score.
 
 ## 1. Deferred work
 
-ROADMAP's Intake section, which is one entry with fifteen sub-bullets by
-service. **Eight still defer work; six are closed; one holds residuals
+ROADMAP's Intake section, which is one entry with sixteen sub-bullets by
+service. **Eight still defer work; seven are closed; one holds residuals
 that belong in section 3.** Intake is built only when a study design
 needs one of its items — it is not a backlog to grind through, and an
 empty-looking milestone is not a reason to start on it.
 
 | area | what is deferred |
 |---|---|
-| **Key Vault** | Notification delivery: a key rotation policy's `Notify` and a certificate policy's `EmailContacts` both store, round-trip and never fire. In Azure each raises an Event Grid event; Nimbus stores Event Grid topics and delivers nothing. Separately, a certificate delete's response carries `recoveryId: null` |
+| **Event Grid** | Only Key Vault events to a storage queue are delivered. Storage blob events, resource-group and subscription events, custom-topic publishing, Function and webhook destinations, dead-lettering and advanced filters are refused by name at create |
 | **Cloud Run** | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -66,7 +66,7 @@ empty-looking milestone is not a reason to start on it.
 | **EKS** | Fargate profiles, add-ons |
 
 Closed, listed so a reader does not go looking: **Blob storage**,
-**Azure web sites**, **Storage tables**, **DynamoDB indexes**,
+**Azure web sites**, **Storage tables**, **Key Vault**, **DynamoDB indexes**,
 **CloudWatch Logs** and **Policy evaluation** each say "nothing outstanding" in ROADMAP, with the
 date each was built. **SAS** says the same of its own work; its two
 remaining residuals are findings, in section 3.
@@ -76,14 +76,14 @@ remaining residuals are findings, in section 3.
 sessions if every one were built, of which ROADMAP records 14 closed —
 seven by deciding, on 2026-12-08, and seven by building, on 2026-12-09.
 Those figures are cited as ROADMAP states them and were **not re-counted
-here**; the nine areas above are what that file's remainder has become
+here**; the eight areas above are what that file's remainder has become
 after the milestones since.
 
 ---
 
 ## 2. Known limits
 
-All 45, in ROADMAP's own order so the two can be compared line for line.
+All 46, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -258,10 +258,14 @@ a page giving the number. None is invented, and none is a promise.
     has no row for it. *no client* | reopens: if Nimbus emulated a
     Managed HSM.
 44. **Secrets do not rotate** — Key Vault has no endpoint for it; Azure's
-    own tutorial implements it with an Event Grid-triggered function,
-    which is the delivery mechanism section 1 defers. *no client* |
-    reopens: with notification delivery.
-45. **A certificate cannot be issued through a non-Self issuer** —
+    own tutorial implements it with an Event Grid-triggered function.
+    Since 2026-12-18 `SecretNearExpiry` reaches a storage queue, so the
+    pattern runs with a queue-triggered function. *no client* | reopens:
+    if Key Vault gained a secret rotation endpoint.
+45. **A certificate policy's `EmailContacts` sends no mail** — it is
+    email to the vault's certificate contacts, not an Event Grid event,
+    and Nimbus calls no mail server. *ground rule* | reopens: never.
+46. **A certificate cannot be issued through a non-Self issuer** —
     issuing needs a network call to a public CA, which Nimbus will not
     make. The issuer record is kept and storing one deliberately does not
     make it able to issue. *ground rule* | reopens: never.
@@ -316,7 +320,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 
 **Shipped work and what each entry leaves out** is in
 [ROADMAP.md](ROADMAP.md) under Shipped — 131 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 72: an entry that
+own gaps. Those per-entry gaps are not counted in the 73: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

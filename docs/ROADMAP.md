@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **134 entries under Shipped** (each saying what it
-leaves out), **47 Known limits** (deliberate, each with its reason) and
+three subsections: **135 entries under Shipped** (each saying what it
+leaves out), **48 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -570,6 +570,73 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid custom topics publish, and advanced filters decide
+  (2026-12-18).** A topic's endpoint,
+  `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`, had no
+  port, no certificate name and no handler, and `filter.advancedFilters` was
+  refused by name. Measured first with az 2.90.0, azurerm 4.81.0 and
+  azure-eventgrid 4.22.1 (the publisher SDK, recorded against a listener):
+  topic creates carry `inputSchema` (EventGridSchema, CloudEventSchemaV1_0,
+  or CustomEventSchema with `inputSchemaMapping`) and `disableLocalAuth`;
+  the SDK POSTs `/api/events?api-version=2018-01-01`, Event Grid events as
+  an array with `application/json`, CloudEvents with
+  `application/cloudevents-batch+json`, the key in `aeg-sas-key`, a SAS in
+  `aeg-sas-token`; and az and azurerm send advanced filters as
+  `{operatorType, key, value|values}`, a range as `[[lo, hi]]`. **Endpoint**:
+  Nimbus's port added, a certificate for `*.{region}-1.eventgrid...` issued
+  at handshake time for a region that holds a topic (as a container app
+  environment's is), and the name added to the hosts containers get.
+  **Auth**: the key in the header or query; a SAS in `aeg-sas-token` or
+  `Authorization: SharedAccessSignature`, verified as the SDK's
+  `generate_sas` and Microsoft's C# and Python samples sign it --
+  HMAC-SHA256 with the decoded key over `r=...&e=...` as sent, where the
+  page's prose describes something else -- signature first, then the
+  resource the endpoint must lie under ("valid for all resources prefixed
+  with the resource URI"), then the expiry, read in the formats the SDK,
+  Python's isoformat and .NET's en-US write. `disableLocalAuth` refuses both.
+  **Events**: Microsoft's answers (200, 400, 401, 404, 413 past 1 MB or
+  5,000 events); an Event Grid event needs id, subject, eventType,
+  eventTime and data, `topic` if sent must be the topic's id and
+  `metadataVersion` "1"; a CloudEvent needs id, source, type and
+  specversion "1.0" and keeps its extensions; a custom event is mapped as
+  input-mappings.md shows (generated id and time, fields or defaults,
+  `data` the whole original). **Delivery** through the existing queue,
+  webhook and function machinery, retries and dead-letters included, to
+  scoped subscriptions and az's `topics/{t}/eventSubscriptions`, with
+  event-schema-compatibility.md's table deciding the delivery schema (a
+  CloudEvents topic's subscription defaults to CloudEvents and cannot ask
+  for Event Grid; CustomInputSchema only from a custom-schema topic).
+  `regenerateKey` answered both keys null; it now moves the named key on and
+  a re-apply keeps it. **Advanced filters**: all eighteen operators, on
+  every source, with Microsoft's rules for case, missing keys, arrays
+  (`enableAdvancedFilteringOnArrays`) and limits (25 filters, 25 values,
+  512 characters). **A gap closed on the way**: subscriptions under
+  `topics/`, `domains/` and `domains/{d}/topics/` went through with no
+  check at all, so yesterday's off-machine-webhook refusal did not hold
+  there -- measured, az created domain and topic subscriptions to
+  `https://example.com`. A topic subscription is now checked like any
+  other; domain, domain-topic, partner-topic and namespace-topic
+  subscriptions are refused by name. Measured live: az created three
+  topics and filtered, CloudEvents and CustomInputSchema subscriptions and
+  was refused an off-machine webhook, an Event Grid delivery from a
+  CloudEvents topic, a 513-character filter value and domain
+  subscriptions; the SDK published with key1 and with a `generate_sas`
+  token over verified TLS and was refused an expired token and a wrong
+  key (401); curl published a custom event and was refused a non-array
+  (400); the filtered queue held exactly the one event that passed three
+  filters, the CloudEvent kept its extension and the CustomInputSchema
+  queue held the event as sent; azurerm applied a topic, a CloudEvents
+  topic and a subscription with five advanced filters, planned clean, and
+  delivered one of three published events; a regenerated key and
+  publishing survived a `--persist` restart. Blob put/get/delete,
+  snapshots and leases unchanged. **Leaves out**: Microsoft Entra
+  publishing; the Event Grid to CloudEvents field mapping is Nimbus's (the
+  system sources' one), as no page read gives one; three filter readings
+  the page leaves open (NumberNotInRange on a missing key matches, an
+  array key with arrays off is ignored, key segments match without regard
+  to case); the error codes' spelling; two topics of one name in one
+  region are not refused; and what stays under Intake -> Event Grid.
 
 - **Event Grid delivers to webhooks and Azure Functions, and retries and
   dead-letters (2026-12-18).** Only a storage queue received events; every
@@ -5605,6 +5672,10 @@ this file is worth re-measuring before it is believed, including ours.
   app's HTTP trigger or a container app -- and anything else is refused at
   create by name. Microsoft's own rule already excludes plain HTTP and
   self-signed certificates.
+- **Event Grid partner topics are not served.** A partner topic's events
+  come from a third-party SaaS provider, through a partner registration
+  and channel on the partner's side, which is the network. A subscription
+  on a partner topic is refused at create by name.
 
 ### Intake
 
@@ -5725,18 +5796,32 @@ missing.
     snapshot since 2026-12-17; see Shipped. A certificate DELETE answered
     with the ordinary bundle, so `recoveryId` read null; fixed on
     2026-12-18, see Shipped.
-  - **Event Grid**: Key Vault, storage blob and resource-group and
-    subscription events are delivered to a storage queue, a webhook on a
-    Nimbus hostname or an Azure Function, with retries and dead-lettering
-    (2026-12-18, Shipped). What is left, each a job of its own:
-    CUSTOM-TOPIC PUBLISHING -- a topic's `endpoint` is
-    `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`,
-    which carries no port, has no certificate SAN (curl: "subjectAltName
-    does not match") and has no handler, so nothing can publish to it; and
-    ADVANCED FILTERS. Both are refused by name rather than accepted and
-    inert. Service Bus, Event Hubs, Hybrid Connection, Monitor alert and
-    namespace-topic destinations are refused too, because Nimbus serves
-    none of those services.
+  - **Event Grid**: custom topics (all three input schemas), Key Vault,
+    storage blob, resource-group and subscription events are delivered to
+    a storage queue, a webhook on a Nimbus hostname or an Azure Function,
+    with advanced filters, retries and dead-lettering (2026-12-18,
+    Shipped). What is left, each a job of its own, measured with az 2.90.0
+    on 2026-12-18:
+    - DOMAIN PUBLISHING. `az eventgrid domain create` answers Succeeded
+      with `endpoint: null`, and `domain key list` answers both keys null;
+      a domain topic is stored and nothing publishes to it. Subscriptions
+      on a domain or a domain topic are refused by name. A domain's events
+      name their domain topic in `topic` (event-domains.md), so this is the
+      custom-topic data plane plus that routing: medium.
+    - NAMESPACES (`Microsoft.EventGrid/namespaces`), the MQTT broker and
+      pull delivery: a different API (`:publish`, `:receive`), and az
+      2.90.0 needs the `eventgrid` extension for `az eventgrid namespace`.
+      A raw PUT answers Succeeded and nothing runs. Namespace-topic
+      subscriptions are refused by name. Big.
+    - MICROSOFT ENTRA PUBLISHING to a custom topic (a bearer token and the
+      EventGrid Data Sender data action). Keys and SAS tokens are served;
+      a bearer token is refused naming this.
+    - `az eventgrid partner registration create` fails with "Operation
+      returned an invalid status 'Created'": the generic create answers 201
+      where az wants 200. Partner topics themselves are a Known limit.
+    Service Bus, Event Hubs, Hybrid Connection and Monitor alert
+    destinations are refused too, because Nimbus serves none of those
+    services.
   - **Storage tables**: nothing outstanding. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.

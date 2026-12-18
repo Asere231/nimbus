@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Event Grid custom topics publish, and advanced filters decide
+
+- **Custom topics**: the endpoint carries Nimbus's port and gets a
+  certificate; POST `/api/events` with the topic's key or a SAS token, in
+  Event Grid, CloudEvents or a mapped custom schema, and the events reach
+  the topic's subscriptions. `disableLocalAuth` is honoured and
+  `regenerateKey` works.
+- **Advanced filters**: all eighteen operators, on every source.
+- **Fixed**: subscriptions under a topic, a domain or a domain topic went
+  through unchecked; a topic subscription is now checked like any other,
+  and domain, partner-topic and namespace-topic subscriptions are refused.
+
 ### Event Grid delivers to webhooks and Azure Functions, and retries and dead-letters
 
 - **Webhooks** on hostnames Nimbus serves, with the validation handshake

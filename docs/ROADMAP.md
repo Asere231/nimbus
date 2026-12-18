@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **130 entries under Shipped** (each saying what it
+three subsections: **131 entries under Shipped** (each saying what it
 leaves out), **45 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -570,6 +570,40 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Storage tables serve `$batch`, and Key Vault hands readers a snapshot
+  (2026-12-17).** Two items, one Intake residual and one reported finding.
+  **`$batch`**: `POST /$batch` is routed before the entity path and a
+  multipart changeset is applied atomically, rolled back if any part
+  fails; the envelope answers 202 and a failing part answers 400 naming its
+  zero-based index. Each part is authorized for a SAS through the same
+  `authorizeSAS` a single request uses (the `copy.go` precedent), with
+  `tn` read as an unsigned input to the signed string, so a token for one
+  table cannot write another by batching. Parts with and without
+  `Content-Length` are both read. Measured with azure-data-tables 12.7.0's
+  `submit_transaction`: two upserts, then a mixed insert/replace/delete,
+  then a transaction whose second insert collides -- refused with
+  `TableTransactionError` naming part 1, and the rows before and after
+  identical. The client's own cross-partition guard refuses a mixed batch
+  before sending it. **Reader copies**: keys, secrets and issuers were
+  returned by their accessors as the STORED objects, so a concurrent
+  `UpdateKey` or `UpdateVersion` changed a version a reader was
+  serialising; certificates had been fixed on 2026-12-13. The accessors
+  and the delete, recover and rotate mutators now return copies, one level
+  deeper for keys and secrets because their versions are mutated in place,
+  and the recovery id is set inside the locked mutator rather than by the
+  handler on what came back. `snapshot_test.go` asserts it under `-race`;
+  the earlier reading that issuers raced too was wrong, since the issuer
+  handler already copied. A full live run with az 2.90.0 against a fresh
+  server passed for secrets (set, show, list, list-versions,
+  set-attributes, delete, list-deleted, recover), keys (create,
+  set-attributes, show, list, delete, recover), certificates (create,
+  show, list, delete, recover) and issuers (create, list, show); blob
+  put, get, snapshot, lease and delete were unchanged. A `secret set`
+  failure reported by the session that built this did not reproduce;
+  its cause is unproven -- that session's server had its own CA, which
+  is the likely one. **Leaves out:** the certificate delete response's
+  `recoveryId`, recorded under Intake -> Key Vault.
 
 - **A blob LEASE is classifiable for a SAS, the five container operations
   only an account SAS may perform are refused to a service SAS, and a
@@ -5507,15 +5541,18 @@ missing.
     through a non-Self issuer became Known limits the same day, each with its
     measurement. Key and secret BACKUP were built on 2026-12-09. HSM key
     types, P-256K and the numeric policy minimums were decided on 2026-12-08
-    and are Known limits. A key or a secret is still handed out to readers as
-    the stored object, which a write can change meanwhile; certificates had
-    the same fault until 2026-12-13. Read in the code; three `-race` runs of
-    twelve concurrent writes and reads did not show it.
-  - **Storage tables**: `$batch` (the entity group transaction) is not
-    served, so a client that batches writes -- the Table SDK's
-    `submit_transaction` -- cannot. Every single-entity operation works and
-    `az storage entity` drives them. Their persistence gap was measured and
-    closed on 2026-12-15; see Shipped.
+    and are Known limits. Readers of a key, a secret or an issuer get a
+    snapshot since 2026-12-17; see Shipped. A certificate DELETE answers
+    with the ordinary certificate bundle rather than the deleted one, so
+    `az keyvault certificate delete` prints `recoveryId: null` and no
+    `scheduledPurgeDate` while a key or secret delete prints both --
+    measured with az 2.90.0 on 2026-12-17, and the same code is at the
+    commit before the reader-copy change, so it predates it. The recovery
+    id itself is stored and `list-deleted`/`show-deleted` carry it; only
+    the delete response is wrong. Not fixed.
+  - **Storage tables**: nothing outstanding. `$batch`, the entity group
+    transaction, was built on 2026-12-17 and their persistence gap closed
+    on 2026-12-15; both are under Shipped.
   - **Blob storage**: the TagsPredicate parser and Find Blobs by Tags were
     built on 2026-12-15 and are under Shipped, which closes what this entry
     was opened for. Everything else that used to be here was built on 2026-12-15 and is

@@ -1,7 +1,7 @@
 # Shortcomings
 
-**74 things are wrong with Nimbus, or chosen to stay wrong.** 24 pieces of
-deferred work, **45 Known limits**, and 5 findings reported and not fixed.
+**72 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
+deferred work, **45 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -31,16 +31,16 @@ missed, and the reason is recorded beside it. Reading a refusal as an
 unfinished feature is the mistake this page exists to prevent — and so is
 the reverse, which this repository has made more often: a limitation
 written in the present tense that quietly stopped being true. Read a
-"cannot" here sceptically, including ours. One of the eight findings in
+"cannot" here sceptically, including ours. One of the four findings in
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 77 was counted.** 45 is the count of top-level bullets under
+**How the 72 was counted.** 45 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 24 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 23 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
-as individual API surfaces it is nearer 40. 8 is enumerated in full
+as individual API surfaces it is nearer 40. 4 is enumerated in full
 below. The three numbers measure different kinds of thing and adding them
 gives a size, not a score.
 
@@ -49,15 +49,14 @@ gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with fifteen sub-bullets by
-service. **Nine still defer work; five are closed; one holds residuals
+service. **Eight still defer work; six are closed; one holds residuals
 that belong in section 3.** Intake is built only when a study design
 needs one of its items — it is not a backlog to grind through, and an
 empty-looking milestone is not a reason to start on it.
 
 | area | what is deferred |
 |---|---|
-| **Key Vault** | Notification delivery: a key rotation policy's `Notify` and a certificate policy's `EmailContacts` both store, round-trip and never fire. In Azure each raises an Event Grid event; Nimbus stores Event Grid topics and delivers nothing |
-| **Storage tables** | `$batch`, the entity group transaction, so the Table SDK's `submit_transaction` cannot be used. Every single-entity operation works |
+| **Key Vault** | Notification delivery: a key rotation policy's `Notify` and a certificate policy's `EmailContacts` both store, round-trip and never fire. In Azure each raises an Event Grid event; Nimbus stores Event Grid topics and delivers nothing. Separately, a certificate delete's response carries `recoveryId: null` |
 | **Cloud Run** | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -67,8 +66,8 @@ empty-looking milestone is not a reason to start on it.
 | **EKS** | Fargate profiles, add-ons |
 
 Closed, listed so a reader does not go looking: **Blob storage**,
-**Azure web sites**, **DynamoDB indexes**, **CloudWatch Logs** and
-**Policy evaluation** each say "nothing outstanding" in ROADMAP, with the
+**Azure web sites**, **Storage tables**, **DynamoDB indexes**,
+**CloudWatch Logs** and **Policy evaluation** each say "nothing outstanding" in ROADMAP, with the
 date each was built. **SAS** says the same of its own work; its two
 remaining residuals are findings, in section 3.
 
@@ -271,7 +270,7 @@ a page giving the number. None is invented, and none is a promise.
 
 ## 3. Reported and not fixed
 
-Five findings a session surfaced and deliberately left. Each is open as of
+Four findings a session surfaced and deliberately left. Each is open as of
 2026-12-17. Two are not defects in Nimbus at all and say so.
 
 Three left on 2026-12-17: a blob lease is classifiable for a SAS, the five
@@ -279,23 +278,18 @@ container operations only an account SAS may perform are refused to a service
 SAS, and Lease Blob's letters are decided per lease action, which settles the
 divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 
-1. **Key Vault hands a key or a secret out as the stored object**, which
-   a write can change meanwhile. Read in the code, not reproduced: three
-   `-race` runs of twelve concurrent writes and reads did not show it.
-   Certificates had the same fault until 2026-12-13. In ROADMAP under
-   Intake → Key Vault.
-2. **`newETag` is `time.Now().UnixNano()`**, so two blobs written in one
+1. **`newETag` is `time.Now().UnixNano()`**, so two blobs written in one
    nanosecond bucket share an ETag — verified still true in
    `internal/azure/storage/blobdata.go:206`. Harmless for a client, which
    compares an ETag only between reads of one blob, and it was found by a
    test's own guard rather than by a client. Open, judged not worth a
    change.
-3. **No Postgres server runs.** A flexible server's
+2. **No Postgres server runs.** A flexible server's
    `fullyQualifiedDomainName` is derived and nothing listens on it, so a
    design's database query cannot be exercised. That is an engine rather
    than a hook, and it is recorded rather than faked. From the NovaBank
    IaC work; in CLAUDE.md.
-4. **Windows cannot run two of the checks**, and neither is a Nimbus
+3. **Windows cannot run two of the checks**, and neither is a Nimbus
    defect. `go test -race` needs cgo and there is no C toolchain, so the
    race leg runs on CI's Linux leg instead. And az 2.92.0 cannot mint a
    queue, table or directory SAS against Nimbus's hostname — every az
@@ -304,7 +298,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    were not run there; the layouts are covered on Windows by unit tests
    carrying real az-minted token fixtures, which pass. **Stated as
    verification gaps, not as behaviour.**
-5. **A "still unfixed" that had been false for five days.** CLAUDE.md's
+4. **A "still unfixed" that had been false for five days.** CLAUDE.md's
    GCE verb-permissions note ended "Still unfixed and recorded:
    `operations/{op}/wait` gives `compute.wait.create` and Cloud Storage's
    `b/{bucket}/iam` gives `storage.iam.list`". Both were fixed on
@@ -321,8 +315,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 129 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 77: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 131 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 72: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

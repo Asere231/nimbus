@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Table `$batch`, and Key Vault readers get a snapshot
+
+- **Storage tables serve `$batch`**, the entity group transaction, so the
+  Table SDK's `submit_transaction` works: a changeset is applied
+  atomically and rolled back if a part fails, which answers 400 naming its
+  zero-based index. Each part is authorized for a SAS as a single request
+  would be. Measured with azure-data-tables 12.7.0.
+- **Key Vault no longer hands a reader the stored key, secret or issuer.**
+  A concurrent update could change a version being serialised; the
+  accessors and the delete, recover and rotate mutators return copies, and
+  `snapshot_test.go` asserts it under `-race`.
+- **Recorded, not fixed:** a certificate delete's response carries
+  `recoveryId: null`. It predates this change.
+
 ### CI keeps the evidence a failure asks for
 
 - **Every job that runs Docker dumps `docker ps -a` and each Nimbus

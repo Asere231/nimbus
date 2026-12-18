@@ -262,6 +262,9 @@ func (h *Handler) createCertificate(w http.ResponseWriter, r *http.Request, v *V
 		return "certificate name " + name + " not available: " + blocked
 	}
 	h.store.Save(v)
+	if c := v.Certificate(name); c != nil {
+		h.store.certVersionEvent(v, c.Name, c.Latest())
+	}
 
 	// Create answers with a certificate OPERATION, not with the certificate:
 	// real Key Vault issues asynchronously and the client polls

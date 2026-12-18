@@ -137,6 +137,7 @@ func (h *Handler) setSecret(w http.ResponseWriter, r *http.Request, v *Vault, na
 		sec = v.Secret(name)
 	}
 	h.store.Save(v)
+	h.store.secretVersionEvent(v, name, ver)
 	writeJSON(w, 200, h.secretBundleJSON(v, sec, ver, true))
 	return "set secret " + name
 }

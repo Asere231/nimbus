@@ -231,15 +231,20 @@ func (s *Store) SweepCertificates(now time.Time) int {
 		}
 		v.mu.Unlock()
 
-		changed := false
+		var made []string
+		var vers []*CertVersion
 		for _, d := range todo {
 			if ver, err := v.RenewCertificate(d.name, now, d.version); err == nil && ver != nil {
 				renewed++
-				changed = true
+				made = append(made, d.name)
+				vers = append(vers, ver)
 			}
 		}
-		if changed {
+		if len(made) > 0 {
 			s.Save(v)
+		}
+		for i := range made {
+			s.certVersionEvent(v, made[i], vers[i])
 		}
 	}
 	return renewed

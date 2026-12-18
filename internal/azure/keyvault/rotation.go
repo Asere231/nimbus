@@ -270,15 +270,24 @@ func (s *Store) SweepRotation(now time.Time) int {
 		}
 		v.mu.Unlock()
 
-		changed := false
+		var made []struct {
+			name string
+			ver  *KeyVersion
+		}
 		for _, d := range todo {
 			if ver, err := v.RotateKey(d.name, now, d.version); err == nil && ver != nil {
 				rotated++
-				changed = true
+				made = append(made, struct {
+					name string
+					ver  *KeyVersion
+				}{d.name, ver})
 			}
 		}
-		if changed {
+		if len(made) > 0 {
 			s.Save(v)
+		}
+		for _, m := range made {
+			s.keyVersionEvent(v, m.name, m.ver)
 		}
 	}
 	return rotated
@@ -375,6 +384,7 @@ func (h *Handler) rotateKey(w http.ResponseWriter, r *http.Request, v *Vault, na
 		return ""
 	}
 	h.store.Save(v)
+	h.store.keyVersionEvent(v, name, ver)
 	writeJSON(w, 200, h.keyBundleJSON(v, v.Key(name), ver))
 	return "rotated key " + name
 }

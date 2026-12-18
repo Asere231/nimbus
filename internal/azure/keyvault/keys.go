@@ -223,6 +223,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, v *Vault, na
 		return "key creation failed: " + err.Error()
 	}
 	h.store.Save(v)
+	h.store.keyVersionEvent(v, name, ver)
 	writeJSON(w, 200, h.keyBundleJSON(v, v.Key(name), ver))
 	return "created key " + name
 }

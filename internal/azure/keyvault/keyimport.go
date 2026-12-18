@@ -130,6 +130,7 @@ func (h *Handler) importKey(w http.ResponseWriter, r *http.Request, v *Vault, na
 
 	v.AddKeyVersion(name, ver)
 	h.store.Save(v)
+	h.store.keyVersionEvent(v, name, ver)
 	writeJSON(w, 200, h.keyBundleJSON(v, v.Key(name), ver))
 	return "imported key " + name
 }

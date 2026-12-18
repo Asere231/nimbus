@@ -44,6 +44,9 @@ type vaultFile struct {
 	// same bargain persistedKey already makes about a private half: the data
 	// directory holds what a reply may not.
 	Issuers []persistedIssuer `json:"certificateIssuers,omitempty"`
+	// Notified is what events.go has already reported, so a restart does
+	// not report a Near Expiry or an Expired a second time.
+	Notified []string `json:"notified,omitempty"`
 }
 
 // persistedIssuer is a CertIssuer with the password, which the wire shape
@@ -152,6 +155,7 @@ func (s *Store) Save(v *Vault) {
 		}
 		file.Issuers = append(file.Issuers, pi)
 	}
+	file.Notified = sortedNotified(v.Notified)
 	v.mu.Unlock()
 
 	raw, err := json.MarshalIndent(file, "", "  ")
@@ -254,6 +258,12 @@ func (s *Store) load() error {
 				iss.Credentials = &IssuerCreds{AccountID: pi.AccountID, Password: pi.Password}
 			}
 			v.Issuers[strings.ToLower(pi.Name)] = iss
+		}
+		if v.Notified == nil {
+			v.Notified = map[string]bool{}
+		}
+		for _, n := range file.Notified {
+			v.Notified[n] = true
 		}
 		v.mu.Unlock()
 	}

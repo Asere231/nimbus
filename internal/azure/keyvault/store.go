@@ -24,6 +24,10 @@ type Store struct {
 	dir string            // persistence directory, empty = memory only
 
 	saveMu sync.Mutex
+
+	// sink receives the vault's events (events.go); nil reports nothing.
+	sinkMu sync.RWMutex
+	sink   func(Event)
 }
 
 // NewStore creates an empty, in-memory store.
@@ -57,6 +61,10 @@ type Vault struct {
 	// only reached when a certificate is issued through it, which Nimbus
 	// refuses. See certissuer.go.
 	Issuers map[string]*CertIssuer
+	// Notified records the Near Expiry and Expired events already reported,
+	// one entry per object version and event, so each fires once -- across
+	// a restart too, since it is persisted. See events.go.
+	Notified map[string]bool
 
 	mu sync.Mutex
 }
@@ -117,7 +125,7 @@ func (s *Store) CreateVault(name string) *Vault {
 		Secrets: map[string]*Secret{}, Deleted: map[string]*Secret{},
 		Keys: map[string]*Key{}, DeletedKeys: map[string]*Key{},
 		Certs: map[string]*Certificate{}, DeletedCerts: map[string]*Certificate{},
-		Issuers: map[string]*CertIssuer{},
+		Issuers: map[string]*CertIssuer{}, Notified: map[string]bool{},
 	}
 	s.m[key] = v
 	return v

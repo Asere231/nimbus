@@ -75,7 +75,7 @@ type sasToken struct {
 	permsFrom string
 
 	// Service SAS only.
-	resource string // sr: "b" one blob, "c" one container, "d" one directory
+	resource string // sr: "b" one blob, "c" one container, "d" one directory, "f" one file, "s" one share
 	snapshot string // sst
 	encScope string // ses
 
@@ -223,6 +223,10 @@ const (
 // there is nothing to check a guess against, and they are refused by name.
 const sasVerUserDelegation = "2026-04-06"
 
+// sasVerFileDelegation is the same for Azure Files, whose only documented
+// layout begins here.
+const sasVerFileDelegation = "2025-07-05"
+
 // accessRefusal is a refusal carrying the Azure error code for it.
 //
 // There is more than one way for a credential to be wrong and clients match on
@@ -338,7 +342,7 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 	// skoid/sktid mark a user delegation SAS, signed with a key rather than
 	// the account key. See delegation.go.
 	if t.keyObjectID != "" || t.keyTenantID != "" {
-		if ref := t.checkUserDelegationShape(); ref != nil {
+		if ref := t.checkUserDelegationShape(svc); ref != nil {
 			return nil, 0, ref
 		}
 		return t, sasUserDelegation, nil
@@ -358,10 +362,16 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		// scoped to one. Azure does not support si here either.
 		if t.identifier != "" {
 			return nil, 0, authFailed("An account SAS cannot name a stored access policy (si=" +
-				strconv.Quote(t.identifier) + "); a stored policy belongs to a container, so only a " +
-				"service SAS (sr=c or sr=b) may use one.")
+				strconv.Quote(t.identifier) + "); a stored policy belongs to a container or a share, so only a " +
+				"service SAS (sr=c or sr=b, sr=s or sr=f) may use one.")
 		}
 		return t, sasAccount, nil
+	case t.resource != "" && svc == ServiceFile:
+		if t.resource != "f" && t.resource != "s" {
+			return nil, 0, authFailed("SAS signed resource sr=" + strconv.Quote(t.resource) +
+				" is not one of Azure Files: it is sr=f (one file) or sr=s (one share).")
+		}
+		return t, sasService, nil
 	case t.resource != "":
 		switch t.resource {
 		case "b", "c":
@@ -419,6 +429,9 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 // only half an answer.
 func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, container, blob string) (sts, layout string) {
 	if kind == sasUserDelegation {
+		if svc == ServiceFile {
+			return t.fileStringToSign(account, container, blob), "file user-delegation/" + sasVerFileDelegation
+		}
 		return t.userDelegationStringToSign(account, container, blob), "user-delegation/" + sasVerUserDelegation
 	}
 	if kind == sasAccount {
@@ -435,6 +448,10 @@ func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, conta
 			layout = "account/" + sasVerEncryptionScope
 		}
 		return strings.Join(fields, "\n") + "\n", layout
+	}
+
+	if svc == ServiceFile {
+		return t.fileStringToSign(account, container, blob), "file/" + sasVerOldest
 	}
 
 	// A service SAS's resource is the path the SIGNATURE is scoped to, which
@@ -535,17 +552,6 @@ func (t *sasToken) verifySignature(a *Account, kind sasKind, svc Service, contai
 	// it: it carries the permissions, the window and the scope, never the key.
 	return authFailed("SAS signature did not match. Layout " + layout +
 		", string-to-sign used was: " + strconv.Quote(sts))
-}
-
-// sasServiceOf reports whether a service SAS is implemented for this service.
-//
-// Queue and table service SAS have documented layouts of their own, and no
-// client here has ever been measured against them -- so they are refused by
-// name rather than attempted. An unproven layout is a claim, and this project
-// has learned what an untested claim is worth. An ACCOUNT SAS covers every
-// service, because its layout is service-independent and ss gates them.
-func sasServiceSupported(svc Service) bool {
-	return svc == ServiceBlob || svc == ServiceDFS || svc == ServiceQueue || svc == ServiceTable
 }
 
 // clientIP is the caller's address without its port, for sip.

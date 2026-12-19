@@ -476,7 +476,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 	// an ARM resource, so only the CLUSTER has to exist. It used to 404
 	// with ParentResourceNotFound.
 	if t.Kind == "resource" && t.ParentID != "" && !s.store.Exists(t.ParentID) &&
-		!s.isClusterNamespaceScope(t) && !s.autoCreatesDomainTopic(t) {
+		!s.isClusterNamespaceScope(t) && !s.isFileShareScope(t) && !s.autoCreatesDomainTopic(t) {
 		if t.ResourceGroup != "" && !s.store.Exists("/subscriptions/"+t.Subscription+"/resourceGroups/"+t.ResourceGroup) {
 			writeError(w, 404, "ResourceGroupNotFound", "Resource group '%s' could not be found.", t.ResourceGroup)
 			return ""

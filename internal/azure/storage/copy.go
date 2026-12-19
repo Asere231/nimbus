@@ -216,6 +216,7 @@ func sourceRead(r *http.Request, u *url.URL) (*http.Request, error) {
 	syn, err := http.NewRequest(http.MethodGet, u.RequestURI(), nil)
 	if err == nil {
 		syn.Host, syn.RemoteAddr, syn.TLS = u.Host, r.RemoteAddr, r.TLS
+		syn.Header.Set(intentHeader, r.Header.Get(intentHeader)) // for a file read with a token
 	}
 	return syn, err
 }

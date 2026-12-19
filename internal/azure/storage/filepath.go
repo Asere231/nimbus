@@ -69,9 +69,9 @@ func goodFilePath(w http.ResponseWriter, path string) bool {
 	return true
 }
 
-// goodShareName is the DNS rule: 3 to 63 lower-case letters, digits and single
+// GoodShareName is the DNS rule: 3 to 63 lower-case letters, digits and single
 // hyphens, with a letter or digit at each end.
-func goodShareName(n string) bool {
+func GoodShareName(n string) bool {
 	if len(n) < 3 || len(n) > 63 || strings.Contains(n, "--") || n[0] == '-' || n[len(n)-1] == '-' {
 		return false
 	}

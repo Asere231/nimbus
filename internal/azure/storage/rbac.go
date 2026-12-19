@@ -39,7 +39,7 @@ const (
 // them, and its ACL, is a control-plane action even on the data plane.
 func IsDataAction(action string) bool {
 	a := strings.ToLower(action)
-	for _, p := range []string{actBlobs, actMessages, actEntities} {
+	for _, p := range []string{actBlobs, actMessages, actEntities, actFiles, actFileRead, actFileWrite} {
 		if strings.HasPrefix(a, strings.ToLower(p)) {
 			return true
 		}
@@ -58,6 +58,7 @@ func DataActions() []string {
 		actMessages + "process/action", actMessages + "delete",
 		actEntities + "read", actEntities + "write", actEntities + "add/action",
 		actEntities + "update/action", actEntities + "delete",
+		actFiles + "read", actFiles + "write", actFiles + "modifypermissions/action", actFileRead, actFileWrite,
 	}
 }
 
@@ -128,12 +129,12 @@ func bearerNeed(r *http.Request, svc Service, exists func(container, blob string
 		name, n, ok = tableNeed(r)
 		return name, n, tableOfPath(r.URL.Path), ok
 	case ServiceFile:
-		if r.URL.Query().Get("restype") == "service" {
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				return "getting file service properties", one(actStorage + "fileServices/read"), "", true
-			}
-			return "setting file service properties", one(actStorage + "fileServices/write"), "", true
+		share, path := splitBlobPath(r.URL.Path)
+		op, known := fileOperation(r, share, strings.Trim(path, "/"), false)
+		if !known {
+			return "", nil, share, false
 		}
+		return op.name, fileNeed(r, op), share, true
 	}
 	return "", nil, "", false
 }
@@ -294,11 +295,19 @@ func (h *Handler) authorizeBearer(r *http.Request, a *Account, svc Service) *acc
 			return &accessRefusal{Status: http.StatusUnauthorized, Code: "InvalidAuthenticationInfo", Msg: why}
 		}
 	}
+	if svc == ServiceFile {
+		share, path := splitBlobPath(r.URL.Path)
+		if op, known := fileOperation(r, share, strings.Trim(path, "/"), false); known {
+			if ref := missingIntent(r, op); ref != nil {
+				return ref
+			}
+		}
+	}
 	if h.Authorize == nil {
 		return nil
 	}
 	// Get User Delegation Key asks for its own action, with its own message.
-	if svc == ServiceBlob && r.URL.Query().Get("comp") == "userdelegationkey" {
+	if (svc == ServiceBlob || svc == ServiceFile) && r.URL.Query().Get("comp") == "userdelegationkey" {
 		return nil
 	}
 	oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
@@ -345,6 +354,9 @@ func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *access
 	oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
 	container, _ := splitBlobPath(u.Path)
 	n := one(actBlobs + "read")
+	if h.sourceService(u) == ServiceFile {
+		n = one(actFiles + "read").and(actFileRead)
+	}
 	if r.Header.Get(srcIfTagsHeader) != "" {
 		n = n.and(actBlobs + "tags/read")
 	}

@@ -142,6 +142,9 @@ func dfsNeed(r *http.Request, op sasOp, fresh bool) need {
 // items that are owned by the security principal" without the action the Owner
 // role has for everybody's.
 func (h *Handler) needFor(r *http.Request, a *Account, svc Service, op sasOp, fs, path, oid string) need {
+	if svc == ServiceFile {
+		return fileNeed(r, op)
+	}
 	c := a.Container(fs)
 	fresh := path != "" && op.level == 'o' && (c == nil || c.Blob(path) == nil)
 	if svc != ServiceDFS {

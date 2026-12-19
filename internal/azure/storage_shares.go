@@ -54,6 +54,10 @@ func beforeSharePut(s *Server, t target, body, existing map[string]any) *armErro
 		return &armError{400, "FeatureNotImplementedByNimbus", "properties." + field + " is not implemented: " + why +
 			" It is refused rather than accepted and ignored."}
 	}
+	if existing == nil && !storage.GoodShareName(t.Name) {
+		return &armError{400, "InvalidResourceName", "The share name " + t.Name + " is not valid: 3 to 63 lower-case " +
+			"letters, digits and single hyphens, starting and ending with a letter or digit."}
+	}
 	if p := str(props["enabledProtocols"]); p != "" && !eq(p, "SMB") {
 		return refuse("enabledProtocols", "Nimbus has no NFS server.")
 	}
@@ -324,4 +328,20 @@ func shareSnapshotBody(raw json.RawMessage, snap storage.ShareSnapshot) map[stri
 		props["lastModifiedTime"] = snap.Modified.UTC().Format(time.RFC3339)
 	}
 	return body
+}
+
+// shareScope spells a file share's scope one way, in lower case. Microsoft's
+// page on assigning share roles scopes them to
+// .../fileServices/default/fileshares/{share}, and a share's own ARM id is
+// .../fileServices/default/shares/{share}. They are one share.
+func shareScope(id string) string {
+	return strings.Replace(id, "/fileservices/default/fileshares/", "/fileservices/default/shares/", 1)
+}
+
+// isFileShareScope reports a role assignment made at a share by that other
+// spelling, which no resource has as its id.
+func (s *Server) isFileShareScope(t target) bool {
+	parent := strings.ToLower(t.ParentID)
+	id := shareScope(parent)
+	return eq(t.Type, typeRoleAssignment) && id != parent && s.store.Exists(id)
 }

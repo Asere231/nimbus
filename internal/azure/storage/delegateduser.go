@@ -23,7 +23,7 @@ import (
 // error codes for these checks; the ones here are Nimbus's choice.
 
 // checkDelegatedUser decides a user-bound SAS against the caller's own token.
-func (h *Handler) checkDelegatedUser(r *http.Request, a *Account, tok *sasToken) *accessRefusal {
+func (h *Handler) checkDelegatedUser(r *http.Request, a *Account, svc Service, tok *sasToken) *accessRefusal {
 	if tok.delegatedOID == "" {
 		return nil
 	}
@@ -36,7 +36,7 @@ func (h *Handler) checkDelegatedUser(r *http.Request, a *Account, tok *sasToken)
 		return authFailed("The bearer token sent with this user-bound SAS has expired.")
 	}
 	if h.Bearer != nil {
-		if why := h.Bearer(r, a.Name, string(ServiceBlob)); why != "" {
+		if why := h.Bearer(r, a.Name, string(svc)); why != "" {
 			return authFailed("The bearer token sent with this user-bound SAS does not authenticate: " + why)
 		}
 	}

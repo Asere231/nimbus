@@ -119,8 +119,8 @@ func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
 	return false, d.Reason
 }
 
-// storageScope is the ARM id an account's, or a container's, queue's or
-// table's, actions are evaluated at. Found by account NAME because that is
+// storageScope is the ARM id an account's, or a container's, queue's, table's
+// or share's, actions are evaluated at. Found by account NAME because that is
 // all the data plane has, as vaultScope is. Which of the three the name is
 // comes from the action, which says so. An account ARM does not know gets a
 // scope that matches nothing, which refuses.
@@ -136,6 +136,8 @@ func (s *Server) storageScope(account, name, action string) string {
 			return res.ID + "/queueServices/default/queues/" + name
 		case strings.Contains(action, "/tableServices/"):
 			return res.ID + "/tableServices/default/tables/" + name
+		case strings.Contains(action, "/fileServices/"):
+			return res.ID + "/fileServices/default/shares/" + name
 		}
 		return res.ID + "/blobServices/default/containers/" + name
 	}

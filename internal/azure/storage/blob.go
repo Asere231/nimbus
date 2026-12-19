@@ -42,7 +42,7 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 
 	switch {
 	case container == "" && restype == "service" && comp == "userdelegationkey":
-		return h.userDelegationKey(w, r, a)
+		return h.userDelegationKey(w, r, a, ServiceBlob)
 	case container == "" && restype == "service":
 		return h.serviceProperties(w, r, a, ServiceBlob, comp)
 	case container == "" && comp == "list":

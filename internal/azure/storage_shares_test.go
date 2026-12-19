@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/azure/storage"
 )
@@ -97,7 +98,7 @@ func TestAShareIsOneShareThroughARMAndTheDataPlane(t *testing.T) {
 
 func TestWhatNimbusCannotDoWithAShareIsRefusedByName(t *testing.T) {
 	srv, s, acct := shareLab(t)
-	id := acct + "/fileServices/default/shares/s1"
+	id := acct + "/fileServices/default/shares/sh1"
 	for field, v := range map[string]any{"enabledProtocols": "NFS", "rootSquash": "RootSquash", "provisionedIops": 3000,
 		"provisionedBandwidthMibps": 100, "fileSharePaidBursting": map[string]any{"paidBurstingEnabled": true},
 		"shareQuota": 102401, "accessTier": "Premium"} {
@@ -107,8 +108,13 @@ func TestWhatNimbusCannotDoWithAShareIsRefusedByName(t *testing.T) {
 			t.Errorf("%s = %d %v", field, code, out)
 		}
 	}
-	if s.storage.Store().Account("stshares").Share("s1") != nil {
+	if s.storage.Store().Account("stshares").Share("sh1") != nil {
 		t.Error("a refused share was made")
+	}
+	for _, name := range []string{"ab", "Upper", "a--b"} {
+		if code, _ := do(t, srv, "PUT", acct+"/fileServices/default/shares/"+name, map[string]any{"properties": map[string]any{}}); code != 400 {
+			t.Errorf("a share called %s = %d", name, code)
+		}
 	}
 	// What a client sends that changes nothing.
 	if code, out := do(t, srv, "PUT", id, map[string]any{"properties": map[string]any{"rootSquash": "NoRootSquash",
@@ -125,15 +131,15 @@ func TestWhatNimbusCannotDoWithAShareIsRefusedByName(t *testing.T) {
 func TestShareSnapshotsAndUsageThroughARM(t *testing.T) {
 	srv, s, acct := shareLab(t)
 	shares := acct + "/fileServices/default/shares"
-	do(t, srv, "PUT", shares+"/s1", map[string]any{"properties": map[string]any{"shareQuota": 7}})
-	code, out := armShare(t, srv, "PUT", shares+"/s1", "&$expand=snapshots")
+	do(t, srv, "PUT", shares+"/sh1", map[string]any{"properties": map[string]any{"shareQuota": 7}})
+	code, out := armShare(t, srv, "PUT", shares+"/sh1", "&$expand=snapshots")
 	props, _ := out["properties"].(map[string]any)
 	at := str(props["snapshotTime"])
 	if code != 201 || at == "" {
 		t.Fatalf("snapshot = %d %v", code, out)
 	}
-	do(t, srv, "PATCH", shares+"/s1", map[string]any{"properties": map[string]any{"shareQuota": 9}})
-	code, out = armShare(t, srv, "GET", shares+"/s1", "", "x-ms-snapshot", at)
+	do(t, srv, "PATCH", shares+"/sh1", map[string]any{"properties": map[string]any{"shareQuota": 9}})
+	code, out = armShare(t, srv, "GET", shares+"/sh1", "", "x-ms-snapshot", at)
 	if props, _ = out["properties"].(map[string]any); code != 200 || props["shareQuota"] != 7.0 || props["snapshotTime"] != at {
 		t.Errorf("read = %d %v", code, out)
 	}
@@ -143,20 +149,20 @@ func TestShareSnapshotsAndUsageThroughARM(t *testing.T) {
 	if _, out = armShare(t, srv, "GET", shares, ""); len(out["value"].([]any)) != 1 {
 		t.Errorf("list = %v", out)
 	}
-	_, out = armShare(t, srv, "GET", shares+"/s1", "&$expand=stats")
+	_, out = armShare(t, srv, "GET", shares+"/sh1", "&$expand=stats")
 	if props, _ = out["properties"].(map[string]any); props["shareUsageBytes"] != 0.0 {
 		t.Errorf("stats = %v", out)
 	}
-	if code, _ = armShare(t, srv, "DELETE", shares+"/s1", "&$include=none"); code != 409 {
+	if code, _ = armShare(t, srv, "DELETE", shares+"/sh1", "&$include=none"); code != 409 {
 		t.Errorf("delete of a share with a snapshot, $include=none = %d", code)
 	}
-	if code, _ = armShare(t, srv, "DELETE", shares+"/s1", "", "x-ms-snapshot", at); code != 200 || len(s.storage.Store().Account("stshares").ShareSnapshots("s1")) != 0 {
+	if code, _ = armShare(t, srv, "DELETE", shares+"/sh1", "", "x-ms-snapshot", at); code != 200 || len(s.storage.Store().Account("stshares").ShareSnapshots("sh1")) != 0 {
 		t.Errorf("delete snapshot = %d", code)
 	}
-	if code, _ = armShare(t, srv, "GET", shares+"/s1", "", "x-ms-snapshot", at); code != 404 {
+	if code, _ = armShare(t, srv, "GET", shares+"/sh1", "", "x-ms-snapshot", at); code != 404 {
 		t.Errorf("read of it afterwards = %d", code)
 	}
-	if code, _ = armShare(t, srv, "GET", shares+"/s1", ""); code != 200 {
+	if code, _ = armShare(t, srv, "GET", shares+"/sh1", ""); code != 200 {
 		t.Errorf("the share after its snapshot went = %d", code)
 	}
 }
@@ -164,12 +170,12 @@ func TestShareSnapshotsAndUsageThroughARM(t *testing.T) {
 // Every way a share's data goes when ARM deletes what is above it.
 func TestDeletingTheAccountDeletesItsShares(t *testing.T) {
 	srv, s, acct := shareLab(t)
-	do(t, srv, "PUT", acct+"/fileServices/default/shares/s1", map[string]any{"properties": map[string]any{}})
+	do(t, srv, "PUT", acct+"/fileServices/default/shares/sh1", map[string]any{"properties": map[string]any{}})
 	do(t, srv, "DELETE", acct, nil)
 	if s.storage.Store().Account("stshares") != nil {
 		t.Error("the account is still on the data plane")
 	}
-	if s.store.Exists(acct + "/fileServices/default/shares/s1") {
+	if s.store.Exists(acct + "/fileServices/default/shares/sh1") {
 		t.Error("the share is still in ARM")
 	}
 }
@@ -183,5 +189,68 @@ func TestAnOlderShareGetsItsDataPlane(t *testing.T) {
 	s.adoptShares()
 	if set, ok := a.ShareSettings("old"); !ok || set.Quota != 6 {
 		t.Errorf("= %v %+v", ok, set)
+	}
+}
+
+const (
+	roleFileReader  = "b8eda974-7b85-4f76-af95-65846b26df6d" // Storage File Data Privileged Reader
+	roleFileContrib = "69566ab7-960f-475b-8e7c-b3118f30c6bd" // Storage File Data Privileged Contributor
+	roleSMBReader   = "aba4ae5f-2193-4029-9191-0cb91df5e314" // Storage File Data SMB Share Reader
+	roleFileSigner  = "765a04e0-5de8-4bb2-9bf6-b2a30bc03e91" // Storage File Delegator
+)
+
+func TestRolesDecideWhatATokenDoesToAShare(t *testing.T) {
+	srv, _ := newEnforcingTestServer(t, "")
+	id, blobHost := makeAccount(t, srv, "stfroles")
+	host := strings.Replace(blobHost, ".blob.", ".file.", 1)
+	for _, sh := range []string{"one", "two"} {
+		if code, body := do(t, srv, "PUT", id+"/fileServices/default/shares/"+sh, map[string]any{"properties": map[string]any{}}); code != 201 {
+			t.Fatalf("share: %d %v", code, body)
+		}
+	}
+	const r1, r2, w, smb, owner, signer = "10000000-0000-0000-0000-000000000001", "20000000-0000-0000-0000-000000000002",
+		"30000000-0000-0000-0000-000000000003", "40000000-0000-0000-0000-000000000004", "50000000-0000-0000-0000-000000000005",
+		"60000000-0000-0000-0000-000000000006"
+	assign(t, srv, id+"/fileServices/default/shares/one", roleFileReader, r1)
+	assign(t, srv, id+"/fileServices/default/fileshares/One", roleFileReader, r2) // the spelling Microsoft's page uses
+	assign(t, srv, id, roleFileContrib, w)
+	assign(t, srv, id, roleSMBReader, smb)
+	assign(t, srv, id, roleOwner, owner)
+	assign(t, srv, id, roleFileSigner, signer)
+	if code, _ := asPrincipal(t, srv, DefaultObjectID, "PUT", id+"/fileServices/default/fileshares/none/providers/Microsoft.Authorization/roleAssignments/x",
+		map[string]any{"properties": map[string]any{"principalId": r1, "roleDefinitionId": roleFileReader}}); code != 404 {
+		t.Errorf("an assignment at a share that does not exist = %d", code)
+	}
+	for _, c := range []struct {
+		what, oid, method, path, refused string
+	}{
+		{"a contributor makes a file", w, "PUT", "/one/f", ""},
+		{"a reader reads it", r1, "GET", "/one/f", ""},
+		{"a reader by the other spelling", r2, "GET", "/one/f", ""},
+		{"and no other share", r2, "GET", "/two/f", "files/read"},
+		{"a reader reads no other share", r1, "GET", "/two?restype=directory&comp=list", "files/read"},
+		{"a reader does not write", r1, "PUT", "/one/g", "files/write"},
+		{"an SMB role has no backup semantics", smb, "GET", "/one/f", "readFileBackupSemantics/action"},
+		{"the account's Owner reads no file", owner, "GET", "/one/f", "files/read"},
+		{"the account's Owner lists shares", owner, "GET", "/?comp=list", ""},
+		{"a file role lists no shares", w, "GET", "/?comp=list", "shares/read"},
+		{"a reader gets no key", r1, "POST", "/?restype=service&comp=userdelegationkey", "fileServices/generateUserDelegationKey/action"},
+		{"a delegator reads no file", signer, "GET", "/one/f", "files/read"},
+		{"a contributor deletes", w, "DELETE", "/one/f", ""},
+	} {
+		code, raw, _ := storageCall(t, srv, host, c.method, c.path, map[string]string{"Authorization": storageToken(c.oid, nil),
+			"x-ms-file-request-intent": "backup", "x-ms-type": "file", "x-ms-content-length": "0"}, "")
+		if c.refused == "" && code >= 300 {
+			t.Errorf("%s: refused %d %s", c.what, code, raw)
+		}
+		if c.refused != "" && (code != 403 || !strings.Contains(raw, "AuthorizationPermissionMismatch") || !strings.Contains(raw, c.refused)) {
+			t.Errorf("%s: %d %s, want 403 naming %s", c.what, code, raw, c.refused)
+		}
+	}
+	code, raw, _ := storageCall(t, srv, host, "POST", "/?restype=service&comp=userdelegationkey",
+		map[string]string{"Authorization": storageToken(signer, nil)},
+		"<KeyInfo><Expiry>"+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+"</Expiry></KeyInfo>")
+	if code != 200 || !strings.Contains(raw, "<SignedService>f</SignedService>") {
+		t.Errorf("a delegator's key: %d %s", code, raw)
 	}
 }

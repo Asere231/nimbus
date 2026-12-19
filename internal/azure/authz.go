@@ -157,8 +157,8 @@ func grantsAction(actions, notActions []string, action string) bool {
 // used at creation -- so an assignment and a resource can legitimately
 // disagree about it.
 func scopeCovers(scope, resource string) bool {
-	scope = strings.TrimSuffix(strings.ToLower(scope), "/")
-	resource = strings.TrimSuffix(strings.ToLower(resource), "/")
+	scope = shareScope(strings.TrimSuffix(strings.ToLower(scope), "/"))
+	resource = shareScope(strings.TrimSuffix(strings.ToLower(resource), "/"))
 	if scope == "" {
 		// "/" is the root scope: the whole tenant.
 		return true

@@ -379,29 +379,6 @@ func TestAnUnimplementedSASIsRefusedByName(t *testing.T) {
 	}
 }
 
-// Which services have a SAS, and why the FILE service does not.
-//
-// Blob, queue and table each have a measured layout and operations to
-// authorize. The file service has neither: Nimbus serves its
-// service-properties document and answers 501 for everything else, so a
-// SAS there would be deciding about operations that do not exist.
-//
-// This test used to be TestOnlyBlobHasAServiceSAS and asserted that queue
-// and table were refused, which was true until 2026-12-15 -- both layouts
-// were settled by oracle that day, against two independent clients each,
-// so the old assertion would now be a test asserting that a working
-// feature does not work.
-func TestWhichServicesHaveASAS(t *testing.T) {
-	for _, svc := range []Service{ServiceBlob, ServiceQueue, ServiceTable} {
-		if !sasServiceSupported(svc) {
-			t.Errorf("service %v has a measured layout and is refused", svc)
-		}
-	}
-	if sasServiceSupported(ServiceFile) {
-		t.Error("the file service has no operations to authorize and claims a SAS")
-	}
-}
-
 // A container SAS reading a BLOB signs the container, not the blob.
 //
 // sr says what the signature is scoped to, and that is not the path the

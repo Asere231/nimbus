@@ -568,6 +568,129 @@
       "notActions": [],
       "dataActions": [],
       "notDataActions": []
+    },
+    {
+      "role": "Storage File Data Privileged Contributor",
+      "guid": "69566ab7-960f-475b-8e7c-b3118f30c6bd",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/write",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/delete",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/modifypermissions/action",
+        "Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action",
+        "Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data Privileged Reader",
+      "guid": "b8eda974-7b85-4f76-af95-65846b26df6d",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB Admin",
+      "guid": "bbf004e3-0e4b-4f86-ae4f-1f8fb47b357b",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/write",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/delete",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/modifypermissions/action",
+        "Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action",
+        "Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action",
+        "Microsoft.Storage/storageAccounts/fileServices/takeOwnership/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB MI Admin",
+      "guid": "a235d3ee-5935-4cfb-8cc5-a3303ad5995e",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action",
+        "Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action",
+        "Microsoft.Storage/storageAccounts/fileServices/takeOwnership/action",
+        "Microsoft.Storage/storageAccounts/fileServices/runAsBuiltInFileAdministrator/action",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/write",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/delete",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/modifypermissions/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB Share Contributor",
+      "guid": "0c867c2a-1d8c-454a-a3db-ab2ea1bdc8bb",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/write",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/delete"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB Share Elevated Contributor",
+      "guid": "a7264617-510b-434b-a828-9731dc254ea7",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/write",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/delete",
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/modifypermissions/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB Share Reader",
+      "guid": "aba4ae5f-2193-4029-9191-0cb91df5e314",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/fileshares/files/read"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Data SMB Take Ownership",
+      "guid": "5d9bac3f-34b2-432f-bde5-78aa8e73ce6b",
+      "page": "storage.md",
+      "actions": [],
+      "notActions": [],
+      "dataActions": [
+        "Microsoft.Storage/storageAccounts/fileServices/takeOwnership/action"
+      ],
+      "notDataActions": []
+    },
+    {
+      "role": "Storage File Delegator",
+      "guid": "765a04e0-5de8-4bb2-9bf6-b2a30bc03e91",
+      "page": "storage.md",
+      "actions": [
+        "Microsoft.Storage/storageAccounts/fileServices/generateUserDelegationKey/action"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
     }
   ],
   "requests": [
@@ -2694,6 +2817,251 @@
       "plane": "storage",
       "request": "PUT file /?restype=service&comp=properties",
       "action": "Microsoft.Storage/storageAccounts/fileServices/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /?comp=list",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=snapshot",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s?restype=share",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s?restype=share&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE file /s?restype=share",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=undelete",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/restore/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s?restype=share&comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s?restype=share&comp=stats",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=lease",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/lease/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s?restype=share&comp=filepermission",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/modifypermissions/action and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s?restype=share&comp=filepermission",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/d?restype=directory&comp=list",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/d?restype=directory",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/d?restype=directory",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/d?restype=directory&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/d?restype=directory&comp=properties x-ms-file-permission",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action and Microsoft.Storage/storageAccounts/fileServices/fileShares/files/modifypermissions/action"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE file /s/d?restype=directory",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/d?restype=directory&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/d?restype=directory&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/d?restype=directory&comp=rename",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/f",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "HEAD file /s/f",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=properties x-ms-file-permission",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action and Microsoft.Storage/storageAccounts/fileServices/fileShares/files/modifypermissions/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=range",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=range x-ms-copy-source",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/f?comp=rangelist",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/f?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE file /s/f",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f x-ms-copy-source",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=copy",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/f?comp=listhandles",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=forceclosehandles",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /s/d?restype=directory&comp=listhandles",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/read and Microsoft.Storage/storageAccounts/fileServices/readFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=lease",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /s/f?comp=rename",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/fileShares/files/write and Microsoft.Storage/storageAccounts/fileServices/writeFileBackupSemantics/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s/lease",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/lease/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default/shares/s/restore",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/shares/restore/action"
     }
   ]
 }

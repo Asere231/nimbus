@@ -340,17 +340,6 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		return nil, ref
 	}
 
-	// The FILE service has no SAS, because it has no operations to
-	// authorize: Nimbus serves its service-properties document and
-	// nothing else (other.go answers 501 for the rest), so a classifier
-	// here would be deciding about operations that do not exist.
-	// Measured on 2026-12-15 and recorded rather than guessed at.
-	if !sasServiceSupported(svc) {
-		return nil, authFailed("Nimbus enforces a SAS for the blob, queue and table services; this " +
-			"request is for " + serviceLabel(svc) + ", whose operations Nimbus does not serve at " +
-			"all. Use Shared Key, or an account key, for that service.")
-	}
-
 	// The resource the token is scoped to, and the operation, both come
 	// from the service's own router -- see sasops.go for why nothing is
 	// shared between them.
@@ -386,6 +375,9 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 			}
 			container = tok.tableName
 		}
+	case ServiceFile:
+		blob = strings.Trim(blob, "/")
+		op, known = fileOperation(r, container, blob, a.fileIsNew(r, container, blob))
 	default:
 		op, known = blobOperation(r, svc, container, blob)
 	}
@@ -397,6 +389,10 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 			". A request a SAS cannot be reasoned about must not be permitted by default.")
 	}
 
+	if tok.resource == "f" && r.URL.Query().Get("restype") != "" {
+		return nil, refuse("AuthorizationResourceTypeMismatch",
+			"This SAS is scoped to a single file (sr=f), and "+op.name+" is not about one file.")
+	}
 	if ref := tok.checkScope(kind, svc, op); ref != nil {
 		return nil, ref
 	}
@@ -450,7 +446,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 	// permission, which may come from the policy instead.
 	if tok.identifier != "" {
 		var ref *accessRefusal
-		if tok, ref = tok.withStoredPolicy(a, container); ref != nil {
+		if tok, ref = tok.withStoredPolicy(a, svc, container); ref != nil {
 			return nil, ref
 		}
 	}
@@ -476,7 +472,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 	// delegation SAS may do only what BOTH its sp and its principal's role
 	// assignments allow.
 	if kind == sasUserDelegation {
-		if ref := h.checkDelegatedUser(r, a, tok); ref != nil {
+		if ref := h.checkDelegatedUser(r, a, svc, tok); ref != nil {
 			return nil, ref
 		}
 		if ref := h.checkVouchedUser(a, container, tok); ref != nil {
@@ -491,7 +487,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		if ok, why := h.grants(tok.keyObjectID, a.Name, container, n); !ok {
 			return nil, refuse("AuthorizationPermissionMismatch",
 				"This user delegation SAS was issued to principal "+tok.keyObjectID+
-					", whose role assignments do not grant "+n.String()+" on container "+
+					", whose role assignments do not grant "+n.String()+" on "+holderOf(svc)+" "+
 					strconv.Quote(container)+": "+why+
 					". A user delegation SAS can do only what both its sp and its principal may.")
 		}
@@ -524,6 +520,16 @@ func (t *sasToken) checkScope(kind sasKind, svc Service, op sasOp) *accessRefusa
 	// left to the signature, which would also refuse it but would blame the
 	// signature for what is really a scope error.
 	switch t.resource {
+	case "f":
+		if op.level != 'o' {
+			return refuse("AuthorizationResourceTypeMismatch",
+				"This SAS is scoped to a single file (sr=f), and "+op.name+" is not about one file.")
+		}
+	case "s":
+		if op.level == 's' {
+			return refuse("AuthorizationResourceTypeMismatch",
+				"This SAS is scoped to one share (sr=s) and "+op.name+" is an account-level operation.")
+		}
 	case "b":
 		if op.level != 'o' {
 			return refuse("AuthorizationResourceTypeMismatch",
@@ -695,7 +701,7 @@ func (t *sasToken) checkPermission(kind sasKind, op sasOp) *accessRefusal {
 	// account SAS carrying them goes on to the ordinary check below.
 	if op.serviceCannot && kind != sasAccount {
 		return refuse("AuthorizationPermissionMismatch",
-			"A service SAS cannot grant "+op.name+". Microsoft's own list: containers, queues "+
+			"A service SAS cannot grant "+op.name+". Microsoft's own list: containers, shares, queues "+
 				"and tables cannot be created, deleted or listed, container metadata and "+
 				"properties cannot be read or written, a queue cannot be cleared and its "+
 				"metadata cannot be written, and containers cannot be leased. Use an account "+
@@ -735,16 +741,18 @@ func (t *sasToken) checkPermission(kind sasKind, op sasOp) *accessRefusal {
 // Azure documents that a change "might take up to 30 seconds"; being
 // prompt is the direction a client cannot be hurt by, and nothing correct
 // against a 30-second window is wrong against an immediate one.
-func (t *sasToken) withStoredPolicy(a *Account, container string) (*sasToken, *accessRefusal) {
+func (t *sasToken) withStoredPolicy(a *Account, svc Service, container string) (*sasToken, *accessRefusal) {
 	missing := authFailed("This SAS names stored access policy si=" + strconv.Quote(t.identifier) +
-		", and container " + strconv.Quote(container) + " holds no policy with that Id. " +
+		", and " + holderOf(svc) + " " + strconv.Quote(container) + " holds no policy with that Id. " +
 		"A deleted or renamed policy revokes every token that names it.")
-	c := a.Container(container)
-	if c == nil {
-		return nil, missing
+	var p AccessPolicy
+	found := false
+	if c, s := a.Container(container), a.Share(container); svc == ServiceFile && s != nil {
+		p, found = s.policy(t.identifier)
+	} else if svc != ServiceFile && c != nil {
+		p, found = c.AccessPolicy(t.identifier)
 	}
-	p, ok := c.AccessPolicy(t.identifier)
-	if !ok {
+	if !found {
 		return nil, missing
 	}
 
@@ -782,6 +790,14 @@ func (t *sasToken) withStoredPolicy(a *Account, container string) (*sasToken, *a
 			" sets a permission (sp), and one of them must.")
 	}
 	return &out, nil
+}
+
+// holderOf names what a service's contents are kept in.
+func holderOf(svc Service) string {
+	if svc == ServiceFile {
+		return "share"
+	}
+	return "container"
 }
 
 func sasPermsPhrase(perms string) string {

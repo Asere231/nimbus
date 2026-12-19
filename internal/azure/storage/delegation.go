@@ -52,6 +52,9 @@ import (
 // and read nothing.
 const ActionGenerateUserDelegationKey = "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
 
+// The File service's own. A key is for the service it was asked of.
+const actionGenerateFileDelegationKey = "Microsoft.Storage/storageAccounts/fileServices/generateUserDelegationKey/action"
+
 // The oldest x-ms-version a key may be requested with, documented.
 const delegationKeyOldestVersion = "2018-11-09"
 
@@ -159,7 +162,11 @@ type userDelegationKeyXML struct {
 }
 
 // userDelegationKey is Get User Delegation Key.
-func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *Account) string {
+func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *Account, svc Service) string {
+	service, action := "b", ActionGenerateUserDelegationKey
+	if svc == ServiceFile {
+		service, action = "f", actionGenerateFileDelegationKey
+	}
 	if r.Method != http.MethodPost {
 		WriteError(w, http.StatusMethodNotAllowed, "UnsupportedHttpVerb",
 			"Get User Delegation Key is a POST.")
@@ -184,10 +191,10 @@ func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *A
 	}
 	if h.Authorize != nil {
 		if ok, why := h.Authorize(RBACRequest{
-			ObjectID: oid, Account: a.Name, Action: ActionGenerateUserDelegationKey,
+			ObjectID: oid, Account: a.Name, Action: action,
 		}); !ok {
 			WriteError(w, http.StatusForbidden, "AuthorizationPermissionMismatch",
-				"Principal "+oid+" may not perform "+ActionGenerateUserDelegationKey+
+				"Principal "+oid+" may not perform "+action+
 					" on storage account "+a.Name+": "+why)
 			return "blob: user delegation key denied for " + oid
 		}
@@ -223,7 +230,6 @@ func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *A
 	}
 
 	userTenant := strings.TrimSpace(info.DelegatedUserTid)
-	const service = "b"
 	writeXML(w, 200, userDelegationKeyXML{
 		SignedOid: oid, SignedTid: tid,
 		SignedStart: start.Format(time.RFC3339), SignedExpiry: expiry.Format(time.RFC3339),
@@ -267,10 +273,14 @@ func delegationWindow(info keyInfoXML, now time.Time) (start, expiry time.Time, 
 
 // checkUserDelegationShape refuses, by name, every user delegation form
 // Nimbus does not implement, before anything is attempted.
-func (t *sasToken) checkUserDelegationShape() *accessRefusal {
-	if t.version < sasVerUserDelegation {
+func (t *sasToken) checkUserDelegationShape(svc Service) *accessRefusal {
+	oldest, service := sasVerUserDelegation, "b"
+	if svc == ServiceFile {
+		oldest, service = sasVerFileDelegation, "f"
+	}
+	if t.version < oldest {
 		return authFailed("User delegation SAS service version " + strconv.Quote(t.version) +
-			" is older than " + sasVerUserDelegation + ", whose layout is the oldest Nimbus implements.")
+			" is older than " + oldest + ", whose layout is the oldest Nimbus implements.")
 	}
 	// Microsoft: stored access policies are not supported for a user
 	// delegation SAS. The key, not a container, holds the authority.
@@ -281,8 +291,17 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 	if t.services != "" || t.resTypes != "" {
 		return authFailed("A user delegation SAS carries account fields (ss/srt); it is a service-scoped token.")
 	}
-	switch t.resource {
-	case "b", "c":
+	switch {
+	case svc == ServiceFile && t.resource != "f" && t.resource != "s":
+		return authFailed("User delegation SAS signed resource sr=" + strconv.Quote(t.resource) +
+			" is not one of Azure Files: it is sr=f (one file) or sr=s (one share).")
+	case svc == ServiceFile && (t.authorizedOID != "" || t.unauthorizedOID != "" || t.correlationID != "" ||
+		t.requestHeaders != "" || t.requestQuery != ""):
+		// The File layout has no place for these, so nothing would have signed
+		// them and anybody could have added them.
+		return authFailed("A user delegation SAS for Azure Files does not sign saoid, suoid, scid, srh or srq, " +
+			"and this one carries one of them.")
+	case svc == ServiceFile, t.resource == "b", t.resource == "c":
 	default:
 		return authFailed("User delegation SAS signed resource sr=" + strconv.Quote(t.resource) +
 			" is not implemented; Nimbus supports sr=b (one blob) and sr=c (one container).")
@@ -295,9 +314,10 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 			return authFailed("User delegation SAS is missing " + name + ", one of the key fields it must carry.")
 		}
 	}
-	if t.keyService != "b" {
+	if t.keyService != service {
 		return authFailed("User delegation SAS has sks=" + strconv.Quote(t.keyService) +
-			"; Nimbus issues delegation keys for the blob service (sks=b) only.")
+			", and a key for the " + serviceLabel(svc) + " service is sks=" + service +
+			". Nimbus issues delegation keys for the blob and file services, each for itself.")
 	}
 	// Signed and honoured by Azure, not by Nimbus. Each would change who may
 	// use the token or what the request must look like, so ignoring one
@@ -321,6 +341,9 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 // from az 2.90.0 and azure-storage-blob 12.31.1 (TestARealClientsUser...),
 // and it matches Microsoft's "Version 2026-04-06 and later" listing.
 func (t *sasToken) userDelegationStringToSign(account, container, blob string) string {
+	if t.keyService == "f" {
+		return t.fileStringToSign(account, container, blob)
+	}
 	res := "/blob/" + account + "/" + container
 	// As in the service layout: sr=d signs the directory, already derived
 	// from the request by the caller.
@@ -360,8 +383,11 @@ func (t *sasToken) verifyWithKey(value, account, container, blob string) *access
 	if want, err := Sign(value, sts); err == nil && hmac.Equal([]byte(want), []byte(t.sig)) {
 		return nil
 	}
-	return authFailed("User delegation SAS signature did not match. Layout user-delegation/" +
-		sasVerUserDelegation + ", string-to-sign used was: " + strconv.Quote(sts) +
+	layout := "user-delegation/" + sasVerUserDelegation
+	if t.keyService == "f" {
+		layout = "file user-delegation/" + sasVerFileDelegation
+	}
+	return authFailed("User delegation SAS signature did not match. Layout " + layout + ", string-to-sign used was: " + strconv.Quote(sts) +
 		". The key is derived from skoid, sktid, skt, ske, sks and skv, so a token carrying any key " +
 		"field that was not issued together with the others cannot verify.")
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,8 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, a *Account) 
 		return "file: refused " + queryNote(r)
 	}
 	switch {
+	case name == "" && restype == "service" && comp == "userdelegationkey":
+		return h.userDelegationKey(w, r, a, ServiceFile)
 	case name == "" && restype == "service":
 		return h.serviceProperties(w, r, a, ServiceFile, comp)
 	case name == "" && comp == "list" && get:
@@ -50,12 +53,12 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, a *Account) 
 	c := &fileCall{h: h, w: w, r: r, a: a, comp: comp, dir: restype == "directory", get: get,
 		path: filePath(rest, r.Header.Get("x-ms-allow-trailing-dot"))}
 
-	if restype == "share" && comp == "undelete" {
+	if restype == "share" && c.path == "" && comp == "undelete" && r.Method == http.MethodPut {
 		WriteError(w, 400, "UnsupportedQueryParameter", "Restore Share is not implemented: deleting a share in Nimbus "+
 			"is final, so there is no deleted share to restore.")
 		return "file: restore share"
 	}
-	if restype == "share" && r.Method == http.MethodPut && comp == "" {
+	if restype == "share" && c.path == "" && r.Method == http.MethodPut && comp == "" {
 		return c.createShare(name)
 	}
 	if c.base = a.Share(name); c.base == nil {
@@ -125,6 +128,15 @@ func (c *fileCall) snapshot(raw, restype string) bool {
 // returns what is left to do after it, such as saving and sending a file.
 func (c *fileCall) prepare(restype string) (run func() func(), ok bool) {
 	put, del := c.r.Method == http.MethodPut, c.r.Method == http.MethodDelete
+	if put && c.comp == "rename" {
+		u, err := url.Parse(c.r.Header.Get("x-ms-file-rename-source"))
+		if ref := (*accessRefusal)(nil); err == nil {
+			if ref = c.h.mayRenameFrom(c.r, c.a, u); ref != nil {
+				WriteError(c.w, ref.status(), ref.Code, "Renaming "+strconv.Quote(u.Path)+": "+ref.Msg)
+				return nil, false
+			}
+		}
+	}
 	switch {
 	case restype == "share" && c.path == "":
 		return c.prepareShare(put, del)
@@ -189,7 +201,7 @@ func (c *fileCall) prepare(restype string) (run func() func(), ok bool) {
 
 func (c *fileCall) prepareShare(put, del bool) (func() func(), bool) {
 	switch {
-	case c.comp == "filepermission":
+	case c.comp == "filepermission" && (put || c.get):
 		WriteError(c.w, 400, "UnsupportedQueryParameter", "Create Permission and Get Permission are not implemented: "+
 			"they keep security descriptors for SMB clients, and Nimbus has no SMB server.")
 		return nil, false
@@ -279,7 +291,7 @@ func (h *Handler) defaultShareTier(a *Account) string {
 }
 
 func (c *fileCall) createShare(name string) string {
-	if !goodShareName(name) {
+	if !GoodShareName(name) {
 		WriteError(c.w, 400, "InvalidResourceName", "The share name "+strconv.Quote(name)+" is not valid: 3 to 63 "+
 			"lower-case letters, digits and single hyphens, starting and ending with a letter or digit.")
 		return "file: share name"

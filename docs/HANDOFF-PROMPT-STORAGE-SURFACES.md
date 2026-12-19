@@ -9,7 +9,7 @@ Written 2026-12-19 on the Mac. It assumes you have no context from earlier sessi
   - `b1ede80`: copies from another account and from a URL
   - `7442cb0`: the Data Lake Storage endpoint
   - `8dac657`: the docs and counts
-  - This handoff's own commit. Its hash is in the final report, not guessed here.
+  - The commit that makes ETags always rise, and this handoff's own commits. Their hashes are in the final report, not guessed here.
 
 ## What the job was
 
@@ -80,7 +80,8 @@ Left out of dfs, uncounted and in ROADMAP's Shipped entry: the Event Grid events
 The run was read on the pushed `headSha`, with each job's conclusion and step count.
 
 - **`8dac657`**, run `50534660584`: success, 30 of 30 jobs. None was cancelled or ran zero steps.
-- **This handoff's commit** is read after its push and reported in the final message.
+- **`594b42a`**, the first version of this handoff, run `50535717163`: **failure**, 29 of 30 jobs. `test (windows-latest)` failed on `TestSetPropertiesReplacesThemAll`, "the ETag did not change". It is a fault in Nimbus, not a flake: an ETag was the clock's value, the Windows clock is coarse, and two writes inside one tick got the same ETag, so a stale `If-Match` would have passed. The run before it had passed by timing. An ETag now always rises, pinned by a test that holds the clock still and fails without the fix.
+- **The fix and this version of the handoff** are pushed together. Their run is read after the push and reported in the final message.
 
 ## Instruction for the next session
 

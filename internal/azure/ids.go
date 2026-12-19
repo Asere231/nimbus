@@ -52,11 +52,55 @@ func splitPath(p string) []string {
 
 func eq(a, b string) bool { return strings.EqualFold(a, b) }
 
+// armSegments is splitPath without the one empty segment a real client
+// sends. az's generic resource commands fill in the template
+//
+//	.../providers/{ns}/{parentResourcePath}/{resourceType}/{name}
+//
+// and a top-level resource has no parent, so `az resource delete -g G -n X
+// --resource-type Microsoft.Network/virtualNetworks` (and show, update,
+// tag, create, invoke-action and `az lock`) asks for
+// `.../providers/Microsoft.Network//virtualNetworks/X` (az 2.90.0, measured
+// 2026-12-18). Kept, the empty segment made the type/name count odd, so the
+// path read as a COLLECTION: every verb answered 200 with an empty list, a
+// delete included, and az reported success over a resource nothing touched.
+//
+// Only that position, at each providers/{ns}, because an extension
+// resource's scope can hold one too. Anywhere else an empty segment is a
+// name somebody left out: closing up `virtualNetworks//subnets/s` would
+// address a network called "subnets". hasEmptySegment refuses those.
+func armSegments(p string) []string {
+	seg := splitPath(p)
+	out := make([]string, 0, len(seg))
+	for i, x := range seg {
+		if x == "" && i >= 2 && eq(seg[i-2], "providers") && seg[i-1] != "" {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// hasEmptySegment reports whether an ARM path still has an empty segment
+// once az's own is dropped.
+func hasEmptySegment(path string) bool {
+	seg := armSegments(path)
+	if len(seg) == 0 || !eq(seg[0], "subscriptions") && !eq(seg[0], "providers") {
+		return false
+	}
+	for _, x := range seg {
+		if x == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // parseTarget turns an ARM URL path into a target. ok is false for paths that
 // are not ARM paths at all.
 func parseTarget(path string) (t target, ok bool) {
-	seg := splitPath(path)
-	if len(seg) == 0 {
+	seg := armSegments(path)
+	if len(seg) == 0 || hasEmptySegment(path) {
 		return t, false
 	}
 

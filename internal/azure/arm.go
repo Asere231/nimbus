@@ -188,6 +188,13 @@ func (s *Server) canonicalID(id string) string {
 // resource type (the "accepted" tier) and defers to hooks for richer ones.
 func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	t, ok := parseTarget(r.URL.Path)
+	if !ok && hasEmptySegment(r.URL.Path) {
+		// The status and code are Nimbus's: no Microsoft page read says
+		// what ARM answers. See armSegments for the one that is allowed.
+		writeError(w, 400, "InvalidResourcePath",
+			"The path %s has an empty segment: a name or a type is missing between two slashes.", r.URL.Path)
+		return "empty path segment"
+	}
 	if !ok {
 		writeError(w, 404, "InvalidResourceType", "Nimbus does not recognise the path %q", r.URL.Path)
 		return "unrecognised path"
@@ -243,6 +250,14 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	// A job's executions are stored, and only Nimbus writes them.
 	if isJobExecutionPath(t) {
 		return s.handleJobExecutions(w, r, t)
+	}
+
+	if readOnlyPath(t.Kind, r.Method) {
+		// 405 is Nimbus's choice of refusal, the one it gives everywhere
+		// else a method is not served.
+		writeError(w, 405, "MethodNotAllowed",
+			"%s is not supported on %s: the path names a list or a read-only view, not one resource.", r.Method, r.URL.Path)
+		return "write on a path that only reads"
 	}
 
 	switch t.Kind {
@@ -345,6 +360,25 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return "unhandled target kind: " + t.Kind
 	}
 	return ""
+}
+
+// readOnlyPath reports whether method would change something at a kind of
+// path that has nothing to change. Each of those handlers answers with its
+// list whatever the method, so until 2026-12-18 `DELETE .../virtualNetworks`
+// -- a delete whose name was left off -- answered 200 and did nothing.
+//
+// A POST is an action on a collection path, a provider or a group, and stays.
+func readOnlyPath(kind, method string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	switch kind {
+	case "resource", "resourceGroup", "mgSubscription":
+		return false // these judge the method themselves
+	case "collection", "rgAction", "providerRegister":
+		return method != http.MethodPost
+	}
+	return true
 }
 
 func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target) string {

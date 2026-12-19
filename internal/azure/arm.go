@@ -211,6 +211,10 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return "locked"
 	}
 
+	if note, done := s.shareRequest(w, r, t); done {
+		return note
+	}
+
 	// Role definitions are not stored resources: Azure's built-in roles exist
 	// in every subscription and nobody creates them, so they are served from
 	// a table instead of the store. Both a list (filtered by role name) and a

@@ -168,6 +168,7 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL, 
 	if auth := r.Header.Get(copySourceAuthHeader); auth != "" {
 		return h.bearerReadsSource(r, a, u, auth)
 	}
+	svc := h.sourceService(u)
 	res := AuthFailed
 	if ownCredential {
 		res, _ = Authenticate(r, a, ServiceBlob)
@@ -184,7 +185,7 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL, 
 		if hasSourceCredential(u) {
 			break
 		}
-		if c, _ := splitBlobPath(u.Path); a.Container(c) == nil || a.Container(c).Access() == "" {
+		if c, _ := splitBlobPath(u.Path); svc != ServiceBlob || a.Container(c) == nil || a.Container(c).Access() == "" {
 			return ref.Msg, false
 		}
 	}
@@ -194,14 +195,14 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL, 
 	if err != nil {
 		return "The copy source URL could not be read.", false
 	}
-	switch res, msg := Authenticate(syn, a, ServiceBlob); res {
+	switch res, msg := Authenticate(syn, a, svc); res {
 	case AuthSAS:
-		if _, ref := h.authorizeSAS(syn, a, ServiceBlob); ref != nil {
+		if _, ref := h.authorizeSAS(syn, a, svc); ref != nil {
 			return "The SAS on the source refused it: " + ref.Msg, false
 		}
 		return "", true
 	case AuthAnonymous:
-		if ref := h.authorizeAnonymous(syn, a, ServiceBlob); ref != nil {
+		if ref := h.authorizeAnonymous(syn, a, svc); ref != nil {
 			return "The source is not public, and its URL carries no SAS that grants r (read).", false
 		}
 		return "", true
@@ -230,7 +231,7 @@ func (h *Handler) bearerReadsSource(r *http.Request, a *Account, u *url.URL, aut
 		return "The copy source URL could not be read.", false
 	}
 	syn.Header.Set("Authorization", auth)
-	if ref := h.authorizeBearer(syn, a, ServiceBlob); ref != nil {
+	if ref := h.authorizeBearer(syn, a, h.sourceService(u)); ref != nil {
 		return ref.Msg, false
 	}
 	return "", true

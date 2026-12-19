@@ -74,6 +74,8 @@ type Handler struct {
 	// its contents change, so the visualizer can mirror containers as
 	// resources without this package knowing anything about core.Store.
 	OnChange func(account, container, action string)
+	// OnShareChange is the same for a file share: create, update or delete.
+	OnShareChange func(account, share, action string)
 	// OnBlobEvent, if set, hears each blob created, deleted or re-tiered,
 	// for Event Grid. See blobevents.go.
 	OnBlobEvent func(BlobEvent)
@@ -225,16 +227,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		}
 		return h.serveTable(w, r, a)
 	case ServiceFile:
-		// azurerm reads queue service properties immediately after creating an
-		// account, alongside the blob ones, and will not finish the apply
-		// without them. The settings document has the same shape for every
-		// service, so the blob handler serves them all; the queue and table
-		// operations proper are built out separately.
-		q := r.URL.Query()
-		if q.Get("restype") == "service" {
-			return h.serviceProperties(w, r, a, t.Service, q.Get("comp"))
-		}
-		return h.serveOther(w, r, a, t.Service)
+		return h.serveFile(w, r, a)
 	}
 
 	WriteError(w, http.StatusNotImplemented, "FeatureNotYetImplemented",

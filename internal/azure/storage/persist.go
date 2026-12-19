@@ -48,6 +48,7 @@ type accountFile struct {
 	Tables  []persistedTable     `json:"tables,omitempty"`
 	Blobs   []persistedBlob      `json:"blobs,omitempty"`
 	Contain []persistedContainer `json:"containers,omitempty"`
+	Shares  []persistedShare     `json:"shares,omitempty"`
 	// DelegationSecret is what user delegation keys are derived from (see
 	// delegation.go). Persisted so a key handed out before a restart still
 	// verifies after it. Absent in a directory written before it existed;
@@ -268,13 +269,18 @@ func (s *Store) write(a *Account, content bool) {
 		f.Tables = append(f.Tables, persistedTable{Name: t.Name, Entities: ents})
 	}
 
+	shareDir, used := filepath.Join(acctDir, "files"), map[string]bool{}
+	f.Shares = persistShares(a, shareDir, used)
+
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return
 	}
 	tmp := filepath.Join(acctDir, "account.json.tmp")
 	if os.WriteFile(tmp, data, 0o644) == nil {
-		_ = os.Rename(tmp, filepath.Join(acctDir, "account.json"))
+		if os.Rename(tmp, filepath.Join(acctDir, "account.json")) == nil {
+			sweepShareFiles(shareDir, used)
+		}
 	}
 }
 
@@ -308,7 +314,7 @@ func (s *Store) load() error {
 		a := &Account{
 			Name: f.Name, Keys: f.Keys, Created: f.Created,
 			containers: map[string]*Container{}, queues: map[string]*Queue{},
-			tables: map[string]*Table{}, ServiceProps: map[Service][]byte{},
+			tables: map[string]*Table{}, shares: map[string]*Share{}, ServiceProps: map[Service][]byte{},
 			delegationSecret: f.DelegationSecret,
 		}
 		if len(a.delegationSecret) == 0 {
@@ -387,6 +393,11 @@ func (s *Store) load() error {
 			}
 			c.blobs[pb.Name] = b
 		}
+		for _, ps := range f.Shares {
+			share, lost := loadShare(ps, filepath.Join(acctDir, "files"))
+			a.shares[strings.ToLower(ps.Name)] = share
+			ignored += lost
+		}
 		for _, pq := range f.Queues {
 			a.queues[strings.ToLower(pq.Name)] = &Queue{
 				Name: pq.Name, Metadata: pq.Metadata, messages: pq.Messages,
@@ -435,6 +446,10 @@ func (s *Store) SaveQueues(a *Account) { s.write(a, false) }
 // written, because an entity insert must not rewrite every blob of the
 // account; the bytes are on disk already, since every blob write path saves.
 func (s *Store) SaveTables(a *Account) { s.write(a, false) }
+
+// SaveShares writes the account after a change to a share. The blobs on disk
+// are left as they are.
+func (s *Store) SaveShares(a *Account) { s.write(a, false) }
 
 // SaveServiceProps is Save for a change to a service's settings document. Like
 // the tables, none was made until 2026-12-15: measured with az 2.90.0, logging

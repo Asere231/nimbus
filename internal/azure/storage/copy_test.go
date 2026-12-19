@@ -150,7 +150,6 @@ func TestEveryOtherCopySourceIsRefusedWithAReason(t *testing.T) {
 		code         string
 	}{
 		{"outside Nimbus", "https://stnimbus.blob.core.windows.net/disks/src.txt", nil, "CannotVerifyCopySource"},
-		{"a file", "https://stnimbus.file.storage.nimbus.localhost:4701/share/src.txt", nil, "InvalidHeaderValue"},
 		{"not a blob host", "https://stnimbus.queue.storage.nimbus.localhost:4701/disks/src.txt", nil, "InvalidHeaderValue"},
 		{"not a url", "::not a url::", nil, "InvalidHeaderValue"},
 		{"no blob in path", copyHost + "/disks", nil, "InvalidHeaderValue"},

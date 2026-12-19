@@ -43,14 +43,19 @@ type accessPolicyXML struct {
 	Permission string `xml:"Permission,omitempty"`
 }
 
-func getContainerACL(w http.ResponseWriter, c *Container) string {
+func policiesXML(pols []AccessPolicy) signedIdentifiersXML {
 	doc := signedIdentifiersXML{}
-	for _, p := range c.AccessPolicies() {
+	for _, p := range pols {
 		doc.Identifiers = append(doc.Identifiers, signedIdentifierXML{
 			ID:     p.ID,
 			Policy: accessPolicyXML{Start: p.Start, Expiry: p.Expiry, Permission: p.Permission},
 		})
 	}
+	return doc
+}
+
+func getContainerACL(w http.ResponseWriter, c *Container) string {
+	doc := policiesXML(c.AccessPolicies())
 	if c.PublicAccess != "" {
 		w.Header().Set("x-ms-blob-public-access", c.PublicAccess)
 	}
@@ -80,12 +85,28 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, a *Acc
 		}
 	}
 
+	pols, why := readPolicies(w, r, "container")
+	if why != "" {
+		return "blob: set container acl refused: " + why
+	}
+	c.SetAccess(level, pols)
+	c.ETag, c.Modified = newETag(), time.Now().UTC()
+	w.Header().Set("ETag", c.ETag)
+	w.Header().Set("Last-Modified", httpTime(c.Modified))
+	setCommonHeaders(w)
+	w.WriteHeader(200)
+	return ""
+}
+
+// readPolicies reads the stored access policies of a container or a share from
+// a Set ACL body. why is "" when they are good; otherwise it is answered.
+func readPolicies(w http.ResponseWriter, r *http.Request, what string) (policies []AccessPolicy, why string) {
 	// 64 KiB is far more than five policies can take; a body larger than
 	// that is not an ACL.
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
 	if err != nil {
 		WriteError(w, 400, "InvalidXmlDocument", "The ACL body could not be read: "+err.Error())
-		return "blob: set container acl refused: unreadable body"
+		return nil, "unreadable body"
 	}
 	var doc signedIdentifiersXML
 	// An EMPTY body is legal and means "no stored policies" -- it is what
@@ -94,15 +115,15 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, a *Acc
 		if err := xml.Unmarshal(raw, &doc); err != nil {
 			WriteError(w, 400, "InvalidXmlDocument",
 				"The ACL body is not a valid SignedIdentifiers XML document: "+err.Error())
-			return "blob: set container acl refused: bad XML"
+			return nil, "bad XML"
 		}
 	}
 
 	if n := len(doc.Identifiers); n > MaxAccessPolicies {
 		WriteError(w, 400, "InvalidXmlDocument",
-			"A container may hold at most "+strconv.Itoa(MaxAccessPolicies)+
+			"A "+what+" may hold at most "+strconv.Itoa(MaxAccessPolicies)+
 				" stored access policies; this request sets "+strconv.Itoa(n)+".")
-		return "blob: set container acl refused: too many policies"
+		return nil, "too many policies"
 	}
 	pols := make([]AccessPolicy, 0, len(doc.Identifiers))
 	for _, si := range doc.Identifiers {
@@ -111,7 +132,7 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, a *Acc
 			WriteError(w, 400, "InvalidXmlNodeValue",
 				"A stored access policy Id must be 1 to "+strconv.Itoa(MaxAccessPolicyID)+
 					" characters; got "+strconv.Itoa(len(id))+".")
-			return "blob: set container acl refused: bad policy id"
+			return nil, "bad policy id"
 		}
 		p := AccessPolicy{
 			ID:         id,
@@ -130,17 +151,10 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, a *Acc
 				WriteError(w, 400, "InvalidXmlNodeValue",
 					"Stored access policy "+strconv.Quote(id)+" has a "+name+
 						" Nimbus cannot read as a time: "+strconv.Quote(v)+".")
-				return "blob: set container acl refused: bad " + name
+				return nil, "bad " + name
 			}
 		}
 		pols = append(pols, p)
 	}
-
-	c.SetAccess(level, pols)
-	c.ETag, c.Modified = newETag(), time.Now().UTC()
-	w.Header().Set("ETag", c.ETag)
-	w.Header().Set("Last-Modified", httpTime(c.Modified))
-	setCommonHeaders(w)
-	w.WriteHeader(200)
-	return ""
+	return pols, ""
 }

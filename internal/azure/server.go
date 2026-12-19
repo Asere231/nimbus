@@ -360,11 +360,13 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		}
 	}
 	s.storage.OnChange = s.mirrorDataPlaneContainer
+	s.storage.OnShareChange = s.mirrorDataPlaneShare
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
 	registerBlobServiceHooks(s)
 	registerContainerHooks(s)
 	registerQueueHooks(s)
+	registerShareHooks(s)
 	registerAKSHooks(s)
 	registerIdentityHooks(s)
 	registerAuthorizationHooks(s)
@@ -375,6 +377,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.hideStoredSecrets()
 	registerKeyVaultHooks(s)
 	s.warnDuplicateVaults()
+	s.adoptShares()
 	registerManagementGroupHooks(s)
 	registerDeploymentHooks(s)
 	registerACRHooks(s)

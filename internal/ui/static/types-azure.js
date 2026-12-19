@@ -23,6 +23,7 @@ export const TYPES = {
   "microsoft.storage/storageaccounts/queueservices": ["QSVC", "#8b949e", "Queue service"],
   "microsoft.storage/storageaccounts/tableservices": ["TSVC", "#8b949e", "Table service"],
   "microsoft.storage/storageaccounts/fileservices": ["FSVC", "#8b949e", "File service"],
+  "microsoft.storage/storageaccounts/fileservices/shares": ["SHR", "#2ea043", "File share"],
   "microsoft.containerservice/managedclusters": ["AKS", "#326ce5", "Kubernetes cluster"],
   "microsoft.containerservice/managedclusters/agentpools": ["POOL", "#5b8def", "Node pool"],
   "nimbus.kubernetes/nodes": ["NODE", "#326ce5", "Node"],

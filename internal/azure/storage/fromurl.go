@@ -85,11 +85,9 @@ func (h *Handler) parseCopySource(w http.ResponseWriter, r *http.Request) (*url.
 	case !ok:
 		return bad("CannotVerifyCopySource", "The copy source is at "+u.Host+
 			", which is outside this Nimbus. Nimbus never calls the network, so it can copy only from its own storage accounts.")
-	case svc == ServiceFile:
-		return bad("InvalidHeaderValue", "The copy source is an Azure file, and Nimbus does not serve the file service.")
-	case svc != ServiceBlob:
+	case svc != ServiceBlob && svc != ServiceFile:
 		return bad("InvalidHeaderValue",
-			"x-ms-copy-source must name a blob endpoint ({account}.blob.{suffix}); got host "+u.Host+".")
+			"x-ms-copy-source must name a blob or file endpoint ({account}.blob.{suffix}); got host "+u.Host+".")
 	}
 	container, blob := splitBlobPath(u.Path)
 	if container == "" || blob == "" || !blobNameIsSafe(container) || !blobNameIsSafe(blob) {
@@ -122,40 +120,61 @@ func (h *Handler) sourceHost(host string) (account string, svc Service, ok bool)
 	return labels[0], Service(labels[1]), true
 }
 
-// readCopySource decides whether the request may read its source, finds it
-// and judges the source conditions. ownCredential says whether the request's
-// own credential counts for a source in the same account.
+// readCopySource is the source as a blob, whichever service it is in.
 func (h *Handler) readCopySource(w http.ResponseWriter, r *http.Request, dst *Account, ownCredential bool) (*Blob, bool) {
-	u, srcAcct, ok := h.parseCopySource(w, r)
-	if !ok {
+	b, file, ok := h.openCopySource(w, r, dst, ownCredential)
+	if !ok || b != nil {
+		return b, ok
+	}
+	// A blob holds every byte it has, so a file's holes become zeros here.
+	if !withinCopyLimit(w, file.Size, putBlobURLMax) {
 		return nil, false
 	}
-	// Authorize READING the source BEFORE looking it up, so a caller who may
-	// not read it cannot learn whether it exists.
+	return blobOfNode(file), true
+}
+
+// openCopySource finds, authorizes and conditions the source of a copy: a blob
+// or a file in any account of this Nimbus. ownCredential says the request's own
+// credential may read it when the source is in the account it is for.
+func (h *Handler) openCopySource(w http.ResponseWriter, r *http.Request, dst *Account, ownCredential bool) (*Blob, *node, bool) {
+	u, srcAcct, ok := h.parseCopySource(w, r)
+	if !ok {
+		return nil, nil, false
+	}
+	// Whether the caller may read it is settled before anything says it exists.
 	if msg, ok := h.copySourceAuthorized(r, srcAcct, u, ownCredential && srcAcct == dst); !ok {
 		WriteError(w, http.StatusForbidden, "CannotVerifyCopySource",
 			"This request is not authorized to read the copy source. "+msg)
-		return nil, false
+		return nil, nil, false
 	}
-	container, blob := splitBlobPath(u.Path)
-	src := h.copySource(srcAcct, container, blob, u.Query())
-	if src == nil {
-		// The status is Nimbus's choice; the code is the
-		// SDK's StorageErrorCode for an unreachable copy source. The
-		// destination is untouched: nothing has been written yet.
+	container, name := splitBlobPath(u.Path)
+	var b *Blob
+	var file *node
+	seen := b // what the conditions are about
+	if h.sourceService(u) == ServiceFile {
+		file = srcAcct.copyOfFile(container, filePath(name, r.Header.Get("x-ms-source-allow-trailing-dot")), u.Query())
+		if file != nil {
+			seen = &Blob{ETag: file.ETag, Modified: file.Modified}
+		}
+	} else {
+		b = h.copySource(srcAcct, container, name, u.Query())
+		seen = b
+	}
+	if seen == nil {
 		WriteError(w, http.StatusNotFound, "CannotVerifyCopySource",
 			"The copy source "+r.Header.Get(copySourceHeader)+" does not exist.")
-		return nil, false
+		return nil, nil, false
 	}
-	// The source conditions, judged after the source is found and before
-	// anything is written, so a refused copy leaves the destination alone.
-	// The DESTINATION's own If-* headers were already decided in blobOp,
-	// against the destination -- which is the whole reason there are two
-	// sets.
-	if !checkSourceIfTags(w, r, src) || !sourceConditionsHold(w, r, src) {
-		return nil, false
+	if !checkSourceIfTags(w, r, seen) || !sourceConditionsHold(w, r, seen) {
+		return nil, nil, false
 	}
-	return src, true
+	return b, file, true
+}
+
+// sourceService is the service a copy source's URL is in.
+func (h *Handler) sourceService(u *url.URL) Service {
+	_, svc, _ := h.sourceHost(u.Host)
+	return svc
 }
 
 // checkSourceHash compares x-ms-source-content-md5 or -crc64 with the bytes

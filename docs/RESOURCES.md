@@ -108,6 +108,7 @@ at each.
 | `microsoft.storage/storageaccounts/blobservices` | spec |
 | `microsoft.storage/storageaccounts/blobservices/containers` | **runs** |
 | `microsoft.storage/storageaccounts/fileservices` | spec |
+| `microsoft.storage/storageaccounts/fileservices/shares` | **runs** |
 | `microsoft.storage/storageaccounts/queueservices` | spec |
 | `microsoft.storage/storageaccounts/tableservices` | spec |
 | `microsoft.web/serverfarms` | hook |
@@ -125,6 +126,7 @@ certificate SAN and, from inside a container, its own host alias.
 | Data Lake Storage | `{account}.dfs.storage.nimbus.localhost:4701` | as blob, over the same containers. Directories, renames and ACLs need `isHnsEnabled` |
 | Queue | `{account}.queue.storage.nimbus.localhost:4701` | as blob |
 | Table | `{account}.table.storage.nimbus.localhost:4701` | as blob, but a **different signing scheme** |
+| File | `{account}.file.storage.nimbus.localhost:4701` | as blob. Shares, directories and files over REST; there is no SMB or NFS server, so nothing can mount one |
 | Key Vault | `{vault}.vault.nimbus.localhost:4701` | Bearer, after a 401 challenge; **data actions ARE enforced** |
 | Container App | `{app}.containerapps.nimbus.localhost:4701` | none — proxied to your container |
 | Function App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to the Functions host |

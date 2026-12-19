@@ -237,6 +237,7 @@ var armTypes = map[string]string{
 	"azurerm_nat_gateway":                  "Microsoft.Network/natGateways",
 	"azurerm_storage_account":              "Microsoft.Storage/storageAccounts",
 	"azurerm_storage_container":            "Microsoft.Storage/storageAccounts/blobServices/containers",
+	"azurerm_storage_share":                "Microsoft.Storage/storageAccounts/fileServices/shares",
 	"azurerm_kubernetes_cluster":           "Microsoft.ContainerService/managedClusters",
 	"azurerm_kubernetes_cluster_node_pool": "Microsoft.ContainerService/managedClusters/agentPools",
 	"azurerm_container_registry":           "Microsoft.ContainerRegistry/registries",

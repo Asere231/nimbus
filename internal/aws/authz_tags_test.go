@@ -253,6 +253,15 @@ func TestSessionTags(t *testing.T) {
 	check("chained, transitive", next, 200, 403)
 	next, _, _ = chain(next, nil)
 	check("and once more", next, 200, 403)
+	// One of two: only the one named goes on.
+	some := tag("env", "x")
+	some.Set("Tags.member.2.Key", "team")
+	some.Set("Tags.member.2.Value", "a")
+	some.Set("TransitiveTagKeys.member.1", "env")
+	both, _ := assume(t, s, "shared", some)
+	check("two tags, its own session", both, 200, 403)
+	next, _, _ = chain(both, nil)
+	check("two tags, the other one transitive", next, 403, 403)
 	if _, code, body := chain(tagged, tag("TEAM", "b")); code != 400 || !strings.Contains(body, "inherited") {
 		t.Errorf("changing an inherited tag: %d %s", code, body)
 	}

@@ -91,14 +91,23 @@ func (a *Account) secret() []byte {
 // client sent: the SDK parses SignedStart and SignedExpiry into datetimes
 // and writes them back out in its own format, so the token's skt is not
 // necessarily the string the service returned -- only the same instant.
-func (a *Account) delegationKeyValue(oid, tid string, start, expiry time.Time, service, version string) string {
+//
+// userTenant is the DelegatedUserTid a key was asked for with, and it counts:
+// a SAS can then neither drop the tenant of a key that has one nor claim one
+// the key was not issued for. A key without one derives as it always has, so
+// keys issued before it was kept still work.
+func (a *Account) delegationKeyValue(oid, tid string, start, expiry time.Time, service, version, userTenant string) string {
 	m := hmac.New(sha256.New, a.secret())
-	m.Write([]byte(strings.Join([]string{
+	fields := []string{
 		"nimbus-user-delegation-key-v1",
 		strings.ToLower(oid), strings.ToLower(tid),
 		strconv.FormatInt(start.Unix(), 10), strconv.FormatInt(expiry.Unix(), 10),
 		service, version,
-	}, "\n")))
+	}
+	if userTenant != "" {
+		fields = append(fields, strings.ToLower(userTenant))
+	}
+	m.Write([]byte(strings.Join(fields, "\n")))
 	return base64.StdEncoding.EncodeToString(m.Sum(nil))
 }
 
@@ -131,6 +140,9 @@ type keyInfoXML struct {
 	XMLName xml.Name `xml:"KeyInfo"`
 	Start   string   `xml:"Start"`
 	Expiry  string   `xml:"Expiry"`
+	// The tenant of the user a SAS signed with this key will be bound to,
+	// when that is not the key owner's own.
+	DelegatedUserTid string `xml:"DelegatedUserTid"`
 }
 
 type userDelegationKeyXML struct {
@@ -141,7 +153,9 @@ type userDelegationKeyXML struct {
 	SignedExpiry  string   `xml:"SignedExpiry"`
 	SignedService string   `xml:"SignedService"`
 	SignedVersion string   `xml:"SignedVersion"`
-	Value         string   `xml:"Value"`
+	// Microsoft: returned "if DelegatedUserTid is specified".
+	SignedDelegatedUserTid string `xml:"SignedDelegatedUserTid,omitempty"`
+	Value                  string `xml:"Value"`
 }
 
 // userDelegationKey is Get User Delegation Key.
@@ -208,12 +222,14 @@ func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *A
 		return "blob: user delegation key: old version"
 	}
 
+	userTenant := strings.TrimSpace(info.DelegatedUserTid)
 	const service = "b"
 	writeXML(w, 200, userDelegationKeyXML{
 		SignedOid: oid, SignedTid: tid,
 		SignedStart: start.Format(time.RFC3339), SignedExpiry: expiry.Format(time.RFC3339),
 		SignedService: service, SignedVersion: version,
-		Value: a.delegationKeyValue(oid, tid, start, expiry, service, version),
+		SignedDelegatedUserTid: userTenant,
+		Value:                  a.delegationKeyValue(oid, tid, start, expiry, service, version, userTenant),
 	})
 	return ""
 }
@@ -313,16 +329,16 @@ func (t *sasToken) checkUserDelegationShape() *accessRefusal {
 	// Signed and honoured by Azure, not by Nimbus. Each would change who may
 	// use the token or what the request must look like, so ignoring one
 	// would grant more than the token says. Refused instead.
-	for _, f := range []struct{ name, v, what string }{
-		{"saoid", t.authorizedOID, "an authorized object id"},
-		{"suoid", t.unauthorizedOID, "an unauthorized object id"},
-		{"skdutid", t.delegatedTenant, "a delegated user tenant"},
-		{"sduoid", t.delegatedOID, "a delegated user object id"},
-	} {
-		if f.v != "" {
-			return authFailed("This user delegation SAS carries " + f.what + " (" + f.name +
-				"), which Nimbus does not implement, so it is refused rather than ignored.")
-		}
+	//
+	// Only suoid is left: the service checks its POSIX access control list
+	// before allowing the operation, and Nimbus has no such lists. The other
+	// three identity fields are decided in delegateduser.go.
+	if t.unauthorizedOID != "" {
+		return authFailed("This user delegation SAS carries an unauthorized object id (suoid), whose POSIX " +
+			"access control list would have to be checked. Nimbus has none, so it is refused rather than ignored.")
+	}
+	if t.delegatedTenant != "" && t.delegatedOID == "" {
+		return authFailed("This user delegation SAS names a delegated user's tenant (skdutid) and no user (sduoid).")
 	}
 	return nil
 }
@@ -386,7 +402,7 @@ func (t *sasToken) verifyDelegated(a *Account, container, blob string, now time.
 		return authFailed("User delegation SAS key window skt=" + strconv.Quote(t.keyStart) +
 			", ske=" + strconv.Quote(t.keyExpiry) + " is not readable as two times.")
 	}
-	value := a.delegationKeyValue(t.keyObjectID, t.keyTenantID, skt, ske, t.keyService, t.keyVersion)
+	value := a.delegationKeyValue(t.keyObjectID, t.keyTenantID, skt, ske, t.keyService, t.keyVersion, t.delegatedTenant)
 	if ref := t.verifyWithKey(value, a.Name, container, blob); ref != nil {
 		return ref
 	}

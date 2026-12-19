@@ -43,12 +43,17 @@ const (
 		udKeyFields + "&sig=o52Cij9if61aWlEwyjPH0aRKuSrZhzzcqxv7VBRfOps%3D"
 	udFixtureContainerAz = "se=2026-12-07T00%3A00%3A00Z&sp=rl&sv=2026-04-06&sr=c&" +
 		udKeyFields + "&sig=xNdcj0dysbEUq1oxo330TldNcoDZ0oTOfMUzqGnBN28%3D"
+	// Bound to a user of another tenant: 12.31.1's
+	// generate_blob_sas(..., user_delegation_oid=...) with a key carrying
+	// signed_delegated_user_tid.
+	udFixtureBlobBound = "se=2026-12-07T00%3A00%3A00Z&sp=r&sv=2026-10-06&sduoid=aaaaaaaa-1111-2222-3333-444444444444&sr=b&" +
+		udKeyFields + "&skdutid=99999999-0000-0000-0000-000000000009&sig=1BzahKC%2B9tBKEAIsFXenDw24uzW5OinYo1qrH3nCBdM%3D"
 )
 
 func TestARealClientsUserDelegationSASVerifies(t *testing.T) {
 	for name, raw := range map[string]string{
 		"sdk blob": udFixtureBlobNew, "sdk container": udFixtureContainerNew,
-		"az blob": udFixtureBlobAz, "az container": udFixtureContainerAz,
+		"az blob": udFixtureBlobAz, "az container": udFixtureContainerAz, "sdk user-bound": udFixtureBlobBound,
 	} {
 		t.Run(name, func(t *testing.T) {
 			q, err := url.ParseQuery(raw)
@@ -280,6 +285,7 @@ func udSAS(t *testing.T, k udKeyXML, mutate func(*sasToken), container, blob str
 		"skoid": tok.keyObjectID, "sktid": tok.keyTenantID, "skt": tok.keyStart, "ske": tok.keyExpiry,
 		"sks": tok.keyService, "skv": tok.keyVersion, "sip": tok.ip, "spr": tok.protocol,
 		"saoid": tok.authorizedOID, "suoid": tok.unauthorizedOID, "scid": tok.correlationID,
+		"skdutid": tok.delegatedTenant, "sduoid": tok.delegatedOID,
 		"si": tok.identifier, "srh": tok.requestHeaders, "srq": tok.requestQuery,
 	} {
 		if v != "" {
@@ -370,7 +376,7 @@ func TestAUserDelegationKeyOutsideItsWindowIsRefused(t *testing.T) {
 			h, a := sasFixtureStore(t)
 			k := udKeyXML{OID: udOID, TID: "t", Start: w[0].Format(time.RFC3339), Expiry: w[1].Format(time.RFC3339),
 				Service: "b", Version: "2026-04-06"}
-			k.Value = a.delegationKeyValue(k.OID, k.TID, w[0], w[1], k.Service, k.Version)
+			k.Value = a.delegationKeyValue(k.OID, k.TID, w[0], w[1], k.Service, k.Version, "")
 			q := udSAS(t, k, func(tok *sasToken) { tok.expiry = now.Add(72 * time.Hour).Format(time.RFC3339) }, "docs", "")
 			rec := sasDo(h, http.MethodGet, "/docs/hello.txt", q, "")
 			if rec.Code != 403 || !strings.Contains(rec.Body.String(), "user delegation key") {
@@ -422,7 +428,6 @@ func TestUnsupportedUserDelegationFormsAreRefusedByName(t *testing.T) {
 		named  string
 	}{
 		{"a stored policy", func(tok *sasToken) { tok.identifier = "readers" }, "si"},
-		{"an authorized oid", func(tok *sasToken) { tok.authorizedOID = "x" }, "saoid"},
 		{"an unauthorized oid", func(tok *sasToken) { tok.unauthorizedOID = "x" }, "suoid"},
 		// srh and srq were here until 2026-12-08 and are IMPLEMENTED now.
 		// A refusal list is the one kind of test that rots as the code

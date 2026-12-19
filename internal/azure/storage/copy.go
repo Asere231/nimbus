@@ -229,10 +229,12 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) 
 	if err != nil {
 		return "The copy source URL could not be read.", false
 	}
+	// The caller's bearer token is NOT passed on: beside a source with no SAS
+	// it would authorize the source by itself.
 	syn.Host, syn.RemoteAddr, syn.TLS = r.Host, r.RemoteAddr, r.TLS
 	switch res, msg := Authenticate(syn, a, ServiceBlob); res {
 	case AuthSAS:
-		if _, ref := authorizeSAS(syn, a, ServiceBlob, h.Authorize); ref != nil {
+		if _, ref := h.authorizeSAS(syn, a, ServiceBlob); ref != nil {
 			return "The SAS on the source refused it: " + ref.Msg, false
 		}
 		return "", true

@@ -65,6 +65,15 @@ func Authenticate(r *http.Request, a *Account, svc Service) (AuthResult, string)
 		return AuthFailed, "Signature did not match. String-to-sign used was: " + strconv.Quote(sts)
 
 	case strings.HasPrefix(auth, "Bearer "):
+		// A SAS in the URL decides even beside a bearer token. The token is
+		// there because a user-bound SAS needs it (delegateduser.go), and
+		// letting it answer for the request meant ANY token, sent beside a
+		// SAS for another user or one with an altered signature, read the
+		// blob. A Shared Key request is different: its signature was checked
+		// above and is the account's whole authority.
+		if hasSAS(r) {
+			return AuthSAS, ""
+		}
 		return AuthBearer, ""
 
 	case auth == "":

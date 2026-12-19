@@ -334,7 +334,7 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 // authorizeSAS also returns the token it accepted, so the caller can carry
 // a table key range to the handler -- an insert names its entity in the
 // body and a query names none at all, so neither can be decided here.
-func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACRequest) (bool, string)) (*sasToken, *accessRefusal) {
+func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasToken, *accessRefusal) {
 	tok, kind, ref := parseSAS(r.URL.Query(), svc)
 	if ref != nil {
 		return nil, ref
@@ -455,9 +455,17 @@ func authorizeSAS(r *http.Request, a *Account, svc Service, authorize func(RBACR
 	// Last, because it is about the principal rather than the token: a user
 	// delegation SAS may do only what BOTH its sp and its principal's role
 	// assignments allow.
-	if kind == sasUserDelegation && authorize != nil {
+	if kind == sasUserDelegation {
+		if ref := h.checkDelegatedUser(r, a, tok); ref != nil {
+			return nil, ref
+		}
+		if ref := h.checkVouchedUser(a, container, tok); ref != nil {
+			return nil, ref
+		}
+	}
+	if kind == sasUserDelegation && h.Authorize != nil {
 		action, data := delegatedAction(op)
-		if ok, why := authorize(RBACRequest{
+		if ok, why := h.Authorize(RBACRequest{
 			ObjectID: tok.keyObjectID, Account: a.Name, Container: container, Action: action, Data: data,
 		}); !ok {
 			return nil, refuse("AuthorizationPermissionMismatch",

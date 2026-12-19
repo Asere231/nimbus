@@ -431,6 +431,6 @@ func (h *Handler) authorizeBatchPart(outer *http.Request, p batchPart, a *Accoun
 	}
 	one := p.req.Clone(p.req.Context())
 	one.URL.RawQuery = outer.URL.RawQuery
-	_, ref := authorizeSAS(one, a, ServiceTable, h.Authorize)
+	_, ref := h.authorizeSAS(one, a, ServiceTable)
 	return ref
 }

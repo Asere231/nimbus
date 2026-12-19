@@ -1,8 +1,12 @@
 package azure
 
 import (
+	"encoding/base64"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/azure/storage"
 )
@@ -32,5 +36,19 @@ func TestTheDataPlaneIsToldAboutItsAccount(t *testing.T) {
 	}
 	if got := az.storage.AccountSettings("nosuch"); got != (storage.AccountSettings{}) {
 		t.Errorf("an unknown account = %+v", got)
+	}
+}
+
+// A user-bound SAS needs its user's token to be current, and only the server
+// knows how to read one.
+func TestTheDataPlaneIsToldAboutExpiredTokens(t *testing.T) {
+	_, az, _ := storageAccessServer(t, "")
+	for exp, want := range map[time.Time]bool{time.Now().Add(-time.Hour): true, time.Now().Add(time.Hour): false} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		claims := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"oid":"x","exp":%d}`, exp.Unix())))
+		r.Header.Set("Authorization", "Bearer e30."+claims+".x")
+		if got := az.storage.Expired(r); got != want {
+			t.Errorf("a token ending %s: expired = %v, want %v", exp, got, want)
+		}
 	}
 }

@@ -82,6 +82,9 @@ type Handler struct {
 	// AccountSettings, if set, answers what ARM knows about an account. Asked
 	// on every request that needs it, so a change in ARM counts at once.
 	AccountSettings func(account string) AccountSettings
+	// Expired, if set, reports whether a request's bearer token is past its
+	// time. Asked only of the token a user-bound SAS needs.
+	Expired func(*http.Request) bool
 	now     func() time.Time // a test's clock; nil is the real one
 }
 
@@ -139,7 +142,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// authorization, so it decides here -- unconditionally, not behind
 		// --enforce-iam, because it needs no principal and real Azure has no
 		// mode in which it does not decide.
-		tok, ref := authorizeSAS(r, a, t.Service, h.Authorize)
+		tok, ref := h.authorizeSAS(r, a, t.Service)
 		if ref != nil {
 			WriteError(w, ref.status(), ref.Code, ref.Msg)
 			return "storage SAS refused (" + ref.Code + "): " + t.Account

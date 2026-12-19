@@ -35,6 +35,9 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 			"The specified resource name contains invalid characters.")
 		return "blob: unsafe resource name"
 	}
+	if container != "" && refuseHistory(w, r, q) {
+		return "blob: needs soft delete or versioning, which Nimbus does not implement"
+	}
 
 	switch {
 	case container == "" && restype == "service" && comp == "userdelegationkey":
@@ -116,6 +119,9 @@ func (h *Handler) serviceProperties(w http.ResponseWriter, r *http.Request, a *A
 		if err != nil {
 			WriteError(w, 400, "InvalidXmlDocument", "The XML document could not be read.")
 			return ""
+		}
+		if svc == ServiceBlob && refuseRetention(w, raw) {
+			return "blob: refused service properties"
 		}
 		if a.ServiceProps == nil {
 			a.ServiceProps = map[Service][]byte{}

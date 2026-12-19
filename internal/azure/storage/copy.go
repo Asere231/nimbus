@@ -97,6 +97,12 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 		return "copy: source names no blob"
 	}
 
+	if u.Query().Has("versionid") {
+		WriteError(w, 400, "InvalidHeaderValue",
+			"x-ms-copy-source names a blob version (versionid), and Nimbus does not implement blob versioning.")
+		return "copy: source is a version"
+	}
+
 	// Authorize READING the source BEFORE looking it up, so a caller who may
 	// not read it cannot learn whether it exists.
 	if msg, ok := h.copySourceAuthorized(r, a, u); !ok {

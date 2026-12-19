@@ -356,6 +356,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.storage.OnChange = s.mirrorDataPlaneContainer
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
+	registerBlobServiceHooks(s)
 	registerContainerHooks(s)
 	registerQueueHooks(s)
 	registerAKSHooks(s)

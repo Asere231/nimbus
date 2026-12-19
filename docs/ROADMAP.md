@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **144 entries under Shipped** (each saying what it
-leaves out), **35 Known limits** (deliberate, each with its reason) and
+three subsections: **145 entries under Shipped** (each saying what it
+leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -571,6 +571,52 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Azure Files is served over REST (2026-12-19).** Every File service request
+  answered 501 `FeatureNotYetImplemented`, so `azurerm_storage_share` with
+  `storage_account_name`, `az storage share` and `az storage file`, and the SDK
+  all failed, and a share made through ARM was a record with nothing in it.
+  - **A share is one share, whichever side made it.** Quota, tier, metadata and
+    stored access policies read the same through ARM and on
+    `{account}.file.{suffix}`, and `az storage share-rm` reads, makes and
+    deletes its snapshots and reads its usage. A share an older Nimbus stored
+    gets its data plane on the next start.
+  - **Directories and files**: create, list in pages, properties, metadata,
+    ranges, rename, copy and delete. Names ignore case and keep it. A file is
+    kept as the ranges written, so 4 TiB costs nothing until written to, and
+    zeros that were written are listed where never-written ones are not. The
+    quota counts file sizes and refuses what would pass it.
+  - **Snapshots** (200 a share) are read through `sharesnapshot`, and List
+    Ranges says what changed since one. **Leases** on a share, a snapshot or a
+    file keep out every write without the id.
+  - **Copies** go file to file, blob to file and file to blob, and Put Range
+    reads from a URL, under the rules the blob copies have.
+  - **Who may**: a service SAS for a file or a share, a stored access policy,
+    an account SAS, a user delegation SAS (also bound to one user) and a bearer
+    token. A token needs `x-ms-file-request-intent: backup`, as Azure's does,
+    and under `--enforce-iam` its roles decide by Microsoft's actions. The nine
+    Storage File roles are in the catalogue. The SMB Share roles hold no backup
+    semantics, so over REST they grant nothing.
+  - Found on the way: `az` 2.90.0's share and file commands crash with the old
+    `storage-preview` extension installed (`disallow_trailing_dot`); and the
+    page calls List Handles' list `HandleList` where every client reads
+    `Entries`.
+
+  Proven live with azure-storage-file-share 12.27.1 (a 9 MB parallel round
+  trip, snapshots, range diffs, every SAS, five principals), az 2.90.0 (shares,
+  files, batch upload, `share-rm`, SAS, `--auth-mode login`), azurerm 4.81.0 (a
+  share by each of its two ways, two directories and two files: applied, planned
+  clean after a `--persist` restart, changed, destroyed; and again with
+  `storage_use_azuread`) and the existing storage checks unchanged.
+
+  **Leaves out:** mounting a share and all that only a mount would use, one
+  Known limit; undelete (Intake, with blob soft delete); Create and Get
+  Permission, and structured bodies, refused by name. A copy finishes at once,
+  as a blob's does. The response-header overrides of a SAS (`rscc` to `rsct`)
+  are checked as part of the signature and change nothing in the answer, here
+  and for blobs. Choices of Nimbus's where no page decides: a share made with
+  no quota has 5120 GiB; a wrong lease id is 412; an operation the SAS tables
+  leave out needs `r` to read and `w` to write; and the codes the comments mark.
 
 - **Azure Data Lake Storage has its endpoint, with real directories
   (2026-12-19).** `{account}.dfs.{suffix}` fell through to ARM and answered
@@ -4927,8 +4973,8 @@ this file is worth re-measuring before it is believed, including ours.
   served (Intake). The sweep found no other gap -- every container, blob,
   lease, copy, snapshot and queue handler already saved, and the model
   methods on `Account`, `Container`, `Queue` and `Table` correctly do
-  not, since their handlers do. The file service has no data plane to
-  lose, and a user-delegation key's secret is written when the account is
+  not, since their handlers do. The file service had no data plane to
+  lose then, and a user-delegation key's secret is written when the account is
   created.
 
 - **A key is imported, a certificate issuer is kept, and a certificate
@@ -5256,8 +5302,8 @@ this file is worth re-measuring before it is believed, including ours.
   addition.
 
   **Leaves out:** `sr=d`, still refused by name and now measured (Intake).
-  The FILE service, which has no SAS because it has no operations to
-  authorize (Intake, File service). **Update Message is
+  The FILE service, which had no SAS because it had no operations to
+  authorize (both built 2026-12-19). **Update Message is
   classified and Nimbus does not serve it**: `PUT /{queue}/messages/{id}`
   answers 400, so the letters (`u` with `p` in addition) are asserted
   against the classifier rather than through a request. It is classified
@@ -5814,6 +5860,17 @@ this file is worth re-measuring before it is believed, including ours.
   because reading it is the network. Split out of the deferred Blob storage
   item on 2026-12-19, when the copies themselves were built.
 
+- **No Azure file share can be mounted: there is no SMB and no NFS server.**
+  Shares are served over REST only. An SMB or NFS server is a protocol stack of
+  its own and the standard library has neither. So everything that only a
+  mounted share would act on is refused by name unless it says the default:
+  file attributes, security descriptors, POSIX modes and owners, hard and
+  symbolic links, NFS shares, root squash and provisioned throughput.
+  Permissions cannot be created. Nothing holds a file open, so List Handles is
+  empty and closing handles closes none. A container that mounts an
+  `azureFile` volume is the same limit seen from Kubernetes. Split out of the
+  deferred File service item on 2026-12-19, when the REST service was built.
+
 ### Intake
 
 Every sub-item here was measured on 2026-12-08; the sizing is outside this
@@ -5980,7 +6037,10 @@ cap, and 3.5's four identity fields.
       their base), container soft delete 0.5, versioning 1.5 (`versionid`
       addressing on every read and delete, a version per write, the listing
       include, and how each meets a snapshot and a lease). They are separate
-      histories and can be built one at a time.
+      histories and can be built one at a time. **File shares have the same
+      gap**, about 0.5: deleting one is final and Restore Share is refused by
+      name, while ARM reports `shareDeleteRetentionPolicy` enabled for 7 days,
+      which is Azure's default and which azurerm reads.
 
     Copies from another account and the From-URL operations were built on
     2026-12-19; see Shipped. That a copy finishes at once is a Known limit.
@@ -6004,8 +6064,7 @@ cap, and 3.5's four identity fields.
     on 2026-12-16 and is under
     Shipped, which was the last of it. The queue and table service SAS were
     built on 2026-12-15 and are
-    under Shipped; the FILE service SAS waits for the file service (File service,
-    below). User delegation SAS and stored access policies were built
+    under Shipped, and the FILE service SAS on 2026-12-19 with its service. User delegation SAS and stored access policies were built
     on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
     2026-12-08. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
@@ -6014,21 +6073,10 @@ cap, and 3.5's four identity fields.
   - **ADLS Gen2**: nothing outstanding. The endpoint was built on 2026-12-19;
     see Shipped, which lists what it refuses by name. ACLs being kept and not
     evaluated is a Known limit, with `suoid`.
-  - **File service**: one item, moved here from Known limits on 2026-12-18.
-    - **The FILE service has no SAS, because it has no operations to
-      authorize.** Measured on 2026-12-15 while building the queue and table
-      service SAS, which were the other half of the same job. Nimbus serves the
-      file service's `restype=service` properties document — azurerm reads it
-      alongside the blob and queue ones and will not finish an apply without it
-      — and answers 501 `FeatureNotYetImplemented` for every other file
-      operation. So a SAS classifier there would be deciding about shares,
-      directories and files that do not exist, and the letters Microsoft
-      documents for them (`r`, `c`, `w`, `d` for a file; those plus `l` for a
-      share) would govern nothing. A token for the file service is refused by
-      name, saying which services ARE enforced and that this one is unserved.
-      The work is the file service itself -- shares, directories and files, which
-      `azurerm_storage_share` and `az storage share` ask for -- and its SAS
-      comes with it.
+  - **File service**: nothing outstanding. Shares, directories and files, and
+    every kind of SAS for them, were built on 2026-12-19; see Shipped. That no
+    share can be mounted is a Known limit, and share soft delete is part of
+    the Blob storage item above.
   - **Container Apps**: two items, moved here from Known limits on 2026-12-18.
     - **A container app runs EVERY container in its template, and `minReplicas`
       copies of the group.** They share one network namespace per replica, so a

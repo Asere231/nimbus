@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Azure Files over REST
+
+- **Added**: the File service at `{account}.file...`: shares, directories,
+  files, ranges, snapshots, leases, quotas, tiers, stored access policies,
+  copies and renames. `azurerm_storage_share`, `_share_directory` and
+  `_share_file`, `az storage share`, `file`, `directory` and `share-rm`, and
+  the file-share SDKs work. It had answered 501.
+- **Added**: every SAS for files and shares, bearer tokens with
+  `x-ms-file-request-intent: backup`, and the nine Storage File roles.
+- **Changed**: an ARM file share with NFS, root squash or provisioned
+  throughput is 400 instead of stored and ignored. There is no SMB or NFS
+  server, so no share can be mounted.
+
 ### Azure Data Lake Storage, copies between accounts, and locks
 
 - **Added**: the Data Lake Storage endpoint, `{account}.dfs...`. Filesystems,

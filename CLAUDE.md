@@ -1439,6 +1439,18 @@ lived in the reload path and all four were found by hand.
 - **az's `storage fs` and `storage share` commands need `--connection-string`** with `DfsEndpoint`: with a name and key they fail before sending, "Unable to determine account name".
 - **What a key or a SAS makes belongs to `$superuser`, and what a bearer token makes belongs to its principal.** Ownership decides one thing here: Contributor may change the ACL of what it owns.
 
+### Azure Files (2026-12-19)
+
+- **A file SAS has no `sr` in what it signs, and neither has its user-delegation form.** Service: 13 fields, `sp st se /file/{acct}/{share}[/{path}] si sip spr sv` and the five header overrides. Delegated (`sv` 2025-07-05 on): 20, with the six key fields, `skdutid` and `sduoid` in `si`'s place. So `sr=f` and `sr=s` differ only in the path signed, and a key issued by the blob endpoint must be refused by its `sks`, or it could be used to sign a blob-shaped string for a file.
+- **A bearer token reaches files only with `x-ms-file-request-intent: backup`**, and the action it needs comes in pairs: `files/read` AND `readFileBackupSemantics`. The SMB Share roles lack the second, so they grant nothing over REST. Share and service operations need neither.
+- **Clients spell the SMB defaults out on every create** (azurerm: permission `inherit`, attributes `None`, times `now`; the SDK: permission `preserve` on a resize). Refuse a header by its VALUE, never by its presence.
+- **`HandleList` on Microsoft's page is `Entries` to every client**, and azure-storage-file-share crashes on an answer without it.
+- **What a mirror stores as `ParentID` decides what an ARM list finds.** A list compares `ParentID` with the path asked, so a data-plane share must be parented to `.../fileServices/default` and not to the account. Blob containers made on the data plane still have the account as parent, so `az storage container-rm list` does not show them (measured, not fixed).
+- **Bytes shared between a file and its snapshots must never be written in place**, and a slice with spare capacity is written in place by `append`. Cut the capacity when cloning (`p[:n:n]`).
+- **An operation holds its share's lock, so whatever asks the share something must run before it**: the body, the copy source, a rename source's SAS.
+- **azurerm 4.81.0 takes 40 s for each `azurerm_storage_share_directory`**, all of it its own wait after the create has answered.
+- **az 2.90.0's share and file commands crash with the `storage-preview` extension** (`disallow_trailing_dot`). Point `AZURE_EXTENSION_DIR` at an empty directory to measure core az.
+
 ### Resource policies and dataActions (Milestone 17)
 
 - **Concatenation IS AWS's same-account combination rule, so the core needed no change — for the third policy shape running.** `authz.Evaluate` already ranks a flat rule set as "an explicit deny beats everything, an allow from anywhere allows", which is exactly how an identity policy and a resource policy combine within one account. The two document sets are appended and nothing else moved. Cross-account requires BOTH to allow; Nimbus has one account, so that path cannot arise — a divergence stated rather than discovered.

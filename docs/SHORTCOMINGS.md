@@ -1,7 +1,7 @@
 # Shortcomings
 
-**73 things are wrong with Nimbus, or chosen to stay wrong.** 34 pieces of
-deferred work, **35 Known limits**, and 4 findings reported and not fixed.
+**73 things are wrong with Nimbus, or chosen to stay wrong.** 33 pieces of
+deferred work, **36 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 35 known limits also appear in LIMITATIONS.md, because
+About five of the 36 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -35,9 +35,9 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 73 was counted.** 35 is the count of top-level bullets under
+**How the 73 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 34 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 33 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
@@ -50,7 +50,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**15 areas still defer work; six are closed.** Intake is built only when a
+**14 areas still defer work; seven are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -60,15 +60,14 @@ offline when chosen. A Known limit is a decision not to, with a reason
 that still holds. Every limit was read against it that day and sixteen
 moved here; they are marked ◆. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
-was built that day, so the total did not change. Nine of the sixteen were
-built on 2026-12-19; what they left is limits 33, 34 and 35 and the four
-Policy evaluation items.
+was built that day, so the total did not change. Ten of the sixteen were
+built on 2026-12-19; what they left is limits 33 to 36 and the four Policy
+evaluation items.
 
 | area | items | what is deferred |
 |---|---|---|
 | **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
-| **Blob storage** | 1 | ◆ Soft delete and versioning: turning either on is refused by name since 2026-12-19; about 3 sessions to build |
-| **File service** | 1 | ◆ Shares, directories and files are not served, so neither is their SAS |
+| **Blob storage** | 1 | ◆ Soft delete and versioning: turning either on is refused by name since 2026-12-19; about 3 sessions to build, and 0.5 for file shares, whose delete is final while ARM reports Azure's 7 days |
 | **Container Apps** | 2 | ◆ Scaling out under load and to zero: `maxReplicas` is recorded and inert. ◆ System logs answer 501 |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
@@ -97,7 +96,7 @@ here**. They cover neither the Event Grid row nor the sixteen marked ◆.
 
 ## 2. Known limits
 
-All 35, in ROADMAP's own order so the two can be compared line for line.
+All 36, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -246,6 +245,11 @@ a page giving the number. None is invented, and none is a promise.
     this Nimbus** — a client finds it done on the first poll; a source at
     any other host is the network. *ground rule* | reopens: never for the
     source; if a client must see a pending copy, for the rest.
+36. **No Azure file share can be mounted**: files are served over REST, with
+    no SMB or NFS server, so attributes, permissions, links, NFS shares and
+    provisioned throughput are refused by name. *ground rule* | reopens: if
+    the standard library gained an SMB or NFS server, or the stdlib-only rule
+    were dropped.
 
 ---
 

@@ -105,7 +105,7 @@ the most surprising true thing about Azure RBAC. Keys and certificates are
 covered too: **Key Vault Crypto User may use a key and not manage one**,
 because its published dataActions are an explicit list with no `create` and
 no `delete` in it. On Storage they judge an Entra bearer token on blobs,
-queues and tables, so even an Owner needs a role such as Storage Blob Data
+queues, tables and files, so even an Owner needs a role such as Storage Blob Data
 Reader to read one with `--auth-mode login`; Shared Key and a SAS are judged
 as they always were. With the flag off the token must still be current, from
 this tenant and for `https://storage.azure.com`. The Data Lake Storage
@@ -115,6 +115,13 @@ change an owner. Storage Blob Data Contributor has neither of the last two and
 may still change the ACL of what it owns. **An ACL itself never grants**: it is
 stored, inherited and returned, and a caller no role allows is refused whatever
 it says.
+
+**A file share over REST needs more than the SMB roles give.** Microsoft asks
+for `readFileBackupSemantics` or `writeFileBackupSemantics` beside the file
+action, and only the Storage File Data Privileged and Admin roles hold them, so
+an SMB Share Reader is refused here as in Azure. The request says it means it
+with `x-ms-file-request-intent: backup`. A scope may be written
+`fileshares/{share}`, as Microsoft's page does, or `shares/{share}`.
 
 **Management locks are not IAM and are always on.** A `CanNotDelete` or
 `ReadOnly` lock refuses with 409 `ScopeLocked` on the resource it names and
@@ -363,7 +370,7 @@ when Nimbus moves away from it:
 | | Table | What is in it |
 |---|---|---|
 | AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
-| Azure | `internal/azure/testdata/iam_checked.json` | 423 requests with their action; the 29 roles |
+| Azure | `internal/azure/testdata/iam_checked.json` | 472 requests with their action; the 38 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
 
 No test can notice a provider changing a page. Read the page again and change

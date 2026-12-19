@@ -486,3 +486,17 @@ func TestARollbackKeepsTheOriginalETag(t *testing.T) {
 		t.Errorf("the rollback moved the Timestamp from %v to %v", wantStamp, got.Timestamp)
 	}
 }
+
+// The rollback record holds its own types: a merge rewrites the stored map in
+// place, so a shared one would put the new type back with the old value.
+func TestARollbackRestoresTypes(t *testing.T) {
+	h, a := tableFixture(t)
+	a.Table("t1").Put(&Entity{PartitionKey: "p", RowKey: "r", Properties: map[string]any{"v": "1"}, Types: map[string]string{"v": edmInt64}})
+	merge := "MERGE https://stnimbus.table.core.windows.net/t1(PartitionKey='p',RowKey='r') HTTP/1.1\r\n" +
+		"Content-Type: application/json\r\n\r\n" + `{"PartitionKey":"p","RowKey":"r","v":"x"}`
+	body, ct := batchBody(merge, deleteOp("t1", "p", "absent"))
+	batchCall(t, h, body, ct)
+	if e := a.Table("t1").Entity("p", "r"); e.Properties["v"] != "1" || e.Types["v"] != edmInt64 {
+		t.Errorf("after a rollback: %v %v", e.Properties, e.Types)
+	}
+}

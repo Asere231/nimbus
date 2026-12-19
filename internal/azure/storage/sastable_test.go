@@ -327,3 +327,17 @@ func TestATableSASDoesNotReachAnotherTable(t *testing.T) {
 		t.Fatalf("a t1 token read t2: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// An entity whose keys are BOTH empty looks like a query to the token's own
+// check, so the handler has to ask again.
+func TestAKeyRangeCoversTheEntityWithEmptyKeys(t *testing.T) {
+	h, a := tableFixture(t)
+	a.Table("t1").Put(&Entity{Properties: map[string]any{"v": "secret"}})
+	r := httptest.NewRequest(http.MethodGet, "/t1(PartitionKey='',RowKey='')", nil)
+	r = withTableRange(r, &sasToken{startPK: "m", endPK: "z"})
+	rec := httptest.NewRecorder()
+	h.serveTable(rec, r, a)
+	if rec.Code != 403 {
+		t.Errorf("= %d %s, want 403", rec.Code, rec.Body)
+	}
+}

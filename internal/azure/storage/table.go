@@ -22,8 +22,11 @@ type Entity struct {
 	PartitionKey string
 	RowKey       string
 	Properties   map[string]any
-	Timestamp    time.Time
-	ETag         string
+	// Types holds what JSON cannot say about a property: Edm.Int64 and the
+	// rest, by name. See tabletypes.go.
+	Types     map[string]string `json:",omitempty"`
+	Timestamp time.Time
+	ETag      string
 }
 
 // Table is a named entity collection.
@@ -117,6 +120,13 @@ func (t *Table) Merge(e *Entity) *Entity {
 	if cur, ok := t.entities[k]; ok {
 		for name, v := range e.Properties {
 			cur.Properties[name] = v
+			delete(cur.Types, name)
+			if edm := e.Types[name]; edm != "" {
+				if cur.Types == nil {
+					cur.Types = map[string]string{}
+				}
+				cur.Types[name] = edm
+			}
 		}
 		cur.Timestamp = time.Now().UTC()
 		cur.ETag = newETag()
@@ -145,110 +155,6 @@ func (t *Table) DeleteEntity(pk, rk string) bool {
 	}
 	delete(t.entities, k)
 	return true
-}
-
-// Query returns entities matching an OData $filter, in key order.
-func (t *Table) Query(filter string) []*Entity {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	out := []*Entity{}
-	for _, e := range t.entities {
-		if matchesFilter(e, filter) {
-			out = append(out, e)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].PartitionKey != out[j].PartitionKey {
-			return out[i].PartitionKey < out[j].PartitionKey
-		}
-		return out[i].RowKey < out[j].RowKey
-	})
-	return out
-}
-
-// matchesFilter supports the subset this milestone scopes: `eq` comparisons
-// joined by `and`. Anything else matches everything rather than returning a
-// wrong answer silently -- an over-broad result is obvious in a test, a
-// wrongly-empty one is not.
-func matchesFilter(e *Entity, filter string) bool {
-	filter = strings.TrimSpace(filter)
-	if filter == "" {
-		return true
-	}
-	for _, clause := range splitAnd(filter) {
-		field, want, ok := parseEq(clause)
-		if !ok {
-			continue // unsupported operator: do not exclude on a guess
-		}
-		if !equalsProperty(e, field, want) {
-			return false
-		}
-	}
-	return true
-}
-
-func splitAnd(filter string) []string {
-	parts := []string{}
-	depth, start := 0, 0
-	lower := strings.ToLower(filter)
-	for i := 0; i < len(filter); i++ {
-		switch filter[i] {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case '\'':
-			if j := strings.IndexByte(filter[i+1:], '\''); j >= 0 {
-				i += j + 1
-			}
-		}
-		if depth == 0 && strings.HasPrefix(lower[i:], " and ") {
-			parts = append(parts, filter[start:i])
-			start = i + len(" and ")
-			i = start - 1
-		}
-	}
-	return append(parts, filter[start:])
-}
-
-func parseEq(clause string) (field, value string, ok bool) {
-	c := strings.TrimSpace(strings.Trim(strings.TrimSpace(clause), "()"))
-	lower := strings.ToLower(c)
-	i := strings.Index(lower, " eq ")
-	if i < 0 {
-		return "", "", false
-	}
-	field = strings.TrimSpace(c[:i])
-	value = strings.TrimSpace(c[i+len(" eq "):])
-	value = strings.Trim(value, "'")
-	return field, value, field != ""
-}
-
-func equalsProperty(e *Entity, field, want string) bool {
-	switch field {
-	case "PartitionKey":
-		return e.PartitionKey == want
-	case "RowKey":
-		return e.RowKey == want
-	}
-	v, ok := e.Properties[field]
-	if !ok {
-		return false
-	}
-	switch tv := v.(type) {
-	case string:
-		return tv == want
-	case bool:
-		return strings.EqualFold(want, map[bool]string{true: "true", false: "false"}[tv])
-	case float64:
-		return strings.TrimSuffix(strings.TrimSuffix(want, "L"), ".0") == trimFloat(tv)
-	}
-	return false
-}
-
-func trimFloat(f float64) string {
-	b, _ := json.Marshal(f)
-	return string(b)
 }
 
 // --- HTTP ------------------------------------------------------------------
@@ -291,30 +197,6 @@ func tablesPath(p string) (name string, ok bool) {
 	return "", false
 }
 
-// parseEntityPath splits "{table}(PartitionKey='p',RowKey='r')" or "{table}()".
-func parseEntityPath(p string) (table, pk, rk string) {
-	i := strings.Index(p, "(")
-	if i < 0 {
-		return p, "", ""
-	}
-	table = p[:i]
-	keys := strings.Trim(p[i:], "()")
-	for _, part := range strings.Split(keys, ",") {
-		kv := strings.SplitN(part, "=", 2)
-		if len(kv) != 2 {
-			continue
-		}
-		v := strings.Trim(strings.TrimSpace(kv[1]), "'")
-		switch strings.TrimSpace(kv[0]) {
-		case "PartitionKey":
-			pk = v
-		case "RowKey":
-			rk = v
-		}
-	}
-	return table, pk, rk
-}
-
 type tableEntry struct {
 	TableName string `json:"TableName"`
 }
@@ -346,11 +228,15 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 		return ""
 
 	case http.MethodGet:
-		items := []any{}
-		for _, t := range a.Tables() {
-			items = append(items, map[string]any{"TableName": t.Name})
+		if name == "" {
+			return h.queryTables(w, r, a)
 		}
-		writeJSON(w, 200, map[string]any{"value": items})
+		t := a.Table(name)
+		if t == nil {
+			WriteError(w, 404, "TableNotFound", "The table specified does not exist.")
+			return ""
+		}
+		writeJSON(w, 200, map[string]any{"TableName": t.Name})
 		return ""
 	}
 	WriteError(w, 400, "InvalidUri", "Unsupported table operation.")
@@ -364,9 +250,17 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		return ""
 	}
 
+	// checkTableRange judged the keys in the path before this, except when both
+	// are empty, where it cannot tell an entity from a query.
+	keyed := namesEntity(r.URL.Path)
+	if keyed && !entityInReach(r, pk, rk) {
+		refuseOutOfRange(w, r, pk, rk)
+		return "table: entity outside the SAS key range"
+	}
+
 	switch r.Method {
 	case http.MethodPost: // insert
-		e, err := decodeEntity(r)
+		e, err := decodeEntity(r.Body)
 		if err != nil {
 			WriteError(w, 400, "InvalidInput", err.Error())
 			return ""
@@ -384,16 +278,16 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		t.Put(e)
 		h.store.SaveTables(a)
 		w.Header().Set("ETag", e.ETag)
-		writeJSON(w, 201, entityJSON(e))
+		writeJSON(w, 201, entityJSON(e, metadataLevel(r.Header.Get("Accept")), nil))
 		return ""
 
 	case http.MethodPut, "MERGE", http.MethodPatch: // upsert / merge
-		e, err := decodeEntity(r)
+		e, err := decodeEntity(r.Body)
 		if err != nil {
 			WriteError(w, 400, "InvalidInput", err.Error())
 			return ""
 		}
-		if pk != "" {
+		if keyed {
 			e.PartitionKey, e.RowKey = pk, rk
 		}
 		if r.Method == http.MethodPut {
@@ -418,59 +312,24 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		return ""
 
 	case http.MethodGet:
-		if pk != "" && rk != "" {
-			e := t.Entity(pk, rk)
-			if e == nil {
-				WriteError(w, 404, "ResourceNotFound", "The specified resource does not exist.")
-				return ""
-			}
-			w.Header().Set("ETag", e.ETag)
-			writeJSON(w, 200, entityJSON(e))
+		if !keyed {
+			return h.queryEntities(w, r, t)
+		}
+		tq, err := parseTableQuery(r.URL.Query())
+		if err != nil {
+			return refuseTableQuery(w, err)
+		}
+		e := t.Entity(pk, rk)
+		if e == nil {
+			WriteError(w, 404, "ResourceNotFound", "The specified resource does not exist.")
 			return ""
 		}
-		items := []any{}
-		for _, e := range t.Query(r.URL.Query().Get("$filter")) {
-			// A ranged SAS answers 200 with FEWER ROWS rather than 403:
-			// Microsoft says "Table queries return only results that are
-			// within the range". Refusing the whole query would answer an
-			// error to a request the page says should succeed, and
-			// returning everything would let a token scoped to one
-			// partition read the whole table with nothing failing -- the
-			// FilterExpression trap on an authorization boundary.
-			if !entityInReach(r, e.PartitionKey, e.RowKey) {
-				continue
-			}
-			items = append(items, entityJSON(e))
-		}
-		writeJSON(w, 200, map[string]any{"value": items})
+		w.Header().Set("ETag", e.ETag)
+		writeJSON(w, 200, entityJSON(e, metadataLevel(r.Header.Get("Accept")), tq.sel))
 		return ""
 	}
 	WriteError(w, 400, "InvalidUri", "Unsupported entity operation.")
 	return "table: unsupported entity op " + r.Method
-}
-
-func decodeEntity(r *http.Request) (*Entity, error) {
-	var raw map[string]any
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&raw); err != nil {
-		return nil, errInvalidEntity
-	}
-	e := &Entity{Properties: map[string]any{}}
-	for k, v := range raw {
-		switch {
-		case k == "PartitionKey":
-			e.PartitionKey, _ = v.(string)
-		case k == "RowKey":
-			e.RowKey, _ = v.(string)
-		case strings.HasPrefix(k, "odata."), strings.HasSuffix(k, "@odata.type"):
-			// OData annotations describe types; the value itself is enough here.
-		default:
-			e.Properties[k] = v
-		}
-	}
-	if e.PartitionKey == "" && e.RowKey == "" {
-		return nil, errInvalidEntity
-	}
-	return e, nil
 }
 
 var errInvalidEntity = &entityError{"The entity could not be parsed; PartitionKey and RowKey are required."}
@@ -478,19 +337,6 @@ var errInvalidEntity = &entityError{"The entity could not be parsed; PartitionKe
 type entityError struct{ msg string }
 
 func (e *entityError) Error() string { return e.msg }
-
-func entityJSON(e *Entity) map[string]any {
-	out := map[string]any{
-		"PartitionKey": e.PartitionKey,
-		"RowKey":       e.RowKey,
-		"Timestamp":    e.Timestamp.Format(time.RFC3339Nano),
-		"odata.etag":   e.ETag,
-	}
-	for k, v := range e.Properties {
-		out[k] = v
-	}
-	return out
-}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json;odata=minimalmetadata;streaming=true;charset=utf-8")

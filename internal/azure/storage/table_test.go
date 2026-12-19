@@ -85,7 +85,11 @@ func TestTableODataFilter(t *testing.T) {
 		// Results come back in (PartitionKey, RowKey) order, always.
 		{"role eq 'dev' and level eq 3", []string{"eng/bob", "ops/cat"}},
 	} {
-		got := names(tbl.Query(tc.filter))
+		es, err := tbl.Query(tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := names(es)
 		if len(got) != len(tc.want) {
 			t.Errorf("filter %q returned %v, want %v", tc.filter, got, tc.want)
 			continue
@@ -99,28 +103,12 @@ func TestTableODataFilter(t *testing.T) {
 	}
 }
 
-// An operator we do not support must not silently exclude rows: returning too
-// much is visible in a test, returning wrongly-empty results is not.
-func TestUnsupportedFilterOperatorDoesNotSilentlyExclude(t *testing.T) {
-	a := NewStore().CreateAccount("st")
-	tbl, _ := a.CreateTable("t")
-	put(t, tbl, "p", "a", map[string]any{"level": float64(5)})
-
-	if n := len(tbl.Query("level gt 1")); n != 1 {
-		t.Errorf("an unsupported operator returned %d rows; it must not exclude on a guess", n)
-	}
-	// A supported clause alongside an unsupported one still applies.
-	if n := len(tbl.Query("PartitionKey eq 'nope' and level gt 1")); n != 0 {
-		t.Errorf("the supported half of the filter was not applied: %d rows", n)
-	}
-}
-
 func TestParseEntityPath(t *testing.T) {
 	for _, tc := range []struct{ in, table, pk, rk string }{
 		{"people(PartitionKey='eng',RowKey='ada')", "people", "eng", "ada"},
 		{"people()", "people", "", ""},
 		{"people", "people", "", ""},
-		{"t(PartitionKey='a b',RowKey='c,d')", "t", "a b", "c"}, // commas in keys are not escaped by clients we target
+		{"t(PartitionKey='a b',RowKey='c,d')", "t", "a b", "c,d"}, // commas in keys are not escaped by clients we target
 	} {
 		table, pk, rk := parseEntityPath(tc.in)
 		if table != tc.table || pk != tc.pk || rk != tc.rk {

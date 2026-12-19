@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -314,6 +315,7 @@ func (e *Entity) copy() *Entity {
 	for k, v := range e.Properties {
 		out.Properties[k] = v
 	}
+	out.Types = maps.Clone(e.Types)
 	return &out
 }
 

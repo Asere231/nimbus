@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,6 +178,23 @@ func TestShutdownStopsEveryRegisteredServiceAndItsBuiltImage(t *testing.T) {
 	}
 }
 
+// onCancellable arranges for a channel to be closed once a start can be called
+// off. waitStarting is not enough for a test about a delete: a start is counted
+// a moment BEFORE it is registered as one a delete can cancel, and a delete
+// landing between the two finds nothing to call off. CI's -race leg hit that gap
+// on 2026-12-18. The engine asks Wanted right after registering, so that is the
+// signal. It always answers yes here: a real server answers no for a deleted
+// service, which would hide whether the delete itself called the start off.
+func onCancellable(e *Engine) <-chan struct{} {
+	ready := make(chan struct{})
+	var once sync.Once
+	e.cfg.Wanted = func(string) bool {
+		once.Do(func() { close(ready) })
+		return true
+	}
+	return ready
+}
+
 // A delete finds nothing registered for a service still starting, so it has to
 // call the start off and wait for what that makes. Measured 2026-12-12: a
 // service deleted 0.05 to 0.4 s after its create came up after the delete, and
@@ -188,9 +206,14 @@ func TestADeleteCallsOffAStartInFlight(t *testing.T) {
 	f.BlockRun = make(chan struct{})
 	svc := &Service{ResourceID: "/subscriptions/x/sites/app", Name: "app", Image: fnImage}
 	f.Images[fnImage] = true
+	cancellable := onCancellable(e)
 	started := make(chan error, 1)
 	go func() { started <- e.Start(context.Background(), svc) }()
-	waitStarting(t, e, 1)
+	select {
+	case <-cancellable:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start never became one a delete can call off")
+	}
 	time.AfterFunc(50*time.Millisecond, func() { close(f.BlockRun) })
 	if err := e.Delete(context.Background(), svc.ResourceID); err != nil {
 		t.Fatal(err)

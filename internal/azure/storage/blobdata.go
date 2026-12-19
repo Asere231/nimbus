@@ -216,8 +216,24 @@ type ServiceProperties struct {
 	Raw []byte // the exact XML last written, echoed back verbatim
 }
 
-func newETag() string {
-	return fmt.Sprintf("\"0x%X\"", time.Now().UTC().UnixNano())
+// lastETag is the number in the newest ETag.
+var lastETag atomic.Int64
+
+// newETag is the clock, and one more than the last when the clock has not
+// moved. Windows' clock is coarse enough for two writes to share a tick, and a
+// write that keeps the ETag lets a stale If-Match through.
+func newETag() string { return etagAt(time.Now().UnixNano()) }
+
+func etagAt(n int64) string {
+	for {
+		last := lastETag.Load()
+		if n <= last {
+			n = last + 1
+		}
+		if lastETag.CompareAndSwap(last, n) {
+			return fmt.Sprintf("\"0x%X\"", n)
+		}
+	}
 }
 
 // --- container operations on an account ------------------------------------

@@ -848,3 +848,12 @@ func TestDFSWritesAreEvents(t *testing.T) {
 	l.dfs("DELETE", "f", "")
 	same(t, "events", got, []string{"BlobCreated CreateFile f", "BlobCreated FlushWithClose f", "BlobDeleted DeleteFile f"})
 }
+
+// Two writes in one tick of the clock are two versions. Red on CI's Windows leg
+// on 2026-12-19, where the clock is coarse; here the tick is held still.
+func TestTwoWritesInOneTickHaveTwoETags(t *testing.T) {
+	now := lastETag.Load() + 1000
+	if a, b := etagAt(now), etagAt(now); a == b {
+		t.Errorf("both writes answered %s", a)
+	}
+}

@@ -21,6 +21,8 @@
   be destroyed.
 - **Fixed**: a blob's content encoding, language and disposition survive a
   restart, and the first two are returned.
+- **Fixed**: two writes to Azure storage inside one tick of the clock shared an
+  ETag, which Windows showed.
 
 ### Policies that limit, and grants that cannot be checked
 

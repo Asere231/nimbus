@@ -424,6 +424,8 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		}
 	} else if ref := tok.verifySignature(a, kind, svc, container, blob); ref != nil {
 		return nil, ref
+	} else if ref := h.keyRefused(a, "this SAS is signed with an account key"); ref != nil {
+		return nil, ref
 	}
 	// A stored policy is resolved AFTER the signature, which covers the
 	// token's own fields including si, and BEFORE the window and the

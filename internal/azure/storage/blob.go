@@ -286,6 +286,12 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 	case r.Method == http.MethodPut && comp == "":
 		meta := metadataFrom(r.Header)
 		access := r.Header.Get("x-ms-blob-public-access")
+		if access != "" {
+			if ref := h.publicAccessRefused(a); ref != nil {
+				WriteError(w, ref.status(), ref.Code, ref.Msg)
+				return "blob: public container refused"
+			}
+		}
 		c, created := a.CreateContainer(name, meta, access)
 		if !created {
 			WriteError(w, 409, "ContainerAlreadyExists", "The specified container already exists.")
@@ -347,7 +353,7 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")
 			return ""
 		}
-		note := setContainerACL(w, r, c)
+		note := h.setContainerACL(w, r, a, c)
 		if note == "" {
 			h.persist(a)
 			// The level is also ARM's properties.publicAccess, so the ARM

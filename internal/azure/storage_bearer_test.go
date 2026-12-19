@@ -196,6 +196,8 @@ func TestACopyNeedsReadOnItsSource(t *testing.T) {
 	srv, _ := newEnforcingTestServer(t, "")
 	id, host := makeAccount(t, srv, "stcopy")
 	a := serverOf(t, srv).storage.Store().Account("stcopy")
+	setAccountProps(t, func(m, p string, b any) (int, map[string]any) { return do(t, srv, m, p, b) }, id,
+		map[string]any{"allowBlobPublicAccess": true})
 	a.CreateContainer("secret", nil, "")
 	a.Container("secret").PutBlob(&storage.Blob{Name: "x", Content: []byte("SECRET")})
 	a.CreateContainer("open", nil, "blob")

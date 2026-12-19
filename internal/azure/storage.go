@@ -137,6 +137,15 @@ func registerContainerHooks(s *Server) {
 		Backing: "real",
 		// ARM container delete is synchronous.
 		DeleteStatus: 200,
+		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
+			props, _ := body["properties"].(map[string]any)
+			account := accountFromContainerID(t.ID)
+			if p := str(props["publicAccess"]); p == "" || eq(p, "None") || !s.storageAccountSettings(account).NoPublicAccess {
+				return nil
+			}
+			return &armError{409, "PublicAccessNotPermitted", "Public access is not permitted on this storage account: " +
+				account + " does not have allowBlobPublicAccess set to true."}
+		},
 		AfterPut: func(s *Server, t target, body map[string]any) {
 			a := s.storage.Store().Account(accountFromContainerID(t.ID))
 			if a == nil {
@@ -282,11 +291,17 @@ func (s *Server) storageAccountSettings(account string) storage.AccountSettings 
 	}) {
 		var body struct {
 			SKU        struct{ Name string }
-			Properties struct{ AllowCrossTenantDelegationSas bool }
+			Properties struct {
+				AllowCrossTenantDelegationSas bool
+				AllowSharedKeyAccess          *bool
+				AllowBlobPublicAccess         bool
+			}
 		}
 		_ = json.Unmarshal(res.Body, &body)
 		out.Premium = strings.HasPrefix(strings.ToLower(body.SKU.Name), "premium_")
 		out.CrossTenantDelegation = body.Properties.AllowCrossTenantDelegationSas
+		out.NoSharedKey = body.Properties.AllowSharedKeyAccess != nil && !*body.Properties.AllowSharedKeyAccess
+		out.NoPublicAccess = !body.Properties.AllowBlobPublicAccess
 	}
 	return out
 }

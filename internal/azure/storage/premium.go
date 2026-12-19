@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -12,6 +13,42 @@ type AccountSettings struct {
 	Premium bool
 	// CrossTenantDelegation is properties.allowCrossTenantDelegationSas.
 	CrossTenantDelegation bool
+	// NoSharedKey is properties.allowSharedKeyAccess set to false, and
+	// NoPublicAccess is properties.allowBlobPublicAccess not being true.
+	// Both are the refusing half, so an account ARM does not know -- one a
+	// test made by hand -- refuses nothing.
+	NoSharedKey    bool
+	NoPublicAccess bool
+}
+
+// keyRefused is the answer to a request signed with an account key when the
+// account disallows them. Microsoft, "Prevent authorization with Shared Key"
+// (read 2026-12-19): such a request "fails with error code 403 (Forbidden).
+// Azure Storage returns an error indicating that key-based authorization
+// isn't permitted on the storage account", and a service SAS or account SAS
+// is signed with the same key and so is refused with it. A user delegation
+// SAS is not. The page does not print the code.
+func (h *Handler) keyRefused(a *Account, what string) *accessRefusal {
+	if !h.settings(a).NoSharedKey {
+		return nil
+	}
+	return refuse("KeyBasedAuthenticationNotPermitted", "Key based authentication is not permitted on this storage account: "+
+		what+", and "+a.Name+" has allowSharedKeyAccess set to false. Use a bearer token or a user delegation SAS.")
+}
+
+// publicAccessRefused is the answer when an account disallows anonymous
+// access, both to an anonymous request and to making a container public.
+// Microsoft, "Prevent anonymous read access to containers and blobs" (read
+// 2026-12-19): an anonymous request is then 409 (Conflict), or 401 for a
+// service version that supports the bearer challenge; and "you can't set a
+// container's anonymous access level". Nimbus answers 409 whatever the
+// version, because it names the setting. The code is not printed there.
+func (h *Handler) publicAccessRefused(a *Account) *accessRefusal {
+	if !h.settings(a).NoPublicAccess {
+		return nil
+	}
+	return &accessRefusal{Status: http.StatusConflict, Code: "PublicAccessNotPermitted",
+		Msg: "Public access is not permitted on this storage account: " + a.Name + " does not have allowBlobPublicAccess set to true."}
 }
 
 func (h *Handler) settings(a *Account) AccountSettings {

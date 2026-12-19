@@ -23,7 +23,7 @@ import (
 // additionally lets them LIST, which is how they would learn the names.
 
 // authorizeAnonymous decides a request that arrived with no credentials.
-func authorizeAnonymous(r *http.Request, a *Account, svc Service) *accessRefusal {
+func (h *Handler) authorizeAnonymous(r *http.Request, a *Account, svc Service) *accessRefusal {
 	// Only blob has anonymous access in Azure at all. Queue, table and file
 	// always require a credential, so there is no public level to consult.
 	if svc != ServiceBlob {
@@ -32,6 +32,9 @@ func authorizeAnonymous(r *http.Request, a *Account, svc Service) *accessRefusal
 				"anonymous access exists only for blobs, and only when the container allows it.")
 	}
 
+	if ref := h.publicAccessRefused(a); ref != nil {
+		return ref
+	}
 	container, blob := splitBlobPath(r.URL.Path)
 
 	// The operation is classified by the SAME function a SAS uses. Reusing it

@@ -63,7 +63,7 @@ func getContainerACL(w http.ResponseWriter, c *Container) string {
 // setContainerACL validates the WHOLE request before changing anything, so
 // a refused call leaves both halves as they were. It returns an activity
 // note, empty when the call succeeded.
-func setContainerACL(w http.ResponseWriter, r *http.Request, c *Container) string {
+func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, a *Account, c *Container) string {
 	level := r.Header.Get("x-ms-blob-public-access")
 	switch level {
 	case "", "blob", "container":
@@ -72,6 +72,12 @@ func setContainerACL(w http.ResponseWriter, r *http.Request, c *Container) strin
 			"x-ms-blob-public-access must be blob or container (or absent, for private); got "+
 				strconv.Quote(level)+".")
 		return "blob: set container acl refused: public access " + strconv.Quote(level)
+	}
+	if level != "" {
+		if ref := h.publicAccessRefused(a); ref != nil {
+			WriteError(w, ref.status(), ref.Code, ref.Msg)
+			return "blob: public container refused"
+		}
 	}
 
 	// 64 KiB is far more than five policies can take; a body larger than

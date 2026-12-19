@@ -143,6 +143,12 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 			"Server failed to authenticate the request. "+msg)
 		return "storage auth failed: " + t.Account
 
+	case AuthSharedKey:
+		if ref := h.keyRefused(a, "this request is signed with an account key"); ref != nil {
+			WriteError(w, ref.status(), ref.Code, ref.Msg)
+			return "storage key refused (" + ref.Code + "): " + t.Account
+		}
+
 	case AuthSAS:
 		// A SAS is the one storage credential that carries its own
 		// authorization, so it decides here -- unconditionally, not behind
@@ -174,7 +180,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// Whether an unauthenticated request is allowed depends on the
 		// container's public access level -- which was stored, persisted and
 		// echoed back for eleven milestones without ever being READ.
-		if ref := authorizeAnonymous(r, a, t.Service); ref != nil {
+		if ref := h.authorizeAnonymous(r, a, t.Service); ref != nil {
 			WriteError(w, ref.status(), ref.Code, ref.Msg)
 			return "storage anonymous refused (" + ref.Code + "): " + t.Account
 		}

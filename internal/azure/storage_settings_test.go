@@ -20,11 +20,15 @@ func TestTheDataPlaneIsToldAboutItsAccount(t *testing.T) {
 		props map[string]any
 		want  storage.AccountSettings
 	}{
-		{"Standard_LRS", nil, storage.AccountSettings{}},
-		{"Premium_LRS", nil, storage.AccountSettings{Premium: true}},
-		{"premium_zrs", nil, storage.AccountSettings{Premium: true}},
-		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": true}, storage.AccountSettings{CrossTenantDelegation: true}},
-		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": false}, storage.AccountSettings{}},
+		// allowBlobPublicAccess is off until it is asked for.
+		{"Standard_LRS", nil, storage.AccountSettings{NoPublicAccess: true}},
+		{"Standard_LRS", map[string]any{"allowBlobPublicAccess": true}, storage.AccountSettings{}},
+		{"Standard_LRS", map[string]any{"allowSharedKeyAccess": false}, storage.AccountSettings{NoPublicAccess: true, NoSharedKey: true}},
+		{"Standard_LRS", map[string]any{"allowSharedKeyAccess": true}, storage.AccountSettings{NoPublicAccess: true}},
+		{"Premium_LRS", nil, storage.AccountSettings{NoPublicAccess: true, Premium: true}},
+		{"premium_zrs", nil, storage.AccountSettings{NoPublicAccess: true, Premium: true}},
+		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": true}, storage.AccountSettings{NoPublicAccess: true, CrossTenantDelegation: true}},
+		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": false}, storage.AccountSettings{NoPublicAccess: true}},
 	} {
 		if code, b := do(t, srv, http.MethodPut, acct, map[string]any{"location": "eastus", "kind": "StorageV2",
 			"sku": map[string]any{"name": c.sku}, "properties": c.props}); code >= 300 {

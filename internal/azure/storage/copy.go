@@ -251,7 +251,7 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) 
 		}
 		return "", true
 	case AuthAnonymous:
-		if ref := authorizeAnonymous(syn, a, ServiceBlob); ref != nil {
+		if ref := h.authorizeAnonymous(syn, a, ServiceBlob); ref != nil {
 			return "The source is not public, and its URL carries no SAS that grants r (read).", false
 		}
 		return "", true

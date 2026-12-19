@@ -306,7 +306,7 @@ survived because nothing failed when it was false.
 | "No cloud mints instance credentials" | Milestone 26 made GCP's metadata server mint both an access token and an ID token |
 | "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The narrower claim that replaced it was wrong too; next row |
 | "Azure storage's RBAC `dataActions` cannot be enforced" | Shared Key carries no principal, and the blob data plane also takes an Entra bearer token, which does. Measured 2026-12-18 under `--enforce-iam`: a token with no role read, wrote and deleted a blob. Judging that path is unbuilt work (ROADMAP, Intake) and needs nothing from Shared Key |
-| "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number |
+| "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number, and both are enforced since 2026-12-19 |
 | "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
 | "Nimbus cannot implement an SSH server" | Every primitive is present; `internal/sshd` was built on them (2026-12-04) |
 

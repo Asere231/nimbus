@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **139 entries under Shipped** (each saying what it
-leaves out), **32 Known limits** (deliberate, each with its reason) and
+three subsections: **140 entries under Shipped** (each saying what it
+leaves out), **33 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -572,6 +572,64 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Five Azure settings and queries that answered success and did nothing
+  now decide, or are refused by name (2026-12-19).** All measured first, with
+  az 2.90.0, azurerm 4.81.0, azure-storage-blob 12.31.1 and azure-data-tables
+  12.7.0; every page cited was read that day.
+  - **Blob soft delete, container soft delete, versioning, change feed,
+    point-in-time restore and last-access tracking** each answered 200 and
+    changed nothing, on ARM and on the data plane. Turning one on is **400**
+    naming the setting (`FeatureNotImplementedByNimbus` on ARM,
+    `UnsupportedXmlNode` on the data plane); leaving it off, as every client
+    does by default, still passes. `?versionid=` and `comp=undelete` are 400
+    too: a DELETE with a version id had deleted the live blob. Building the
+    two histories is still Intake.
+  - **Table `$filter`** is the whole documented grammar: six comparisons,
+    `and`, `or`, `not`, brackets, every constant type, 15 comparisons at
+    most, and 400 `InvalidInput` for anything else. Found beside it and
+    fixed: a property's `@odata.type` was dropped, so an Int64, DateTime,
+    Guid or Binary came back as a string; `$top` with its continuation
+    headers and `$select` were ignored; Query Tables ignored its filter; and
+    a key that was empty or held a comma or a quote read the whole table.
+    Nimbus's choices, no page stating them: a property an entity lacks
+    matches nothing, `ne` included (so `not (x eq 1)` matches it); a constant
+    of another type matches nothing; Int32, Int64 and Double compare as
+    numbers. Other `$` options are refused.
+  - **A key rotation policy's minimums**: seven days from creation, seven
+    days before expiry for a Rotate, and 28 days of validity; 400 under them.
+    Notify has no stated minimum and none is applied. A policy saved before
+    this loads and runs unchanged.
+  - **A page blob in a Premium account**: 100 snapshots (409
+    `SnapshotCountExceeded`), one every ten minutes (409
+    `SnapshotOperationRateExceeded`), and no Get Blob on a snapshot (400
+    `InvalidOperation`). The cap is proven by a unit test that sets the
+    clock, as it takes over sixteen hours to reach.
+  - **A SAS beside a bearer token was not looked at**, so any token read
+    through a SAS bound to somebody else, or one with an altered signature. A
+    SAS is judged whenever there is one. `sduoid` needs that user's own,
+    unexpired token; `skdutid` their tenant, with the key asked for for that
+    tenant and the account's `allowCrossTenantDelegationSas` true; `saoid`,
+    under `--enforce-iam`, an owner holding `runAsSuperUser` or
+    `manageOwnership`. The page gives no error codes for these; the codes are
+    Nimbus's.
+
+  Proven live with all four clients, including a clean plan after an apply
+  with the settings off, a typed table entity and a rotation policy. Leaves
+  out: `suoid` (a Known limit); a Premium account still takes a block blob,
+  which real Azure is not expected to for that kind (not checked); Copy Blob onto a
+  premium page blob that has snapshots is not refused; and a bearer token
+  with NO SAS beside it is still not judged for expiry or sense on blob, queue
+  and table -- an expired one and the word `junk` both read a blob. That last
+  one belongs with the storage `dataActions` item under Intake.
+  Also found and not built: **`azurerm_storage_table` cannot be created**.
+  Measured with azurerm 4.81.0: it refuses Nimbus's 201 (`table.go`; that
+  line predates this entry), so the apply
+  fails with `unexpected status 201 (201 Created) with EOF`. No example uses
+  it, and az and the Python SDK accept the 201. The likely cause, not
+  measured, is a `Prefer: return-no-content` that Nimbus never reads; its
+  request is not in the provider's debug log. Small. And azurerm itself drops
+  an `Edm.DateTime` property when it reads an entity back (it logs `unexpected
+  @odata.type`), so a configuration with one never plans clean.
 - **An ARM request that changes nothing no longer answers success: az's
   double slash, other empty segments, and writes on lists (2026-12-18).**
   Found on Event Grid the same day and measured with az 2.90.0 to be every
@@ -5575,6 +5633,13 @@ this file is worth re-measuring before it is believed, including ours.
   and channel on the partner's side, which is the network. A subscription
   on a partner topic is refused at create by name.
 
+- **A user delegation SAS's `suoid` is refused by name.** Microsoft's page
+  (read 2026-12-19) has the service check the POSIX access control list for
+  that user before it allows the operation, and Nimbus models no ACLs, so
+  honouring the token would grant what real Azure might refuse. Its three
+  sibling fields decide since 2026-12-19; see Shipped. Conditional: if the
+  ADLS Gen2 endpoint is built with ACLs, this comes with it.
+
 ### Intake
 
 Every sub-item here was measured on 2026-12-08; the sizing is outside this
@@ -5694,12 +5759,8 @@ cap, and 3.5's four identity fields.
   limit.** The first kind sits inside an entry under Shipped, which says
   what works around it; they are listed here so striking an entry can never
   lose one.
-  - **Key Vault**: one item, moved here from Known limits on 2026-12-18.
-    - **A key rotation policy's numeric minimums are not enforced.**
-      `validatePolicy` accepts any duration. This was a limit because no page
-      was known to state them, and one does: Microsoft's key-rotation page
-      (read 2026-12-18) gives the rotation time a minimum of seven days from
-      creation and seven days from expiration. About a 0.25 job.
+  - **Key Vault**: nothing outstanding. A rotation policy's minimums are
+    enforced since 2026-12-19; see Shipped.
 
     Everything else is closed. A key rotation policy's `Notify`
     fires since 2026-12-18 as `KeyNearExpiry`, delivered through Event Grid
@@ -5728,33 +5789,24 @@ cap, and 3.5's four identity fields.
     Service Bus, Event Hubs, Hybrid Connection and Monitor alert
     destinations are refused too, because Nimbus serves none of those
     services.
-  - **Storage tables**: one item, moved here from Known limits on 2026-12-18.
-    - **`$filter` supports `eq` joined by `and`, and everything else is a wrong
-      answer rather than a refusal.** The entry used to say anything else
-      matches everything. Measured with az 2.90.0 on 2026-12-18 over three
-      entities: `RowKey gt '2'` and `RowKey ne '2'` returned all three, and
-      `RowKey eq '1' or RowKey eq '2'` returned NONE. Microsoft documents the
-      whole grammar; until it is built, refusing by name would be the honest
-      answer.
+  - **Storage tables**: nothing outstanding. The whole `$filter` grammar was
+    built on 2026-12-19; see Shipped, which also records one small fault found
+    with it and not counted: `azurerm_storage_table` cannot be created.
 
     Everything else is closed. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
-  - **Blob storage**: three items, moved here from Known limits on 2026-12-18.
-    - **A blob's snapshots are the only history Nimbus keeps: there is no soft
-      delete and no versioning.** A deleted blob is gone and a write replaces
-      the blob. The reason given until 2026-12-18 was that no client waits for
-      either and that azurerm reads neither, and that is false: azurerm
-      4.81.0's schema has `versioning_enabled`, `delete_retention_policy` and
-      `container_delete_retention_policy` under `blob_properties`. Measured
-      that day, an ARM write of `blobServices/default` turning versioning and a
-      seven-day delete retention on answered 200 and echoed both, and a blob
-      deleted afterwards could not be undeleted (`az storage blob undelete`:
-      `InvalidUri`) -- configuration that says yes and does nothing. Each is a
-      second history beside the snapshots, with its own addressing
-      (`versionid`), listing include, retention clock and undelete. A client
-      asking for a version gets the base blob's current bytes, because
-      `versionid` is not a parameter Nimbus reads.
+  - **Blob storage**: two items, moved here from Known limits on 2026-12-18.
+    - **There is no soft delete and no versioning, and turning either on is
+      refused by name.** A deleted blob is gone and a write replaces the blob;
+      a blob's snapshots are the only history Nimbus keeps. Until 2026-12-19
+      both settings answered 200 and did nothing (see Shipped for the
+      refusals). Building them is about **3 sessions**: blob soft delete 1
+      (retention clock, undelete, listing include, snapshots deleted with
+      their base), container soft delete 0.5, versioning 1.5 (`versionid`
+      addressing on every read and delete, a version per write, the listing
+      include, and how each meets a snapshot and a lease). They are separate
+      histories and can be built one at a time.
     - **A same-account Copy Blob always finishes at once, and nothing else
       copies at all.** Measured on 2026-12-15. Every answer is honest, but
       only the first is a decision: the copies that are refused are unbuilt,
@@ -5772,28 +5824,14 @@ cap, and 3.5's four identity fields.
       once truncated or staged nothing while answering success. The code is
       from azure-storage-blob's own `StorageErrorCode` list; using it for
       these is Nimbus's choice.
-    - **A premium account's snapshot cap is not enforced.** `addSnapshot` is
-      unbounded. This was a limit because the number could not be verified, and
-      it can: Microsoft's Snapshot Blob page (read 2026-12-18) limits a PAGE
-      blob in a Premium account to 100 snapshots, 409 past it (Snapshot Count
-      Exceeded), and one every ten minutes, 409 as well (Snapshot Operation
-      Rate Exceeded). One counter, one clock and two refusals.
-
     Everything else is closed. The TagsPredicate parser and Find Blobs by Tags were
     built on 2026-12-15 and are under Shipped, which closes what this entry
     was opened for. Everything else that used to be here was built on 2026-12-15 and is
     under Shipped: blob tags, blob tiers (on a snapshot too), Snapshot
     Blob's four conditional headers, the page sequence-number conditions
     and Set Sequence Number, and Copy Blob's four source conditions.
-  - **SAS**: one item, moved here from Known limits on 2026-12-18.
-    - **Four identity fields of a user delegation SAS are refused by name**:
-      `saoid`, `suoid`, `skdutid` and `sduoid`. This was a limit because no
-      source stated the server-side check, and Microsoft's create-user-
-      delegation-sas page (read 2026-12-18) states it: with `sduoid` the caller
-      must also send a bearer token whose `oid` matches, `skdutid` names that
-      user's tenant, and `saoid` needs the key's owner to hold the
-      `runAsSuperUser` or `manageOwnership` action and checks no ACL. `suoid`
-      stays refused even then: it is a POSIX ACL check, and Nimbus has no ACLs.
+  - **SAS**: nothing outstanding. `saoid`, `skdutid` and `sduoid` decide since
+    2026-12-19 (see Shipped) and `suoid` is a Known limit.
 
     Everything else is closed. The two residuals the account-SAS sweep
     left on 2026-12-16 -- a blob LEASE unclassifiable for a SAS, and a
@@ -5809,8 +5847,7 @@ cap, and 3.5's four identity fields.
     under Shipped; the FILE service SAS waits for the file service (File service,
     below). User delegation SAS and stored access policies were built
     on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
-    2026-12-08, and the other four identity
-    fields are the item above. The older service and
+    2026-12-08. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
 
@@ -6020,7 +6057,9 @@ cap, and 3.5's four identity fields.
       `--enforce-iam` on: a principal with no role was refused an ARM read (403)
       and then read (200), wrote (201) and deleted (202) a blob with a token of
       its own. Judging the bearer path alone leaves Shared Key, SAS and every
-      example that uses them as they are. `.../blobs/filter/action` goes with
+      example that uses them as they are. An expired or meaningless bearer token
+      is accepted there too (measured 2026-12-19: both read a blob), except beside
+      a user-bound SAS, so the same job should check the token itself. `.../blobs/filter/action` goes with
       it.
     - **Resource policies ARE evaluated since Milestone 17**, on all three
       clouds: an S3 bucket policy (with its `Principal` element, and

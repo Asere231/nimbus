@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Azure settings and queries that answered success and did nothing
+
+- **Changed**: turning on blob or container soft delete, versioning, change
+  feed, point-in-time restore or last-access tracking is 400, naming the
+  setting. Nimbus has never implemented them and answered 200. Leaving them
+  off works as before. `?versionid=` and undelete are 400 as well; a DELETE
+  with a version id had deleted the live blob.
+- **Fixed**: table `$filter` understands the whole grammar instead of `eq`
+  and `and`, and refuses what it cannot read. Property types, `$top` with
+  paging, `$select` and the filter on a list of tables work too.
+- **Fixed**: any bearer token made Nimbus ignore the SAS in the URL beside
+  it. The SAS is judged now, and one bound to a user (`sduoid`, `skdutid`)
+  or vouched for by its key's owner (`saoid`) is checked.
+- **Changed**: a key rotation policy under Azure's minimums (seven days, and
+  28 days of validity) is 400.
+- **Added**: the three snapshot rules of a page blob in a Premium account.
+
 ### Documentation: unbuilt work is no longer filed as a limit
 
 - Sixteen of the 48 Known limits moved to deferred work, because they could

@@ -50,8 +50,9 @@ import (
 //     endpoint must start with `r` (its query, which the SDK fills with
 //     `apiVersion`, is not part of that). The signature is checked BEFORE
 //     the clock, as Nimbus does everywhere: a token whose expiry was moved
-//     is not a question about time. disableLocalAuth refuses both. Microsoft
-//     Entra publishing is not served (ROADMAP Known limits).
+//     is not a question about time. disableLocalAuth refuses both, leaving
+//     a Microsoft Entra bearer token (eventgrid_entra.go). A domain is
+//     published to the same way (eventgrid_domains.go).
 //   - ANSWERS: 200 with no body; 400 for an event of the wrong shape; 401 for
 //     a bad key; 404 for a wrong endpoint; 413 past 1 MB or 5,000 events.
 //     The error document is `{"error":{"code","message"}}`, Microsoft's
@@ -103,7 +104,7 @@ func (s *Server) topicForHost(host string) (*core.Resource, bool) {
 	if !strings.HasSuffix(h, "."+EventGridSuffix) {
 		return nil, false
 	}
-	for _, r := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeEventGridTopic) }) {
+	for _, r := range s.store.List(func(r *core.Resource) bool { return isPublisherType(r.Type) }) {
 		var b map[string]any
 		if json.Unmarshal(r.Body, &b) == nil && topicHost(r.Name, b) == h {
 			return r, true
@@ -117,7 +118,7 @@ func (s *Server) topicForHost(host string) (*core.Resource, bool) {
 // topicRegionDomain reports whether `{region}-1.eventgrid...` belongs to a
 // live topic, for GetCertificate.
 func (s *Server) topicRegionDomain(parent string) bool {
-	for _, r := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeEventGridTopic) }) {
+	for _, r := range s.store.List(func(r *core.Resource) bool { return isPublisherType(r.Type) }) {
 		var b map[string]any
 		if json.Unmarshal(r.Body, &b) == nil && topicRegionLabel(b)+"."+EventGridSuffix == parent {
 			return true
@@ -156,7 +157,7 @@ func (s *Server) eventGridAction(t target, body map[string]any) (int, any, bool)
 		return 0, nil, false
 	}
 	res, err := s.store.Get(t.ID)
-	if err != nil || !eq(res.Type, typeEventGridTopic) {
+	if err != nil || !isPublisherType(res.Type) {
 		return 0, nil, false
 	}
 	if eq(t.Action, "regenerateKey") {
@@ -210,8 +211,12 @@ func (s *Server) serveTopic(w http.ResponseWriter, r *http.Request, res *core.Re
 	var topic map[string]any
 	_ = json.Unmarshal(res.Body, &topic)
 	props, _ := topic["properties"].(map[string]any)
-	if msg := s.topicAuthorized(r, res, props, time.Now()); msg != "" {
-		return topicError(w, 401, "Unauthorized", "%s", msg)
+	if status, msg := s.topicAuthorized(r, res, props, time.Now()); msg != "" {
+		code := "Unauthorized"
+		if status == http.StatusForbidden {
+			code = "Forbidden"
+		}
+		return topicError(w, status, code, "%s", msg)
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
 	if err != nil {
@@ -220,7 +225,11 @@ func (s *Server) serveTopic(w http.ResponseWriter, r *http.Request, res *core.Re
 	if len(raw) > maxPublishBytes {
 		return topicError(w, 413, "PayloadTooLarge", "The events exceed Event Grid's 1 MB limit for one request.")
 	}
-	events, err := parseTopicEvents(raw, r.Header.Get("Content-Type"), res.ID, props)
+	domainID := ""
+	if eq(res.Type, typeEventGridDomain) {
+		domainID = res.ID
+	}
+	events, err := parseTopicEvents(raw, r.Header.Get("Content-Type"), res.ID, props, s.domainTopicID(domainID))
 	if err != nil {
 		if err == errTooManyEvents {
 			return topicError(w, 413, "PayloadTooLarge", "%s", err)
@@ -229,14 +238,24 @@ func (s *Server) serveTopic(w http.ResponseWriter, r *http.Request, res *core.Re
 	}
 	now := time.Now().UTC()
 	for _, ev := range events {
-		s.publish(res.ID, customTopicType, ev.eventType, ev.subject, now, ev.build)
+		if domainID == "" {
+			s.publish(res.ID, customTopicType, ev.eventType, ev.subject, now, ev.build)
+			continue
+		}
+		// A domain event goes to its domain topic's subscriptions and to
+		// the domain-scope ones, which Microsoft says receive "all events
+		// sent to the event domain, regardless of which topic".
+		s.publish(ev.domainTopic, domainTopicType, ev.eventType, ev.subject, now, ev.build)
+		s.publish(res.ID, domainTopicType, ev.eventType, ev.subject, now, ev.build)
 	}
 	w.WriteHeader(200)
 	return fmt.Sprintf("published %d event(s) to %s", len(events), res.Name)
 }
 
-// topicAuthorized is "" when the request may publish, else the reason.
-func (s *Server) topicAuthorized(r *http.Request, res *core.Resource, props map[string]any, now time.Time) string {
+// topicAuthorized is "" when the request may publish, else the status and
+// the reason. A key or SAS token is "local auth"; a bearer token is
+// Microsoft Entra (eventgrid_entra.go). disableLocalAuth leaves Entra only.
+func (s *Server) topicAuthorized(r *http.Request, res *core.Resource, props map[string]any, now time.Time) (int, string) {
 	key := r.Header.Get("aeg-sas-key")
 	if key == "" {
 		key = r.URL.Query().Get("aeg-sas-key")
@@ -246,24 +265,34 @@ func (s *Server) topicAuthorized(r *http.Request, res *core.Resource, props map[
 		token = strings.TrimSpace(a[22:])
 	}
 	if key == "" && token == "" {
-		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") {
-			return "Nimbus does not serve Microsoft Entra publishing to an Event Grid topic; send the topic's key in aeg-sas-key or a SAS token in aeg-sas-token."
+		if a := r.Header.Get("Authorization"); len(a) > 7 && strings.EqualFold(a[:7], "bearer ") {
+			return s.entraPublishAuthorized(r, res, now)
 		}
-		return "The request carries no aeg-sas-key, aeg-sas-token or SharedAccessSignature; an Event Grid topic needs one of them."
+		return 401, "The request carries no aeg-sas-key, aeg-sas-token, SharedAccessSignature or Microsoft Entra bearer token; publishing to Event Grid needs one of them."
 	}
 	if b, _ := props["disableLocalAuth"].(bool); b {
-		return "This topic has disableLocalAuth set, which refuses keys and SAS tokens, and Nimbus does not serve the Microsoft Entra publishing it leaves."
+		return 401, "This " + publisherNoun(res) + " has disableLocalAuth set, which refuses keys and SAS tokens: publish with a Microsoft Entra token instead."
 	}
 	keys := topicKeys(res)
 	if key != "" {
 		for _, k := range keys {
 			if subtle.ConstantTimeCompare([]byte(key), []byte(k)) == 1 {
-				return ""
+				return 0, ""
 			}
 		}
-		return "The aeg-sas-key matches neither of the topic's keys."
+		return 401, "The aeg-sas-key matches neither of the " + publisherNoun(res) + "'s keys."
 	}
-	return verifyTopicSAS(token, str(props["endpoint"]), keys, now)
+	if msg := verifyTopicSAS(token, str(props["endpoint"]), keys, now); msg != "" {
+		return 401, msg
+	}
+	return 0, ""
+}
+
+func publisherNoun(res *core.Resource) string {
+	if eq(res.Type, typeEventGridDomain) {
+		return "domain"
+	}
+	return "topic"
 }
 
 // verifyTopicSAS checks `r=...&e=...&s=...`: the signature, then that the
@@ -303,7 +332,7 @@ func verifyTopicSAS(token, endpoint string, keys [2]string, now time.Time) strin
 		}
 	}
 	if !signed {
-		return "The SAS token's signature does not match either of the topic's keys."
+		return "The SAS token's signature does not match either of the keys."
 	}
 	resource, err := url.QueryUnescape(rRaw)
 	if err != nil {
@@ -350,11 +379,17 @@ func parseSASExpiry(s string) (time.Time, bool) {
 type topicEvent struct {
 	eventType, subject string
 	build              func(schema string) []byte
+	// domainTopic is the domain topic a domain event is for: the ARM id of
+	// the topic it names, whether or not that topic exists.
+	domainTopic string
 }
 
 var errTooManyEvents = fmt.Errorf("A request may carry at most %d events.", maxPublishEvents)
 
-func parseTopicEvents(raw []byte, contentType, topicID string, props map[string]any) ([]topicEvent, error) {
+// parseTopicEvents reads a publish request's events. domainTopic is nil for
+// a custom topic; for a domain it turns the topic an event names into that
+// domain topic's id, and every event must name one.
+func parseTopicEvents(raw []byte, contentType, topicID string, props map[string]any, domainTopic func(string) (string, error)) ([]topicEvent, error) {
 	var any_ any
 	if err := json.Unmarshal(raw, &any_); err != nil {
 		return nil, fmt.Errorf("The body is not JSON: %v.", err)
@@ -390,10 +425,16 @@ func parseTopicEvents(raw []byte, contentType, topicID string, props map[string]
 		switch {
 		case eq(schema, "CloudEventSchemaV1_0"):
 			ev, err = cloudInputEvent(m)
+			if err == nil && domainTopic != nil {
+				// Microsoft: "specify the name of the Event Grid topic in
+				// the event domain as the value of the source property".
+				// Delivered as sent: the page gives no rewritten source.
+				ev.domainTopic, err = domainTopic(str(m["source"]))
+			}
 		case eq(schema, "CustomEventSchema"):
-			ev, err = customInputEvent(m, topicID, props)
+			ev, err = customInputEvent(m, topicID, props, domainTopic)
 		default:
-			ev, err = gridInputEvent(m, topicID)
+			ev, err = gridInputEvent(m, topicID, domainTopic)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("Event %d: %v", i, err)
@@ -403,7 +444,7 @@ func parseTopicEvents(raw []byte, contentType, topicID string, props map[string]
 	return out, nil
 }
 
-func gridInputEvent(m map[string]any, topicID string) (topicEvent, error) {
+func gridInputEvent(m map[string]any, topicID string, domainTopic func(string) (string, error)) (topicEvent, error) {
 	for _, f := range []string{"id", "subject", "eventType", "eventTime"} {
 		if s, ok := m[f].(string); !ok || s == "" {
 			return topicEvent{}, fmt.Errorf("%s is required and must be a string.", f)
@@ -415,7 +456,16 @@ func gridInputEvent(m map[string]any, topicID string) (topicEvent, error) {
 	if _, ok := parseEventTime(str(m["eventTime"])); !ok {
 		return topicEvent{}, fmt.Errorf("eventTime %q is not a date and time.", str(m["eventTime"]))
 	}
-	if t, ok := m["topic"]; ok && str(t) != topicID {
+	target := ""
+	if domainTopic != nil {
+		// Microsoft: "specify the name of the Event Grid topic in the
+		// event domain as the value of the topic property".
+		t, err := domainTopic(str(m["topic"]))
+		if err != nil {
+			return topicEvent{}, err
+		}
+		topicID, target = t, t
+	} else if t, ok := m["topic"]; ok && str(t) != topicID {
 		return topicEvent{}, fmt.Errorf("topic, when sent, must be this topic's id %s exactly; got %v.", topicID, t)
 	}
 	if v, ok := m["metadataVersion"]; ok && str(v) != "1" {
@@ -429,7 +479,9 @@ func gridInputEvent(m map[string]any, topicID string) (topicEvent, error) {
 	if _, ok := eg["dataVersion"]; !ok {
 		eg["dataVersion"] = ""
 	}
-	return gridEvent(eg, nil), nil
+	ev := gridEvent(eg, nil)
+	ev.domainTopic = target
+	return ev, nil
 }
 
 // gridEvent builds an event whose canonical form is Event Grid's; orig,
@@ -478,7 +530,7 @@ func cloudInputEvent(m map[string]any) (topicEvent, error) {
 	}, nil
 }
 
-func customInputEvent(m map[string]any, topicID string, props map[string]any) (topicEvent, error) {
+func customInputEvent(m map[string]any, topicID string, props map[string]any, domainTopic func(string) (string, error)) (topicEvent, error) {
 	mapping, _ := props["inputSchemaMapping"].(map[string]any)
 	mp, _ := mapping["properties"].(map[string]any)
 	field := func(name string) (string, bool) {
@@ -492,6 +544,17 @@ func customInputEvent(m map[string]any, topicID string, props map[string]any) (t
 			return d, true
 		}
 		return "", false
+	}
+	target := ""
+	if domainTopic != nil {
+		// A domain's mapping names the field holding the domain topic as
+		// properties.topic (event-domains.md).
+		name, _ := field("topic")
+		t, err := domainTopic(name)
+		if err != nil {
+			return topicEvent{}, err
+		}
+		topicID, target = t, t
 	}
 	eg := map[string]any{"topic": topicID, "metadataVersion": "1", "data": m}
 	if v, ok := field("id"); ok {
@@ -512,7 +575,9 @@ func customInputEvent(m map[string]any, topicID string, props map[string]any) (t
 		eg[name] = v
 	}
 	eg["dataVersion"], _ = field("dataVersion")
-	return gridEvent(eg, m), nil
+	ev := gridEvent(eg, m)
+	ev.domainTopic = target
+	return ev, nil
 }
 
 func parseEventTime(s string) (time.Time, bool) {

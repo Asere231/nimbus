@@ -100,7 +100,7 @@ func (s *Server) DataPlaneHosts() []string {
 		case strings.ToLower(typeFunctionApp):
 			// The deployment site is a second hostname, two labels deep.
 			add(r.Name+"."+FunctionsSuffix, r.Name+"."+ScmSuffix)
-		case strings.ToLower(typeEventGridTopic):
+		case strings.ToLower(typeEventGridTopic), strings.ToLower(typeEventGridDomain):
 			var b map[string]any
 			_ = json.Unmarshal(r.Body, &b)
 			add(topicHost(r.Name, b))

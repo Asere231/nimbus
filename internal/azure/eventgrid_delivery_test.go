@@ -32,6 +32,11 @@ type egFixture struct {
 func newEventGridFixture(t *testing.T) *egFixture {
 	t.Helper()
 	srv, _ := newTestServer(t)
+	return newEventGridFixtureOn(t, srv)
+}
+
+func newEventGridFixtureOn(t *testing.T, srv *httptest.Server) *egFixture {
+	t.Helper()
 	f := &egFixture{srv: srv, az: serverOf(t, srv), rg: sub + "/resourceGroups/rg-eg"}
 	do(t, srv, "PUT", f.rg, map[string]any{"location": "eastus"})
 	f.acct = f.rg + "/providers/Microsoft.Storage/storageAccounts/stevents"

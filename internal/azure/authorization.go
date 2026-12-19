@@ -104,6 +104,19 @@ var builtInRoles = []builtInRole{
 			"Microsoft.KeyVault/vaults/secrets/getSecret/action",
 			"Microsoft.KeyVault/vaults/secrets/readMetadata/action",
 		}},
+	// Event Grid's publishing role: no ARM writes, and the one data action
+	// a Microsoft Entra publisher needs (eventgrid_entra.go).
+	{"d5a91429-5739-47e2-a06b-3470a27159e7", "EventGrid Data Sender",
+		"Allows send access to event grid events.",
+		[]string{
+			"Microsoft.Authorization/*/read",
+			"Microsoft.EventGrid/topics/read",
+			"Microsoft.EventGrid/domains/read",
+			"Microsoft.EventGrid/partnerNamespaces/read",
+			"Microsoft.Resources/subscriptions/resourceGroups/read",
+			"Microsoft.EventGrid/namespaces/read",
+		},
+		[]string{"Microsoft.EventGrid/events/send/action"}},
 	{"21090545-7ca7-4776-b22c-e363652d74d2", "Key Vault Reader",
 		"Read metadata of key vaults and its certificates, keys, and secrets. Cannot read sensitive values such as secret contents or key material. Only works for key vaults that use the 'Azure role-based access control' permission model.",
 		[]string{

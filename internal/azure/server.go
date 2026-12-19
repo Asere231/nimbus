@@ -773,6 +773,13 @@ func readBody(r *http.Request) (map[string]any, error) {
 		}
 		return nil, fmt.Errorf("request body is not a JSON object: %w", err)
 	}
+	if m == nil {
+		// A body of `null` decodes to a nil map with no error, and every
+		// write path then assigns into it: until 2026-12-18 that panicked
+		// the handler and the client saw the connection drop (EOF), naming
+		// nothing. It is no body at all, which is the empty object.
+		m = map[string]any{}
+	}
 	return m, nil
 }
 

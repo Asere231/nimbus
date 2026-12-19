@@ -71,14 +71,23 @@ func registerEventGridDelivery(s *Server) {
 	// update` -- and a second create -- fail with "Operation returned an
 	// invalid status 'OK'" (measured 2026-12-18).
 	hook := Hook{BeforePut: beforeEventSubscriptionPut, UpdateStatus: http.StatusCreated}
-	s.registerHook(typeEventGridSubscription, hook)
 	s.registerHook(typeEventGridSystemTopicSub, hook)
 	s.registerHook(typeEventGridTopicSub, hook)
-	// A subscription under a domain, a domain topic, a partner topic or a
-	// namespace topic went through as a plain ARM resource with no check at
-	// all: measured 2026-12-18, az created domain and domain-topic
-	// subscriptions to a webhook at https://example.com. Nimbus publishes to
-	// none of those (ROADMAP), so each is refused by name.
+	// A domain's and a domain topic's own subscriptions, and the domain
+	// topic they manage: created with the first, removed with the last
+	// (eventgrid_domains.go). A scoped subscription on a domain topic is
+	// typeEventGridSubscription, so that hook does the same.
+	domainHook := hook
+	domainHook.AfterPut = func(s *Server, t target, _ map[string]any) { s.ensureDomainTopic(t) }
+	domainHook.AfterDelete = func(s *Server, t target, _ map[string]any) { s.retireDomainTopic(t) }
+	s.registerHook(typeEventGridSubscription, domainHook)
+	s.registerHook(typeEventGridDomainSub, domainHook)
+	s.registerHook(typeEventGridDomainTopicSub, domainHook)
+	// A subscription under a partner topic or a namespace topic went
+	// through as a plain ARM resource with no check at all: measured
+	// 2026-12-18, az created domain and domain-topic subscriptions to a
+	// webhook at https://example.com before domains were delivered. Nimbus
+	// publishes to neither (ROADMAP), so each is refused by name.
 	for typ, what := range unservedSubscriptionParents {
 		what := what
 		s.registerHook(typ, Hook{BeforePut: func(*Server, target, map[string]any, map[string]any) *armError {
@@ -96,8 +105,6 @@ func registerEventGridDelivery(s *Server) {
 }
 
 var unservedSubscriptionParents = map[string]string{
-	"Microsoft.EventGrid/domains/eventSubscriptions":           "an Event Grid domain",
-	"Microsoft.EventGrid/domains/topics/eventSubscriptions":    "an Event Grid domain topic",
 	"Microsoft.EventGrid/partnerTopics/eventSubscriptions":     "a partner topic",
 	"Microsoft.EventGrid/namespaces/topics/eventSubscriptions": "an Event Grid namespace topic",
 }
@@ -222,8 +229,15 @@ func checkRetryAndDeadLetter(props map[string]any) *armError {
 // CloudEvents, the one it can have.
 func (s *Server) checkDeliverySchema(source string, props map[string]any) *armError {
 	input := "EventGridSchema"
-	if sourceTopicType(source) == customTopicType {
-		if res, err := s.store.Get(source); err == nil {
+	publisher := ""
+	switch sourceTopicType(source) {
+	case customTopicType:
+		publisher = source
+	case domainTopicType:
+		publisher = domainOf(source)
+	}
+	if publisher != "" {
+		if res, err := s.store.Get(publisher); err == nil {
 			var b map[string]any
 			_ = json.Unmarshal(res.Body, &b)
 			tp, _ := b["properties"].(map[string]any)
@@ -264,10 +278,19 @@ func (s *Server) subscriptionSource(t target) (string, bool) {
 			// leave the subscription waiting for ever.
 			return scope, s.store.Exists(scope)
 		}
+		if sourceTopicType(scope) == domainTopicType {
+			// The domain must exist; a missing domain topic was either
+			// let through to be created (autoCreatesDomainTopic) or
+			// refused as a missing parent before this.
+			return scope, s.store.Exists(domainOf(scope))
+		}
 		return scope, sourceTopicType(scope) != ""
 	}
-	if eq(t.Type, typeEventGridTopicSub) {
+	if eq(t.Type, typeEventGridTopicSub) || eq(t.Type, typeEventGridDomainSub) {
 		return t.ParentID, s.store.Exists(t.ParentID)
+	}
+	if eq(t.Type, typeEventGridDomainTopicSub) {
+		return t.ParentID, s.store.Exists(domainOf(t.ParentID))
 	}
 	if eq(t.Type, typeEventGridSystemTopicSub) {
 		res, err := s.store.Get(t.ParentID)
@@ -279,8 +302,8 @@ func (s *Server) subscriptionSource(t target) (string, bool) {
 		props, _ := topic["properties"].(map[string]any)
 		src := str(props["source"])
 		tt := sourceTopicType(src)
-		// A custom topic is not a system topic's source.
-		return src, tt != "" && tt != customTopicType && eq(str(props["topicType"]), tt)
+		// A custom topic or a domain is not a system topic's source.
+		return src, tt != "" && tt != customTopicType && tt != domainTopicType && eq(str(props["topicType"]), tt)
 	}
 	return "", false
 }
@@ -407,7 +430,7 @@ func (s *Server) sourceSubscriptions(sourceID, topicType string) []egSubscriptio
 			return strings.HasPrefix(strings.ToLower(r.ID), scoped)
 		case eq(r.Type, typeEventGridSystemTopicSub):
 			return topics[strings.ToLower(r.ParentID)]
-		case eq(r.Type, typeEventGridTopicSub):
+		case eq(r.Type, typeEventGridTopicSub), eq(r.Type, typeEventGridDomainSub), eq(r.Type, typeEventGridDomainTopicSub):
 			return strings.EqualFold(r.ParentID, sourceID)
 		}
 		return false

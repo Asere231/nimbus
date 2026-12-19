@@ -386,7 +386,10 @@ func TestATopicKeyCanBeRegenerated(t *testing.T) {
 }
 
 // Subscriptions under domains, domain topics, partner topics and namespace
-// topics went through unchecked; now each is refused by name.
+// topics went through unchecked. Partner and namespace topics are refused by
+// name; a domain's and a domain topic's are delivered since 2026-12-18, so
+// they get the checks every other subscription gets -- here, the refusal of
+// a webhook off this machine.
 func TestUnservedSubscriptionParentsAreRefused(t *testing.T) {
 	f := newEventGridFixture(t)
 	eg := f.rg + "/providers/Microsoft.EventGrid/"
@@ -398,11 +401,11 @@ func TestUnservedSubscriptionParentsAreRefused(t *testing.T) {
 	hook := map[string]any{"properties": map[string]any{"destination": map[string]any{
 		"endpointType": "WebHook", "properties": map[string]any{"endpointUrl": "https://example.com"}}}}
 	for path, want := range map[string]string{
-		"domains/d/eventSubscriptions/s":                               "domain",
-		"domains/d/topics/dt/eventSubscriptions/s":                     "domain topic",
+		"domains/d/eventSubscriptions/s":                               "hostname it serves",
+		"domains/d/topics/dt/eventSubscriptions/s":                     "hostname it serves",
 		"partnerTopics/p/eventSubscriptions/s":                         "partner topic",
 		"namespaces/n/topics/nt/eventSubscriptions/s":                  "namespace topic",
-		"domains/d/providers/Microsoft.EventGrid/eventSubscriptions/s": "custom topic",
+		"domains/d/providers/Microsoft.EventGrid/eventSubscriptions/s": "hostname it serves",
 	} {
 		code, b := do(t, f.srv, "PUT", eg+path, hook)
 		msg, _ := b["error"].(map[string]any)

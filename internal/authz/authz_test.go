@@ -227,3 +227,31 @@ func TestAnEmptyPrincipalStillReadsSensibly(t *testing.T) {
 		t.Errorf("the reason does not fall back to \"the caller\": %s", d.Reason)
 	}
 }
+
+// A grant with a condition nobody evaluated refuses what only IT grants. It
+// cannot take away what another grant gives, which is how it differs from an
+// error, and it must not hide a deny.
+func TestAnUnsureGrantRefusesOnlyWhatNothingElseGrants(t *testing.T) {
+	unsure := rule{effect: authz.Allow, applies: true, err: authz.Unsure{Why: "it has a condition: hour < 9"}, source: "grant A"}
+	allow := rule{effect: authz.Allow, applies: true, source: "grant B"}
+	deny := rule{effect: authz.Deny, applies: true, source: "deny C"}
+	req := authz.Request{Principal: authz.Principal{ID: "p"}, Action: "a", Resource: "r"}
+	for _, c := range []struct {
+		rules   []authz.Rule
+		allowed bool
+		names   string
+	}{
+		{[]authz.Rule{unsure}, false, "hour < 9"},
+		{[]authz.Rule{unsure, allow}, true, "grant B"},
+		{[]authz.Rule{allow, unsure}, true, "grant B"},
+		{[]authz.Rule{unsure, deny}, false, "deny C"},
+	} {
+		d := authz.Evaluate(req, c.rules)
+		if d.Allowed != c.allowed || !strings.Contains(d.Reason, c.names) {
+			t.Errorf("%d rules: %+v, want allowed=%v naming %q", len(c.rules), d, c.allowed, c.names)
+		}
+		if !c.allowed && c.names != "deny C" && !d.Unevaluated {
+			t.Error("not marked unevaluated")
+		}
+	}
+}

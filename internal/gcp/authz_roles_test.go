@@ -149,7 +149,7 @@ func TestNoBundledRoleGrantsIAMByAccident(t *testing.T) {
 // roleGrants asks the question the way a request does: compile the binding,
 // then ask the compiled rule.
 func roleGrants(role, permission string) bool {
-	rule := compileBinding("test", role, "")
+	rule := compileBinding("test", role, "", nil)
 	ok, err := rule.Applies(authz.Request{Action: permission, Resource: "the project"})
 	if err != nil {
 		return false

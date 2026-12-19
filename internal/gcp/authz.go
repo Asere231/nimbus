@@ -47,6 +47,7 @@ type bindingRule struct {
 	permissions []string
 	excluded    []string
 	unsupported error
+	condition   string // the CEL expression of a conditional binding
 }
 
 func (b *bindingRule) Effect() authz.Effect { return authz.Allow }
@@ -61,7 +62,11 @@ func (b *bindingRule) Applies(req authz.Request) (bool, error) {
 	if b.unsupported != nil {
 		return false, b.unsupported
 	}
-	return grantsPermission(b.permissions, b.excluded, req.Action), nil
+	grants := grantsPermission(b.permissions, b.excluded, req.Action)
+	if grants && b.condition != "" {
+		return false, authz.Unsure{Why: "it has a condition, and Nimbus does not evaluate IAM conditions: " + b.condition}
+	}
+	return grants, nil
 }
 
 func grantsPermission(permissions, excluded []string, permission string) bool {
@@ -524,7 +529,7 @@ func (s *Server) rulesFor(member string) []authz.Rule {
 		}
 		rules = append(rules, compileBinding(
 			fmt.Sprintf("project IAM binding #%d (%s)", i+1, str(b["role"])),
-			str(b["role"]), ""))
+			str(b["role"]), "", b["condition"]))
 	}
 	// And every binding attached to a resource of its own. The two sets
 	// are simply concatenated: a resource binding is another binding,
@@ -557,8 +562,17 @@ func bindingNames(b map[string]any, member string) bool {
 // compileBinding turns one binding into a rule. A role Nimbus does not
 // bundle REFUSES and names itself -- never grants nothing, which is
 // indistinguishable from a role that does not cover the permission.
-func compileBinding(source, role, resource string) authz.Rule {
+//
+// A condition is kept on the rule, which then cannot say yes by itself. It
+// was stored, read back and ignored until 2026-12-19: a binding that had
+// expired a year earlier still granted.
+func compileBinding(source, role, resource string, condition any) authz.Rule {
 	rule := &bindingRule{source: source, resource: resource}
+	if c, ok := condition.(map[string]any); ok && len(c) > 0 {
+		if rule.condition = str(c["expression"]); rule.condition == "" {
+			rule.condition = "(no expression)"
+		}
+	}
 
 	def, ok := gcpRoles[role]
 	if !ok {

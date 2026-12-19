@@ -21,6 +21,7 @@
 package authz
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -107,6 +108,17 @@ type Decision struct {
 	Unevaluated bool
 }
 
+// Unsure is the error of a GRANT that may or may not hold, in a cloud whose
+// grants are independent of each other: an Azure role assignment or a Google
+// binding with a condition Nimbus does not evaluate. It refuses a request
+// that nothing else grants, and only that one -- another assignment without a
+// condition still grants, because no condition can take that away. A plain
+// error is stronger: it refuses whatever else allows, which is right where
+// the rule might have been a Deny.
+type Unsure struct{ Why string }
+
+func (u Unsure) Error() string { return u.Why }
+
 // Evaluate settles a request against a set of rules.
 //
 // The order is AWS's, and Azure and GCP agree with it:
@@ -133,10 +145,21 @@ func Evaluate(req Request, rules []Rule) Decision {
 	var deny *Decision
 	var problem *Decision
 	var allow *Decision
+	var maybe *Decision
 
 	for _, rule := range rules {
 		applies, err := rule.Applies(req)
+		var unsure Unsure
 		switch {
+		case errors.As(err, &unsure):
+			if maybe == nil {
+				maybe = &Decision{
+					Source:      rule.Source(),
+					Unevaluated: true,
+					Reason: fmt.Sprintf("nothing else grants %s on %s, and %s cannot be evaluated, so it is refused: %v",
+						req.Action, req.Resource, rule.Source(), err),
+				}
+			}
 		case err != nil:
 			if problem == nil {
 				problem = &Decision{
@@ -175,6 +198,8 @@ func Evaluate(req Request, rules []Rule) Decision {
 		return *problem
 	case allow != nil:
 		return *allow
+	case maybe != nil:
+		return *maybe
 	}
 	return Decision{
 		// Deliberately neutral wording: "no policy" is AWS's vocabulary,

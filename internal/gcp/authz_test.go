@@ -128,7 +128,7 @@ func TestTheBundledRolesGrantWhatTheyShould(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		rule := compileBinding("test", c.role, "")
+		rule := compileBinding("test", c.role, "", nil)
 		got, err := rule.Applies(request(c.permission, ""))
 		if err != nil {
 			t.Errorf("%s / %s: %v", c.role, c.permission, err)
@@ -144,7 +144,7 @@ func TestTheBundledRolesGrantWhatTheyShould(t *testing.T) {
 // "grants nothing" (indistinguishable from a role that does not cover the
 // permission) nor "grants everything".
 func TestAnUnbundledRoleRefusesAndNamesItself(t *testing.T) {
-	rule := compileBinding("test", "roles/invented.admin", "")
+	rule := compileBinding("test", "roles/invented.admin", "", nil)
 	_, err := rule.Applies(request("storage.buckets.get", ""))
 	if err == nil {
 		t.Fatal("an unbundled role did not refuse")

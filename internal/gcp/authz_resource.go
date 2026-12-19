@@ -101,7 +101,7 @@ func (s *Server) resourceRulesFor(member string) []authz.Rule {
 			}
 			rules = append(rules, compileBinding(
 				fmt.Sprintf("the IAM policy on %s binding #%d (%s)", res.Name, i+1, str(b["role"])),
-				str(b["role"]), res.Name))
+				str(b["role"]), res.Name, b["condition"]))
 		}
 	}
 	return rules

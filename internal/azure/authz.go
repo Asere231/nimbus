@@ -58,6 +58,7 @@ type assignmentRule struct {
 	dataActions    []string
 	notDataActions []string
 	unsupported    error
+	condition      string
 	// reaches are the extra scopes this assignment covers because its
 	// own scope is a MANAGEMENT GROUP holding them: one entry per member
 	// subscription, so everything under one is covered too. Empty for
@@ -101,10 +102,20 @@ func (a *assignmentRule) Applies(req authz.Request) (bool, error) {
 	// a data action is spelled like any other and only the caller knows
 	// which plane it arrived on. Carried in Context, so `internal/authz`
 	// needed no change for this either.
+	grants := false
 	if req.Context[PlaneKey] == DataPlane {
-		return grantsAction(a.dataActions, a.notDataActions, req.Action), nil
+		grants = grantsAction(a.dataActions, a.notDataActions, req.Action)
+	} else {
+		grants = grantsAction(a.actions, a.notActions, req.Action)
 	}
-	return grantsAction(a.actions, a.notActions, req.Action), nil
+	if grants && a.condition != "" {
+		// The role grants it and the condition decides whether it really
+		// does. Until 2026-12-19 the condition was stored, read back and
+		// ignored, so a role narrowed to one container read them all.
+		return false, authz.Unsure{Why: "it has a condition, and Nimbus does not evaluate Azure role assignment " +
+			"conditions: " + a.condition}
+	}
+	return grants, nil
 }
 
 // PlaneKey and DataPlane mark a request as a data-plane one, which
@@ -397,6 +408,7 @@ func compileAssignment(name string, props map[string]any) authz.Rule {
 	}
 
 	rule.source = fmt.Sprintf("role assignment %s (%s) at %s", name, role.Name, scope)
+	rule.condition = strings.TrimSpace(str(props["condition"]))
 	rule.actions = lowerAll(role.Actions)
 	rule.notActions = lowerAll(notActionsFor(role.GUID))
 	rule.dataActions = lowerAll(role.DataActions)

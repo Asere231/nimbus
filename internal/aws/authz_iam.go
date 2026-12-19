@@ -419,6 +419,9 @@ type iamCondition struct {
 	key      string
 	values   []string
 	ifExists bool // the operator carried the IfExists suffix
+	// set is "all" or "any" for an operator with a ForAllValues: or
+	// ForAnyValue: prefix, which asks about each of a key's values in turn.
+	set string
 	// variables is set when a value holds ${...}; escaped when filling one in
 	// left wildcards in their literal form. See authz_variables.go.
 	variables, escaped bool
@@ -431,10 +434,10 @@ type iamCondition struct {
 // not.
 // Every key here is one the SERVER can answer from the request in front of
 // it -- who the caller is, where it came from, whether the connection is
-// encrypted, and the clock. Nothing is invented: there are no resource
-// tags, no organisation and no MFA in Nimbus's authorization path, so
-// `aws:ResourceTag/...`, `aws:PrincipalOrgID` and `aws:MultiFactorAuthAge`
-// still refuse by name.
+// encrypted, and the clock -- and the tag keys, which are a family rather
+// than a list (authz_tags.go). Nothing is invented: there is no organisation
+// and no MFA here, so `aws:PrincipalOrgID` and `aws:MultiFactorAuthAge` still
+// refuse by name.
 //
 // aws:SecureTransport deserves its own note. Nimbus serves AWS over plain
 // HTTP by design -- path-style S3 needs no certificate and no DNS -- so the
@@ -463,13 +466,8 @@ var supportedConditionKeys = map[string]bool{
 // listed here. Its meaning is not a guess: an absent key satisfies the
 // condition, full stop.
 //
-// The `ForAllValues:`/`ForAnyValue:` PREFIXES stay unsupported, and that is
-// a decision rather than a gap. They quantify over a MULTIVALUED context
-// key, and every key Nimbus can answer is a single string -- so treating
-// them as aliases of the base operator would be right today and silently
-// wrong the day a multivalued key is added. The policies that use them are
-// about `aws:TagKeys`, which is not a supported key either, so nothing that
-// worked is lost.
+// The `ForAllValues:`/`ForAnyValue:` PREFIXES ask about every value of a key
+// that has several, which is `aws:TagKeys`. A key with one is a set of one.
 var supportedConditionOps = map[string]bool{
 	"stringequals":              true,
 	"stringnotequals":           true,
@@ -529,9 +527,6 @@ var negativeOps = map[string]bool{
 func (c iamCondition) satisfied(ctx map[string]string) (bool, error) {
 	c = c.filled(ctx)
 	have, present := lookupKey(ctx, c.key)
-	if c.escaped {
-		have = literalWildcards(have)
-	}
 
 	// Null comes first, because it is the one operator whose SUBJECT is
 	// whether the key exists -- so the "an absent key does not match" rule
@@ -561,9 +556,33 @@ func (c iamCondition) satisfied(ctx map[string]string) (bool, error) {
 		if c.ifExists {
 			return true, nil
 		}
+		switch c.set {
+		case "all":
+			return true, nil // every one of none
+		case "any":
+			return false, nil
+		}
 		return negativeOps[c.op], nil
 	}
+	if c.set == "" {
+		return c.compare(have)
+	}
+	for _, one := range strings.Split(have, multiValueSep) {
+		ok, err := c.compare(one)
+		if err != nil || ok != (c.set == "all") {
+			// The first that settles it: one that fails "all", or one that
+			// satisfies "any".
+			return ok, err
+		}
+	}
+	return c.set == "all", nil
+}
 
+// compare holds one value of a key against the condition.
+func (c iamCondition) compare(have string) (bool, error) {
+	if c.escaped {
+		have = literalWildcards(have)
+	}
 	switch c.op {
 	case "stringequals", "arnequals":
 		return anyEqual(c.values, have), nil
@@ -869,7 +888,12 @@ func compileStatement(source string, raw rawStatement, kind policyKind, attached
 	}
 
 	for op, keys := range raw.Condition {
-		lowerOp := strings.ToLower(op)
+		lowerOp, set := strings.ToLower(op), ""
+		if rest, ok := strings.CutPrefix(lowerOp, "forallvalues:"); ok {
+			lowerOp, set = rest, "all"
+		} else if rest, ok := strings.CutPrefix(lowerOp, "foranyvalue:"); ok {
+			lowerOp, set = rest, "any"
+		}
 		// The IfExists suffix is stripped here so every operator below
 		// has one implementation. AWS allows it on any operator EXCEPT
 		// Null -- which makes sense, since Null is already the question
@@ -889,6 +913,12 @@ func compileStatement(source string, raw rawStatement, kind policyKind, attached
 		for key, values := range keys {
 			lowerKey := strings.ToLower(key)
 			switch {
+			case set != "" && lowerOp == "null":
+				st.unsupported = fmt.Errorf("the condition operator %q does not exist: "+
+					"Null asks whether a key is present, not about its values", op)
+			case lowerKey == tagKeysKey && set == "" && lowerOp != "null":
+				st.unsupported = fmt.Errorf("the condition key %q has several values, so %s on it needs "+
+					"ForAllValues: or ForAnyValue: in front", key, op)
 			case !supportedConditionOps[lowerOp]:
 				st.unsupported = fmt.Errorf(
 					"the condition operator %q is not supported by Nimbus (supported: %s)",
@@ -896,16 +926,16 @@ func compileStatement(source string, raw rawStatement, kind policyKind, attached
 			case isWebIdentityConditionKey(lowerKey):
 				st.conditions = append(st.conditions, iamCondition{
 					op: lowerOp, key: lowerKey, values: lowerIfBool(lowerOp, values),
-					ifExists: ifExists,
+					ifExists: ifExists, set: set,
 				})
-			case !supportedConditionKeys[lowerKey]:
+			case lowerKey != tagKeysKey && !answerableKey(lowerKey):
 				st.unsupported = fmt.Errorf(
 					"the condition key %q is not supported by Nimbus (supported: %s)",
-					key, strings.Join(sortedKeys(supportedConditionKeys), ", "))
+					key, strings.Join(append(answerableKeys(), tagKeysKey), ", "))
 			default:
 				st.conditions = append(st.conditions, iamCondition{
 					op: lowerOp, key: lowerKey, values: lowerIfBool(lowerOp, values),
-					ifExists: ifExists,
+					ifExists: ifExists, set: set,
 				})
 			}
 		}
@@ -917,11 +947,20 @@ func compileStatement(source string, raw rawStatement, kind policyKind, attached
 }
 
 // answerableKey reports whether Nimbus can give a condition key a value, as a
-// condition's subject or as a policy variable.
-func answerableKey(lowerKey string) bool { return supportedConditionKeys[lowerKey] }
+// condition's subject or as a policy variable. aws:TagKeys is not among them:
+// it has several values, and only a single-valued key can be a variable.
+func answerableKey(lowerKey string) bool {
+	return supportedConditionKeys[lowerKey] || isTagConditionKey(lowerKey)
+}
 
 // answerableKeys lists them, for a refusal.
-func answerableKeys() []string { return sortedKeys(supportedConditionKeys) }
+func answerableKeys() []string {
+	keys := sortedKeys(supportedConditionKeys)
+	for _, prefix := range tagKeyPrefixes {
+		keys = append(keys, prefix+"{key}")
+	}
+	return keys
+}
 
 // compilePrincipal settles the Principal element, which is the one part
 // of a statement whose rules depend on what the document is attached to.

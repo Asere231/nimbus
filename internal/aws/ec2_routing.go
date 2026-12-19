@@ -67,7 +67,7 @@ func (s *Server) createIGW(w http.ResponseWriter, p params) *apiError {
 		InternetGatewayID: newID("igw"),
 		OwnerID:           s.cfg.AccountID,
 		AttachmentSet:     []igwAttachment{},
-		TagSet:            readTagSpecifications(p),
+		TagSet:            readTagSpecifications(p, "internet-gateway"),
 	}
 	if err := s.save(g, typeIGW, nameOf(g), s.igwParent(g)); err != nil {
 		return errorf(500, "InternalError", "storing the gateway: %v", err)
@@ -217,7 +217,7 @@ func (s *Server) createRouteTable(w http.ResponseWriter, p params) *apiError {
 			Origin:               "CreateRouteTable",
 		}},
 		AssociationSet: []routeAssociation{},
-		TagSet:         readTagSpecifications(p),
+		TagSet:         readTagSpecifications(p, "route-table"),
 	}
 	if err := s.save(t, typeRouteTbl, nameOf(t), vpcID); err != nil {
 		return errorf(500, "InternalError", "storing the route table: %v", err)
@@ -423,7 +423,7 @@ func (s *Server) createNAT(w http.ResponseWriter, p params) *apiError {
 			PrivateIP:          "10.0.0.10",
 			PublicIP:           "198.51.100.10",
 		}},
-		TagSet: readTagSpecifications(p),
+		TagSet: readTagSpecifications(p, "natgateway"),
 	}
 	if err := s.save(g, typeNAT, nameOf(g), subnetID); err != nil {
 		return errorf(500, "InternalError", "storing the nat gateway: %v", err)

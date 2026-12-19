@@ -7,13 +7,15 @@ import (
 	"strings"
 )
 
-// What a role SESSION carries beyond its role.
+// What a role SESSION carries beyond its role: policies that narrow it, and
+// tags that describe it.
 //
 // AssumeRole can narrow the session it starts: an inline policy, managed
 // policies by ARN, or both, and the session may then do only what the role
 // AND one of them allow. Nimbus dropped all of it until 2026-12-19, so a
 // session handed out with a read-only policy could do whatever the role
-// could.
+// could. It can also tag the session, which is how an attribute-based policy
+// learns who is behind a shared role; those were dropped too.
 //
 // # Where it is kept
 //
@@ -40,10 +42,16 @@ type sessionFacts struct {
 	// Policy is the inline session policy, and PolicyArns the managed ones.
 	Policy     string   `json:"p,omitempty"`
 	PolicyArns []string `json:"a,omitempty"`
+	// Tags are the session's own, a key and a value each, and Transitive the
+	// keys of those a session started from this one inherits.
+	Tags       [][2]string `json:"t,omitempty"`
+	Transitive []string    `json:"x,omitempty"`
 }
 
 // plain reports whether the session is its role and nothing more.
-func (f sessionFacts) plain() bool { return f.Policy == "" && len(f.PolicyArns) == 0 }
+func (f sessionFacts) plain() bool {
+	return f.Policy == "" && len(f.PolicyArns) == 0 && len(f.Tags) == 0
+}
 
 func (f sessionFacts) encode() string {
 	b, _ := json.Marshal(f)
@@ -97,19 +105,109 @@ func (f sessionFacts) policyText() int {
 	return n
 }
 
-// packedSize is PackedPolicySize, the percentage of the allowance used. AWS
-// compresses into a format it does not describe, so this is a percentage of
-// the plain-text limit instead: zero for a session with no policy, and
-// rising with the same thing.
+// packedSize is PackedPolicySize, the percentage of the allowance the
+// policies and the tags use. AWS compresses both into a format it does not
+// describe, so this is a percentage of the plain-text limits instead: zero
+// for a session with neither, and rising with the same things.
 func (f sessionFacts) packedSize() int {
 	if f.plain() {
 		return 0
 	}
-	return 1 + f.policyText()*99/maxSessionPolicyText
+	n := 0
+	for _, t := range f.Tags {
+		n += len(t[0]) + len(t[1])
+	}
+	const allTags = maxSessionTags * (maxTagKey + maxTagValue)
+	return max(1+f.policyText()*99/maxSessionPolicyText, 1+n*99/allTags)
 }
 
-// limits is the session's policies as one more layer (authz_layers.go). Any
-// of them may allow a request; one of them must.
+// The limits on session tags, from the same reference: "You can pass up to 50
+// session tags. The plaintext session tag keys can't exceed 128 characters, and
+// the values can't exceed 256 characters."
+const (
+	maxSessionTags = 50
+	maxTagKey      = 128
+	maxTagValue    = 256
+)
+
+// passesSessionTags reports whether an AssumeRole asks for session tags, which
+// is a second permission: sts:TagSession, from the caller and from the role's
+// trust policy alike.
+func passesSessionTags(p params) bool {
+	return len(readIAMTags(p)) > 0 || p.str("TransitiveTagKeys.member.1") != ""
+}
+
+// addSessionTags reads an AssumeRole's tags into the session, and adds the
+// transitive ones the caller's own session hands on.
+//
+// The reference gives each rule and no error code for any of them, so they
+// are all ValidationError, which is what it has for a request that breaks a
+// constraint.
+func (f *sessionFacts) addSessionTags(p params, inherited []iamTag) *apiError {
+	refuse := func(format string, args ...any) *apiError { return errorf(400, "ValidationError", format, args...) }
+	seen := map[string]string{}
+	for _, t := range inherited {
+		f.Tags = append(f.Tags, [2]string{t.Key, t.Value})
+		f.Transitive = append(f.Transitive, t.Key)
+		seen[strings.ToLower(t.Key)] = "is inherited from the session that is assuming the role, and an inherited tag cannot be changed"
+	}
+	tags := readIAMTags(p)
+	if len(tags) > maxSessionTags {
+		return refuse("%d session tags were passed, and at most %d are allowed", len(tags), maxSessionTags)
+	}
+	for _, t := range tags {
+		lower := strings.ToLower(t.Key)
+		switch {
+		case len([]rune(t.Key)) > maxTagKey || len([]rune(t.Value)) > maxTagValue:
+			return refuse("the session tag %q is too long: a key has at most %d characters and a value %d", truncate(t.Key, 40), maxTagKey, maxTagValue)
+		case strings.HasPrefix(lower, "aws:"):
+			return refuse("the session tag key %q is reserved: no key may begin with aws:", t.Key)
+		case seen[lower] != "":
+			return refuse("the session tag %q %s", t.Key, seen[lower])
+		}
+		seen[lower] = "is passed twice, and a tag's key is the same one in any case"
+		f.Tags = append(f.Tags, [2]string{t.Key, t.Value})
+	}
+	for _, key := range p.list("TransitiveTagKeys.member", "") {
+		if !hasTag(tags, key) {
+			return refuse("the transitive tag key %q is not one of the session tags passed", key)
+		}
+		f.Transitive = append(f.Transitive, key)
+	}
+	return nil
+}
+
+func hasTag(tags []iamTag, key string) bool {
+	for _, t := range tags {
+		if strings.EqualFold(t.Key, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// tagCaller gives a caller the session's tags. They come before the role's,
+// because the first of two with one key is the one that counts: "New session
+// tags override existing assumed role ... tags with the same tag key,
+// regardless of character case".
+func (f sessionFacts) tagCaller(c *caller) {
+	var own []iamTag
+	for _, t := range f.Tags {
+		own = append(own, iamTag{Key: t[0], Value: t[1]})
+	}
+	c.tags = append(own, c.tags...)
+	for _, t := range own {
+		for _, key := range f.Transitive {
+			if strings.EqualFold(key, t.Key) {
+				c.passesOn = append(c.passesOn, t)
+				break
+			}
+		}
+	}
+}
+
+// sessionLimit is the session's policies as one more layer (authz_layers.go).
+// Any of them may allow a request; one of them must.
 func (s *Server) sessionLimit(f sessionFacts) []limit {
 	if f.Policy == "" && len(f.PolicyArns) == 0 {
 		return nil
@@ -158,6 +256,7 @@ func (s *Server) callerForCredential(key, token string) (caller, bool) {
 		if s.loadIAM("role", roleNameFromARN(f.Role), &role) == nil && role.Arn == f.Role {
 			c := s.callerForRole(role)
 			c.limits = append(c.limits, s.sessionLimit(f)...)
+			f.tagCaller(&c)
 			return c, true
 		}
 	}

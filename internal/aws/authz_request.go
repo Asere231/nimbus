@@ -63,7 +63,14 @@ type target struct {
 	// resource: copying an object is a write to one place and a read of
 	// another, and a write allowed alone would read what the caller may not.
 	Also []permission
+	// Tagging is what the request says about tags on one of those resources,
+	// for aws:RequestTag and aws:TagKeys; nil when it says nothing. See
+	// authz_tags.go.
+	Tagging func(resource string) tagging
 }
+
+// sameTags is a Tagging for a request whose tags go to everything it names.
+func sameTags(t tagging) func(string) tagging { return func(string) tagging { return t } }
 
 type permission struct{ Action, Resource string }
 
@@ -105,11 +112,18 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 		return nil, ""
 	}
 
-	ctx := s.conditionContext(r, c.Principal)
+	base := s.conditionContext(r, c.Principal)
+	// Each resource has its own tags, so each question has its own context.
+	ctx := func(resource string) map[string]string {
+		if tgt.Tagging == nil {
+			return base
+		}
+		return withRequestTags(base, tgt.Tagging(resource))
+	}
 
 	// The caller's documents AND the resource's own, then the layers that
 	// limit both. See authz_layers.go.
-	d := s.decide(c, tgt.Action, tgt.Resource, ctx)
+	d := s.decide(c, tgt.Action, tgt.Resource, ctx(tgt.Resource))
 	if !d.Allowed {
 		return accessDenied(service, tgt.Action, c.Principal, d.Reason),
 			"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
@@ -125,7 +139,7 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 		more = append(more, permission{tgt.Action, other})
 	}
 	for _, p := range append(more, tgt.Also...) {
-		if d := s.decide(c, p.Action, p.Resource, ctx); !d.Allowed {
+		if d := s.decide(c, p.Action, p.Resource, ctx(p.Resource)); !d.Allowed {
 			return accessDenied(service, p.Action, c.Principal, d.Reason),
 				"denied: " + p.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
 		}
@@ -239,7 +253,12 @@ func (s *Server) stsTarget(r *http.Request) (target, bool) {
 		// confusing refusal in place of a clear validation error is a
 		// worse answer, so an absent one widens to "*" and lets the
 		// handler do its job.
-		return target{Action: "sts:AssumeRole", Resource: p.strOr("RoleArn", "*")}, true
+		t := target{Action: "sts:AssumeRole", Resource: p.strOr("RoleArn", "*"), Tagging: sameTags(tagging{Tags: readIAMTags(p)})}
+		if passesSessionTags(p) {
+			// Passing session tags is a permission of its own.
+			t.Also = []permission{{"sts:TagSession", t.Resource}}
+		}
+		return t, true
 	case "AssumeRoleWithWebIdentity":
 		// Requires NO permission of the caller, and could not: the caller
 		// has no identity until the call succeeds. The role's own trust

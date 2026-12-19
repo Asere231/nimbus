@@ -75,7 +75,7 @@ func (s *Server) createVPC(w http.ResponseWriter, p params) *apiError {
 		DhcpOptionsID:   "dopt-" + stableID(s.cfg.AccountID, 17),
 		InstanceTenancy: p.strOr("InstanceTenancy", "default"),
 		OwnerID:         s.cfg.AccountID,
-		TagSet:          readTagSpecifications(p),
+		TagSet:          readTagSpecifications(p, "vpc"),
 		// AWS's own defaults for a non-default VPC. The provider reads
 		// these back and shows a diff if they are not what it expects.
 		Attributes: map[string]bool{
@@ -261,7 +261,7 @@ func (s *Server) createSubnet(w http.ResponseWriter, p params) *apiError {
 		AvailabilityZone:        az,
 		AvailabilityZoneID:      "use1-az1",
 		OwnerID:                 s.cfg.AccountID,
-		TagSet:                  readTagSpecifications(p),
+		TagSet:                  readTagSpecifications(p, "subnet"),
 	}
 	n.SubnetArn = arn("ec2", s.cfg.Region, s.cfg.AccountID, "subnet/"+n.SubnetID)
 	if err := s.save(n, typeSubnet, nameOf(n), vpcID); err != nil {

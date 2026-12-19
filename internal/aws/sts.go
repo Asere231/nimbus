@@ -141,8 +141,8 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	// resolves to that role either way. So an unconditional check would
 	// refuse a call that works today with the flag off, which is what
 	// TestWithEnforcementOffNothingIsRefused exists to prevent.
+	c := s.resolveCaller(r, "sts")
 	if s.cfg.EnforceIAM {
-		c := s.resolveCaller(r, "sts")
 		switch {
 		case !found && !c.Principal.Unrestricted:
 			// No role means no trust policy, and the trust policy is the
@@ -158,12 +158,18 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 				describePrincipal(c.Principal), roleARN, name))
 			return
 		case found:
-			if d := s.callerMayAssume(r, c.Principal, role); !d.Allowed {
-				w.Header().Set(deniedReasonHeader, d.Reason)
-				writeError(w, "sts", errorf(403, "AccessDenied",
-					"%s is not authorized to perform sts:AssumeRole on %s: %s",
-					describePrincipal(c.Principal), role.Arn, d.Reason))
-				return
+			actions := []string{"sts:AssumeRole"}
+			if passesSessionTags(p) {
+				actions = append(actions, "sts:TagSession")
+			}
+			for _, action := range actions {
+				if d := s.callerMayAssume(r, c, role, action, tagging{Tags: readIAMTags(p)}); !d.Allowed {
+					w.Header().Set(deniedReasonHeader, d.Reason)
+					writeError(w, "sts", errorf(403, "AccessDenied",
+						"%s is not authorized to perform %s on %s: %s",
+						describePrincipal(c.Principal), action, role.Arn, d.Reason))
+					return
+				}
 			}
 		}
 	}
@@ -175,6 +181,9 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	}
 
 	facts, aerr := s.sessionFactsFrom(roleARN, p)
+	if aerr == nil {
+		aerr = facts.addSessionTags(p, c.passesOn)
+	}
 	if aerr != nil {
 		writeError(w, "sts", aerr)
 		return
@@ -183,19 +192,19 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	duration := time.Duration(p.intOr("DurationSeconds", 3600)) * time.Second
 
 	doc := assumeRoleResponse{Xmlns: namespaceFor("sts")}
-	c := &doc.Result.Credentials
+	creds := &doc.Result.Credentials
 	// Derived from the role, which is what lets a later request carrying
 	// this key be mapped BACK to the role -- see principal.go. The one
 	// definition lives there, because two copies would drift and the
 	// symptom would be a principal silently becoming root.
-	c.AccessKeyID = sessionKeyForFacts(facts)
-	c.SecretAccessKey = stableID(roleARN+"/secret", 40)
+	creds.AccessKeyID = sessionKeyForFacts(facts)
+	creds.SecretAccessKey = stableID(roleARN+"/secret", 40)
 	// ONE deadline, in the token and in Expiration: two values for one
 	// instant is how a client comes to believe a credential is good for
 	// longer than the server will honour it. See sessiontoken.go.
 	deadline := time.Now().Add(duration).Truncate(time.Second)
-	c.SessionToken = s.sessionTokenWith(facts, sessionName, deadline)
-	c.Expiration = deadline.UTC().Format(time.RFC3339)
+	creds.SessionToken = s.sessionTokenWith(facts, sessionName, deadline)
+	creds.Expiration = deadline.UTC().Format(time.RFC3339)
 	doc.Result.PackedPolicySize = facts.packedSize()
 	doc.Result.AssumedRoleUser.Arn = "arn:aws:sts::" + s.cfg.AccountID +
 		":assumed-role/" + name + "/" + sessionName

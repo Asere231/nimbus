@@ -34,6 +34,7 @@ import (
 // decide is the whole answer to "may this caller do this to this", used by
 // the enforcement point and by both explainers, so they cannot differ.
 func (s *Server) decide(c caller, action, resource string, ctx map[string]string) authz.Decision {
+	ctx = s.withTags(c, resource, ctx)
 	req := authz.Request{Principal: c.Principal, Action: action, Resource: resource, Context: ctx}
 	d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, resource)))
 	if !d.Allowed || len(c.limits) == 0 {

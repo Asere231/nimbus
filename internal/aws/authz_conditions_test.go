@@ -230,8 +230,9 @@ func TestNullTestsWhetherAKeyIsPresent(t *testing.T) {
 // but the rule is not a guess, so the suffix is supported and the absent
 // case is pinned by this test rather than by hope.
 func TestIfExistsIsSatisfiedWhenTheKeyIsAbsent(t *testing.T) {
-	// aws:PrincipalTag is not a key Nimbus answers at all, so pick one it
-	// supports that a USER request genuinely lacks: a role's id.
+	if d := decide(t, condDoc("StringEqualsIfExists", "aws:PrincipalTag/team", "x"), userRequest()); !d.Allowed {
+		t.Errorf("IfExists with the key absent should allow: %s", d.Reason)
+	}
 	doc := condDoc("StringEqualsIfExists", "aws:userid", "AIDANOBODY")
 	if d := decide(t, doc, userRequest()); d.Allowed {
 		t.Error("aws:userid IS present for this caller, so a wrong value must not allow")
@@ -245,15 +246,9 @@ func TestIfExistsIsSatisfiedWhenTheKeyIsAbsent(t *testing.T) {
 
 // --- what still refuses ----------------------------------------------------
 
-// ForAllValues and ForAnyValue stay unsupported, deliberately.
-//
-// They quantify over a MULTIVALUED context key, and every Nimbus context
-// key is a single string -- so implementing them as aliases of the base
-// operator would be right today and silently wrong the day a multivalued
-// key is added. The policies that use them are about `aws:TagKeys`, which
-// is not a supported key either, so nothing is lost that was working.
-func TestQuantifiedConditionsStillRefuseAndNameThemselves(t *testing.T) {
-	for _, op := range []string{"ForAllValues:StringEquals", "ForAnyValue:StringLike"} {
+// A set operator exists for every operator but Null, and for no other prefix.
+func TestASetOperatorThatDoesNotExistIsRefused(t *testing.T) {
+	for _, op := range []string{"ForAllValues:Null", "ForSomeValues:StringLike", "ForAllValues:Equals"} {
 		d := decide(t, condDoc(op, "aws:RequestedRegion", "us-east-1"), userRequest())
 		if d.Allowed {
 			t.Errorf("%s allowed a request it cannot evaluate", op)
@@ -265,13 +260,14 @@ func TestQuantifiedConditionsStillRefuseAndNameThemselves(t *testing.T) {
 }
 
 // A key that would have to be invented still refuses. These are the ones
-// worth keeping honest: Nimbus has no tags in the authorization path, no
-// organisation and no MFA.
+// worth keeping honest: Nimbus has no organisation and no MFA.
 func TestAnUnanswerableKeyStillRefusesAndNamesItself(t *testing.T) {
 	for _, key := range []string{
 		"aws:MultiFactorAuthAge",
 		"aws:PrincipalOrgID",
-		"aws:TagKeys",
+		"aws:TagKeys", // it has several values, so it needs a set operator
+		"aws:RequestTag/",
+		"s3:ExistingObjectTag/team",
 		"s3:x-amz-acl",
 	} {
 		d := decide(t, condDoc("StringEquals", key, "whatever"), userRequest())

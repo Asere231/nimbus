@@ -98,7 +98,7 @@ func (s *Server) importKeyPair(w http.ResponseWriter, p params) *apiError {
 		KeyType:     keyTypeOf(public),
 		Fingerprint: fingerprint(public),
 		PublicKey:   public,
-		TagSet:      readTagSpecifications(p),
+		TagSet:      readTagSpecifications(p, "key-pair"),
 	}
 	if err := s.save(k, typeKeyPair, name, ""); err != nil {
 		return errorf(500, "InternalError", "storing the key pair: %v", err)

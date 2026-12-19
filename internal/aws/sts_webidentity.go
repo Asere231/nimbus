@@ -199,7 +199,7 @@ func (s *Server) evaluateTrustPolicy(r *http.Request, role iamRole, providerARN 
 		Principal: principal,
 		Action:    "sts:AssumeRoleWithWebIdentity",
 		Resource:  role.Arn,
-		Context:   ctx,
+		Context:   s.withTags(caller{}, role.Arn, ctx),
 	}, rules)
 }
 
@@ -341,7 +341,10 @@ func roleNameFromARN(arn string) string {
 // goes through `rawPrincipal.matches`, the default branch, where the
 // others need `matchesFederated` and `matchesService`. Nothing else
 // differs, which is why this is four lines rather than a second evaluator.
-func (s *Server) callerMayAssume(r *http.Request, p authz.Principal, role iamRole) authz.Decision {
+//
+// Passing session tags asks a second time, for sts:TagSession, and the tags
+// passed are in the context of both.
+func (s *Server) callerMayAssume(r *http.Request, c caller, role iamRole, action string, t tagging) authz.Decision {
 	rules := s.policies.rules([]policyDocument{{
 		Source:   "the trust policy of " + role.Arn,
 		Document: role.AssumeRolePolicyDocument,
@@ -349,9 +352,9 @@ func (s *Server) callerMayAssume(r *http.Request, p authz.Principal, role iamRol
 		Attached: role.Arn,
 	}})
 	return authz.Evaluate(authz.Request{
-		Principal: p,
-		Action:    "sts:AssumeRole",
+		Principal: c.Principal,
+		Action:    action,
 		Resource:  role.Arn,
-		Context:   s.conditionContext(r, p),
+		Context:   s.withTags(c, role.Arn, withRequestTags(s.conditionContext(r, c.Principal), t)),
 	}, rules)
 }

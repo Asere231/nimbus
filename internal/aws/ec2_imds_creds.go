@@ -160,7 +160,7 @@ func (s *Server) serviceMayAssume(r *http.Request, service string, role iamRole)
 		Principal: principal,
 		Action:    "sts:AssumeRole",
 		Resource:  role.Arn,
-		Context:   s.conditionContext(r, principal),
+		Context:   s.withTags(caller{}, role.Arn, s.conditionContext(r, principal)),
 	}, rules)
 }
 

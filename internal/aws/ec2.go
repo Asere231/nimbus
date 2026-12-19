@@ -343,12 +343,19 @@ func globMatch(pattern, s string) bool {
 // The provider tags on create rather than with a second CreateTags call,
 // so a resource whose tags appeared only after a CreateTags would show the
 // wrong name in the graph for the life of the apply.
-func readTagSpecifications(p params) []tag {
+//
+// A specification is for one kind of resource, and a launch can carry one for
+// the instance and another for its volume, so only the asked-for kind's are
+// returned.
+func readTagSpecifications(p params, kind string) []tag {
 	var out []tag
 	for i := 1; ; i++ {
 		prefix := fmt.Sprintf("TagSpecification.%d", i)
 		if p.str(prefix+".ResourceType") == "" && p.str(prefix+".Tag.1.Key") == "" {
 			return out
+		}
+		if typ := p.str(prefix + ".ResourceType"); typ != "" && typ != kind {
+			continue
 		}
 		for j := 1; ; j++ {
 			key := p.str(fmt.Sprintf("%s.Tag.%d.Key", prefix, j))

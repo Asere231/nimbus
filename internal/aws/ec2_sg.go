@@ -178,7 +178,7 @@ func (s *Server) createSecurityGroup(w http.ResponseWriter, p params) *apiError 
 			IPProtocol: "-1",
 			IPRanges:   []ipRange{{CidrIP: "0.0.0.0/0"}},
 		}},
-		TagSet: readTagSpecifications(p),
+		TagSet: readTagSpecifications(p, "security-group"),
 	}
 	parent := vpcID
 	if parent == "" {
@@ -335,14 +335,7 @@ func (s *Server) authorizeSG(w http.ResponseWriter, p params, direction string, 
 // are the tags.
 func (s *Server) createTags(w http.ResponseWriter, p params, add bool) *apiError {
 	ids := p.list("ResourceId", "")
-	var incoming []tag
-	for i := 1; ; i++ {
-		key := p.str(fmt.Sprintf("Tag.%d.Key", i))
-		if key == "" {
-			break
-		}
-		incoming = append(incoming, tag{Key: key, Value: p.str(fmt.Sprintf("Tag.%d.Value", i))})
-	}
+	incoming := readEC2Tags(p)
 	for _, id := range ids {
 		res, err := s.store.Get(id)
 		if err != nil {

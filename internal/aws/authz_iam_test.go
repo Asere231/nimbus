@@ -125,14 +125,10 @@ func TestASupportedConditionIsEvaluated(t *testing.T) {
 // evaluate must refuse and say so, never silently pass.
 func TestAnUnsupportedConditionRefusesAndNamesItself(t *testing.T) {
 	cases := []struct{ doc, want string }{
-		// An unsupported OPERATOR. This case used to be NumericLessThan,
-		// which is now implemented -- so it would have refused on its key
-		// instead and the test would have passed while testing nothing
-		// about operators. ForAllValues stays unsupported deliberately:
-		// it quantifies over a multivalued key and Nimbus has none.
+		// An unsupported OPERATOR, on a key that IS supported.
 		{`{"Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*",
-		   "Condition":{"ForAllValues:StringEquals":{"aws:RequestedRegion":"us-east-1"}}}]}`,
-			"ForAllValues:StringEquals"},
+		   "Condition":{"BinaryEquals":{"aws:RequestedRegion":"us-east-1"}}}]}`,
+			"BinaryEquals"},
 		// An unsupported KEY, with an operator that IS supported, so the
 		// two halves of the check stay independent.
 		{`{"Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*",

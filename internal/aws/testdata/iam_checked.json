@@ -106,6 +106,7 @@
     {"service": "iam", "request": "Action=PutUserPermissionsBoundary&UserName=u&PermissionsBoundary=arn:aws:iam::000000000000:policy/p", "action": "iam:PutUserPermissionsBoundary", "resources": ["arn:aws:iam::000000000000:user/u"], "awsTypes": ["user"]},
     {"service": "iam", "request": "Action=DeleteUserPermissionsBoundary&UserName=u", "action": "iam:DeleteUserPermissionsBoundary", "resources": ["arn:aws:iam::000000000000:user/u"], "awsTypes": ["user"]},
     {"service": "sts", "request": "Action=AssumeRole&RoleArn=arn:aws:iam::000000000000:role/r", "action": "sts:AssumeRole", "resources": ["arn:aws:iam::000000000000:role/r"], "awsTypes": ["role"]},
+    {"service": "sts", "request": "Action=AssumeRole&RoleArn=arn:aws:iam::000000000000:role/r&Tags.member.1.Key=team&Tags.member.1.Value=a", "action": "sts:AssumeRole", "resources": ["arn:aws:iam::000000000000:role/r"], "awsTypes": ["role"], "also": [{"action": "sts:TagSession", "resource": "arn:aws:iam::000000000000:role/r"}]},
     {"service": "sts", "request": "Action=GetCallerIdentity", "action": null, "resources": ["*"]},
     {"service": "sts", "request": "Action=AssumeRoleWithWebIdentity", "action": null, "resources": ["*"]},
     {"service": "dynamodb", "request": "DynamoDB_20120810.CreateTable", "body": {"TableName": "t"}, "action": "dynamodb:CreateTable", "resources": ["arn:aws:dynamodb:us-east-1:000000000000:table/t"], "awsTypes": ["table"]},

@@ -39,7 +39,7 @@ func (s *Server) ec2Target(r *http.Request) (target, bool) {
 	// EC2 resource-level permissions, for the actions that name an
 	// EXISTING resource. See ec2Resources.
 	primary, others := s.ec2Resources(p, action)
-	return target{Action: "ec2:" + action, Resource: primary, Others: others}, true
+	return target{Action: "ec2:" + action, Resource: primary, Others: others, Tagging: s.ec2Tagging(p, action)}, true
 }
 
 // ec2ARN builds the ARN real AWS names an EC2 resource by.
@@ -320,7 +320,7 @@ func (s *Server) iamTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	return target{Action: "iam:" + action, Resource: s.iamResource(p, action)}, true
+	return target{Action: "iam:" + action, Resource: s.iamResource(p, action), Tagging: sameTags(iamTagging(p, action))}, true
 }
 
 // --- the JSON services, whose action is a header --------------------------
@@ -350,7 +350,7 @@ func (s *Server) dynamoTarget(r *http.Request) (target, bool) {
 	if action == "" {
 		return target{}, false
 	}
-	t := target{Action: "dynamodb:" + action, Resource: "*"}
+	t := target{Action: "dynamodb:" + action, Resource: "*", Tagging: sameTags(dynamoTagging(action, body))}
 
 	// What counts is decided by the action, as for IAM above.
 	if strings.HasPrefix(r.Header.Get("X-Amz-Target"), streamsTargetPrefix) {
@@ -413,7 +413,7 @@ func (s *Server) logsTarget(r *http.Request) (target, bool) {
 	if action == "" {
 		return target{}, false
 	}
-	t := target{Action: "logs:" + action, Resource: "*"}
+	t := target{Action: "logs:" + action, Resource: "*", Tagging: sameTags(logsTagging(action, body))}
 	group, stream := str(body["logGroupName"]), str(body["logStreamName"])
 	switch action {
 	case "TagResource", "UntagResource", "ListTagsForResource":
@@ -456,9 +456,10 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		case http.MethodGet:
 			return target{Action: "lambda:ListTags", Resource: arn}, true
 		case http.MethodPost:
-			return target{Action: "lambda:TagResource", Resource: arn}, true
+			return target{Action: "lambda:TagResource", Resource: arn, Tagging: bodyTags(r, "Tags")}, true
 		case http.MethodDelete:
-			return target{Action: "lambda:UntagResource", Resource: arn}, true
+			return target{Action: "lambda:UntagResource", Resource: arn,
+				Tagging: sameTags(tagging{Removes: r.URL.Query()["tagKeys"]})}, true
 		}
 		return target{}, false
 	}
@@ -540,7 +541,11 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 		if len(parts) == 3 {
 			resource = s.esmARN(parts[2])
 		}
-		return target{Action: "lambda:" + action, Resource: resource}, true
+		t := target{Action: "lambda:" + action, Resource: resource}
+		if r.Method == http.MethodPost {
+			t.Tagging = bodyTags(r, "Tags")
+		}
+		return t, true
 	}
 
 	if len(parts) < 2 || parts[1] != "functions" {
@@ -555,7 +560,8 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 			if readJSON(r, &body) == nil && str(body["FunctionName"]) != "" {
 				resource = s.lambdaARN(lambdaName(str(body["FunctionName"])))
 			}
-			return target{Action: "lambda:CreateFunction", Resource: resource}, true
+			return target{Action: "lambda:CreateFunction", Resource: resource,
+				Tagging: sameTags(tagging{Tags: sortedTags(stringMap(body["Tags"]))})}, true
 		case http.MethodGet:
 			return target{Action: "lambda:ListFunctions", Resource: all.Resource}, true
 		}
@@ -668,7 +674,7 @@ func (s *Server) accessEntryTarget(r *http.Request, parts []string) (target, boo
 	if len(parts) == 3 {
 		switch r.Method {
 		case http.MethodPost:
-			return target{Action: "eks:CreateAccessEntry", Resource: cluster}, true
+			return target{Action: "eks:CreateAccessEntry", Resource: cluster, Tagging: bodyTags(r, "tags")}, true
 		case http.MethodGet:
 			return target{Action: "eks:ListAccessEntries", Resource: cluster}, true
 		}
@@ -719,7 +725,7 @@ func (s *Server) eksTarget(r *http.Request) (target, bool) {
 	case 1:
 		switch r.Method {
 		case http.MethodPost:
-			return target{Action: "eks:CreateCluster", Resource: "*"}, true
+			return target{Action: "eks:CreateCluster", Resource: "*", Tagging: bodyTags(r, "tags")}, true
 		case http.MethodGet:
 			return target{Action: "eks:ListClusters", Resource: "*"}, true
 		}
@@ -739,7 +745,7 @@ func (s *Server) eksTarget(r *http.Request) (target, bool) {
 			arn := s.eksClusterARN(parts[1])
 			switch r.Method {
 			case http.MethodPost:
-				return target{Action: "eks:CreateNodegroup", Resource: arn}, true
+				return target{Action: "eks:CreateNodegroup", Resource: arn, Tagging: bodyTags(r, "tags")}, true
 			case http.MethodGet:
 				return target{Action: "eks:ListNodegroups", Resource: arn}, true
 			}

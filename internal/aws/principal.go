@@ -42,6 +42,10 @@ type caller struct {
 	// limits are the layers a request must ALSO be allowed by: a
 	// permissions boundary, and a session's own policies.
 	limits []limit
+	// tags are the principal's, with a session's own on top: aws:PrincipalTag.
+	tags []iamTag
+	// passesOn are the session's tags that a further session inherits.
+	passesOn []iamTag
 }
 
 // anonymousPrincipalID is the caller behind an unsigned request. Not an
@@ -151,6 +155,7 @@ func (s *Server) callerForKey(key string) (caller, bool) {
 				Principal: authz.Principal{ID: user.Arn, Name: user.UserName, Kind: "user"},
 				docs:      s.documentsFor(user.Arn, user.Inline, user.Attached),
 				limits:    s.boundaryLimit(user.PermissionsBoundary, user.Arn),
+				tags:      user.Tags,
 			}, true
 		}
 	}
@@ -179,6 +184,7 @@ func (s *Server) callerForRole(role iamRole) caller {
 		Principal: authz.Principal{ID: role.Arn, Name: role.RoleName, Kind: "role"},
 		docs:      s.documentsFor(role.Arn, role.Inline, role.Attached),
 		limits:    s.boundaryLimit(role.PermissionsBoundary, role.Arn),
+		tags:      role.Tags,
 	}
 }
 

@@ -250,7 +250,7 @@ func (s *Server) runInstances(w http.ResponseWriter, p params) *apiError {
 	if count < 1 {
 		count = 1
 	}
-	tags := readTagSpecifications(p)
+	tags := readTagSpecifications(p, "instance")
 	groups := make([]groupRef, 0, 2)
 	for _, id := range p.list("SecurityGroupId", "") {
 		groups = append(groups, groupRef{GroupID: id})

@@ -105,17 +105,11 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 		return nil, ""
 	}
 
-	req := authz.Request{
-		Principal: c.Principal,
-		Action:    tgt.Action,
-		Resource:  tgt.Resource,
-		Context:   s.conditionContext(r, c.Principal),
-	}
+	ctx := s.conditionContext(r, c.Principal)
 
-	// The caller's documents AND the resource's own, in one set. That
-	// concatenation is the entire implementation of AWS's same-account
-	// combination rule -- see policyKind in authz_iam.go.
-	d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, tgt.Resource)))
+	// The caller's documents AND the resource's own, then the layers that
+	// limit both. See authz_layers.go.
+	d := s.decide(c, tgt.Action, tgt.Resource, ctx)
 	if !d.Allowed {
 		return accessDenied(service, tgt.Action, c.Principal, d.Reason),
 			"denied: " + tgt.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
@@ -131,8 +125,7 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 		more = append(more, permission{tgt.Action, other})
 	}
 	for _, p := range append(more, tgt.Also...) {
-		req.Action, req.Resource = p.Action, p.Resource
-		if d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, p.Resource))); !d.Allowed {
+		if d := s.decide(c, p.Action, p.Resource, ctx); !d.Allowed {
 			return accessDenied(service, p.Action, c.Principal, d.Reason),
 				"denied: " + p.Action + " for " + describePrincipal(c.Principal) + " -- " + d.Reason
 		}
@@ -350,17 +343,14 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 		// bucket's own ARN for a list, its contents for a read -- and a
 		// resource policy is gathered for whichever one is being asked
 		// about.
-		rules := s.policies.rules(s.rulesDocs(c, arn))
-		report.Checks = append(report.Checks, authz.Explain(c.Principal, arn, []string{action}, rules, s.explainContext(c.Principal))...)
+		report.Checks = append(report.Checks, s.explain(c, action, arn))
 	}
 	return report
 }
 
 // ExplainOne answers a single question, which is what `nimbus can` asks.
 func (s *Server) ExplainOne(principal, action, resource string) authz.Check {
-	c := s.callerFor(principal)
-	rules := s.policies.rules(s.rulesDocs(c, resource))
-	return authz.Explain(c.Principal, resource, []string{action}, rules, s.explainContext(c.Principal))[0]
+	return s.explain(s.callerFor(principal), action, resource)
 }
 
 // rulesDocs is every document that bears on one request: the caller's own

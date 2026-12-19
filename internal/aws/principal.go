@@ -39,6 +39,9 @@ import (
 type caller struct {
 	authz.Principal
 	docs []policyDocument
+	// limits are the layers a request must ALSO be allowed by: a
+	// permissions boundary, and a session's own policies.
+	limits []limit
 }
 
 // anonymousPrincipalID is the caller behind an unsigned request. Not an
@@ -147,6 +150,7 @@ func (s *Server) callerForKey(key string) (caller, bool) {
 			return caller{
 				Principal: authz.Principal{ID: user.Arn, Name: user.UserName, Kind: "user"},
 				docs:      s.documentsFor(user.Arn, user.Inline, user.Attached),
+				limits:    s.boundaryLimit(user.PermissionsBoundary, user.Arn),
 			}, true
 		}
 	}
@@ -174,6 +178,7 @@ func (s *Server) callerForRole(role iamRole) caller {
 	return caller{
 		Principal: authz.Principal{ID: role.Arn, Name: role.RoleName, Kind: "role"},
 		docs:      s.documentsFor(role.Arn, role.Inline, role.Attached),
+		limits:    s.boundaryLimit(role.PermissionsBoundary, role.Arn),
 	}
 }
 

@@ -99,6 +99,12 @@ func (s *Server) serveIAM(w http.ResponseWriter, r *http.Request) string {
 	case "ListUserTags":
 		aerr = s.listTags(w, p, "UserName", "user")
 
+	// --- permissions boundaries (authz_layers.go)
+	case "PutRolePermissionsBoundary", "DeleteRolePermissionsBoundary":
+		aerr = s.putBoundary(w, p, "RoleName", "role", action == "PutRolePermissionsBoundary", action+"Response")
+	case "PutUserPermissionsBoundary", "DeleteUserPermissionsBoundary":
+		aerr = s.putBoundary(w, p, "UserName", "user", action == "PutUserPermissionsBoundary", action+"Response")
+
 	// --- managed policies
 	case "CreatePolicy":
 		aerr = s.createPolicy(w, p)
@@ -185,6 +191,8 @@ type iamRole struct {
 	Description              string   `xml:"Description,omitempty" json:"description,omitempty"`
 	MaxSessionDuration       int      `xml:"MaxSessionDuration" json:"maxSessionDuration"`
 	Tags                     []iamTag `xml:"Tags>member,omitempty" json:"tags,omitempty"`
+	// PermissionsBoundary is the ceiling on what the role may do.
+	PermissionsBoundary *permissionsBoundary `xml:"PermissionsBoundary,omitempty" json:"permissionsBoundary,omitempty"`
 
 	// Not part of the Role document: attachments and inline policies are
 	// read with their own calls.
@@ -199,6 +207,8 @@ type iamUser struct {
 	Arn        string   `xml:"Arn" json:"arn"`
 	CreateDate string   `xml:"CreateDate" json:"createDate"`
 	Tags       []iamTag `xml:"Tags>member,omitempty" json:"tags,omitempty"`
+
+	PermissionsBoundary *permissionsBoundary `xml:"PermissionsBoundary,omitempty" json:"permissionsBoundary,omitempty"`
 
 	Attached []attachedPolicy  `xml:"-" json:"attached,omitempty"`
 	Inline   map[string]string `xml:"-" json:"inline,omitempty"`
@@ -330,6 +340,10 @@ func (s *Server) createRole(w http.ResponseWriter, p params) *apiError {
 	if s.store.Exists(s.iamEntityARN("role", name)) {
 		return errorf(409, "EntityAlreadyExists", "Role with name %s already exists.", name)
 	}
+	boundary, aerr := s.boundaryFrom(p)
+	if aerr != nil {
+		return aerr
+	}
 	role := iamRole{
 		Path:                     path,
 		RoleName:                 name,
@@ -340,6 +354,7 @@ func (s *Server) createRole(w http.ResponseWriter, p params) *apiError {
 		Description:              p.str("Description"),
 		MaxSessionDuration:       p.intOr("MaxSessionDuration", 3600),
 		Tags:                     readIAMTags(p),
+		PermissionsBoundary:      boundary,
 		Inline:                   map[string]string{},
 	}
 	if aerr := s.saveIAM(typeRole, "role", name, arn, role); aerr != nil {
@@ -431,10 +446,15 @@ func (s *Server) createUser(w http.ResponseWriter, p params) *apiError {
 	if s.store.Exists(s.iamEntityARN("user", name)) {
 		return errorf(409, "EntityAlreadyExists", "User with name %s already exists.", name)
 	}
+	boundary, aerr := s.boundaryFrom(p)
+	if aerr != nil {
+		return aerr
+	}
 	user := iamUser{
 		Path: path, UserName: name, Arn: arn,
 		UserID: uniqueID("AIDA", arn), CreateDate: iamNow(),
 		Tags: readIAMTags(p), Inline: map[string]string{},
+		PermissionsBoundary: boundary,
 	}
 	if aerr := s.saveIAM(typeUser, "user", name, arn, user); aerr != nil {
 		return aerr

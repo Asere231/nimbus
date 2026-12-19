@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Restart tests under load, and the two faults they hid
+
+- **Fixed**: every memory-only Nimbus on one machine shared one temporary
+  directory for Cloud Function code and the AKS, EKS and GKE webhook files,
+  so two of them deploying the same function name overwrote each other.
+  Each process and server now has its own, removed when it stops.
+- **Fixed**: an async web app or function app deployment could start the
+  site after a stop that landed while it was starting. It now starts from
+  what is saved when its turn comes.
+- **Changed**: a service or function start that loses its port to another
+  process tries up to five ports, not two.
+- **Closed**: the five restart and readiness tests that failed under load
+  pass 6600 of 6600, three times over.
+
 ### A stop during a start leaves what the stop asked for
 
 - **Fixed**: a web app or function app stopped while a restart was starting
@@ -12,8 +26,6 @@
   start, say) could end in the state of the FIRST -- 394 and 544 of 800 runs
   under load. The newest verb decides; an older GCE verb's operation still
   finishes DONE.
-- **Recorded**: five restart and readiness tests fail under the same load on
-  unchanged code; see ROADMAP "Reading CI".
 
 ### Event Grid custom topics publish, and advanced filters decide
 

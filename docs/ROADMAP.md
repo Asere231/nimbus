@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **136 entries under Shipped** (each saying what it
+three subsections: **137 entries under Shipped** (each saying what it
 leaves out), **48 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -571,6 +571,49 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **The five restart tests that failed under load pass, and two causes were
+  in Nimbus (2026-12-18).** Eight parallel copies of every lifecycle test,
+  five runs each, all three clouds at once, failed **32 of 6600** at the
+  commit before: 18 in `internal/gcp`, 10 in `internal/azure`, 4 in
+  `internal/aws`. Three passes after: **0, 0 and 0**. What the 32 were:
+  - **Memory-only processes shared one directory.** Without `--persist`, a
+    Cloud Function's code went to `$TMPDIR/nimbus-gcf` and the AKS, EKS and
+    GKE webhook kubeconfigs under `$TMPDIR/nimbus-{azure,aws,gcp}` -- one
+    path for every Nimbus on the machine, so eight processes deploying a
+    function called `fn` rewrote each other's `main.py` and Dockerfile (59
+    of 64 failure messages in the GCP test). `core.ScratchDir` gives each
+    process a root under the temporary directory and each server its own
+    directory there, removed by `Shutdown`; two memory-only servers are
+    asserted to share nothing. Proven live with two processes deploying
+    `nimbus-hello` at once: each served its own, from its own directory,
+    and both directories were gone after each stopped.
+  - **An async deployment could start a site stopped after it read it.**
+    Its goroutine read the site, a stop landed, and the goroutine then took
+    the newest turn and started the stopped site from what it had read:
+    `Stopped`, `Succeeded`, and a container -- once in 120 runs, then
+    reproduced by running that start by hand. `provisionSite` starts from
+    the body saved when its turn begins. Live, three rounds of `az webapp
+    deploy --async true` followed at once by `az webapp stop` each ended
+    `Stopped` with no container.
+  - **The rest was the test harness.** `docker.Fake` bound a port only for a
+    container that answered and skipped a taken one silently, so with every
+    engine allocating from fixed bases, one test process's readiness probe
+    was answered by another's container -- an app that never answered read
+    `Succeeded` (0 of 480 alone, 8 of 160 beside answering tests) -- or by
+    nothing. The Fake now publishes every running container's ports as
+    Docker does and refuses a taken one with Docker's own message.
+  - **That exposed a real race two processes on one machine also meet.**
+    An engine judges a port free and another process binds it before
+    `docker run` does. The `run` and `funcs` engines retried once; they try
+    five ports now. k3s cannot retry -- the port is already in what the
+    client was told -- so each cloud package's tests search cluster ports
+    from a base of their own process's.
+  **What it leaves out**: a k3s cluster started by two Nimbus processes at
+  once from the same base can still lose its port, as before; the test fix
+  is not a product fix for that, and it is recorded here rather than
+  counted, because nothing but two Nimbus processes on one machine meets
+  it.
+
 - **A stop during a start leaves the state the stop asked for, on web apps,
   function apps, EC2 and GCE (2026-12-18).** `TestAStopDuringAStart`
   failed under load on CI's macOS leg (run 50365014527) and at the commit
@@ -608,8 +651,8 @@ this file is worth re-measuring before it is believed, including ours.
   already read when its turn comes. **Left out:** a restart of Nimbus
   finishing an interrupted verb still applies it whatever was asked since,
   because after a restart nothing newer can be in flight; and the
-  load-dependent restart test failures the same sweep found are a separate
-  finding (SHORTCOMINGS section 3, "Reading CI" below), not fixed here.
+  load-dependent restart test failures the same sweep found were a separate
+  job, fixed the same day (the entry above).
 - **Event Grid custom topics publish, and advanced filters decide
   (2026-12-18).** A topic's endpoint,
   `https://{topic}.{region}-1.eventgrid.nimbus.localhost/api/events`, had no
@@ -5965,34 +6008,12 @@ and STEP COUNT, and check the step count before blaming a change. The
 reds below are known and have each been read to the end; anything else red
 is a finding until shown otherwise.
 
-- **Restart and readiness tests fail under load on unchanged code (a
-  FINDING, measured 2026-12-18, not fixed).** Sweeping every lifecycle test
-  (names matching Stop, Start, Restart, During, Interrupt, Deallocat or
-  Power: 72 in `internal/azure`, 58 in `internal/aws`, 35 in
-  `internal/gcp`) with eight parallel copies of five runs each -- 40 runs
-  per test, the load that reproduces the stop-during-start race -- failed
-  these, at `0112f18`, before that race was fixed:
-  `internal/gcp` `TestARestartFinishesWhatWasAccepted` **25 of 40**
-  (`restart_interrupted_test.go:202-209`: a function "reads FAILED,
-  finished false", the wrong image, "a deployed function still carries a
-  failure"); `internal/azure` `TestARestartFinishesWhatWasAccepted` **2**
-  (a container app "reads Failed ... context deadline exceeded ...
-  connection refused"), `TestARestartDoesNotCallAnAppThatNeverAnsweredSucceeded`
-  **2** (`restart_interrupted_test.go:169`: "fapp reads Succeeded <nil>,
-  want Failed with a reason") and `TestACodeWebAppThatCannotStartIsStillCreated`
-  **1** (`webapp_code_test.go:270`: 503, "did not answer within 30s"); and
-  `internal/aws` `TestARestartFinishesAChangeOfCode` **1**
-  (`restart_interrupted_test.go:251`: "did not answer within 2s"). Every
-  test passes unloaded. Three of the five messages name a readiness limit
-  -- 2 s for a Lambda, 30 s for a site, a container app's deadline -- that
-  a machine running eight copies at once can miss, which points at the
-  limits rather than at an ordering. **Two do not**: the gcp function
-  reads FAILED without the message saying why, and an azure function app
-  that never answered reading `Succeeded` is a state that lies. Both are
-  unclassified.
-  None has failed on CI's own legs so far; a red there is this entry, and
-  is still a finding to trace rather than a flake to rerun past. Counted in
-  SHORTCOMINGS section 3.
+- **Lifecycle tests under load are clean as of 2026-12-18.** Eight
+  parallel copies of every Stop, Start, Restart, During, Interrupt,
+  Deallocat or Power test, five runs each, all three clouds at once: 0 of
+  6600, three passes in a row (the five that failed before are a Shipped
+  entry of that date). A failure of one of these on CI is a finding, not a
+  flake: rerun it under the same sweep before calling it either.
 
 - **A k3s agent sometimes does not join inside the 5-minute deadline, and
   the log that would say why is never captured.** Seen ONCE, on 2026-12-16

@@ -1,7 +1,7 @@
 # Shortcomings
 
-**76 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
-deferred work, **48 Known limits**, and 5 findings reported and not fixed.
+**75 things are wrong with Nimbus, or chosen to stay wrong.** 23 pieces of
+deferred work, **48 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -35,12 +35,12 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 76 was counted.** 48 is the count of top-level bullets under
+**How the 75 was counted.** 48 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
 `TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 23 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
-as individual API surfaces it is nearer 40. 5 is enumerated in full
+as individual API surfaces it is nearer 40. 4 is enumerated in full
 below. The three numbers measure different kinds of thing and adding them
 gives a size, not a score.
 
@@ -280,8 +280,14 @@ a page giving the number. None is invented, and none is a promise.
 
 ## 3. Reported and not fixed
 
-Five findings a session surfaced and deliberately left. The first four are
-open as of 2026-12-17, the fifth as of 2026-12-18. Two are not defects in Nimbus at all and say so.
+Four findings a session surfaced and deliberately left, open as of
+2026-12-17. Two are not defects in Nimbus at all and say so.
+
+Closed on 2026-12-18: the restart and readiness tests that failed under
+load. Two causes were in Nimbus -- every memory-only process shared one
+temporary directory, and an async deployment could start a site stopped
+after it read it -- and the rest was the test harness; see ROADMAP's
+Shipped entry for 2026-12-18.
 
 Three left on 2026-12-17: a blob lease is classifiable for a SAS, the five
 container operations only an account SAS may perform are refused to a service
@@ -319,25 +325,14 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    because the genre is the point: a present-tense "still unfixed" is the
    most perishable sentence a note can carry, and this file is made of
    them.
-5. **Restart and readiness tests fail under load on unchanged code.**
-   Eight parallel copies of every lifecycle test, five runs each, failed
-   five tests that pass unloaded -- `internal/gcp`
-   `TestARestartFinishesWhatWasAccepted` 25 of 40, the rest 1 or 2 of 40.
-   Three of the five messages name a readiness limit (2 s, 30 s, a
-   deadline) a loaded machine misses; two do not -- the gcp function reads
-   FAILED without saying why, and an Azure function app that never answered
-   reads `Succeeded` -- and both are unclassified. Found while sweeping for the
-   stop-during-start race, which is fixed; these are a different family and
-   were split out by the job that found them. Numbers and messages in
-   ROADMAP "Reading CI".
 
 ---
 
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 136 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 76: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 137 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 75: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

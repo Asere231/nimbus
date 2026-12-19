@@ -235,9 +235,8 @@ Stated so you can tell "not built" from "built and broken":
 | Not modelled | Why |
 |---|---|
 | SQS, SNS, Secrets Manager, Firestore, Bigtable | nobody has needed them yet; they answer `InvalidAction` naming the service |
-| Azure Storage **data action** enforcement | deferred, not impossible: a bearer token carries a principal and nothing evaluates it on the blob data plane yet. Shared Key carries none. Key Vault **is** enforced |
 | Cross-account IAM | Nimbus has one account, so the rule cannot arise |
-| `ForAllValues:` / `ForAnyValue:` IAM operators | they quantify over multivalued keys and every key here is a single string |
+| S3 ACLs | refused by name where they grant anything; grant access with a bucket policy |
 | `uniqueString()` matching Azure's | the algorithm is unpublished; Nimbus is deterministic but different |
 | A DNS server (`nimbus dns`) | unnecessary — nested `*.localhost` resolves to loopback on macOS and Windows with nothing installed |
 | Traffic between resources | Nimbus routes nothing, so there is no "public subnet" badge to earn |

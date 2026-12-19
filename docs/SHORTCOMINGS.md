@@ -1,7 +1,7 @@
 # Shortcomings
 
-**72 things are wrong with Nimbus, or chosen to stay wrong.** 35 pieces of
-deferred work, **33 Known limits**, and 4 findings reported and not fixed.
+**74 things are wrong with Nimbus, or chosen to stay wrong.** 36 pieces of
+deferred work, **34 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 33 known limits also appear in LIMITATIONS.md, because
+About five of the 34 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -35,9 +35,9 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 72 was counted.** 33 is the count of top-level bullets under
+**How the 74 was counted.** 34 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 35 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 36 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
@@ -60,8 +60,9 @@ offline when chosen. A Known limit is a decision not to, with a reason
 that still holds. Every limit was read against it that day and sixteen
 moved here; they are marked ◆. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
-was built that day, so the total did not change. Four of the sixteen were
-built on 2026-12-19, and the one part that stays refused is limit 33.
+was built that day, so the total did not change. Seven of the sixteen were
+built on 2026-12-19; what they left is limits 33 and 34 and the four
+Policy evaluation items, which is why the total went up by two.
 
 | area | items | what is deferred |
 |---|---|---|
@@ -79,7 +80,7 @@ built on 2026-12-19, and the one part that stays refused is limit 33.
 | **CloudWatch Logs** | 1 | ◆ A filter pattern's `%regex%` and `$.*` selector are refused by name |
 | **EKS** | 2 | Fargate profiles, add-ons |
 | **GKE** | 1 | ◆ Workload identity round-trips and nothing acts on it; Autopilot, private clusters and release channels would stay out |
-| **Policy evaluation** | 3 | ◆ Azure Storage `dataActions`: a bearer token with no role reads, writes and deletes blobs under `--enforce-iam`. ◆ AWS permission boundaries and session policies are ignored in silence, and S3 ACLs are not evaluated. ◆ Tag condition keys (`aws:RequestTag/*`, `aws:TagKeys`, `aws:ResourceTag/*`) are refused by name |
+| **Policy evaluation** | 4 | Conditions on Azure role assignments and GCP bindings are stored and not evaluated, so the grant is refused. A Key Vault with access policies is judged by roles. ARM and Key Vault take a token issued for another audience. S3 ACLs that grant anything are refused by name |
 | **Nimbus itself** | 1 | ◆ A `nimbus run -- terraform apply` wrapper marking a run's boundaries, which are inferred from gaps |
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
@@ -97,7 +98,7 @@ here**. They cover neither the Event Grid row nor the sixteen marked ◆.
 
 ## 2. Known limits
 
-All 33, in ROADMAP's own order so the two can be compared line for line.
+All 34, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -236,6 +237,11 @@ a page giving the number. None is invented, and none is a promise.
 33. **A user delegation SAS's `suoid` is refused** — the service checks
     that user's POSIX access control list, and Nimbus models none.
     *by design* | reopens: if the ADLS Gen2 endpoint were built with ACLs.
+34. **Service control policies, deny assignments, cross-account rules, and
+    the organisation and MFA keys are not modelled** — there is no
+    organisation, no second account and no MFA here, and no client creates a
+    deny assignment. The keys are refused by name. *by design* | reopens: if
+    Nimbus ever held more than one account per cloud.
 
 ---
 
@@ -292,8 +298,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 140 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 72: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 141 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 74: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

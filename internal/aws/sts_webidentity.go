@@ -43,8 +43,8 @@ import (
 
 // webIdentityAudienceLimit: see assumeRoleWithWebIdentity. A token with
 // several audiences cannot be evaluated against a `:aud` condition here,
-// because that needs IAM's ForAnyValue quantifier over a multivalued key
-// and every condition key in Nimbus is a single string.
+// because IAM compares those with ForAnyValue and Nimbus reads this key as a
+// single value.
 
 type assumeRoleWithWebIdentityResponse struct {
 	XMLName xml.Name `xml:"AssumeRoleWithWebIdentityResponse"`
@@ -292,9 +292,8 @@ func (s *Server) verifyWebIdentityToken(raw string) (*saToken, *apiError) {
 			"the token's issuer %q is not an issuer this Nimbus serves", claims.Issuer)
 	}
 	// A `:aud` condition is a comparison against a SINGLE string here:
-	// IAM evaluates a multivalued key with ForAnyValue/ForAllValues,
-	// which Nimbus deliberately does not support, because every condition
-	// key it can answer is one string. Refusing says so; picking one of
+	// IAM evaluates several with ForAnyValue/ForAllValues, and this key is
+	// read as one value. Refusing says so; picking one of
 	// several audiences would quietly evaluate a different policy than
 	// the one that is written.
 	if len(claims.Audience) != 1 {

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Policies that limit, and grants that cannot be checked
+
+- **Changed**: a bearer token on Azure blobs, queues and tables must be a
+  current one for Storage, and under `--enforce-iam` a role has to allow the
+  operation. Any text had been accepted. `--auth-mode login` therefore needs
+  a role such as Storage Blob Data Contributor under that flag.
+- **Changed**: `allowSharedKeyAccess: false` and `allowBlobPublicAccess:
+  false` on a storage account are enforced.
+- **Changed**: a conditional Azure role assignment or GCP binding no longer
+  grants by itself; its condition is not evaluated.
+- **Added**: AWS permissions boundaries, session policies, policy variables,
+  the tag condition keys with `ForAllValues:`/`ForAnyValue:`, and session
+  tags. The first three had been ignored in silence.
+- **Changed**: an S3 ACL that grants anything is 400
+  `AccessControlListNotSupported`. It had been stored and never evaluated.
+- **Fixed**: the tags a launch gives its volumes no longer land on the EC2
+  instance.
+
 ### Azure settings and queries that answered success and did nothing
 
 - **Changed**: turning on blob or container soft delete, versioning, change

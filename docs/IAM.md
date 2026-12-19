@@ -73,16 +73,42 @@ policies are bundled, transcribed exactly; an unknown managed ARN refuses and
 names itself rather than silently granting nothing. Any AWS managed policy
 can be attached to a role; one that is not bundled refuses when it is used.
 
+Two things can only take away. A **permissions boundary** on a role or user
+and a **session policy** passed to `AssumeRole` must each allow the request
+as well. One exception is AWS's own: a bucket policy that names a *user*
+directly steps over a boundary that merely says nothing, and one that names
+the *role* does not. An explicit `Deny` is never stepped over. A refusal
+names the layer that decided. The session's policies and tags are inside its
+session token, so a request that leaves the token out has no permissions.
+
+**Policy variables** are filled in: `arn:aws:s3:::home/${aws:username}/*`,
+with a default (`${aws:PrincipalTag/team, 'shared'}`) and the literals `${*}`,
+`${?}` and `${$}`. As on AWS they need `"Version": "2012-10-17"`, and a
+variable with no value matches nothing.
+
+**Tags decide** through `aws:PrincipalTag/`, `aws:ResourceTag/`,
+`ec2:ResourceTag/`, `aws:RequestTag/` and `aws:TagKeys`. The last has several
+values, so it needs `ForAllValues:` or `ForAnyValue:` in front of the
+operator. `aws sts assume-role --tags` tags a session, which needs
+`sts:TagSession` from the caller and from the role's trust policy; transitive
+tags are handed down a chain of roles. An S3 bucket's own tags are never
+`aws:ResourceTag`: AWS uses them only after a bucket setting Nimbus does not
+have is switched on.
+
 **Azure.** Role assignments and the real built-in role definitions, with
 their real GUIDs. `notActions` are *subtracted*, not denied — an action one
 assignment excludes is still allowed if another grants it. Scope inheritance
 is segment-aligned, so an assignment at `.../rg` does not govern
-`.../rg-two`. `dataActions` are enforced on Key Vault's data plane, which is
-why **a Contributor can delete a vault and not read a secret out of it** —
+`.../rg-two`. `dataActions` are enforced on the data planes of Key Vault and
+Storage, which is why **a Contributor can delete a vault and not read a secret out of it** —
 the most surprising true thing about Azure RBAC. Keys and certificates are
 covered too: **Key Vault Crypto User may use a key and not manage one**,
 because its published dataActions are an explicit list with no `create` and
-no `delete` in it.
+no `delete` in it. On Storage they judge an Entra bearer token on blobs,
+queues and tables, so even an Owner needs a role such as Storage Blob Data
+Reader to read one with `--auth-mode login`; Shared Key and a SAS are judged
+as they always were. With the flag off the token must still be current, from
+this tenant and for `https://storage.azure.com`.
 
 A template is checked one resource at a time, as whoever sent it, nested
 templates too. So **a Contributor cannot deploy a template that makes it
@@ -326,8 +352,8 @@ when Nimbus moves away from it:
 
 | | Table | What is in it |
 |---|---|---|
-| AWS | `internal/aws/testdata/iam_checked.json` | 316 requests with their action, its resources and any second permission; the 6 managed policies |
-| Azure | `internal/azure/testdata/iam_checked.json` | 355 requests with their action; the 28 roles |
+| AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
+| Azure | `internal/azure/testdata/iam_checked.json` | 423 requests with their action; the 29 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
 
 No test can notice a provider changing a page. Read the page again and change
@@ -346,8 +372,8 @@ the table.
 
 **Checks the providers make and Nimbus does not:** `iam:PassRole`; `actAs` on
 a service account; using a subnet from another resource (Azure's join actions
-and Google's `compute.subnetworks.use`); `ec2:CreateTags` on tags sent with a
-create. Google's `instances.insert` and its writes to firewalls and subnets
+and Google's `compute.subnetworks.use`); the tagging permission for tags sent with a create
+(`ec2:CreateTags`, `iam:TagRole`, `dynamodb:TagResource` and the like). Google's `instances.insert` and its writes to firewalls and subnets
 need more than one permission, and Nimbus asks for the first. So an apply that
 works here can be refused there.
 
@@ -362,29 +388,31 @@ grants. Those answers are Nimbus's own.
   `arn:aws:iam::123:root` in a `Principal` is refused rather than
   approximated, because honouring half of it would be silently too
   generous.
-- **Azure Storage's `dataActions` — unbuilt, not impossible.** Shared Key
-  carries no principal, so it is never judged by a role, and a **SAS**
-  carries its own authorization and is enforced in full; see above. But the
-  blob data plane also accepts an Entra **bearer token**, which does name a
-  principal, and nothing evaluates it: under `--enforce-iam` a token with no
-  role can read, write and delete blobs (measured 2026-12-18). Deferred work
-  in `docs/ROADMAP.md`, under Intake.
-- **ACLs.** Stored, never evaluated.
+- **Conditions on an Azure role assignment or a GCP binding.** Stored and
+  read back, not evaluated. Such a grant never allows anything by itself: a
+  request that needs it is refused, naming the condition, and one that
+  another grant allows goes through.
+- **S3 ACLs.** One that grants anything to anybody but the owner is 400
+  `AccessControlListNotSupported`, as on an AWS bucket with the default
+  ownership. Use a bucket policy.
+- **Key Vault access policies.** Stored, not read; roles decide on every
+  vault.
 - **Not every role is here.** The ones that are match their provider's page
   on everything Nimbus serves (above); their permissions on other services are
   left out. An unknown role refuses by name.
 - **Conditions.** A key is supported when Nimbus can answer it from the
   request: the caller's ARN, name, id, type and account, the requested
-  region, the source address, whether the transport is encrypted, and the
-  clock. Anything else — resource and request tags, which are unbuilt, or
-  an organisation id and an MFA age, which it would have to invent — refuses
-  by name instead, and a condition that cannot be
+  region, the source address, whether the transport is encrypted, the
+  clock, and the tag keys above. Anything else — an organisation id and an
+  MFA age, which it would have to invent, or a service's own key such as
+  `s3:x-amz-acl` — refuses by name instead, and a condition that cannot be
   evaluated refuses the requests it is about and only those, never
   unrelated ones.
 
   The operators are the String, Arn, Numeric and Date families,
   `IpAddress`/`NotIpAddress`, `Bool` and `Null`, plus the `IfExists` suffix
-  on all but `Null`. `ForAllValues:` and `ForAnyValue:` are not supported.
+  on all but `Null`, and `ForAllValues:` or `ForAnyValue:` in front of any but
+  `Null`.
 
 ### `aws:SecureTransport` is false here
 

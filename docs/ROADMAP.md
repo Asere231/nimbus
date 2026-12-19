@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **140 entries under Shipped** (each saying what it
-leaves out), **33 Known limits** (deliberate, each with its reason) and
+three subsections: **141 entries under Shipped** (each saying what it
+leaves out), **34 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -572,6 +572,65 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Policies that were ignored now limit, and what cannot be evaluated no
+  longer grants (2026-12-19).** Everything here was measured over-granting
+  first, with az 2.90.0, aws-cli 1.40.33, curl and the Python SDKs, under
+  `--enforce-iam`; every page cited in the code was read that day.
+  - **A bearer token on Azure's blob, queue and table endpoints is judged.**
+    Always: it must be a JWT, current, from this tenant and for
+    `https://storage.azure.com` (401 `InvalidAuthenticationInfo` with the
+    challenge). Under `--enforce-iam` a role must hold the data action, at
+    the container, the account or above (403
+    `AuthorizationPermissionMismatch`); `.../blobs/filter/action` too. Shared
+    Key and SAS are unchanged. The word `junk` had read a blob.
+  - **`allowSharedKeyAccess: false`** refuses Shared Key and every SAS signed
+    with an account key (403 `KeyBasedAuthenticationNotPermitted`), and
+    **`allowBlobPublicAccess: false`** refuses anonymous reads and turning a
+    container public (409 `PublicAccessNotPermitted`). Both had answered 200
+    and changed nothing. Enforced always, as they need no principal.
+  - **A condition on an Azure role assignment or a GCP binding** is stored,
+    read back and not evaluated, so that grant no longer decides by itself: a
+    request that needs it is refused, naming the condition. Until now it was
+    an unconditional grant.
+  - **AWS permissions boundaries** on roles and users, and **session
+    policies** (inline and by ARN) on `AssumeRole` and
+    `AssumeRoleWithWebIdentity`. Each can only take away: the grants must say
+    yes and every limit must say yes. As AWS documents, a bucket policy that
+    names a USER steps over a boundary's implicit deny and one that names the
+    role does not; an explicit Deny is final. A session's policies and tags
+    travel in its signed session token, so nothing is stored.
+  - **Policy variables** (`${aws:username}`, with defaults, and `${*}`,
+    `${?}`, `${$}`) in Resource, NotResource and string comparisons. A Deny
+    using one had matched nothing.
+  - **Tag keys**: `aws:RequestTag`, `aws:ResourceTag`, `ec2:ResourceTag`,
+    `aws:PrincipalTag` and `aws:TagKeys`, with `ForAllValues:` and
+    `ForAnyValue:`, and session tags with transitive ones, which need
+    `sts:TagSession`.
+  - **S3 ACLs are refused by name** where they grant anything: 400
+    `AccessControlListNotSupported`, AWS's own answer for a bucket with the
+    default ownership. `private` and `bucket-owner-full-control` pass. An
+    upload as `public-read` had answered 200, read back as public and been
+    refused to everybody.
+
+  Proven live with az, aws-cli, Terraform (azurerm 4.81.0 with
+  `storage_use_azuread` on an account with no shared key, aws 5.100.0 through
+  a tagged, narrowed session of a role with a boundary), boto3 1.45.5 and
+  azure-storage-blob; the four enforced examples plan clean. Where no page
+  states an error code, the code is Nimbus's and the comment beside it says
+  so. Set Queue Service Properties asks for `queueServices/write`, where
+  Microsoft's table says read.
+
+  **Leaves out:** the four items under Intake, Policy evaluation, and one
+  Known limit. Also, uncounted: a queue or table created on the data plane is
+  not an ARM resource, so a role cannot be assigned at its scope; a create
+  that carries tags does not also ask for the tagging permission AWS wants
+  (`docs/IAM.md` lists it with `iam:PassRole`); the condition keys
+  `iam:PermissionsBoundary`, `sts:ExternalId` and the like are refused by
+  name; a bucket's tags are never `aws:ResourceTag`, which is AWS's default;
+  a policy that names a role SESSION's ARN matches nobody; and two Cloud
+  Storage settings are accepted and do nothing: `publicAccessPrevention`,
+  measured letting an `allUsers` binding keep a bucket public, and
+  `predefinedAcl` on an upload, which grants nothing.
 - **Five Azure settings and queries that answered success and did nothing
   now decide, or are refused by name (2026-12-19).** All measured first, with
   az 2.90.0, azurerm 4.81.0, azure-storage-blob 12.31.1 and azure-data-tables
@@ -2246,8 +2305,8 @@ this file is worth re-measuring before it is believed, including ours.
   resource group — and since Milestone 17 that includes `dataActions` on
   **Key Vault's data plane**, so a "Key Vault Secrets User" assignment
   decides and a Contributor can delete a vault without reading a secret
-  out of it. Storage's data plane is the exception for RBAC (see Azure
-  Policy evaluation under Intake). **It is not open, though** — since Milestone 22 a
+  out of it. Storage's data plane followed on 2026-12-19, for a
+  bearer token. **It was not open before that** — since Milestone 22 a
   SAS is verified (signature, expiry, `sp`, `sr`, `sip`, `spr`) and a
   container's `PublicAccess` decides what an anonymous request may do, both
   unconditionally rather than behind the flag, because neither needs a
@@ -4687,8 +4746,8 @@ this file is worth re-measuring before it is believed, including ours.
 
   **Leaves out:** legal hold, retention, restore, select, torrent, rename,
   annotations and changing an object's encryption are refused by name. An ACL
-  is stored and never evaluated, and one that no canned ACL expresses is
-  refused. A storage class and an encryption header are echoed and change
+  that grants anything is refused since 2026-12-19; until then it was stored
+  and never evaluated. A storage class and an encryption header are echoed and change
   nothing. A batch delete with an ETag per object is authorized without
   `s3:GetObject`, because S3's bodies are not read for the permission check.
   Azure's blob store was not checked for the same faults.
@@ -5201,8 +5260,7 @@ this file is worth re-measuring before it is believed, including ours.
   **Leaves out:** `NOT`, which neither surface has. The index is
   IMMEDIATE where Microsoft's is "eventually consistent", which is the
   prompter direction and a Known limit. The RBAC data action
-  `.../blobs/filter/action` is recorded and not enforced (Intake,
-  Policy evaluation). Microsoft's
+  `.../blobs/filter/action` is enforced since 2026-12-19. Microsoft's
   "Same sided range operations on the same key are invalid" is enforced for
   the filter and not the header, because only the find-blobs page states
   it.
@@ -5640,6 +5698,17 @@ this file is worth re-measuring before it is believed, including ours.
   sibling fields decide since 2026-12-19; see Shipped. Conditional: if the
   ADLS Gen2 endpoint is built with ACLs, this comes with it.
 
+- **Service control policies, Azure deny assignments, cross-account rules,
+  and the organisation and MFA condition keys are not modelled.** Each needs
+  something Nimbus does not have. There is no organisation to hold a service
+  control policy or to answer `aws:PrincipalOrgID`; one account per cloud, so
+  the rule that both sides must allow cannot arise, and an account-level
+  `Principal` (`...:root`) is refused rather than half honoured; no MFA to
+  answer `aws:MultiFactorAuthAge`; and nothing that can create a deny
+  assignment, which only Blueprints and managed applications do. The keys
+  refuse by name. Split out of the deferred Policy evaluation item on
+  2026-12-19, when the rest of it was built.
+
 ### Intake
 
 Every sub-item here was measured on 2026-12-08; the sizing is outside this
@@ -6047,89 +6116,45 @@ cap, and 3.5's four identity fields.
       terraform apply` wrapper that marked the boundaries explicitly would remove
       the guess. The heuristic went first because it needs no new CLI surface,
       which is an order and not a decision against the wrapper.
-  - **Policy evaluation**: three items, moved here from Known limits on 2026-12-18.
-    - **Azure Storage's RBAC `dataActions` are unevaluated, and a bearer token
-      is therefore unrestricted on that data plane.** The reason given until
-      2026-12-18 was that Shared Key carries no principal, so enforcing them
-      would mean requiring OAuth. The first half is true and the conclusion is
-      not: the blob data plane also accepts an Entra bearer token, which carries
-      an `oid` -- Get User Delegation Key already judges it. Measured with
-      `--enforce-iam` on: a principal with no role was refused an ARM read (403)
-      and then read (200), wrote (201) and deleted (202) a blob with a token of
-      its own. Judging the bearer path alone leaves Shared Key, SAS and every
-      example that uses them as they are. An expired or meaningless bearer token
-      is accepted there too (measured 2026-12-19: both read a blob), except beside
-      a user-bound SAS, so the same job should check the token itself. `.../blobs/filter/action` goes with
-      it.
-    - **Resource policies ARE evaluated since Milestone 17**, on all three
-      clouds: an S3 bucket policy (with its `Principal` element, and
-      `Principal: "*"` making a bucket genuinely public to unsigned
-      requests), a Pub/Sub topic's and a Cloud Run service's own bindings, a
-      GCS bucket's — which reaches its objects. Azure `dataActions` are
-      enforced on Key Vault's data plane.
+  - **Policy evaluation**: four items. What was here until 2026-12-19 --
+    storage `dataActions`, boundaries and session policies, tag keys -- was
+    built that day (see Shipped), and these are what it left.
+    - **A condition on an Azure role assignment or a GCP binding is not
+      evaluated.** The grant it sits on is refused when it is what a request
+      needs, so the direction is safe and an apply that depends on one is
+      refused where the cloud would allow it. Azure's is its own expression
+      language over `@Resource`, `@Request` and `@Principal` attributes; GCP's
+      is CEL over `request.time` and `resource.name`. Two small parsers.
+    - **A Key Vault that uses access policies is judged by roles.** Nimbus
+      stores `properties.accessPolicies` and never reads it, whatever
+      `enableRbacAuthorization` says. Measured 2026-12-19 under
+      `--enforce-iam`: a principal whose access policy allows setting a secret
+      was refused (403). The other direction, a role holder reaching such a
+      vault, follows from the same code and was not measured.
+    - **A token's audience is checked by storage and Event Grid only.** ARM
+      took a token issued for storage (200), and a vault took one issued for
+      ARM (200), both measured 2026-12-19. The roles still decide, so a wrong
+      audience gains nothing a right one would not have; it hides a mistake
+      real Azure answers with 401.
+    - **S3 ACLs are refused rather than evaluated.** Evaluating them is
+      Object Ownership's other two settings, the grants on a bucket and on an
+      object, `BlockPublicAcls` and `IgnorePublicAcls`, and the `s3:x-amz-acl`
+      and `s3:x-amz-grant-*` condition keys.
 
-      A role's trust policy decides a plain `sts:AssumeRole` since 2026-12-08
-      (it already decided the web-identity and instance-credential paths), and
-      a Lambda's own resource policy decides who may invoke it, per qualifier
-      -- so a grant on `function:fn:prod` does not reach `$LATEST`.
+    Nothing authenticates WHO a caller is: the credential IS the claim of
+    identity, so enforcement answers "would these permissions work", never "is
+    this caller genuine". What IS authenticated, since 2026-12-15, is WHEN: a
+    credential past its own expiry is refused before any policy check, on all
+    three clouds.
 
-      What is still NOT evaluated: permission boundaries, SCPs, session
-      policies, Azure deny assignments (Terraform cannot create one — only
-      Blueprints and managed applications can, so there is nothing to drive
-      them with), S3 ACLs, and
-      cross-account combination — AWS requires BOTH sides to allow across
-      accounts, and Nimbus has one account, so an allow from either side is
-      enough here. An account-level `Principal` (`...:root`) refuses rather
-      than approximating that rule.
-
-      Two of those over-grant in silence, measured with aws-cli 1.40.33 under
-      `--enforce-iam` on 2026-12-18. A role created with
-      `--permissions-boundary` allowing only `ec2:DescribeVpcs` answered with no
-      boundary, and the role then created an S3 bucket
-      (`PutRolePermissionsBoundary` is refused by name). And `sts assume-role
-      --policy` with the same document gave credentials that created a bucket
-      too. Boundaries, session policies and S3 ACLs are the work; SCPs,
-      deny assignments and cross-account combination stay out for the reasons
-      above -- no organisation, no client, one account.
-
-      Nothing authenticates WHO a caller is: the credential IS the claim of
-      identity, so enforcement answers "would these permissions work", never
-      "is this caller genuine". What IS authenticated, since 2026-12-15, is
-      WHEN -- a credential past its own expiry is refused before any policy
-      check, on all three clouds. Those are different questions: a forgery no
-      local emulator can detect, an ageing-out one it can, because the
-      deadline is in the credential Nimbus itself issued.
-    - **Ten condition keys and twenty-six operators are supported**, and the
-      rule for what is in the list is "can the server answer it from the
-      request in front of it". So the caller's ARN, name, derived id, type and
-      account; the requested region; the source address; whether the transport
-      is encrypted; and the clock, in both spellings. The operators are the
-      String, Arn, Numeric and Date families, `IpAddress`/`NotIpAddress`,
-      `Bool` and `Null`, with the `IfExists` suffix on all of them but `Null`.
-
-      Everything else REFUSES by name rather than passing. The notable
-      exclusions are `aws:ResourceTag/*`, `aws:PrincipalOrgID`, `aws:TagKeys`
-      and `aws:MultiFactorAuthAge` — Nimbus has no tags in the authorization
-      path, no organisation and no MFA, and inventing an answer is how a policy
-      comes to look as though it protects something it does not. **The tag keys
-      are the work**: `aws:RequestTag/*` and `aws:TagKeys` are in the request,
-      so they pass the rule above, and `aws:ResourceTag/*` reads tags Nimbus
-      stores. The organisation and MFA keys stay out. Also excluded are the
-      `ForAllValues:`/`ForAnyValue:` prefixes, which quantify over a
-      multivalued key when every key here is a single string.
-
-      Worth knowing: `aws:SecureTransport` is answered truthfully, and because
-      AWS is served over plain HTTP the truth is **false**. The standard
-      hardening policy, a `Deny` on `aws:SecureTransport: false`, therefore
-      denies everything here. That is what the policy says, and it is pinned by
-      a test rather than smoothed over.
-
-    Everything else is closed. A role's trust policy on a
-    plain `sts:AssumeRole` and a Lambda's own resource policy were both
-    built on 2026-12-08; the Intake wording said "both stored, neither
-    evaluated", which was WRONG about the trust policy -- it was already
-    evaluated on the web-identity and instance-credential paths, and what
-    was missing was the third.
+    **Ten condition keys and twenty-six operators are supported**, and the
+    tag keys beside them. The rule is "can the server answer it from the
+    request in front of it, or from what it stores". So the caller's ARN, name,
+    id, type, account and tags; the region, source address and transport; the
+    clock, in two spellings; the request's tags and the resource's. Everything
+    else refuses by name. `aws:SecureTransport` is answered truthfully, and because AWS is
+    served over plain HTTP the truth is **false**: the standard hardening
+    policy, a `Deny` on it, denies everything here, and a test pins that.
 
 ## Reading CI
 

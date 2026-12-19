@@ -26,6 +26,7 @@ func TestTheDataPlaneIsToldAboutItsAccount(t *testing.T) {
 		{"Standard_LRS", map[string]any{"allowSharedKeyAccess": false}, storage.AccountSettings{NoPublicAccess: true, NoSharedKey: true}},
 		{"Standard_LRS", map[string]any{"allowSharedKeyAccess": true}, storage.AccountSettings{NoPublicAccess: true}},
 		{"Premium_LRS", nil, storage.AccountSettings{NoPublicAccess: true, Premium: true}},
+		{"Standard_LRS", map[string]any{"isHnsEnabled": true}, storage.AccountSettings{NoPublicAccess: true, HNS: true}},
 		{"premium_zrs", nil, storage.AccountSettings{NoPublicAccess: true, Premium: true}},
 		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": true}, storage.AccountSettings{NoPublicAccess: true, CrossTenantDelegation: true}},
 		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": false}, storage.AccountSettings{NoPublicAccess: true}},

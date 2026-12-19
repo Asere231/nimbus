@@ -355,6 +355,9 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 	// from the service's own router -- see sasops.go for why nothing is
 	// shared between them.
 	container, blob := splitBlobPath(r.URL.Path)
+	if svc == ServiceDFS {
+		blob = strings.Trim(blob, "/")
+	}
 	var op sasOp
 	var known bool
 	switch svc {
@@ -384,7 +387,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 			container = tok.tableName
 		}
 	default:
-		op, known = blobSASOperation(r, container, blob)
+		op, known = blobOperation(r, svc, container, blob)
 	}
 	if !known {
 		// A gap in the classifier, stated as one. It names the request so the
@@ -405,11 +408,26 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 	// and fails. A path too shallow to hold a directory that deep is
 	// refused BY NAME, because a signature mismatch would blame the key.
 	if tok.resource == "d" {
-		dir, ok, why := directoryOf(r, tok, blob, op.level)
+		// The dfs endpoint lists a `directory`, the blob one a `prefix`; each
+		// is what its own handler lists by.
+		listed := r.URL.Query().Get("prefix")
+		if svc == ServiceDFS {
+			listed = r.URL.Query().Get("directory")
+		}
+		dir, ok, why := directoryOf(listed, tok, blob, op.level)
 		if !ok {
 			return nil, refuse("AuthorizationResourceTypeMismatch", why)
 		}
 		blob = dir
+	}
+	if svc == ServiceDFS && tok.resource == "b" {
+		// sr=b is one blob, and a directory is a path with others under it.
+		if c := a.Container(container); c != nil {
+			if b := c.Blob(blob); b != nil && b.dir {
+				return nil, refuse("AuthorizationResourceTypeMismatch",
+					"This SAS is for one blob (sr=b) and "+strconv.Quote(blob)+" is a directory. Use a directory SAS (sr=d).")
+			}
+		}
 	}
 	now := time.Now().UTC()
 	if kind == sasUserDelegation {
@@ -469,8 +487,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		// What the principal needs is what the same request would need of
 		// its own bearer token. blob is the directory here for sr=d, which a
 		// user delegation SAS cannot be.
-		c := a.Container(container)
-		n := blobNeed(r, op, blob != "" && (c == nil || c.Blob(blob) == nil))
+		n := h.needFor(r, a, svc, op, container, blob, tok.keyObjectID)
 		if ok, why := h.grants(tok.keyObjectID, a.Name, container, n); !ok {
 			return nil, refuse("AuthorizationPermissionMismatch",
 				"This user delegation SAS was issued to principal "+tok.keyObjectID+

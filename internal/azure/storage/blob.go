@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -403,6 +404,8 @@ type blobsNode struct {
 
 type prefixItem struct {
 	Name string `xml:"Name"`
+	// Properties are the directory's, on a hierarchical namespace.
+	Properties *blobProps `xml:"Properties,omitempty"`
 }
 
 type blobItem struct {
@@ -425,6 +428,11 @@ type blobProps struct {
 	LeaseDur     string `xml:"LeaseDuration,omitempty"`
 	AccessTier   string `xml:"AccessTier,omitempty"`
 	ServerEncr   bool   `xml:"ServerEncrypted"`
+	ResourceType string `xml:"ResourceType,omitempty"`
+	Owner        string `xml:"Owner,omitempty"`
+	Group        string `xml:"Group,omitempty"`
+	Permissions  string `xml:"Permissions,omitempty"`
+	ACL          string `xml:"Acl,omitempty"`
 }
 
 // listBlobs implements the prefix/delimiter walk. With a delimiter, names that
@@ -434,7 +442,19 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 	q := r.URL.Query()
 	prefix, delim := q.Get("prefix"), q.Get("delimiter")
 	max, _ := strconv.Atoi(q.Get("maxresults"))
-	withSnaps := includesSnapshots(q["include"])
+	withSnaps := includes(q["include"], "snapshots")
+	withACL := includes(q["include"], "permissions")
+	hns := c.hns.Load()
+	if v := q.Get("showonly"); v != "" {
+		// Ignored, "deleted" listed what is there as though it were gone.
+		WriteError(w, 400, "UnsupportedQueryParameter", "Nimbus does not implement showonly="+v+".")
+		return "blob: showonly"
+	}
+	if hns && delim != "" && delim != "/" {
+		WriteError(w, 400, "InvalidQueryParameterValue",
+			"On an account with a hierarchical namespace the only delimiter is /; got "+delim+".")
+		return "blob: bad delimiter"
+	}
 
 	out := blobList{
 		Endpoint:  "https://" + a.Name + ".blob/",
@@ -448,7 +468,36 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 	// for a blob nobody has tiered -- the field is `omitempty`.
 	now := time.Now().UTC()
 	seen := map[string]bool{}
-	for _, b := range c.Blobs(prefix) {
+	blobs := c.Blobs(prefix)
+	if hns {
+		sort.Slice(blobs, func(i, j int) bool { return slashFirst(blobs[i].Name) < slashFirst(blobs[j].Name) })
+	}
+	props := func(e *Blob) blobProps {
+		p := blobProps{
+			LastModified: httpTime(e.Modified), ETag: e.ETag,
+			Length: len(e.Content), ContentType: contentTypeOf(e),
+			ContentMD5: e.MD5(), BlobType: e.BlobType,
+			LeaseStatus: leaseStatus(e.Lease, now), LeaseState: leaseState(e.Lease, now),
+			LeaseDur:   leaseDuration(e.Lease, now),
+			AccessTier: e.AccessTier, ServerEncr: true,
+		}
+		if e.posix != nil {
+			p.ResourceType = resourceType(e)
+			if withACL {
+				p.Owner, p.Group, p.Permissions, p.ACL = e.posix.Owner, e.posix.Group, e.posix.permissions(), e.posix.ACL
+			}
+		}
+		return p
+	}
+	for _, b := range blobs {
+		if b.dir && delim != "" && !strings.Contains(strings.TrimPrefix(b.Name, prefix), delim) {
+			// A directory at this level is a prefix whether or not anything
+			// is in it.
+			p, dirProps := b.Name+delim, props(b)
+			seen[p] = true
+			out.Blobs.BlobPrefix = append(out.Blobs.BlobPrefix, prefixItem{Name: p, Properties: &dirProps})
+			continue
+		}
 		if delim != "" {
 			rest := strings.TrimPrefix(b.Name, prefix)
 			if i := strings.Index(rest, delim); i >= 0 {
@@ -471,14 +520,7 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 		for _, e := range entries {
 			out.Blobs.Blob = append(out.Blobs.Blob, blobItem{
 				Name: e.Name, Snapshot: e.Snapshot,
-				Properties: blobProps{
-					LastModified: httpTime(e.Modified), ETag: e.ETag,
-					Length: len(e.Content), ContentType: contentTypeOf(e),
-					ContentMD5: e.MD5(), BlobType: e.BlobType,
-					LeaseStatus: leaseStatus(e.Lease, now), LeaseState: leaseState(e.Lease, now),
-					LeaseDur:   leaseDuration(e.Lease, now),
-					AccessTier: e.AccessTier, ServerEncr: true,
-				},
+				Properties: props(e),
 			})
 			if max > 0 && len(out.Blobs.Blob) >= max {
 				full = true

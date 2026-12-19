@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -80,6 +81,15 @@ type Blob struct {
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.
 	blocks map[string][]byte
+
+	// On an account with a hierarchical namespace (hns.go): dir says this is
+	// a directory, dfs that the dfs endpoint made the file, and posix is its
+	// owner and ACL. staged is what Path - Update appended and has not
+	// flushed, by position.
+	dir    bool
+	dfs    bool
+	posix  *posix
+	staged map[int64][]byte
 }
 
 // MD5 is the Content-MD5 content setting, which is EMPTY unless the client
@@ -114,6 +124,10 @@ type Container struct {
 
 	mu    sync.RWMutex
 	blobs map[string]*Blob
+	// hns is the account's isHnsEnabled, and root the root directory's
+	// owner and ACL, nil until somebody changes them.
+	hns  atomic.Bool
+	root *posix
 	// snaps holds each blob's snapshots, oldest first, keyed by the base
 	// blob's name. Kept APART from blobs so that every existing walk over a
 	// container's blobs -- listing, counting, persisting, the ARM mirror --
@@ -284,6 +298,7 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 			b.Lease = existing.Lease
 		}
 	}
+	c.hold(b)
 	c.blobs[b.Name] = b
 	return b
 }
@@ -327,6 +342,9 @@ func (c *Container) Count() (n int, bytes int64) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, b := range c.blobs {
+		if b.dir {
+			continue
+		}
 		n++
 		bytes += int64(len(b.Content))
 	}
@@ -340,6 +358,7 @@ func (c *Container) StageBlock(blobName, blockID string, data []byte) {
 	b := c.blobs[blobName]
 	if b == nil {
 		b = &Blob{Name: blobName, BlobType: "BlockBlob", Metadata: map[string]string{}}
+		c.hold(b)
 		c.blobs[blobName] = b
 	}
 	if b.blocks == nil {

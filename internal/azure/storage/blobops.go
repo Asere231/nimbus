@@ -53,6 +53,13 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		}
 	}
 
+	if comp == "expiry" || comp == "undelete" {
+		return refuseExpiry(w, comp)
+	}
+	if c.hnsRefuses(w, r, blobName, comp) {
+		return "blob: refused on a hierarchical namespace"
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		// A lease is only a lock if a write without it is refused, so the
@@ -350,6 +357,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	if n := len(b.Tags); n > 0 {
 		w.Header().Set(tagCountHeader, strconv.Itoa(n))
 	}
+	setPathHeaders(w, b)
 	setLeaseHeaders(w, b.Lease, time.Now().UTC())
 	w.Header().Set("x-ms-server-encrypted", "true")
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -363,6 +371,15 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	}
 	if b.Disposition != "" {
 		w.Header().Set("Content-Disposition", b.Disposition)
+	}
+	if b.Encoding != "" {
+		w.Header().Set("Content-Encoding", b.Encoding)
+	}
+	if b.Language != "" {
+		w.Header().Set("Content-Language", b.Language)
+	}
+	if b.posix != nil {
+		w.Header().Set("x-ms-acl", b.posix.ACL)
 	}
 	setMetadata(w, b.Metadata)
 	setCopyHeaders(w, b)

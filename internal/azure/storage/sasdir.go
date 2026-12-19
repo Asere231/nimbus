@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"net/http"
 	"strconv"
 	"strings"
 )
@@ -102,10 +101,9 @@ func (t *sasToken) depth() int {
 //
 // An empty string with ok=true is the container root, which a depth of 0
 // legitimately names.
-func directoryOf(r *http.Request, t *sasToken, blob string, level byte) (dir string, ok bool, why string) {
+func directoryOf(prefix string, t *sasToken, blob string, level byte) (dir string, ok bool, why string) {
 	n := t.depth()
 	if level == 'c' {
-		prefix := r.URL.Query().Get("prefix")
 		if prefix == "" && n > 0 {
 			return "", false, "This SAS is scoped to a directory " + strconv.Itoa(n) +
 				" deep (sdd=" + t.dirDepth + "), and the listing names no prefix, so there is " +

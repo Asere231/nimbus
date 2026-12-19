@@ -295,12 +295,14 @@ func (s *Server) storageAccountSettings(account string) storage.AccountSettings 
 				AllowCrossTenantDelegationSas bool
 				AllowSharedKeyAccess          *bool
 				AllowBlobPublicAccess         bool
+				IsHnsEnabled                  bool
 			}
 		}
 		_ = json.Unmarshal(res.Body, &body)
 		out.Premium = strings.HasPrefix(strings.ToLower(body.SKU.Name), "premium_")
 		out.CrossTenantDelegation = body.Properties.AllowCrossTenantDelegationSas
 		out.NoSharedKey = body.Properties.AllowSharedKeyAccess != nil && !*body.Properties.AllowSharedKeyAccess
+		out.HNS = body.Properties.IsHnsEnabled
 		out.NoPublicAccess = !body.Properties.AllowBlobPublicAccess
 	}
 	return out

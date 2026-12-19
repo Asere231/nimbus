@@ -545,7 +545,7 @@ func (t *sasToken) verifySignature(a *Account, kind sasKind, svc Service, contai
 // has learned what an untested claim is worth. An ACCOUNT SAS covers every
 // service, because its layout is service-independent and ss gates them.
 func sasServiceSupported(svc Service) bool {
-	return svc == ServiceBlob || svc == ServiceQueue || svc == ServiceTable
+	return svc == ServiceBlob || svc == ServiceDFS || svc == ServiceQueue || svc == ServiceTable
 }
 
 // clientIP is the caller's address without its port, for sip.

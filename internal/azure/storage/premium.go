@@ -19,6 +19,8 @@ type AccountSettings struct {
 	// test made by hand -- refuses nothing.
 	NoSharedKey    bool
 	NoPublicAccess bool
+	// HNS is properties.isHnsEnabled: directories, ACLs and renames.
+	HNS bool
 }
 
 // keyRefused is the answer to a request signed with an account key when the

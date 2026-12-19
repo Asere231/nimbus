@@ -3,6 +3,7 @@ package storage
 import (
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // Anonymous access, which a container's public access level decides.
@@ -26,7 +27,7 @@ import (
 func (h *Handler) authorizeAnonymous(r *http.Request, a *Account, svc Service) *accessRefusal {
 	// Only blob has anonymous access in Azure at all. Queue, table and file
 	// always require a credential, so there is no public level to consult.
-	if svc != ServiceBlob {
+	if svc != ServiceBlob && svc != ServiceDFS {
 		return refuse("AuthenticationFailed",
 			"The "+serviceLabel(svc)+" service requires a credential; "+
 				"anonymous access exists only for blobs, and only when the container allows it.")
@@ -36,12 +37,15 @@ func (h *Handler) authorizeAnonymous(r *http.Request, a *Account, svc Service) *
 		return ref
 	}
 	container, blob := splitBlobPath(r.URL.Path)
+	if svc == ServiceDFS {
+		blob = strings.Trim(blob, "/")
+	}
 
 	// The operation is classified by the SAME function a SAS uses. Reusing it
 	// is not a convenience: two classifiers over one router would be two
 	// things to keep in step with it, and the one that drifted would decide
 	// differently from the one that was tested.
-	op, known := blobSASOperation(r, container, blob)
+	op, known := blobOperation(r, svc, container, blob)
 	if !known {
 		return refuse("AuthenticationFailed",
 			"Nimbus cannot classify this operation, so it is refused for an anonymous caller: "+

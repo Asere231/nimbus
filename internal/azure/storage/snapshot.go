@@ -67,6 +67,7 @@ func cloneBlob(b *Blob) *Blob {
 		c.Metadata[k] = v
 	}
 	c.Written = append([]pageRange(nil), b.Written...)
+	c.staged = nil
 	// Microsoft, Snapshot Blob: "Any tags associated with the base blob
 	// are copied to the snapshot."
 	//
@@ -392,12 +393,12 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	return ""
 }
 
-// includesSnapshots reports whether a List Blobs `include` asks for them.
+// includes reports whether a List Blobs `include` names one of its values.
 // It is a comma list (`metadata,snapshots`), and may repeat.
-func includesSnapshots(vals []string) bool {
+func includes(vals []string, what string) bool {
 	for _, v := range vals {
 		for _, part := range strings.Split(v, ",") {
-			if strings.TrimSpace(part) == "snapshots" {
+			if strings.TrimSpace(part) == what {
 				return true
 			}
 		}

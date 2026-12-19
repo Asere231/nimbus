@@ -85,6 +85,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	b := cloneBlob(src)
 	b.Name = name
 	b.Snapshot, b.snapAt = "", time.Time{}
+	b.dfs, b.posix = false, nil // the copy is the destination's own file
 	if m := metadataFrom(r.Header); len(m) > 0 {
 		b.Metadata = m
 	}

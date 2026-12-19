@@ -16,6 +16,9 @@ const (
 	ServiceQueue Service = "queue"
 	ServiceTable Service = "table"
 	ServiceFile  Service = "file"
+	// ServiceDFS is Data Lake Storage's endpoint onto the blob service's
+	// containers. See dfs.go.
+	ServiceDFS Service = "dfs"
 )
 
 // Target is what a data-plane Host header points at.
@@ -47,7 +50,7 @@ func ParseHost(host, suffix string) (Target, bool) {
 	}
 	account, svc := head[:dot], Service(head[dot+1:])
 	switch svc {
-	case ServiceBlob, ServiceQueue, ServiceTable, ServiceFile:
+	case ServiceBlob, ServiceQueue, ServiceTable, ServiceFile, ServiceDFS:
 	default:
 		return Target{}, false
 	}
@@ -127,12 +130,24 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		w = &headlessWriter{ResponseWriter: w}
 	}
 
+	if t.Service == ServiceDFS {
+		w = &dfsWriter{ResponseWriter: w}
+	}
+
 	a := h.store.Account(t.Account)
 	if a == nil {
 		// What Azure returns for a host whose account does not exist.
 		WriteError(w, http.StatusNotFound, "AccountNotFound",
 			"The specified account does not exist.")
 		return "unknown storage account: " + t.Account
+	}
+
+	// A hierarchical namespace is the account's, so whichever endpoint is
+	// addressed finds the container in it.
+	hns := (t.Service == ServiceBlob || t.Service == ServiceDFS) && h.settings(a).HNS
+	fs, path := splitBlobPath(r.URL.Path)
+	if c := a.Container(fs); hns && c != nil {
+		c.enableHNS()
 	}
 
 	// Shared Key is verified for real: a wrong key must fail here exactly as
@@ -178,6 +193,9 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 			WriteError(w, ref.status(), ref.Code, ref.Msg)
 			return "storage bearer token refused (" + ref.Code + "): " + t.Account
 		}
+		if hns {
+			defer h.ownWhatItMade(r, a, fs, path)()
+		}
 
 	case AuthAnonymous:
 		// Whether an unauthenticated request is allowed depends on the
@@ -192,6 +210,8 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 	switch t.Service {
 	case ServiceBlob:
 		return h.serveBlob(w, r, a)
+	case ServiceDFS:
+		return h.serveDFS(w, r, a, hns)
 	case ServiceQueue:
 		q := r.URL.Query()
 		if q.Get("restype") == "service" {
@@ -239,6 +259,10 @@ type storageError struct {
 
 // WriteError writes an Azure-shaped storage error.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
+	if d, ok := w.(*dfsWriter); ok {
+		d.writeError(status, code, message)
+		return
+	}
 	w.Header().Set("Content-Type", "application/xml")
 	w.Header().Set("x-ms-error-code", code)
 	setCommonHeaders(w)

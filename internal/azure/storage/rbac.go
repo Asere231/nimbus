@@ -53,6 +53,7 @@ func DataActions() []string {
 	return []string{
 		actBlobs + "read", actBlobs + "write", actBlobs + "add/action", actBlobs + "delete",
 		actBlobs + "tags/read", actBlobs + "tags/write", actBlobs + "filter/action",
+		actBlobs + "move/action", actBlobs + "manageOwnership/action", actBlobs + "modifyPermissions/action",
 		actMessages + "read", actMessages + "write", actMessages + "add/action",
 		actMessages + "process/action", actMessages + "delete",
 		actEntities + "read", actEntities + "write", actEntities + "add/action",
@@ -102,13 +103,19 @@ func (n need) String() string {
 // permits making a blob and never replacing one, so it depends on that.
 func bearerNeed(r *http.Request, svc Service, exists func(container, blob string) bool) (name string, n need, scope string, ok bool) {
 	switch svc {
-	case ServiceBlob:
+	case ServiceBlob, ServiceDFS:
 		container, blob := splitBlobPath(r.URL.Path)
-		op, known := blobSASOperation(r, container, blob)
+		if svc == ServiceDFS {
+			blob = strings.Trim(blob, "/")
+		}
+		op, known := blobOperation(r, svc, container, blob)
 		if !known {
 			return "", nil, container, false
 		}
 		fresh := blob != "" && op.level == 'o' && !exists(container, blob)
+		if svc == ServiceDFS {
+			return op.name, dfsNeed(r, op, fresh), container, true
+		}
 		return op.name, blobNeed(r, op, fresh), container, true
 	case ServiceQueue:
 		queue, rest := splitBlobPath(r.URL.Path)
@@ -307,6 +314,12 @@ func (h *Handler) authorizeBearer(r *http.Request, a *Account, svc Service) *acc
 		}
 		return refuse("AuthorizationPermissionMismatch", "Nimbus cannot work out which permission this operation "+
 			"needs, so it is refused: "+r.Method+" "+strconv.Quote(r.URL.Path)+" "+strconv.Quote(r.URL.RawQuery)+".")
+	}
+	if svc == ServiceDFS {
+		fs, path := splitBlobPath(r.URL.Path)
+		path = strings.Trim(path, "/")
+		op, _ := dfsOperation(r, fs, path)
+		n = h.needFor(r, a, svc, op, fs, path, oid)
 	}
 	if allowed, why := h.grants(oid, a.Name, scope, n); !allowed {
 		return bearerMismatch(oid, name, scope, a.Name, n, why)

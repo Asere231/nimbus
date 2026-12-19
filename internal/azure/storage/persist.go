@@ -65,6 +65,8 @@ type persistedContainer struct {
 	// there are none, so a data directory written before they existed
 	// loads unchanged.
 	Policies []AccessPolicy `json:"signedIdentifiers,omitempty"`
+	// Root is the root directory's owner and ACL, once somebody set them.
+	Root *posix `json:"root,omitempty"`
 	// Lease is the container's own lease, and it IS persisted, for the
 	// reason a blob's is -- see loadedLease. Omitted when there is none,
 	// so a data directory written before container leases existed loads
@@ -86,10 +88,17 @@ type persistedBlob struct {
 	ContentType string            `json:"contentType,omitempty"`
 	ContentMD5  string            `json:"contentMD5,omitempty"`
 	Cache       string            `json:"cacheControl,omitempty"`
+	Encoding    string            `json:"contentEncoding,omitempty"`
+	Language    string            `json:"contentLanguage,omitempty"`
+	Disposition string            `json:"contentDisposition,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	ETag        string            `json:"etag"`
 	Modified    time.Time         `json:"modified"`
-	File        string            `json:"file"` // path relative to the account dir
+	File        string            `json:"file"` // path relative to the account dir, "" for a directory
+	// Dir, DFS and Posix are a path's in a hierarchical namespace.
+	Dir   bool   `json:"directory,omitempty"`
+	DFS   bool   `json:"dfs,omitempty"`
+	Posix *posix `json:"posix,omitempty"`
 	// Snapshot is set on a SNAPSHOT's entry, to its x-ms-snapshot time.
 	// Omitted for a base blob, so a manifest written before snapshots
 	// existed loads unchanged.
@@ -171,7 +180,7 @@ func (s *Store) write(a *Account, content bool) {
 		f.Contain = append(f.Contain, persistedContainer{
 			Name: c.Name, Metadata: c.Metadata, Access: c.PublicAccess,
 			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
-			Lease: c.Lease,
+			Lease: c.Lease, Root: c.root,
 		})
 		entries := []*Blob{}
 		for _, b := range c.Blobs("") {
@@ -199,7 +208,12 @@ func (s *Store) write(a *Account, content bool) {
 				// store's `.meta%` sidecar already relies on.
 				rel += ".snap" + snapshotFileStamp(b.snapAt) + "%"
 			}
-			if content {
+			if b.dir {
+				// A directory has no bytes, and its name is the directory its
+				// files are in.
+				rel = ""
+			}
+			if content && !b.dir {
 				full := filepath.Join(acctDir, rel)
 				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 					log.Printf("nimbus: could not persist blob %s/%s: %v", c.Name, b.Name, err)
@@ -217,6 +231,8 @@ func (s *Store) write(a *Account, content bool) {
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
 				Lease: b.Lease, Snapshot: b.Snapshot,
 				Tags: b.Tags, Tier: b.AccessTier,
+				Dir: b.dir, DFS: b.dfs, Posix: b.posix,
+				Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition,
 			}
 			if b.CopyID != "" {
 				done := b.CopyCompleted
@@ -309,7 +325,7 @@ func (s *Store) load() error {
 			a.containers[strings.ToLower(pc.Name)] = &Container{
 				Name: pc.Name, Metadata: pc.Metadata, PublicAccess: pc.Access,
 				ETag: pc.ETag, Modified: pc.Modified, blobs: map[string]*Blob{},
-				policies: pc.Policies,
+				policies: pc.Policies, root: pc.Root,
 				// On PROBATION, exactly as a blob's is: a container
 				// that outlived the process may still have a live
 				// holder renewing, and one whose holder died must be
@@ -327,7 +343,11 @@ func (s *Store) load() error {
 				ignored++
 				continue
 			}
-			content, err := os.ReadFile(filepath.Join(acctDir, pb.File))
+			var content []byte
+			var err error
+			if !pb.Dir {
+				content, err = os.ReadFile(filepath.Join(acctDir, pb.File))
+			}
 			if err != nil {
 				ignored++
 				continue
@@ -343,6 +363,8 @@ func (s *Store) load() error {
 				Written: pb.Written, SequenceNumber: pb.Sequence,
 				CommittedBlocks: pb.Blocks, Lease: loadedLease(pb.Lease),
 				Tags: pb.Tags, AccessTier: pb.Tier,
+				dir: pb.Dir, dfs: pb.DFS, posix: pb.Posix,
+				Encoding: pb.Encoding, Language: pb.Language, Disposition: pb.Disposition,
 			}
 			if pb.CopyID != "" {
 				// Every copy here finishes at once, so a recorded one

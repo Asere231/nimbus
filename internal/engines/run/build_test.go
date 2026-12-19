@@ -27,7 +27,7 @@ import (
 
 func newBuildEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	// Bounded: the readiness probe is a real HTTP GET and cannot succeed
 	// against the Fake, so the default three minutes would be waited out.
 	return New(Config{NamePrefix: "nimbus-fnapp", StartTimeout: 50 * time.Millisecond}, f), f

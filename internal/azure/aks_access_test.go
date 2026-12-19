@@ -59,7 +59,7 @@ func newAKSAccessServer(t *testing.T, enforce bool) (*httptest.Server, *Server, 
 		c.ClusterTimeout = 2 * time.Second
 	})
 	az := serverOf(t, srv)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[az.cfg.K3sImage] = true
 	f.ExecOutput["cat "+k3s.AdminCertPath] = []byte(fakeCert)
 	f.ExecOutput["cat "+k3s.AdminKeyPath] = []byte(fakeKey)

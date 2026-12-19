@@ -202,7 +202,7 @@ func TestAGKEClusterIsStartedWithItsOwnWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: base, DataDir: t.TempDir(), ClusterTimeout: 2 * time.Second}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	must(t, s, http.MethodPost, clusterPath, clusterBody)
 

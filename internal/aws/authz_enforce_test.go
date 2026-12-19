@@ -24,7 +24,7 @@ func newEnforcingServer(t *testing.T, principal string) *Server {
 		PublicURL:  "http://localhost:4702",
 		EnforceIAM: true, Principal: principal,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s

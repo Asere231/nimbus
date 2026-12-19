@@ -79,7 +79,7 @@ func waitServer(t *testing.T, dataDir string) (*Server, *docker.Fake) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: dataDir}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["ubuntu:24.04"] = true
 	f.Images[DefaultVMImage] = true
 	f.ExecAny = true

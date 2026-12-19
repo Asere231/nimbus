@@ -45,7 +45,7 @@ func TestAContainerAppStillStartingAtShutdownLeavesNothing(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
 	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 2 * time.Second}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.BlockRun = make(chan struct{})
 	ef := enteredFake{Fake: f, entered: make(chan string, 8)}
@@ -102,7 +102,7 @@ func TestAContainerAppCannotStartAfterShutdown(t *testing.T) {
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
 	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 2 * time.Second}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	s.useDocker(f)
 	s.Shutdown(context.Background())

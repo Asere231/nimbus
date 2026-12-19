@@ -44,7 +44,7 @@ func TestDeletingAFunctionRemovesItsContainerWithPersist(t *testing.T) {
 		ClusterTimeout: 50 * time.Millisecond,
 		KeepClusters:   true, // what --persist sets
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	for _, image := range runtimeImages {
 		f.Images[image] = true
 	}

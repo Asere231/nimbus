@@ -36,7 +36,7 @@ func newTokenTestServer(t *testing.T) (*httptest.Server, *Server, *docker.Fake) 
 		cfg.RegistryTokenURL = "http://host.docker.internal:4705"
 	})
 	az := serverOf(t, srv)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[az.cfg.RegistryImage] = true
 	az.useDocker(f)
 	if !az.RegistryAuthOn() {

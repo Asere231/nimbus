@@ -2,6 +2,7 @@ package azure
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestARestartAdoptsAFunctionAppIntoItsOwnEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.useDocker(f)
 
 	const siteID = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Web/sites/fn1"
@@ -47,10 +48,11 @@ func TestARestartAdoptsAFunctionAppIntoItsOwnEngine(t *testing.T) {
 
 	// The two containers a previous Nimbus left running.
 	ctx := context.Background()
+	port9700 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-fnapp-fn1-aaaa",
 		Image: "nimbus-fnapp-fn1-aaaa:latest",
-		Ports: map[string]string{"127.0.0.1:9700": "80"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9700): "80"},
 		Labels: map[string]string{
 			docker.LabelService: "fn1", docker.LabelResource: siteID,
 			docker.LabelRole: roleFunctionApp,
@@ -58,10 +60,11 @@ func TestARestartAdoptsAFunctionAppIntoItsOwnEngine(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	port9500 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-aca-web1-bbbb",
 		Image: "nginx:alpine",
-		Ports: map[string]string{"127.0.0.1:9500": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9500): "8080"},
 		Labels: map[string]string{
 			docker.LabelService: "web1", docker.LabelResource: appID,
 			docker.LabelRole: "service",
@@ -78,9 +81,9 @@ func TestARestartAdoptsAFunctionAppIntoItsOwnEngine(t *testing.T) {
 		t.Fatal("the function app was not adopted; every request to it would 404 and a " +
 			"delete could not reach its container")
 	}
-	if fn.Port != 9700 {
-		t.Errorf("the function app came back with port %d, want 9700 -- without it the "+
-			"proxy has nothing to forward to", fn.Port)
+	if fn.Port != port9700 {
+		t.Errorf("the function app came back with port %d, want %d -- without it the "+
+			"proxy has nothing to forward to", fn.Port, port9700)
 	}
 	if fn.Container != "nimbus-fnapp-fn1-aaaa" {
 		t.Errorf("wrong container adopted: %q", fn.Container)
@@ -112,17 +115,18 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.useDocker(f)
 
 	const siteID = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Web/sites/fn2"
 	store.Put(&core.Resource{Cloud: "azure", ID: siteID, Type: typeFunctionApp, Name: "fn2"})
 
 	ctx := context.Background()
+	port9701 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-fnapp-fn2-cccc",
 		Image: "nimbus-fnapp-fn2-cccc:latest",
-		Ports: map[string]string{"127.0.0.1:9701": "80"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9701): "80"},
 		Labels: map[string]string{
 			docker.LabelService: "fn2", docker.LabelResource: siteID,
 			docker.LabelRole: roleFunctionApp,
@@ -155,7 +159,7 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.useDocker(f)
 
 	const siteID = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Web/sites/fn3"
@@ -165,9 +169,10 @@ func TestDeletingAnAdoptedFunctionAppRemovesItsImage(t *testing.T) {
 	f.Images[tag] = true
 
 	ctx := context.Background()
+	port9702 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name: "nimbus-fnapp-fn3-dddd", Image: tag,
-		Ports: map[string]string{"127.0.0.1:9702": "80"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9702): "80"},
 		Labels: map[string]string{
 			docker.LabelService: "fn3", docker.LabelResource: siteID,
 			docker.LabelRole: roleFunctionApp,
@@ -206,7 +211,7 @@ func TestAMultiCloudRestartAdoptsOnlyAzureClustersAndContainerApps(t *testing.T)
 		PublicURL: "https://localhost:4701", DataDir: t.TempDir(),
 		ClusterTimeout: 50 * time.Millisecond, KeepClusters: true,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.useDocker(f)
 	ctx := context.Background()
 

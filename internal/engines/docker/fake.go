@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -77,7 +79,12 @@ type Fake struct {
 	// Answer, when set, makes every container answer HTTP on the ports it
 	// publishes for as long as it runs, so an engine's readiness probe
 	// succeeds and a start can be driven to its end.
-	Answer  bool
+	Answer bool
+	// Serving names host addresses a TEST serves itself, playing a
+	// container: a stand-in API server for a cluster, say. A container
+	// publishing one of them is taken to be that server, so its port is not
+	// bound a second time.
+	Serving map[string]bool
 	servers map[string][]fakeServer
 	made    int // containers, ever
 	// FailRunNext makes the next Runs fail, one error per call, in order,
@@ -119,6 +126,16 @@ type Fake struct {
 }
 
 // NewFake returns an empty Fake with a running "daemon".
+// NewFakeFor is NewFake for a test: its containers' ports are let go when
+// the test ends. A Fake holds real host ports for its running containers, as
+// Docker does, and a test that ended with containers running would otherwise
+// hold them for the rest of the process.
+func NewFakeFor(t interface{ Cleanup(func()) }) *Fake {
+	f := NewFake()
+	t.Cleanup(f.Shut)
+	return f
+}
+
 func NewFake() *Fake {
 	return &Fake{
 		ExecOutput: map[string][]byte{},
@@ -180,8 +197,8 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	if _, exists := f.containers[opts.Name]; exists {
 		return "", fmt.Errorf("docker: container %s already exists", opts.Name)
 	}
-	f.Runs = append(f.Runs, opts)
 	if f.FailRunCreated != nil {
+		f.Runs = append(f.Runs, opts)
 		f.containers[opts.Name] = &Container{
 			ID: f.newID(), Name: opts.Name, Image: opts.Image,
 			Status: "created", Labels: opts.Labels,
@@ -192,7 +209,19 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 	for host, container := range opts.Ports {
 		ports[container+"/tcp"] = host
 	}
-	f.listen(opts.Name, ports)
+	if err := f.listen(opts.Name, ports); err != nil {
+		// Docker makes the container and then fails to publish, leaving it
+		// CREATED -- which runPublished removes before trying another port.
+		f.containers[opts.Name] = &Container{
+			ID: f.newID(), Name: opts.Name, Image: opts.Image,
+			Status: "created", Labels: opts.Labels, Ports: ports,
+		}
+		return "", err
+	}
+	// Runs are containers that started. A publish Docker refused started
+	// nothing, as a FailRunNext refusal does not, so a start that a
+	// retry rescued counts once.
+	f.Runs = append(f.Runs, opts)
 	for src := range opts.Volumes {
 		if !strings.ContainsAny(src, `/\`) { // a name, and not a host path
 			if f.Volumes[src] == nil {
@@ -216,35 +245,88 @@ func (f *Fake) Run(ctx context.Context, opts RunOptions) (string, error) {
 		if code, exited := f.ExitOnRun(opts); exited {
 			c := f.containers[opts.Name]
 			c.Running, c.Status, c.ExitCode = false, "exited", code
+			f.hangUp(opts.Name) // a container that has ended publishes nothing
 		}
 	}
 	return id, nil
 }
 
-// fakeServer is one port a fake container answers on.
+// fakeServer is one port a fake container holds. srv is nil for a container
+// that does not answer: its port is held all the same, and a connection to it
+// is closed at once, which is what Docker's proxy does for a container with
+// nothing listening inside.
 type fakeServer struct {
 	*http.Server
 	l net.Listener
 }
 
-// listen answers 200 on a container's host ports, when Answer asks for it.
+// listen holds a container's host ports for as long as it runs, as Docker
+// does, answering 200 on them when Answer asks for it. A port somebody else
+// holds is refused with Docker's own words, which the engines retry on.
 // The caller holds the lock.
-func (f *Fake) listen(name string, ports map[string]string) {
-	if !f.Answer {
-		return
-	}
+//
+// Until 2026-12-18 a port was bound only when Answer was set, and one that
+// could not be bound was skipped in silence. With fixed port bases, eight
+// test processes met on the same ports: a container whose port another
+// process held answered nothing, and a container that held no port had its
+// readiness probe answered by ANOTHER process's container (0 of 480 runs
+// alone, 8 of 160 beside tests that answer). See fake_ports_test.go.
+func (f *Fake) listen(name string, ports map[string]string) error {
+	var held []fakeServer
 	for _, host := range ports {
-		l, err := net.Listen("tcp", host)
-		if err != nil {
+		if f.Serving[host] {
 			continue
 		}
+		l, err := net.Listen("tcp", host)
+		if err != nil && heldByAnotherFake(f, host) {
+			// A port an earlier Fake in this process still holds -- a test
+			// that ended with its containers running, which nearly all do
+			// -- is that test's leftover, not a daemon's: taken over. A
+			// clash within one Fake, or with anything else, is still
+			// refused below, as Docker refuses it.
+			l, err = net.Listen("tcp", host)
+		}
+		if err != nil {
+			for _, h := range held {
+				_ = h.l.Close()
+			}
+			// Windows words it "Only one usage of each socket address".
+			if errors.Is(err, syscall.EADDRINUSE) || strings.Contains(err.Error(), "address already in use") ||
+				strings.Contains(err.Error(), "Only one usage of each socket address") {
+				return fmt.Errorf("docker: Error response from daemon: driver failed programming external connectivity on endpoint %s: Bind for %s failed: port is already allocated", name, host)
+			}
+			return fmt.Errorf("docker: Error response from daemon: publishing %s: %w", host, err)
+		}
+		fs := fakeServer{l: l}
+		if f.Answer {
+			fs.Server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name) })}
+			go func(srv *http.Server) { _ = srv.Serve(l) }(fs.Server)
+		} else {
+			go func() {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					_ = c.Close()
+				}
+			}()
+		}
+		held = append(held, fs)
+		fakePorts.Lock()
+		if fakePorts.m == nil {
+			fakePorts.m = map[string]fakePort{}
+		}
+		fakePorts.m[host] = fakePort{owner: f, l: l, srv: fs.Server}
+		fakePorts.Unlock()
+	}
+	if len(held) > 0 {
 		if f.servers == nil {
 			f.servers = map[string][]fakeServer{}
 		}
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name) })}
-		f.servers[name] = append(f.servers[name], fakeServer{srv, l})
-		go func() { _ = srv.Serve(l) }()
+		f.servers[name] = append(f.servers[name], held...)
 	}
+	return nil
 }
 
 func (f *Fake) hangUp(name string) {
@@ -253,11 +335,71 @@ func (f *Fake) hangUp(name string) {
 	// And the listener as well as the server: closed before its goroutine has
 	// reached Serve, a server lets go of the port only when that goroutine
 	// runs, and the container started again could not have it.
+	fakePorts.Lock()
 	for _, srv := range f.servers[name] {
-		_ = srv.Close()
+		if srv.Server != nil {
+			_ = srv.Close()
+		}
 		_ = srv.l.Close()
+		if p, ok := fakePorts.m[srv.l.Addr().String()]; ok && p.l == srv.l {
+			delete(fakePorts.m, srv.l.Addr().String())
+		}
 	}
+	fakePorts.Unlock()
 	delete(f.servers, name)
+}
+
+// fakePorts records which Fake holds each address it bound, process-wide.
+var fakePorts struct {
+	sync.Mutex
+	m map[string]fakePort
+}
+
+type fakePort struct {
+	owner *Fake
+	l     net.Listener
+	srv   *http.Server
+}
+
+// heldByAnotherFake releases host if a Fake other than f holds it, and says
+// whether it did. It closes the listener without that Fake's lock: Close is
+// safe from any goroutine, and its own hangUp closing it again is harmless.
+func heldByAnotherFake(f *Fake, host string) bool {
+	fakePorts.Lock()
+	defer fakePorts.Unlock()
+	p, ok := fakePorts.m[host]
+	if !ok || p.owner == f {
+		return false
+	}
+	if p.srv != nil {
+		_ = p.srv.Close()
+	}
+	_ = p.l.Close()
+	delete(fakePorts.m, host)
+	return true
+}
+
+// FreeLoopbackPort is a port on 127.0.0.1 that nothing holds at this moment,
+// for a test standing in a container a previous run left behind. A fixed
+// number there is one another test process may hold, and now that the Fake
+// publishes ports as Docker does, that is a refused run rather than nothing.
+func FreeLoopbackPort() int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// Serve declares that a test serves addr itself, as a container: see Serving.
+func (f *Fake) Serve(addr string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Serving == nil {
+		f.Serving = map[string]bool{}
+	}
+	f.Serving[addr] = true
 }
 
 // Shut closes everything Answer opened, for a test that makes many Fakes.
@@ -335,8 +477,10 @@ func (f *Fake) Start(ctx context.Context, name string) error {
 	if !ok {
 		return &NotFoundError{Name: name}
 	}
+	if err := f.listen(name, c.Ports); err != nil {
+		return err // docker start fails the same way, and the container stays as it was
+	}
 	c.Running, c.Status = true, "running"
-	f.listen(name, c.Ports)
 	return nil
 }
 

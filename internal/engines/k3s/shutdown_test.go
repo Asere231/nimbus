@@ -31,7 +31,7 @@ func shutdownEngine(t *testing.T) (*Engine, enteredFake) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := enteredFake{Fake: docker.NewFake(), entered: make(chan string, 4)}
+	f := enteredFake{Fake: docker.NewFakeFor(t), entered: make(chan string, 4)}
 	f.Images["rancher/k3s:test"] = true
 	// A minute, so a test that passes did not simply wait it out.
 	return New(Config{Image: "rancher/k3s:test", Timeout: time.Minute, PortBase: 16900,

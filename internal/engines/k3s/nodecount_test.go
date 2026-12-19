@@ -22,7 +22,7 @@ func adopted(t *testing.T, agents ...int) (*k3s.Engine, *docker.Fake) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := k3s.New(k3s.Config{NamePrefix: "nimbus-t", Timeout: 3 * time.Second}, f, store, "t")
 	k3stest.New(t, f).Run("nimbus-t", countID, "c", agents...)
 	if found := e.Reattach(context.Background(), nil); len(found) != 1 || !found[0].Ready {

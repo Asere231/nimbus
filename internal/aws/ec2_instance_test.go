@@ -46,7 +46,7 @@ func runInstancesBody(subnet, sg, key string) string {
 func instanceServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
 	s := newTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[DefaultInstanceImage] = true
 	s.vms.SetDocker(f)
 	return s, f

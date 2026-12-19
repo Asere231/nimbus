@@ -12,7 +12,7 @@ import (
 
 func newStepEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := New(Config{NamePrefix: "n"}, f)
 	return e, f
 }

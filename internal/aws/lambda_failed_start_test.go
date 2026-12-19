@@ -36,7 +36,7 @@ func failedStartServer(t *testing.T) (*Server, *docker.Fake) {
 		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
 		ClusterTimeout: 50 * time.Millisecond,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	for _, image := range runtimeImages {
 		f.Images[image] = true
 	}

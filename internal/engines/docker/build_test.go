@@ -113,7 +113,7 @@ func TestAnImageTagIsStableForOneResource(t *testing.T) {
 // exists only locally, and the pull would fail against a registry that has
 // never heard of it.
 func TestTheFakeRecordsABuildAndMarksTheImagePresent(t *testing.T) {
-	f := NewFake()
+	f := NewFakeFor(t)
 	ctx := context.Background()
 
 	if present, _ := f.ImagePresent(ctx, "nimbus-fnapp-web-abc:latest"); present {
@@ -138,7 +138,7 @@ func TestTheFakeRecordsABuildAndMarksTheImagePresent(t *testing.T) {
 // An unavailable daemon fails the build the same way it fails everything
 // else, so a caller gets ErrUnavailable and can say "start Docker".
 func TestABuildFailsWhenTheDaemonIsUnavailable(t *testing.T) {
-	f := NewFake()
+	f := NewFakeFor(t)
 	f.Unavailable = true
 	if err := f.Build(context.Background(), "/tmp/code", "tag:latest"); err == nil {
 		t.Error("a build against a dead daemon should fail")
@@ -150,7 +150,7 @@ func TestABuildFailsWhenTheDaemonIsUnavailable(t *testing.T) {
 // Dockerfile, a base image that is not present -- and must surface as a
 // failed resource rather than a container that never appears.
 func TestFailBuildIsHonoured(t *testing.T) {
-	f := NewFake()
+	f := NewFakeFor(t)
 	f.FailBuild = ErrUnavailable
 	if err := f.Build(context.Background(), "/tmp/code", "tag:latest"); err == nil {
 		t.Error("FailBuild was ignored")

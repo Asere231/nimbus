@@ -333,7 +333,7 @@ func TestDeletingWhatHasJustGoneIsANotFound(t *testing.T) {
 // with the instance that owns it, and goes when the instance does.
 func TestARefusedDeleteLeavesTheContainerOwned(t *testing.T) {
 	s := newTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	makeNetwork(t, s, "n")
 	makeSubnet(t, s, "a", "n")

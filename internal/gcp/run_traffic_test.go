@@ -306,7 +306,7 @@ func TestAFreshWriteReportsReconciling(t *testing.T) {
 	// StartTimeout -- the three-minute mistake CLAUDE.md records about the
 	// sidecar tests. A goroutine parked on a channel costs nothing and
 	// goes when the process does.
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.BlockRun = make(chan struct{})
 	s.UseDocker(f)
 
@@ -337,7 +337,7 @@ func TestAFreshWriteReportsReconciling(t *testing.T) {
 // name or ID: value is empty".
 func TestEveryRevisionsContainerIsLabelledWithTheServiceName(t *testing.T) {
 	s := newTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	// A service cannot reach ready against the Fake -- the readiness
 	// probe is a real HTTP GET -- so the start is expected to give up.
 	// What is asserted is what docker was ASKED for.

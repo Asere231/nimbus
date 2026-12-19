@@ -24,7 +24,7 @@ func newDynamoTestServer(t *testing.T) *Server {
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
 	// No unit test may reach the real Docker daemon: a handler that
 	// starts a container would leave it running after the package passed.
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s

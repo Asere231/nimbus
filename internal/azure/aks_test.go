@@ -29,7 +29,7 @@ func newAKSTestServer(t *testing.T) (*httptest.Server, *Server, *docker.Fake) {
 	t.Helper()
 	srv, _ := newTestServer(t)
 	az := serverOf(t, srv)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[az.cfg.K3sImage] = true
 	f.ExecOutput["cat "+k3s.AdminCertPath] = []byte(fakeCert)
 	f.ExecOutput["cat "+k3s.AdminKeyPath] = []byte(fakeKey)

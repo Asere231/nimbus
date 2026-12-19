@@ -2,6 +2,7 @@ package funcs
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -21,14 +22,15 @@ import (
 // matters most -- an adopted function with no port is one that cannot be
 // invoked, which is the whole reason for adopting it.
 func TestReattachAdoptsFunctionContainers(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ctx := context.Background()
 
 	// A container of the shape Start leaves behind.
+	port9123 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-lambda-writer-2890b176",
 		Image: "public.ecr.aws/lambda/python:3.12",
-		Ports: map[string]string{"127.0.0.1:9123": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9123): "8080"},
 		Labels: map[string]string{
 			docker.LabelFunction: "writer",
 			docker.LabelResource: "arn:aws:lambda:us-east-1:000000000000:function:writer",
@@ -57,8 +59,8 @@ func TestReattachAdoptsFunctionContainers(t *testing.T) {
 	}
 	// Without the port an adopted function cannot be invoked, which would
 	// make adopting it pointless.
-	if fn.Port != 9123 {
-		t.Errorf("port = %d, want 9123 (recovered from the published port)", fn.Port)
+	if fn.Port != port9123 {
+		t.Errorf("port = %d, want %d (recovered from the published port)", fn.Port, port9123)
 	}
 }
 
@@ -69,12 +71,13 @@ func TestReattachAdoptsFunctionContainers(t *testing.T) {
 // and surer than matching a container-name prefix. Same division k3s and vm
 // use.
 func TestReattachLeavesFunctionsWhoseResourceIsGone(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ctx := context.Background()
+	port9124 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-lambda-ghost-1",
 		Image: "public.ecr.aws/lambda/python:3.12",
-		Ports: map[string]string{"127.0.0.1:9124": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9124): "8080"},
 		Labels: map[string]string{
 			docker.LabelFunction: "ghost",
 			docker.LabelResource: "arn:aws:lambda:us-east-1:000000000000:function:ghost",

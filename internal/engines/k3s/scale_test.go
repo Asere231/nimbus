@@ -27,7 +27,7 @@ func scaleEngineWithBus(t *testing.T, agents int) (*Engine, *docker.Fake, *Clust
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
 	f.ExecOutput["cat /var/lib/rancher/k3s/server/node-token"] = []byte("token\n")
 	f.ExecAny = true // the node delete answers nothing worth reading

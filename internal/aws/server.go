@@ -121,6 +121,9 @@ type Server struct {
 	// address those kubeconfigs name. See eks_auth.go.
 	webhookDir      string
 	webhookEndpoint string
+	// scratch is this server's own directory for the files it needs on disk
+	// when it has no data directory (core.ScratchDir), removed at Shutdown.
+	scratch string
 
 	// starts counts EKS clusters' background starts still running.
 	// Nothing in production waits on it -- Shutdown is unchanged, since a
@@ -212,6 +215,14 @@ type Server struct {
 }
 
 // New builds the server and makes sure the account exists.
+// clusterPortBase is where a cluster's API port is looked for when the
+// config names none: DefaultClusterPortBase, except in this package's tests,
+// whose TestMain gives each test process a range of its own. A k3s start
+// does not retry on another port -- the port is already in what the client
+// was told -- so test processes searching from one fixed base lost it to
+// each other under load (measured 2026-12-18, up to 12 of 1400 runs).
+var clusterPortBase = DefaultClusterPortBase
+
 func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	if cfg.AccountID == "" {
 		cfg.AccountID = DefaultAccountID
@@ -220,9 +231,9 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		cfg.Region = DefaultRegion
 	}
 	if cfg.ClusterPortBase == 0 {
-		cfg.ClusterPortBase = DefaultClusterPortBase
+		cfg.ClusterPortBase = clusterPortBase
 	}
-	s := &Server{cfg: cfg, store: store, bus: bus,
+	s := &Server{cfg: cfg, store: store, bus: bus, scratch: scratchFor(cfg.DataDir, "aws"),
 		objects: newObjectStore(cfg.DataDir), items: newItemStore(cfg.DataDir),
 		streams: newStreamStore(streamsDir(cfg.DataDir)), esm: newPollers(),
 		uploads: newMultipartStore(),
@@ -512,6 +523,22 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left
 	// every instance container running with nothing to remove it.
 	s.vms.Shutdown(ctx)
+	// The files a memory-only server kept, now nothing uses them.
+	core.RemoveScratch(s.scratch)
+}
+
+// scratchFor is a server's own scratch directory when it has no data
+// directory, and nothing when it has one. A failure leaves it empty, and
+// what needs a file then says so where it is asked for.
+func scratchFor(dataDir, cloud string) string {
+	if dataDir != "" {
+		return ""
+	}
+	dir, err := core.ScratchDir(cloud)
+	if err != nil {
+		log.Printf("nimbus: no scratch directory for %s: %v", cloud, err)
+	}
+	return dir
 }
 
 // UseDocker swaps the Docker client, for tests.

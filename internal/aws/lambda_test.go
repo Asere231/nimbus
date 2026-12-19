@@ -34,7 +34,7 @@ func newLambdaTestServer(t *testing.T) (*Server, *docker.Fake) {
 		// minutes over it.
 		ClusterTimeout: 50 * time.Millisecond,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	for _, image := range runtimeImages {
 		f.Images[image] = true
 	}

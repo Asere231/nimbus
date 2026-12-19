@@ -28,7 +28,7 @@ import (
 // seconds to fail, which is the trap CLAUDE.md already records about the
 // spec round-trip test.
 func TestAServiceStartsItsSidecars(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
@@ -76,7 +76,7 @@ func TestAServiceStartsItsSidecars(t *testing.T) {
 // A sidecar shares the main container's network namespace, which is the
 // whole point: in Azure the containers in one app talk over localhost.
 func TestASidecarSharesTheMainContainersNamespace(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
@@ -109,7 +109,7 @@ func TestASidecarSharesTheMainContainersNamespace(t *testing.T) {
 // store would forget the app while its containers kept running, with
 // nothing left that knew about them.
 func TestStoppingAServiceRemovesItsSidecars(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
@@ -132,7 +132,7 @@ func TestStoppingAServiceRemovesItsSidecars(t *testing.T) {
 // Redeploying replaces the sidecars too, rather than leaving the previous
 // revision's beside the new ones.
 func TestRestartingAServiceReplacesItsSidecars(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
@@ -152,7 +152,7 @@ func TestRestartingAServiceReplacesItsSidecars(t *testing.T) {
 // A service with no sidecars starts exactly one container, which is every
 // existing caller and must not change.
 func TestAServiceWithNoSidecarsStartsOneContainer(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
 
@@ -167,7 +167,7 @@ func TestAServiceWithNoSidecarsStartsOneContainer(t *testing.T) {
 // A sidecar's own image is pulled, or the first deploy of an app whose
 // cache image is not local fails on the sidecar rather than the app.
 func TestASidecarsImageIsPulled(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true // the main image only
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
 
@@ -208,7 +208,7 @@ func names(cs []docker.Container) []string {
 // pins. The Service here has an empty Sidecars list on purpose: it stands
 // for the one a reattach reconstructs.
 func TestASidecarIsCollectedEvenWhenUnregistered(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)
@@ -244,7 +244,7 @@ func TestASidecarIsCollectedEvenWhenUnregistered(t *testing.T) {
 // template no longer mentions "cache" would otherwise leave that container
 // up with nothing referring to it -- the same leak by a different route.
 func TestASidecarDroppedFromTheTemplateIsRemoved(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	e := New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f)

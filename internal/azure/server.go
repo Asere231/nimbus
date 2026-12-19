@@ -155,7 +155,10 @@ type Server struct {
 	// with --enforce-iam; empty without. See aks_access.go.
 	aksWebhookDir string
 	aksWebhookErr error
-	registries    *registries
+	// scratch is this server's own directory for the files it needs on disk
+	// when it has no data directory (core.ScratchDir), removed at Shutdown.
+	scratch    string
+	registries *registries
 	// signingKey and registryTokenDER sign the registry's bearer tokens
 	// and present the signer as a certificate; see acr_token.go.
 	signingKey       *core.SigningKey
@@ -203,6 +206,14 @@ type Server struct {
 }
 
 // New creates the Azure emulator.
+// clusterPortBase is where a cluster's API port is looked for when the
+// config names none: DefaultClusterPortBase, except in this package's tests,
+// whose TestMain gives each test process a range of its own. A k3s start
+// does not retry on another port -- the port is already in what the client
+// was told -- so test processes searching from one fixed base lost it to
+// each other under load (measured 2026-12-18, up to 12 of 1400 runs).
+var clusterPortBase = DefaultClusterPortBase
+
 func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	if cfg.TenantID == "" {
 		cfg.TenantID = DefaultTenantID
@@ -217,7 +228,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		cfg.KubernetesVersion = DefaultKubernetesVersion
 	}
 	if cfg.ClusterPortBase == 0 {
-		cfg.ClusterPortBase = DefaultClusterPortBase
+		cfg.ClusterPortBase = clusterPortBase
 	}
 	if cfg.RegistryImage == "" {
 		cfg.RegistryImage = DefaultRegistryImage
@@ -497,6 +508,8 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left
 	// every instance container running with nothing to remove it.
 	s.vms.Shutdown(ctx)
+	// The files a memory-only server kept, now nothing uses them.
+	core.RemoveScratch(s.scratch)
 }
 
 // storageSuffix is the DNS suffix for the storage data plane, including our

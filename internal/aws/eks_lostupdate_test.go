@@ -43,7 +43,7 @@ func newBlockedEKSServer(t *testing.T) (*Server, chan struct{}) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	block := make(chan struct{})
 	f.BlockRun = block
 	f.FailRunNext = []error{errors.New("measure: the run fails at once")}

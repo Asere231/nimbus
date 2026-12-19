@@ -30,7 +30,7 @@ func sshServer(t *testing.T, store *core.Store, bus *core.Bus, keep bool) (*Serv
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "http://localhost:4702", SSHHostKey: host, KeepClusters: keep}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[DefaultInstanceImage] = true
 	f.Images["debian:12"] = true
 	f.ExecStreamFunc = func(name string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) int {

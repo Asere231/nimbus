@@ -51,7 +51,7 @@ func vmTestServer(t *testing.T) (*httptest.Server, *Server, *docker.Fake) {
 	t.Helper()
 	srv, _ := newTestServer(t)
 	az := serverOf(t, srv)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["ubuntu:24.04"] = true
 	f.Images[DefaultVMImage] = true
 	f.ExecAny = true

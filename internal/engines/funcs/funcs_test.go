@@ -98,7 +98,7 @@ func TestUnpackEmptiesTheDirectoryFirst(t *testing.T) {
 // What the engine asks Docker for: the code at /var/task, the handler as the
 // command, the environment, and a published port for the emulator.
 func TestStartMountsTheCodeAndPassesTheHandler(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["public.ecr.aws/lambda/python:3.12"] = true
 	e := New(Config{NamePrefix: "nimbus-lambda", PortBase: 9400,
 		StartTimeout: 50 * time.Millisecond, Dir: t.TempDir()}, f)
@@ -154,7 +154,7 @@ func TestStartMountsTheCodeAndPassesTheHandler(t *testing.T) {
 // A function whose container never answers must FAIL with the reason, not
 // hang: Terraform waiting forever is the worse failure.
 func TestStartGivesUpWithAReasonThatNamesTheContainer(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	e := New(Config{PortBase: 9500, StartTimeout: 50 * time.Millisecond, Dir: t.TempDir()}, f)
 	fn := &Function{ResourceID: "arn:fn", Name: "slow", Image: "img", Dir: t.TempDir()}
@@ -189,7 +189,7 @@ func TestTheReadinessProbeDoesNotInvokeTheHandler(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	e := New(Config{PortBase: portOf(t, srv.URL), StartTimeout: 2 * time.Second,
 		Dir: t.TempDir()}, f)
@@ -223,7 +223,7 @@ func TestInvokePassesThePayloadThroughAndReadsTheErrorHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	e := New(Config{PortBase: 9600, Dir: t.TempDir()}, f)
 	fn := &Function{ResourceID: "arn:fn", Name: "writer", Image: "img",
@@ -267,7 +267,7 @@ func TestAnEmptyPayloadIsSentAsAnEmptyObject(t *testing.T) {
 		_, _ = w.Write([]byte(`"ok"`))
 	}))
 	defer srv.Close()
-	e := New(Config{Dir: t.TempDir()}, docker.NewFake())
+	e := New(Config{Dir: t.TempDir()}, docker.NewFakeFor(t))
 	fn := &Function{ResourceID: "arn:fn", Name: "n", Container: "c", Port: portOf(t, srv.URL)}
 	if _, err := e.Invoke(context.Background(), fn, nil, time.Second); err != nil {
 		t.Fatal(err)

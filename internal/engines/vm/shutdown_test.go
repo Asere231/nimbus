@@ -45,7 +45,7 @@ func waitStarting(t *testing.T, e *Engine, n int) {
 // the process exits as soon as Shutdown returns, and a `docker run` already
 // sent goes on to create its container with nobody left to remove it.
 func TestShutdownWaitsForABootInFlightAndLeavesNoContainer(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["alpine:3.20"] = true
 	f.BlockRun = make(chan struct{})
 	e := New(Config{NamePrefix: "nimbus-test-vm"}, f)
@@ -82,7 +82,7 @@ func TestShutdownWaitsForABootInFlightAndLeavesNoContainer(t *testing.T) {
 // be waited for. When it does finish, it must remove its own container
 // rather than leave one nothing will ever clean up.
 func TestABootThatOutlastsShutdownRemovesItsOwnContainer(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["alpine:3.20"] = true
 	f.BlockRun = make(chan struct{})
 	e := New(Config{NamePrefix: "nimbus-test-vm"}, f)

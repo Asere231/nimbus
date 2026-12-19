@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -128,7 +129,10 @@ func TestInspectParsesPortsAndLabels(t *testing.T) {
 
 func TestFakeBehavesLikeTheRealClientForTheCasesWeRelyOn(t *testing.T) {
 	ctx := context.Background()
-	f := NewFake()
+	f := NewFakeFor(t)
+	// A free port, not 6443: the Fake publishes as Docker does, and 6443 is
+	// where an AKS test in another package's process may have a cluster.
+	addr := fmt.Sprintf("127.0.0.1:%d", FreeLoopbackPort())
 
 	if err := f.Available(ctx); err != nil {
 		t.Fatalf("a healthy fake should be available: %v", err)
@@ -137,7 +141,7 @@ func TestFakeBehavesLikeTheRealClientForTheCasesWeRelyOn(t *testing.T) {
 	if _, err := f.Run(ctx, RunOptions{
 		Name: "nimbus-aks-1", Image: "rancher/k3s:v1.34.12-k3s1",
 		Args: []string{"server"}, Privileged: true,
-		Ports:  map[string]string{"127.0.0.1:6443": "6443"},
+		Ports:  map[string]string{addr: "6443"},
 		Labels: map[string]string{"nimbus.cluster": "demo"},
 	}); err != nil {
 		t.Fatal(err)
@@ -147,7 +151,7 @@ func TestFakeBehavesLikeTheRealClientForTheCasesWeRelyOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Running || c.Ports["6443/tcp"] != "127.0.0.1:6443" {
+	if !c.Running || c.Ports["6443/tcp"] != addr {
 		t.Errorf("fake container = %+v", c)
 	}
 
@@ -178,7 +182,7 @@ func TestFakeBehavesLikeTheRealClientForTheCasesWeRelyOn(t *testing.T) {
 
 func TestFakeUnavailableFailsEverything(t *testing.T) {
 	ctx := context.Background()
-	f := NewFake()
+	f := NewFakeFor(t)
 	f.Unavailable = true
 
 	for name, call := range map[string]func() error{
@@ -384,7 +388,7 @@ func TestTheImageAndItsArgumentsComeLast(t *testing.T) {
 // -- so this verb is new, and the Fake has to agree with the real client
 // about it or the plugins' tests prove nothing.
 func TestAStoppedContainerCanBeStartedAgain(t *testing.T) {
-	f := NewFake()
+	f := NewFakeFor(t)
 	ctx := context.Background()
 
 	if _, err := f.Run(ctx, RunOptions{Name: "nimbus-vm-1", Image: "alpine"}); err != nil {

@@ -17,7 +17,7 @@ import (
 
 func newTestEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images = map[string]bool{"nginx:alpine": true}
 	// Short, because the tests that reach the readiness probe are the ones
 	// asserting that it gives up with a legible message.
@@ -248,7 +248,7 @@ func TestStopForgetsTheServiceAndRemovesItsContainer(t *testing.T) {
 // KeepRunning is gone from this engine's Config rather than left unread,
 // so nothing can set a flag that does nothing.
 func TestStopAlwaysRemovesTheContainerEvenUnderPersist(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := New(Config{NamePrefix: "nimbus-run"}, f)
 	svc := &Service{ResourceID: "id", Name: "hello", Container: "nimbus-run-hello"}
 	e.Put(svc)

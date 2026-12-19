@@ -78,6 +78,7 @@ func New(t *testing.T, f *docker.Fake) *API {
 	t.Cleanup(srv.Close)
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	a.Port, _ = strconv.Atoi(port)
+	f.Serve(fmt.Sprintf("127.0.0.1:%d", a.Port)) // this server IS the cluster's container
 	f.ExecAny = true
 	f.ExecOutput["cat "+k3s.AdminCertPath] = a.CA
 	f.ExecOutput["cat "+k3s.AdminKeyPath] = a.Key

@@ -29,7 +29,7 @@ func newTestServerWithGroup(t *testing.T) (*Server, string) {
 	s := New(Config{PublicURL: "https://localhost:4701"}, store, bus)
 	// No unit test may reach the real Docker daemon: a template deployed
 	// here may well carry a type whose hook starts a container.
-	s.useDocker(docker.NewFake())
+	s.useDocker(docker.NewFakeFor(t))
 	const rg = "rg-spec"
 	putResource(t, s, "/subscriptions/"+DefaultSubscriptionID+"/resourceGroups/"+rg, `{"location":"eastus"}`)
 	return s, rg

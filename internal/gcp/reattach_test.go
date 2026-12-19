@@ -26,7 +26,7 @@ func TestAMultiCloudRestartAdoptsOnlyGCPClustersFunctionsAndServices(t *testing.
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: base, ClusterTimeout: 50 * time.Millisecond, KeepClusters: true}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	ctx := context.Background()
 

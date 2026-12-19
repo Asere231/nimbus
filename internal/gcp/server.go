@@ -132,7 +132,10 @@ type Server struct {
 	// gkeWebhookDir holds each GKE cluster's two webhook kubeconfigs, and
 	// gkeWebhookEndpoint is the address a cluster reaches them on from
 	// inside Docker. See gke_access.go.
-	gkeWebhookDir      string
+	gkeWebhookDir string
+	// scratch is this server's own directory for the files it needs on disk
+	// when it has no data directory (core.ScratchDir), removed at Shutdown.
+	scratch            string
 	gkeWebhookEndpoint string
 	store              *core.Store
 	// deletes gives each resource's deletes their turn; see delete.go.
@@ -193,6 +196,14 @@ type Server struct {
 }
 
 // New builds the server and makes sure the project exists.
+// clusterPortBase is where a cluster's API port is looked for when the
+// config names none: DefaultClusterPortBase, except in this package's tests,
+// whose TestMain gives each test process a range of its own. A k3s start
+// does not retry on another port -- the port is already in what the client
+// was told -- so test processes searching from one fixed base lost it to
+// each other under load (measured 2026-12-18, up to 12 of 1400 runs).
+var clusterPortBase = DefaultClusterPortBase
+
 func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	if cfg.ProjectID == "" {
 		cfg.ProjectID = DefaultProjectID
@@ -204,7 +215,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		cfg.Zone = DefaultZone
 	}
 	if cfg.ClusterPortBase == 0 {
-		cfg.ClusterPortBase = DefaultClusterPortBase
+		cfg.ClusterPortBase = clusterPortBase
 	}
 	if cfg.FunctionPortBase == 0 {
 		cfg.FunctionPortBase = DefaultFunctionPortBase
@@ -212,7 +223,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	if cfg.ServicePortBase == 0 {
 		cfg.ServicePortBase = DefaultServicePortBase
 	}
-	s := &Server{cfg: cfg, store: store, bus: bus,
+	s := &Server{cfg: cfg, store: store, bus: bus, scratch: scratchFor(cfg.DataDir, "gcp"),
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
 		lros: newLROs(), messages: newMessageStore(pubsubDir(cfg.DataDir)),
 		tokens: newTokenRegistry(), signing: cfg.SigningKey}
@@ -360,6 +371,34 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left
 	// every instance container running with nothing to remove it.
 	s.vms.Shutdown(ctx)
+	// The files a memory-only server kept, now nothing uses them.
+	core.RemoveScratch(s.scratch)
+}
+
+// scratchFor is a server's own scratch directory when it has no data
+// directory, and nothing when it has one. A failure leaves it empty, and
+// what needs a file then says so where it is asked for.
+func scratchFor(dataDir, cloud string) string {
+	if dataDir != "" {
+		return ""
+	}
+	dir, err := core.ScratchDir(cloud)
+	if err != nil {
+		log.Printf("nimbus: no scratch directory for %s: %v", cloud, err)
+	}
+	return dir
+}
+
+// filesDir is where this server keeps files: the data directory, or its
+// scratch directory without one.
+func (s *Server) filesDir() (string, error) {
+	if s.cfg.DataDir != "" {
+		return s.cfg.DataDir, nil
+	}
+	if s.scratch == "" {
+		return "", fmt.Errorf("no directory to keep files in: neither a data directory nor a scratch directory")
+	}
+	return s.scratch, nil
 }
 
 // UseDocker swaps the Docker client, for tests.

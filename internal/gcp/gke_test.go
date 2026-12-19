@@ -25,7 +25,7 @@ func newGKETestServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: base, DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	s.vms.SetDocker(bootingFake())

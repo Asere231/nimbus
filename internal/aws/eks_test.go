@@ -25,7 +25,7 @@ func newEKSTestServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s

@@ -19,7 +19,7 @@ import (
 func seedEKS(t *testing.T, status string) (*Server, *docker.Fake) {
 	t.Helper()
 	s := newEKSTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.ExecAny = true
 	s.UseDocker(f)
 	if aerr := s.saveEKSCluster(&eksCluster{Name: "c", Arn: s.eksClusterARN("c"), Status: status}); aerr != nil {
@@ -194,7 +194,7 @@ func (e enteredFake) Run(ctx context.Context, opts docker.RunOptions) (string, e
 // Measured live: a delete 0.05 s after the create left a Created container.
 func TestAnEKSClusterDeletedWhileStartingLeavesNothing(t *testing.T) {
 	s := newEKSTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:v1.34.12-k3s1"] = true
 	f.BlockRun = make(chan struct{})
 	ef := enteredFake{f, make(chan string, 1)}

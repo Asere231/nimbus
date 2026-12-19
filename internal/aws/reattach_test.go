@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ func TestARestartAdoptsEveryEnginesContainers(t *testing.T) {
 		KeepClusters:   true, // what --persist sets
 	}, store, bus)
 
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	ctx := context.Background()
 
@@ -52,10 +53,11 @@ func TestARestartAdoptsEveryEnginesContainers(t *testing.T) {
 	store.Put(&core.Resource{ID: instanceID, Cloud: "aws", Type: "AWS::EC2::Instance", Name: "web"})
 
 	// ...and the containers they left running.
+	port9123 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-lambda-writer-2890b176",
 		Image: "public.ecr.aws/lambda/python:3.12",
-		Ports: map[string]string{"127.0.0.1:9123": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9123): "8080"},
 		Labels: map[string]string{
 			docker.LabelFunction: "writer", docker.LabelResource: fnARN,
 			docker.LabelRole: "function",
@@ -79,7 +81,7 @@ func TestARestartAdoptsEveryEnginesContainers(t *testing.T) {
 	fn := s.lambda.Get(fnARN)
 	if fn == nil {
 		t.Error("the Lambda was not adopted; every invoke would answer ResourceNotReadyException")
-	} else if fn.Port != 9123 {
+	} else if fn.Port != port9123 {
 		t.Errorf("the Lambda was adopted without its port (%d), so it cannot be invoked", fn.Port)
 	}
 
@@ -103,15 +105,16 @@ func TestARestartLeavesContainersWhoseResourceIsGone(t *testing.T) {
 		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
 		ClusterTimeout: 50 * time.Millisecond, KeepClusters: true,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	ctx := context.Background()
 
 	// A container with nothing in the store to match it.
+	port9124 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-lambda-ghost-1",
 		Image: "public.ecr.aws/lambda/python:3.12",
-		Ports: map[string]string{"127.0.0.1:9124": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port9124): "8080"},
 		Labels: map[string]string{
 			docker.LabelFunction: "ghost",
 			docker.LabelResource: "arn:aws:lambda:us-east-1:000000000000:function:ghost",
@@ -146,7 +149,7 @@ func TestAMultiCloudRestartAdoptsOnlyAWSClustersAndFunctions(t *testing.T) {
 		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
 		ClusterTimeout: 50 * time.Millisecond, KeepClusters: true,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	ctx := context.Background()
 

@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"sync/atomic"
 	"testing"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -29,17 +28,15 @@ type Foreign struct {
 	Body  []byte // what was stored, which must come back byte for byte
 }
 
-// next hands out host ports, so two foreign containers never share one.
-var next atomic.Int64
-
-func init() { next.Store(9900) }
-
 // Add stores a resource of cloud with id, carrying body, and starts a
 // running container in f labelled with role, published on a port as the
 // engine that started it would have done.
 func Add(t *testing.T, store *core.Store, f *docker.Fake, cloud, id, role, body string) Foreign {
 	t.Helper()
-	port := next.Add(1)
+	// A port nothing holds, not a counter from 9900: the Fake publishes as
+	// Docker does, and a fixed number another test process holds is a
+	// refused run.
+	port := docker.FreeLoopbackPort()
 	store.Put(&core.Resource{Cloud: cloud, ID: id, Type: "Foreign/" + role, Name: "foreign", Backing: "real", Body: []byte(body)})
 	ports := map[string]string{}
 	switch role {

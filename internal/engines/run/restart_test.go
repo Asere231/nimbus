@@ -56,7 +56,7 @@ func TestAnOrdinaryServiceHasNoRestartPolicy(t *testing.T) {
 // A start that only asked whether the port answers waited out its whole
 // timeout for a process that had ended.
 func TestAProcessThatEndsFailsItsStartAtOnce(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	e := New(Config{StartTimeout: time.Minute}, f)
 	svc := &Service{ResourceID: "/x/app", Name: "app", Image: "nginx:alpine", RestartOnExit: true, ExitIsFailure: true}
@@ -93,7 +93,7 @@ func TestAProcessThatEndsFailsItsStartAtOnce(t *testing.T) {
 
 // An app that never answers is stopped too, not left to run on.
 func TestAnAppThatNeverAnswersIsStopped(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	e := New(Config{StartTimeout: 300 * time.Millisecond}, f)
 	svc := &Service{ResourceID: "/x/app", Name: "app", Image: "nginx:alpine", ExitIsFailure: true}

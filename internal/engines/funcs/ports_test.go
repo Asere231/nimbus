@@ -57,7 +57,7 @@ func newPortEngine(t *testing.T, d docker.Client) *Engine {
 }
 
 func TestTwoFunctionsStartedTogetherGetTwoPorts(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	c := &enteringRuns{Fake: f}
 	e := newPortEngine(t, c)
@@ -111,14 +111,20 @@ func TestTwoFunctionsStartedTogetherGetTwoPorts(t *testing.T) {
 // reattached one keeps a new start off it -- and a failed start gives its
 // reservation back, or every later start walks up the range.
 func TestAFunctionPortIsHeldWhileRegisteredAndReleasedAfterAFailedStart(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	e := newPortEngine(t, f)
 	ctx := context.Background()
 
 	// The readiness probe cannot succeed against the Fake, so this fails.
+	// Its container is kept for `docker logs`, and holds its port as Docker
+	// does, so it is removed here: what is under test is the ENGINE giving
+	// its reservation back, which a container still publishing the port
+	// would hide.
 	_ = e.Start(ctx, &Function{ResourceID: "arn:one", Name: "one", Image: "img", Dir: t.TempDir()})
+	_ = f.Remove(ctx, f.Runs[0].Name)
 	_ = e.Start(ctx, &Function{ResourceID: "arn:two", Name: "two", Image: "img", Dir: t.TempDir()})
+	_ = f.Remove(ctx, f.Runs[1].Name)
 	if got := fnHostPort(t, f.Runs[1]); got != 19400 {
 		t.Errorf("after a failed start the next one got %d, want 19400 back", got)
 	}
@@ -128,6 +134,7 @@ func TestAFunctionPortIsHeldWhileRegisteredAndReleasedAfterAFailedStart(t *testi
 	if got := fnHostPort(t, f.Runs[2]); got != 19401 {
 		t.Errorf("a start beside a registered function on 19400 got %d, want 19401", got)
 	}
+	_ = f.Remove(ctx, f.Runs[2].Name)
 	e.Forget("arn:running")
 	_ = e.Start(ctx, &Function{ResourceID: "arn:four", Name: "four", Image: "img", Dir: t.TempDir()})
 	if got := fnHostPort(t, f.Runs[3]); got != 19400 {
@@ -140,7 +147,7 @@ func TestAFunctionPortIsHeldWhileRegisteredAndReleasedAfterAFailedStart(t *testi
 // ONCE on the next free port -- with the CREATED container the refusal left
 // behind removed first, since the retry reuses its name.
 func TestAFunctionStartIsRetriedOnceWhenDockerSaysThePortIsTaken(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["img"] = true
 	e := newPortEngine(t, f)
 	f.FailRunNext = []error{errors.New("docker: Error response from daemon: driver failed programming " +
@@ -154,20 +161,23 @@ func TestAFunctionStartIsRetriedOnceWhenDockerSaysThePortIsTaken(t *testing.T) {
 	}
 }
 
-// Only a taken port is retried, and only once.
-func TestOnlyATakenFunctionPortIsRetriedAndOnlyOnce(t *testing.T) {
+// Only a taken port is retried, and at most five tries in all.
+func TestOnlyATakenFunctionPortIsRetriedAtMostFiveTimes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		errs []error
 	}{
 		{"other error", []error{errors.New("docker: no such image")}},
-		{"taken twice", []error{
+		{"taken five times", []error{
 			errors.New("listen tcp4 127.0.0.1:19400: bind: address already in use"),
 			errors.New("listen tcp4 127.0.0.1:19401: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19402: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19403: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19404: bind: address already in use"),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			f.Images["img"] = true
 			e := newPortEngine(t, f)
 			f.FailRunNext = tc.errs
@@ -182,5 +192,28 @@ func TestOnlyATakenFunctionPortIsRetriedAndOnlyOnce(t *testing.T) {
 				t.Errorf("not every expected attempt was made: %d errors left", len(f.FailRunNext))
 			}
 		})
+	}
+}
+
+// Four refusals in a row are still a race another process is winning, and
+// the fifth try starts it: measured 2026-12-18, eight test processes per
+// cloud at once lost a port to each other twice in a row, which one retry
+// turned into a failed start.
+func TestAFunctionIsStartedOnItsFifthTry(t *testing.T) {
+	f := docker.NewFakeFor(t)
+	f.Images["img"] = true
+	e := newPortEngine(t, f)
+	f.FailRunNext = []error{
+		errors.New("listen tcp4 127.0.0.1:19400: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19401: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19402: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19403: bind: address already in use"),
+	}
+	_ = e.Start(context.Background(), &Function{ResourceID: "arn:a", Name: "a", Image: "img", Dir: t.TempDir()})
+	if len(f.Runs) != 1 || len(f.FailRunNext) != 0 {
+		t.Fatalf("after four refused publishes %d containers were started and %d refusals were left, want 1 and 0", len(f.Runs), len(f.FailRunNext))
+	}
+	if got := fnHostPort(t, f.Runs[0]); got < 19404 {
+		t.Errorf("the fifth try asked for port %d, which was refused before", got)
 	}
 }

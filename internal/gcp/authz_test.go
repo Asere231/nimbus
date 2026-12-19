@@ -300,7 +300,7 @@ func newEnforcingServerWithBus(t *testing.T, principal string) (*Server, *core.B
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: base, EnforceIAM: true, Principal: principal}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s, bus

@@ -529,9 +529,16 @@ func (s *Server) prepareWebhooks(cfg Config) (string, error) {
 	endpoint = strings.Replace(endpoint, "127.0.0.1", "host.docker.internal", 1)
 	s.webhookEndpoint = strings.TrimRight(endpoint, "/")
 
+	// Without --persist, this server's own scratch directory: a fixed name
+	// under the system temp directory was shared by every Nimbus on the
+	// machine, so a cluster deleted in one removed the kubeconfigs another's
+	// same-named cluster had mounted. See core/scratch.go.
 	dir := cfg.DataDir
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "nimbus-aws")
+		dir = s.scratch
+	}
+	if dir == "" {
+		return "", fmt.Errorf("no directory to keep the webhook kubeconfigs in")
 	}
 	dir = filepath.Join(dir, "eks-webhooks")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

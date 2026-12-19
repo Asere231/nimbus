@@ -141,9 +141,9 @@ func (s *Server) writeTokenWebhookConfig(cfg Config) (string, error) {
 	}
 	endpoint = containerReachable(endpoint)
 
-	dir := cfg.DataDir
-	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "nimbus-gcp")
+	dir, err := s.filesDir() // this server's own; see core/scratch.go
+	if err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

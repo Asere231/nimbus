@@ -20,7 +20,7 @@ const fnImage = "nimbus-fnapp-app-abc12345:latest"
 
 func newShutdownEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	// Long, so a start that is NOT told about the shutdown would still be
 	// in the readiness probe when Shutdown returns -- the probe can never
 	// succeed against the Fake.

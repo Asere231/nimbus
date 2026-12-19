@@ -64,7 +64,7 @@ func (c *entering) Run(ctx context.Context, opts docker.RunOptions) (string, err
 }
 
 func TestTwoServicesStartedAtOnceGetTwoPorts(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images = map[string]bool{"nginx:alpine": true}
 	c := &entering{Fake: f}
 	e := New(Config{NamePrefix: "nimbus-run", PortBase: 19300, StartTimeout: shortTimeout}, c)
@@ -136,6 +136,9 @@ func TestAPortIsReleasedAfterAFailedStartAndAfterForget(t *testing.T) {
 	if got := hostPortOf(t, f.Runs[1]); got != 19300 {
 		t.Errorf("after a failed start the next one got %d, want 19300 back", got)
 	}
+	// Its container holds the port as Docker's would; what is under test
+	// is the engine's reservation, so it goes.
+	_ = f.Remove(ctx, f.Runs[1].Name)
 
 	// A RUNNING service holds its port, replicas included...
 	e.Put(&Service{ResourceID: "id-running", Name: "running", Port: 19300,
@@ -144,6 +147,7 @@ func TestAPortIsReleasedAfterAFailedStartAndAfterForget(t *testing.T) {
 	if got := hostPortOf(t, f.Runs[2]); got != 19302 {
 		t.Errorf("a start beside a running service and its replica got %d, want 19302", got)
 	}
+	_ = f.Remove(ctx, f.Runs[2].Name)
 	// ...until it is forgotten.
 	e.Forget("id-running")
 	_ = e.Start(ctx, &Service{ResourceID: "id-4", Name: "four", Image: "nginx:alpine"})
@@ -155,7 +159,7 @@ func TestAPortIsReleasedAfterAFailedStartAndAfterForget(t *testing.T) {
 // After a restart, a service adopted by Reattach holds the port its
 // container publishes, so a new service is not handed the same one.
 func TestAReattachedServiceKeepsItsPort(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images = map[string]bool{"nginx:alpine": true}
 	ctx := context.Background()
 	if _, err := f.Run(ctx, docker.RunOptions{
@@ -181,7 +185,7 @@ func TestAReattachedServiceKeepsItsPort(t *testing.T) {
 
 // Between Nimbus judging a port free and `docker run` binding it, something
 // else may take it. Docker then refuses the publish, and the start is
-// retried ONCE on the next free port.
+// retried on the next free port.
 func TestAStartIsRetriedOnceWhenDockerSaysThePortIsTaken(t *testing.T) {
 	e, f := newTestEngine(t)
 	f.FailRunNext = []error{errors.New("docker: Error response from daemon: driver failed programming " +
@@ -195,18 +199,21 @@ func TestAStartIsRetriedOnceWhenDockerSaysThePortIsTaken(t *testing.T) {
 	}
 }
 
-// Only a TAKEN PORT is retried, and only once: anything else is a real
-// failure the caller must see, and a second refusal says something is
-// wrong beyond a race.
-func TestOnlyATakenPortIsRetriedAndOnlyOnce(t *testing.T) {
+// Only a TAKEN PORT is retried, and at most five tries in all: anything
+// else is a real failure the caller must see, and five refusals in a row
+// say something is wrong beyond a race.
+func TestOnlyATakenPortIsRetriedAtMostFiveTimes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		errs []error
 	}{
 		{"other error", []error{errors.New("docker: no such image")}},
-		{"taken twice", []error{
+		{"taken five times", []error{
 			errors.New("listen tcp4 127.0.0.1:19300: bind: address already in use"),
 			errors.New("listen tcp4 127.0.0.1:19301: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19302: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19303: bind: address already in use"),
+			errors.New("listen tcp4 127.0.0.1:19304: bind: address already in use"),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,5 +230,26 @@ func TestOnlyATakenPortIsRetriedAndOnlyOnce(t *testing.T) {
 				t.Errorf("not every expected attempt was made: %d errors left", len(f.FailRunNext))
 			}
 		})
+	}
+}
+
+// Four refusals in a row are still a race another process is winning, and
+// the fifth try starts it: measured 2026-12-18, eight test processes per
+// cloud at once lost a port to each other twice in a row, which one retry
+// turned into a failed start.
+func TestAServiceIsStartedOnItsFifthTry(t *testing.T) {
+	e, f := newTestEngine(t)
+	f.FailRunNext = []error{
+		errors.New("listen tcp4 127.0.0.1:19300: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19301: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19302: bind: address already in use"),
+		errors.New("listen tcp4 127.0.0.1:19303: bind: address already in use"),
+	}
+	_ = e.Start(context.Background(), &Service{ResourceID: "id", Name: "a", Image: "nginx:alpine"})
+	if len(f.Runs) != 1 || len(f.FailRunNext) != 0 {
+		t.Fatalf("after four refused publishes %d containers were started and %d refusals were left, want 1 and 0", len(f.Runs), len(f.FailRunNext))
+	}
+	if got := hostPortOf(t, f.Runs[0]); got < 19304 {
+		t.Errorf("the fifth try asked for port %d, which was refused before", got)
 	}
 }

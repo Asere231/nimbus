@@ -35,7 +35,7 @@ func TestAFunctionAppIsRestartedWhenItsHostExits(t *testing.T) {
 	// the probe runs, which is all this asserts about.
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir(),
 		ClusterTimeout: 200 * time.Millisecond}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[pythonFunctionImage] = true
 	s.useDocker(f)
 

@@ -363,7 +363,7 @@ func TestARestartFinishesABuild(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(s.cfg.DataDir)); err != nil {
 		t.Fatal(err)
 	}
-	f2 := docker.NewFake()
+	f2 := docker.NewFakeFor(t)
 	f2.Answer, f2.ExitOnRun = true, onlySteps
 	defer f2.Shut()
 	s2 := codeSiteServerOn(t, f2, dir)

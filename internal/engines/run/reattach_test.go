@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -20,13 +21,14 @@ import (
 // assumed, because unlike a Lambda's fixed 8080 a client chooses what its
 // image listens on.
 func TestReattachAdoptsServiceContainers(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ctx := context.Background()
 
+	port4820 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-aca-web-f0833c99",
 		Image: "nginx:alpine",
-		Ports: map[string]string{"127.0.0.1:4820": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port4820): "8080"},
 		Labels: map[string]string{
 			docker.LabelService:  "web",
 			docker.LabelResource: "/subscriptions/x/containerApps/web",
@@ -53,8 +55,8 @@ func TestReattachAdoptsServiceContainers(t *testing.T) {
 	if svc.Container != "nimbus-aca-web-f0833c99" {
 		t.Errorf("container = %q", svc.Container)
 	}
-	if svc.Port != 4820 {
-		t.Errorf("host port = %d, want 4820", svc.Port)
+	if svc.Port != port4820 {
+		t.Errorf("host port = %d, want %d", svc.Port, port4820)
 	}
 	if svc.ContainerPort != 8080 {
 		t.Errorf("container port = %d, want 8080 (read back from the mapping)", svc.ContainerPort)
@@ -64,12 +66,13 @@ func TestReattachAdoptsServiceContainers(t *testing.T) {
 // The two clouds that share this engine must not adopt each other's
 // services. `keep` is the divider, not the container name.
 func TestReattachLeavesServicesWhoseResourceIsGone(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ctx := context.Background()
+	port4821 := docker.FreeLoopbackPort()
 	if _, err := f.Run(ctx, docker.RunOptions{
 		Name:  "nimbus-run-other-1",
 		Image: "nginx:alpine",
-		Ports: map[string]string{"127.0.0.1:4821": "8080"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", port4821): "8080"},
 		Labels: map[string]string{
 			docker.LabelService:  "other",
 			docker.LabelResource: "projects/p/services/other",

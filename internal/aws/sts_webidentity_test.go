@@ -45,7 +45,7 @@ func newIRSAServer(t *testing.T) *Server {
 		DataDir:   dir,
 	}, store, bus)
 	s.useSigningKey(key)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s
@@ -364,7 +364,7 @@ func TestAClusterIsStartedSigningWithNimbusKey(t *testing.T) {
 		SigningKey:     key,
 		ClusterTimeout: 200 * time.Millisecond,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	makeIRSACluster(t, s, "irsa")
 

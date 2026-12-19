@@ -194,7 +194,7 @@ func newPersistedServer(t *testing.T, dir string) *httptest.Server {
 	var az *Server
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { az.ServeHTTP(w, r) }))
 	az = New(Config{PublicURL: srv.URL, DataDir: dir}, store, bus)
-	az.useDocker(docker.NewFake())
+	az.useDocker(docker.NewFakeFor(t))
 	testServers[srv] = az
 	t.Cleanup(func() { delete(testServers, srv); srv.Close() })
 	return srv

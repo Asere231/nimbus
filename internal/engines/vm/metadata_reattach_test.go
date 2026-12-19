@@ -74,7 +74,7 @@ func getMetadata(t *testing.T, port int) (int, string) {
 // TestAnAdoptedInstanceServesMetadataOnTheRecordedPort is the whole point:
 // the port the container was told about is the port that answers again.
 func TestAnAdoptedInstanceServesMetadataOnTheRecordedPort(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ports := map[string]int{}
 	e := metadataEngine(t, f, ports)
 	i := mdInstance()
@@ -118,7 +118,7 @@ func TestAnAdoptedInstanceServesMetadataOnTheRecordedPort(t *testing.T) {
 // port is no use to a container whose environment names the old one, and
 // recording it would claim a credential path that cannot work.
 func TestAnAdoptedInstanceWhoseRecordedPortIsTakenGetsNoListener(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ports := map[string]int{}
 	e := metadataEngine(t, f, ports)
 	i := mdInstance()
@@ -154,7 +154,7 @@ func TestAnAdoptedInstanceWhoseRecordedPortIsTakenGetsNoListener(t *testing.T) {
 // AFTER the listener opens, so any free port will do and a fallback is
 // right there.
 func TestAFreshStartFallsBackToAnotherPortWhenTheRecordedOneIsTaken(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	ports := map[string]int{}
 	e := metadataEngine(t, f, ports)
 	i := mdInstance()

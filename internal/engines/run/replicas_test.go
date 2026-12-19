@@ -29,7 +29,7 @@ import (
 
 func newReplicaEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	// Bounded tightly: the readiness probe is a real HTTP GET and cannot

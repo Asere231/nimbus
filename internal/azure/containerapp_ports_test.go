@@ -43,7 +43,7 @@ func (c *runEntering) Run(ctx context.Context, opts docker.RunOptions) (string, 
 
 func TestTwoContainerAppsCreatedTogetherGetTwoPorts(t *testing.T) {
 	s, _ := fqdnServer(t, "")
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	c := &runEntering{Fake: f}
 	s.useDocker(c)

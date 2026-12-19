@@ -41,7 +41,7 @@ func newSSHFixture(t *testing.T) *sshFixture {
 		t.Fatal(err)
 	}
 	x := &sshFixture{key: key, pub: pub, port: map[string]int{}}
-	x.f = docker.NewFake()
+	x.f = docker.NewFakeFor(t)
 	x.f.Images["alpine:3.20"] = true
 	// The container side: a command is echoed with its container's name,
 	// so a test can see which instance a session reached.

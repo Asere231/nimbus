@@ -39,7 +39,7 @@ func provisionedRun(t *testing.T, containers []any, image string) docker.RunOpti
 	bus := core.NewBus(100)
 	store, _ := core.NewStore(bus, "")
 	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: 100 * time.Millisecond}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.Images["redis:alpine"] = true
 	s.useDocker(f)

@@ -277,7 +277,7 @@ func newTestServerForFunctions(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir()}, store, bus)
-	s.useDocker(docker.NewFake())
+	s.useDocker(docker.NewFakeFor(t))
 	return s
 }
 

@@ -60,7 +60,7 @@ func fqdnServer(t *testing.T, dataDir string) (*Server, *core.Store) {
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: dataDir,
 		ClusterTimeout: 100 * time.Millisecond}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	s.useDocker(f)
 	return s, store

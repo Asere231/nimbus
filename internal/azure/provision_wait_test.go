@@ -28,7 +28,7 @@ func TestWaitingForProvisionsWaitsForTheBackgroundProvision(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", ClusterTimeout: time.Minute}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.BlockRun = make(chan struct{})
 	// Once released, the run fails at once, so provisioning ends in Failed

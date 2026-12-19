@@ -692,7 +692,7 @@ func TestAccessEntriesSurviveARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := New(Config{PublicURL: "http://localhost:4702", DataDir: dir}, store, bus)
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		f.Unavailable = true
 		s.UseDocker(f)
 		return s
@@ -741,7 +741,7 @@ func TestWaitingForEKSStartsWaitsForTheBackgroundStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.BlockRun = make(chan struct{})
 	// Once released, the run fails at once, so the start ends in FAILED
 	// rather than waiting on a readiness probe the Fake can never satisfy.
@@ -804,7 +804,7 @@ func TestAClusterIsStartedWithItsOwnWebhooks(t *testing.T) {
 		DataDir:        dir,
 		ClusterTimeout: 200 * time.Millisecond,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	makeAccessCluster(t, s, "nimbus", "wired", "")
 

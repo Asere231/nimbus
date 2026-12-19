@@ -52,7 +52,7 @@ const insertInstanceBody = `{
 func instanceServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
 	s := newTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["debian:12"] = true
 	f.Images[DefaultInstanceImage] = true
 	f.ExecAny = true

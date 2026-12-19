@@ -51,12 +51,12 @@ func (e *Engine) releasePorts(ports []int) {
 }
 
 // runPublished runs the function's container on a reserved port and
-// retries ONCE on the next free port when Docker says the port was taken
-// anyway -- something outside this process can bind it in the instant
-// between the OS check and `docker run`, and no lock here can close that.
-// A refused publish leaves the container CREATED, so it is removed before
-// the retry reuses the name. A second refusal, or any other error, is
-// reported.
+// retries on the next free port when Docker says the port was taken
+// anyway, publishTries tries in all -- something outside this process can
+// bind it in the instant between the OS check and `docker run`, and no lock
+// here can close that. A refused publish leaves the container CREATED, so
+// it is removed before a retry reuses the name. The last refusal, or any
+// other error, is reported.
 func (e *Engine) runPublished(ctx context.Context, held *[]int,
 	opts func(port int) docker.RunOptions) (int, error) {
 
@@ -72,15 +72,30 @@ func (e *Engine) runPublished(ctx context.Context, held *[]int,
 	if err == nil || !portTaken(err) {
 		return port, err
 	}
-	_ = e.docker.Remove(ctx, o.Name)
-	port, err = e.allocPort(port + 1)
-	if err != nil {
-		return 0, err
+	for try := 2; try <= publishTries; try++ {
+		_ = e.docker.Remove(ctx, o.Name)
+		port, err = e.allocPort(port + 1)
+		if err != nil {
+			return 0, err
+		}
+		*held = append(*held, port)
+		o = opts(port)
+		_, err = e.docker.Run(ctx, o)
+		if err == nil || !portTaken(err) {
+			return port, err
+		}
 	}
-	*held = append(*held, port)
-	_, err = e.docker.Run(ctx, opts(port))
 	return port, err
 }
+
+// publishTries is how many ports a start tries before it reports a taken
+// port. It was two -- one retry -- until 2026-12-18, when eight test
+// processes per cloud at once, each allocating from the same bases, lost a
+// port to another twice in a row and failed starts nothing was wrong with.
+// Two Nimbus processes on one machine meet the same race. Five refusals in
+// a row are still reported, because a range that keeps losing is a problem
+// somebody should see.
+const publishTries = 5
 
 // portTaken reports whether a docker error says the host port could not be
 // published: "port is already allocated" from Docker Desktop's proxy, and

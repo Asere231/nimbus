@@ -223,8 +223,9 @@ func TestAnAdoptionLeavesANewResourceAlone(t *testing.T) {
 		_, _ = s.store.Delete(u.id())
 		w := s.savedWork()
 		s.store.Put(r)
+		port45999 := docker.FreeLoopbackPort()
 		if _, err := f.Run(context.Background(), docker.RunOptions{Name: u.container(), Image: u.image,
-			Ports:  map[string]string{"127.0.0.1:45999": "5000"},
+			Ports:  map[string]string{fmt.Sprintf("127.0.0.1:%d", port45999): "5000"},
 			Labels: map[string]string{docker.LabelResource: u.id(), docker.LabelRole: u.role}}); err != nil {
 			t.Fatal(err)
 		}

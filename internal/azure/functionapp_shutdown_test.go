@@ -31,7 +31,7 @@ func TestShutdownRemovesFunctionAppsUnlessPersisting(t *testing.T) {
 			// No DataDir: the deploy root is a per-process temporary
 			// directory, as it is for any server without --persist.
 			s := New(Config{PublicURL: "https://localhost:4701", KeepClusters: keep}, store, bus)
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			s.useDocker(f)
 
 			root := s.functionRoot()

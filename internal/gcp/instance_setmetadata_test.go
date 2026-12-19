@@ -145,7 +145,7 @@ func TestSetMetadataSurvivesARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := New(Config{PublicURL: base}, store, bus)
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		f.Images["debian:12"] = true
 		f.Images[DefaultInstanceImage] = true
 		f.ExecAny = true

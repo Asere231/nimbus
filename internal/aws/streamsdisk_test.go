@@ -28,7 +28,7 @@ func newStreamServer(t *testing.T, dir string, store *core.Store) (*Server, *cor
 		}
 	}
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: dir}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s, store

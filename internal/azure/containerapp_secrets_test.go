@@ -155,7 +155,7 @@ func TestSecretsSavedInABodyAreTakenOut(t *testing.T) {
 	store, _ := core.NewStore(core.NewBus(10), "")
 	body := mustJSON(secretKinds()[jobID](secretOf("pw", "hunter2")))
 	store.Put(&core.Resource{Cloud: "azure", ID: jobID, Type: typeJob, Name: "j", ParentID: delRG, Body: body})
-	New(Config{}, store, core.NewBus(10)).useDocker(docker.NewFake())
+	New(Config{}, store, core.NewBus(10)).useDocker(docker.NewFakeFor(t))
 	r, _ := store.Get(jobID)
 	if strings.Contains(string(r.Body), "hunter2") || r.Secrets["pw"] != "hunter2" {
 		t.Errorf("body %s, secrets %v", r.Body, r.Secrets)

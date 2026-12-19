@@ -13,7 +13,7 @@ import (
 // engine's own tests cover the timings; this is that the cloud calls it.
 func TestNoEKSClusterStartsOnceShutdownHasBegun(t *testing.T) {
 	s := newEKSTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	s.Shutdown(context.Background())
 	cl, err := s.K3s().NewCluster("id", "c")

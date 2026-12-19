@@ -691,6 +691,19 @@ func (s *Server) provisionSite(h Hook, t target, body map[string]any, op *operat
 		s.ops.finish(op.ID, nil)
 		return
 	}
+	// What is started is what is saved NOW, at the start of this turn, not
+	// what the caller read before it. An async deployment's goroutine reads
+	// the site, a stop lands, and only then does the goroutine take its turn
+	// -- the newest, so nothing calls it off -- and it started the stopped
+	// site from the body it read while it ran: Stopped, Succeeded, and a
+	// container. Measured 2026-12-18, once in 120 runs under load; the test
+	// for it runs that start by hand.
+	if res, err := s.store.Get(t.ID); err == nil {
+		var saved map[string]any
+		if json.Unmarshal(res.Body, &saved) == nil && saved != nil {
+			body = saved
+		}
+	}
 	provide := h.Provision
 	h.Provision = func(s *Server, t target, body map[string]any) error {
 		err := provide(s, t, body)

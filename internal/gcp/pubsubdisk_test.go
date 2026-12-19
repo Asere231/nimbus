@@ -33,7 +33,7 @@ func newPubsubServer(t *testing.T, dir string, store *core.Store) (*Server, *cor
 		}
 	}
 	s := New(Config{PublicURL: base, DataDir: dir}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	return s, store

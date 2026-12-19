@@ -33,7 +33,7 @@ func TestARestartServesInstanceMetadataOnTheRecordedPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newPersistingServer(t, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	f.Images[DefaultInstanceImage] = true
 

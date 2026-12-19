@@ -16,7 +16,7 @@ func newACRTestServer(t *testing.T) (*httptest.Server, *Server, *docker.Fake) {
 	t.Helper()
 	srv, _ := newTestServer(t)
 	az := serverOf(t, srv)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images[az.cfg.RegistryImage] = true
 	az.useDocker(f)
 	return srv, az, f
@@ -147,9 +147,10 @@ func TestRegistryCredentialsAreStable(t *testing.T) {
 // and the labels a restart needs to find it again.
 func TestStartRegistryRunsTheContainer(t *testing.T) {
 	_, az, f := newACRTestServer(t)
+	port := docker.FreeLoopbackPort() // the Fake publishes as Docker does
 	reg := &registry{
 		ResourceID: sub + "/resourceGroups/rg/providers/Microsoft.ContainerRegistry/registries/acrrun",
-		Name:       "acrrun", Container: "nimbus-acr-acrrun-abcd1234", Port: 5001,
+		Name:       "acrrun", Container: "nimbus-acr-acrrun-abcd1234", Port: port,
 	}
 	if err := az.startRegistry(context.Background(), reg); err != nil {
 		t.Fatalf("startRegistry: %v", err)
@@ -163,8 +164,8 @@ func TestStartRegistryRunsTheContainer(t *testing.T) {
 	}
 	// Bound to loopback only: an emulator should not put an unauthenticated
 	// registry on the network the machine is attached to.
-	if host := c.Ports["5000/tcp"]; !strings.HasPrefix(host, "127.0.0.1:") || !strings.HasSuffix(host, "5001") {
-		t.Errorf("published port = %q, want 127.0.0.1:5001", host)
+	if host := c.Ports["5000/tcp"]; host != fmt.Sprintf("127.0.0.1:%d", port) {
+		t.Errorf("published port = %q, want 127.0.0.1:%d", host, port)
 	}
 	if c.Labels[docker.LabelResource] != reg.ResourceID || c.Labels[docker.LabelRole] != "registry" {
 		t.Errorf("labels = %v", c.Labels)
@@ -288,12 +289,15 @@ func TestMirrorWarnsWhenContainerdNeedsARestart(t *testing.T) {
 // server is already inside image references and cluster mirrors.
 func TestStaleRegistryContainerOnTheWrongPortIsReplaced(t *testing.T) {
 	_, az, f := newACRTestServer(t)
-	reg := &registry{ResourceID: "/r", Name: "acrmoved", Container: "nimbus-acr-acrmoved-0000", Port: 5002}
+	// Free ports, not fixed ones: the Fake publishes as Docker does, so a
+	// fixed number another test process holds would be a refused run.
+	wrong, right := docker.FreeLoopbackPort(), docker.FreeLoopbackPort()
+	reg := &registry{ResourceID: "/r", Name: "acrmoved", Container: "nimbus-acr-acrmoved-0000", Port: right}
 
 	// Left behind by a previous run, on the port that run had chosen.
 	if _, err := f.Run(context.Background(), docker.RunOptions{
 		Name: reg.Container, Image: az.cfg.RegistryImage,
-		Ports: map[string]string{"127.0.0.1:5001": "5000"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", wrong): "5000"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +309,7 @@ func TestStaleRegistryContainerOnTheWrongPortIsReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("container missing after replacement: %v", err)
 	}
-	if got := containerPort(c, "5000/tcp"); got != 5002 {
-		t.Errorf("container is published on %d, want the resource's port 5002", got)
+	if got := containerPort(c, "5000/tcp"); got != right {
+		t.Errorf("container is published on %d, want the resource's port %d", got, right)
 	}
 }

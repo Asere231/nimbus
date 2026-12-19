@@ -40,7 +40,7 @@ func serverStartingWithin(t *testing.T, timeout time.Duration) (*Server, *docker
 		t.Fatal(err)
 	}
 	s := New(Config{PublicURL: base, ClusterTimeout: timeout, KeepClusters: true, ServicePortBase: servicePorts()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	return s, f, store
 }

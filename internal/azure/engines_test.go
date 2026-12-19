@@ -65,7 +65,7 @@ func TestEveryEngineGetsTheSwappedDockerClient(t *testing.T) {
 	}
 
 	// And the swap really takes: a Fake in, nothing real left behind.
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.useDocker(f)
 	if s.docker != docker.Client(f) {
 		t.Error("the Server's own client was not swapped")

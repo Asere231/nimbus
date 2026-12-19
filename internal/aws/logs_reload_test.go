@@ -57,7 +57,7 @@ func TestALogGroupSurvivesARestart(t *testing.T) {
 	// The restart: a fresh Server over the same store, which is what a new
 	// process has.
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	s.reattach(context.Background())
@@ -113,7 +113,7 @@ func TestARestartRebuildsOnlyLogGroups(t *testing.T) {
 	})
 
 	s := New(Config{PublicURL: "http://localhost:4702", DataDir: t.TempDir()}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Unavailable = true
 	s.UseDocker(f)
 	s.reattach(context.Background())

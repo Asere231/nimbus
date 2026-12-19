@@ -68,7 +68,7 @@ func (d gcpDeletable) gone(t *testing.T, s *Server, f *docker.Fake) {
 
 func TestAGCPDeleteRemovesWhatRunsBeforeTheRecord(t *testing.T) {
 	for i := range 3 {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		s := shutdownServer(t, true, f)
 		d := gcpDeletables(s)[i]
 		d.seed(t, s, f)
@@ -84,7 +84,7 @@ func TestAGCPDeleteRemovesWhatRunsBeforeTheRecord(t *testing.T) {
 
 func TestARestartFinishesAGCPDelete(t *testing.T) {
 	for i := range 3 {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		s := shutdownServer(t, true, f)
 		d := gcpDeletables(s)[i]
 		d.seed(t, s, f)
@@ -101,7 +101,7 @@ func TestARestartFinishesAGCPDelete(t *testing.T) {
 }
 
 func TestAServiceDeletedWhileStartingLeavesNothing(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	f.BlockRun = make(chan struct{})
 	ef := enteredFake{f, make(chan string, 1)}

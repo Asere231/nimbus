@@ -61,7 +61,7 @@ func engines(s *Server) map[string]*run.Engine {
 func TestAServiceStillStartingAtShutdownLeavesNothing(t *testing.T) {
 	for _, name := range []string{"Cloud Run", "Cloud Functions"} {
 		t.Run(name, func(t *testing.T) {
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			f.Images["nginx:alpine"] = true
 			f.BlockRun = make(chan struct{})
 			ef := enteredFake{Fake: f, entered: make(chan string, 8)}
@@ -115,7 +115,7 @@ func TestShutdownStopsStartedServicesUnlessPersisting(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		t.Run(fmt.Sprintf("persist=%v", keep), func(t *testing.T) {
 			ctx := context.Background()
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			s := shutdownServer(t, keep, f)
 
 			const fnImage = "nimbus-gcf-hello-aaaa:latest"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ func interruptedServer(t *testing.T) (*Server, *docker.Fake, *core.Store) {
 		t.Fatal(err)
 	}
 	s := newPersistingServer(t, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["debian:12"] = true
 	for _, image := range runtimeImages {
 		f.Images[image] = true
@@ -168,7 +169,7 @@ func cutShort(t *testing.T, s *Server, f *docker.Fake, do func()) *Server {
 	do()
 	<-ef.entered
 	next := New(s.cfg, s.store, s.bus)
-	f2 := docker.NewFake()
+	f2 := docker.NewFakeFor(t)
 	f2.Answer = true
 	t.Cleanup(f2.Shut)
 	for image := range f.Images {
@@ -296,8 +297,9 @@ func TestARestartDoesNotCallAFunctionThatNeverAnsweredActive(t *testing.T) {
 	s.store.Put(&core.Resource{ID: arn, Cloud: "aws", Type: typeLambdaFunction, Name: "slow", Body: []byte(
 		`{"FunctionName":"slow","FunctionArn":"` + arn + `","State":"Pending","PackageType":"Image","nimbusImage":"nginx:alpine"}`)})
 	f.Images["nginx:alpine"] = true
+	port9191 := docker.FreeLoopbackPort()
 	if _, err := f.Run(context.Background(), docker.RunOptions{Name: docker.Name("nimbus-lambda", arn, "slow"), Image: "nginx:alpine",
-		Ports:  map[string]string{"127.0.0.1:9191": "8080"},
+		Ports:  map[string]string{fmt.Sprintf("127.0.0.1:%d", port9191): "8080"},
 		Labels: map[string]string{docker.LabelFunction: "slow", docker.LabelResource: arn, docker.LabelRole: "function"}}); err != nil {
 		t.Fatal(err)
 	}

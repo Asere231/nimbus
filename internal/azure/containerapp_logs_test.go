@@ -42,7 +42,7 @@ func runningLogsApp(t *testing.T) (*httptest.Server, *Server, *docker.Fake, stri
 	// A short start timeout: against the Fake the readiness probe can never
 	// succeed, so the app's own start fails fast and the test stands in.
 	srv, _ := newTestServerWith(t, func(c *Config) { c.ClusterTimeout = 100 * time.Millisecond })
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	s := serverOf(t, srv)
 	s.useDocker(f)

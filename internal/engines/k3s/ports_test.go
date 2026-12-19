@@ -25,7 +25,7 @@ func TestTwoNewClustersGetTwoPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := New(Config{Image: "rancher/k3s:test", Timeout: 50 * time.Millisecond,
-		PortBase: 16800, NamePrefix: "nimbus-test"}, docker.NewFake(), store, "azure")
+		PortBase: 16800, NamePrefix: "nimbus-test"}, docker.NewFakeFor(t), store, "azure")
 
 	a, err := e.NewCluster("id-a", "a")
 	if err != nil {

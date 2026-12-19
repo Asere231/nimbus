@@ -198,7 +198,7 @@ func newEnforcingTestServer(t *testing.T, principal string) (*httptest.Server, *
 	var az *Server
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { az.ServeHTTP(w, r) }))
 	az = New(Config{PublicURL: srv.URL, EnforceIAM: true, Principal: principal}, store, bus)
-	az.useDocker(docker.NewFake())
+	az.useDocker(docker.NewFakeFor(t))
 	testServers[srv] = az
 	t.Cleanup(func() { delete(testServers, srv); srv.Close() })
 	return srv, store
@@ -365,7 +365,7 @@ func TestAnARMDenialIsOnTheBus(t *testing.T) {
 	var az *Server
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { az.ServeHTTP(w, r) }))
 	az = New(Config{PublicURL: srv.URL, EnforceIAM: true}, store, bus)
-	az.useDocker(docker.NewFake())
+	az.useDocker(docker.NewFakeFor(t))
 	testServers[srv] = az
 	t.Cleanup(func() { delete(testServers, srv); srv.Close() })
 

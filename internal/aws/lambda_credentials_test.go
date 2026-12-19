@@ -36,7 +36,7 @@ func newEnforcingLambdaServer(t *testing.T) (*Server, *docker.Fake) {
 		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
 		ClusterTimeout: 50 * time.Millisecond, EnforceIAM: true,
 	}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	for _, image := range runtimeImages {
 		f.Images[image] = true
 	}

@@ -59,7 +59,7 @@ func containerAppBody(image string) map[string]any {
 func newAppServer(t *testing.T) (*httptest.Server, *docker.Fake) {
 	t.Helper()
 	srv, _ := newTestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["nginx:alpine"] = true
 	serverOf(t, srv).useDocker(f)
 	return srv, f

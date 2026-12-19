@@ -114,7 +114,7 @@ func TestAScaleReachesTheRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
 	f.ExecOutput["cat /var/lib/rancher/k3s/server/node-token"] = []byte("K10::node-token\n")
 	// A scale-down deletes each removed agent's Node with kubectl in the
@@ -177,7 +177,7 @@ func TestTheKubeconfigReachesTheRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
 	f.ExecOutput["cat "+AdminCertPath] = []byte("-----BEGIN CERTIFICATE-----\ncert\n-----END CERTIFICATE-----\n")
 	f.ExecOutput["cat "+AdminKeyPath] = []byte("-----BEGIN EC PRIVATE KEY-----\nkey\n-----END EC PRIVATE KEY-----\n")

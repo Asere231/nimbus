@@ -29,7 +29,7 @@ import (
 func newCodeSiteServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
 	dir := t.TempDir()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Answer, f.ExitOnRun = true, onlySteps
 	for _, image := range codeImages {
 		f.Images[image] = true
@@ -842,7 +842,7 @@ func TestARestartFinishesADeploy(t *testing.T) {
 		t.Fatalf("a deploy under way reads %s", provisioningStateOf(res))
 	}
 	// The next process, on a copy of what is on disk now.
-	f2 := docker.NewFake()
+	f2 := docker.NewFakeFor(t)
 	f2.Answer, f2.ExitOnRun = true, onlySteps
 	for _, image := range codeImages {
 		f2.Images[image] = true
@@ -910,5 +910,24 @@ func TestAStartDoesNotReopenASiteBeingDeleted(t *testing.T) {
 	s.provisionSite(f, tg, body, s.ops.start(id), turn, n)
 	if p := siteProps(t, s, id); p["provisioningState"] != stateDeleting {
 		t.Errorf("the site reads %v, want Deleting", p["provisioningState"])
+	}
+}
+
+// A deployment's start that read the site before a stop and takes its turn
+// after it must not start the stopped site. Measured 2026-12-18, once in the
+// load sweep: TestAStopDuringADeploy waited out the 30 s readiness limit with
+// a container running after the stop. This is that start, with the body it
+// read before the stop.
+func TestAStartThatReadTheSiteBeforeAStopDoesNotStartIt(t *testing.T) {
+	s, f := newCodeSiteServer(t)
+	id := codeSite(t, s, "stale", "PYTHON|3.11", "")
+	f.Answer = false
+	tg, _ := parseTarget(id)
+	body := siteBody(t, s, id) // read while it runs
+	doReq(t, s, http.MethodPost, id+"/stop", "")
+	s.waitForProvisions()
+	s.provision(s.hookFor(typeFunctionApp), tg, body, s.ops.start(id))
+	if p := siteProps(t, s, id); containersFor(f, id) != 0 || p["state"] != "Stopped" {
+		t.Errorf("%d containers; the site reads %v, %v", containersFor(f, id), p["state"], p["provisioningState"])
 	}
 }

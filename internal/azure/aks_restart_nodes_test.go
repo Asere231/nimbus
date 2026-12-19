@@ -52,7 +52,7 @@ func TestARestartDoesNotCallAClusterWithMissingAgentsSucceeded(t *testing.T) {
 				Backing: "real", Body: []byte(`{"properties":{"provisioningState":"Succeeded",` +
 					`"agentPoolProfiles":[{"name":"np","count":3}]}}`)})
 
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			api := k3stest.New(t, f)
 			server := "nimbus-aks-aks-" + c.name
 			if _, err := f.Run(context.Background(), docker.RunOptions{

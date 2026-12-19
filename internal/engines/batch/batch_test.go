@@ -62,7 +62,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func TestAnExecutionSucceeds(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	exits(f, nil)
 	x := execution(1)
 	x.Containers[0].Command, x.Containers[0].Args = []string{"sh", "-c"}, []string{"echo hi"}
@@ -92,7 +92,7 @@ func TestAReplicaIsRetriedToItsLimit(t *testing.T) {
 		{[]int{3, 3, 0}, true, 3},
 		{[]int{3, 3, 4, 0}, false, 3},
 	} {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		exits(f, map[string][]int{"img": c.codes})
 		x := execution(1)
 		x.Retries = 2
@@ -111,7 +111,7 @@ func TestEveryReplicaRunsAndEnoughMustSucceed(t *testing.T) {
 		completions int
 		ok          bool
 	}{{2, true}, {3, false}} {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		exits(f, map[string][]int{"img": {9}})
 		x := execution(3)
 		x.Completions = c.completions
@@ -126,7 +126,7 @@ func TestEveryReplicaRunsAndEnoughMustSucceed(t *testing.T) {
 }
 
 func TestTheTimeoutCoversTheRetries(t *testing.T) {
-	f := docker.NewFake() // containers never end
+	f := docker.NewFakeFor(t) // containers never end
 	e := newEngine(f)
 	x := execution(1)
 	x.Retries, x.Timeout = 5, 50*time.Millisecond
@@ -138,7 +138,7 @@ func TestTheTimeoutCoversTheRetries(t *testing.T) {
 	}
 
 	// The clock is the replica's, not the attempt's.
-	f = docker.NewFake()
+	f = docker.NewFakeFor(t)
 	exits(f, map[string][]int{"img": {1, 1, 1}})
 	x = execution(1)
 	x.Retries, x.Replicas[0].Started = 5, time.Now().Add(-2*time.Minute)
@@ -148,7 +148,7 @@ func TestTheTimeoutCoversTheRetries(t *testing.T) {
 }
 
 func TestInitContainersRunFirstAndOneAfterAnother(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := newEngine(f)
 	x := execution(1)
 	x.Init = []Container{{Name: "i0", Image: "init"}, {Name: "i1", Image: "init"}}
@@ -175,7 +175,7 @@ func TestInitContainersRunFirstAndOneAfterAnother(t *testing.T) {
 		t.Errorf("got %+v", res)
 	}
 
-	f = docker.NewFake()
+	f = docker.NewFakeFor(t)
 	exits(f, map[string][]int{"init": {7}})
 	x = execution(1)
 	x.Init = []Container{{Name: "i0", Image: "init"}}
@@ -185,7 +185,7 @@ func TestInitContainersRunFirstAndOneAfterAnother(t *testing.T) {
 }
 
 func TestContainersShareANamespace(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := newEngine(f)
 	x := execution(1)
 	x.Containers = append(x.Containers, Container{Name: "side", Image: "side"})
@@ -212,7 +212,7 @@ func TestContainersShareANamespace(t *testing.T) {
 	}
 
 	// One that has ended is nothing to join.
-	f = docker.NewFake()
+	f = docker.NewFakeFor(t)
 	exits(f, nil)
 	run(t, newEngine(f), x)
 	if o := f.Runs[1]; o.Network != "" {
@@ -220,7 +220,7 @@ func TestContainersShareANamespace(t *testing.T) {
 	}
 
 	// A failure ends the group.
-	f = docker.NewFake()
+	f = docker.NewFakeFor(t)
 	f.ExitOnRun = func(o docker.RunOptions) (int, bool) { return 1, o.Image == "img" }
 	if res := run(t, newEngine(f), x); res.OK {
 		t.Errorf("got %+v", res)
@@ -233,7 +233,7 @@ func TestContainersShareANamespace(t *testing.T) {
 }
 
 func TestAContainerThatCannotStartIsAFailedAttempt(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.FailRunCreated = errors.New("exec: \"nope\": executable file not found")
 	res := run(t, newEngine(f), execution(1))
 	if res.OK || !strings.Contains(res.Reason, "nope") {
@@ -245,7 +245,7 @@ func TestAContainerThatCannotStartIsAFailedAttempt(t *testing.T) {
 }
 
 func TestProgressIsSavedBeforeItIsActedOn(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	exits(f, map[string][]int{"img": {1, 0}})
 	x := execution(1)
 	x.Retries = 1
@@ -282,7 +282,7 @@ func interrupted(t *testing.T, f *docker.Fake, x Execution) []Replica {
 
 func TestARestartPicksUpWhatItFinds(t *testing.T) {
 	t.Run("still running", func(t *testing.T) {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		x := execution(1)
 		x.Replicas = interrupted(t, f, x)
 		started := x.Replicas[0].Started
@@ -298,7 +298,7 @@ func TestARestartPicksUpWhatItFinds(t *testing.T) {
 	})
 	t.Run("ended meanwhile, and past its time", func(t *testing.T) {
 		for _, code := range []int{0, 5} {
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			x := execution(1)
 			x.Replicas = interrupted(t, f, x)
 			f.Exit(f.Containers()[0].Name, code)
@@ -309,7 +309,7 @@ func TestARestartPicksUpWhatItFinds(t *testing.T) {
 		}
 	})
 	t.Run("not there", func(t *testing.T) {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		exits(f, nil)
 		x := execution(1)
 		x.Replicas[0] = Replica{Attempt: 1, Started: time.Now()}
@@ -318,7 +318,7 @@ func TestARestartPicksUpWhatItFinds(t *testing.T) {
 		}
 	})
 	t.Run("a replica that is done", func(t *testing.T) {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		exits(f, nil)
 		x := execution(2)
 		x.Replicas[0] = Replica{Done: true, OK: true, Started: time.Now()}
@@ -327,7 +327,7 @@ func TestARestartPicksUpWhatItFinds(t *testing.T) {
 		}
 	})
 	t.Run("made and never started", func(t *testing.T) {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		x := execution(1)
 		x.Replicas = interrupted(t, f, x)
 		f.SetState(f.Containers()[0].Name, false, "created")
@@ -339,7 +339,7 @@ func TestARestartPicksUpWhatItFinds(t *testing.T) {
 }
 
 func TestStopAndDelete(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := newEngine(f)
 	wanted := true
 	e.cfg.Wanted = func(string) bool { return wanted }
@@ -377,7 +377,7 @@ func TestStopAndDelete(t *testing.T) {
 }
 
 func TestShutdownLeavesNothing(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	e := newEngine(f)
 	done := make(chan error, 1)
 	go func() { _, err := e.Run(context.Background(), execution(2)); done <- err }()
@@ -395,7 +395,7 @@ func TestShutdownLeavesNothing(t *testing.T) {
 }
 
 func TestEndedIsGivenTheContainersOfEachAttempt(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	exits(f, map[string][]int{"img": {1, 0}})
 	x := execution(1)
 	x.Retries = 1

@@ -150,7 +150,10 @@ func TestTheFunctionCodeDirectoryIsAbsolute(t *testing.T) {
 	}
 	// And it is one directory, not a nested pair -- which is what a base64
 	// name produced, because base64 contains "/".
-	rel := strings.TrimPrefix(dir, filepath.Join(os.TempDir(), "nimbus-gcf", "functions")+string(filepath.Separator))
+	rel := strings.TrimPrefix(dir, filepath.Join(s.scratch, "functions")+string(filepath.Separator))
+	if rel == dir {
+		t.Fatalf("the code directory %q is not under this server's scratch directory %q", dir, s.scratch)
+	}
 	if strings.ContainsRune(rel, filepath.Separator) {
 		t.Errorf("the code directory name %q contains a separator", rel)
 	}

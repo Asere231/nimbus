@@ -2,6 +2,7 @@ package k3s
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -32,35 +33,38 @@ func TestAnExistingContainerIsAdoptedOnItsOwnPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
+	// A free base, not a fixed one: the Fake publishes as Docker does, so a
+	// number another test process holds would be a refused run.
+	base := docker.FreeLoopbackPort()
 	e := New(Config{Image: "rancher/k3s:test", Timeout: 50 * time.Millisecond,
-		PortBase: 6800, NamePrefix: "nimbus-test"}, f, store, "aws")
+		PortBase: base, NamePrefix: "nimbus-test"}, f, store, "aws")
 
 	cl, err := e.NewCluster("arn:aws:eks:us-east-1:0:cluster/nimbus", "nimbus")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Stand in for the container a previous run left behind, on 6800.
+	// Stand in for the container a previous run left behind, on the base.
 	if _, err := f.Run(context.Background(), docker.RunOptions{
 		Name:  cl.Container,
 		Image: "rancher/k3s:test",
-		Ports: map[string]string{"127.0.0.1:6800": "6443"},
+		Ports: map[string]string{fmt.Sprintf("127.0.0.1:%d", base): "6443"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// What FreePort would hand out, 6800 being taken by the container
+	// What FreePort would hand out, the base being taken by the container
 	// above. Registered too, because that is the state a restart really
 	// leaves behind -- and because asserting against the registry below is
 	// meaningless if the registry already holds the right answer by
 	// coincidence. It did: FreePort ran before the container existed and
-	// returned 6800, so the first version of that assertion passed without
+	// returned the base, so the first version of that assertion passed without
 	// the write-back it exists to check.
-	cl.Port = 6801
+	cl.Port = base + 1
 	e.Put(cl)
 
 	_ = e.Start(context.Background(), cl) // the probe still times out here
-	if cl.Port != 6800 {
+	if cl.Port != base {
 		t.Errorf("port = %d; the cluster must be addressed where it listens", cl.Port)
 	}
 	// And the REGISTRY has to see it, not just the caller's own object.
@@ -71,8 +75,8 @@ func TestAnExistingContainerIsAdoptedOnItsOwnPort(t *testing.T) {
 	// above passed while the registry still held 6801.
 	if got := e.Get("arn:aws:eks:us-east-1:0:cluster/nimbus"); got == nil {
 		t.Error("the cluster is not registered")
-	} else if got.Port != 6800 {
-		t.Errorf("the registry has port %d, the cluster listens on 6800 -- the adoption was lost", got.Port)
+	} else if got.Port != base {
+		t.Errorf("the registry has port %d, the cluster listens on %d -- the adoption was lost", got.Port, base)
 	}
 
 	// And no second container was started for it.
@@ -96,7 +100,7 @@ func TestAServerArgAndItsFileReachTheContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
 	f.ExecOutput["cat "+AdminCertPath] = []byte(fakeCert)
 	f.ExecOutput["cat "+AdminKeyPath] = []byte(fakeKey)

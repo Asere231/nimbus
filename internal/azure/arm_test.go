@@ -44,7 +44,7 @@ func newTestServerWith(t *testing.T, adjust func(*Config)) (*httptest.Server, *c
 	cfg := Config{PublicURL: srv.URL}
 	adjust(&cfg)
 	az = New(cfg, store, bus)
-	az.useDocker(docker.NewFake())
+	az.useDocker(docker.NewFakeFor(t))
 	testServers[srv] = az
 	t.Cleanup(srv.Close)
 	return srv, store
@@ -63,7 +63,7 @@ func newTestServerWithBus(t *testing.T) (*httptest.Server, *core.Store, *core.Bu
 	// assignment's scope, say -- would leave a registry running after the
 	// package passed. Tests that care about the engine install their own
 	// Fake over this one.
-	az.useDocker(docker.NewFake())
+	az.useDocker(docker.NewFakeFor(t))
 	testServers[srv] = az
 	t.Cleanup(func() { delete(testServers, srv); srv.Close() })
 	return srv, store, bus

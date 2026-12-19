@@ -48,7 +48,7 @@ func clusterContainer(id, name, role string) docker.RunOptions {
 func failedClusterServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
 	s := newGKETestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:v1.34.12-k3s1"] = true
 	f.FailRunNext = []error{errors.New("no")}
 	s.UseDocker(f)
@@ -119,7 +119,7 @@ func TestASlowClusterDeleteIsPolledToDone(t *testing.T) {
 // longer succeed.
 func TestDeletingAStartingClusterCancelsTheStart(t *testing.T) {
 	for _, held := range []bool{false, true} { // in readiness, or in docker run
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		f.Images["rancher/k3s:v1.34.12-k3s1"] = true
 		ef := enteredFake{Fake: f, entered: make(chan string, 1)}
 		if held {
@@ -144,7 +144,7 @@ func TestDeletingAStartingClusterCancelsTheStart(t *testing.T) {
 // The start runs behind the create, so a quick delete can get there first.
 func TestAClusterDeletedBeforeItsStartIsNotStarted(t *testing.T) {
 	s := newGKETestServer(t)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	s.UseDocker(f)
 	s.provisionCluster("us-central1-a", "gone")
 	id := s.clusterLink("us-central1-a", "c")
@@ -201,7 +201,7 @@ func TestARestartFinishesAClusterDelete(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newGKETestServer(t)
-			f := docker.NewFake()
+			f := docker.NewFakeFor(t)
 			s.UseDocker(f)
 			id := s.clusterLink("us-central1-a", "c")
 			other := s.clusterLink("us-central1-a", "other")
@@ -280,7 +280,7 @@ func TestARestartWithoutDockerKeepsTheClusterToFinishLater(t *testing.T) {
 // service already did not. Measured 2026-12-11 on all three clouds without
 // --persist: a stop 0.1 s after the create left the container behind.
 func TestAClusterStillStartingAtShutdownLeavesNothing(t *testing.T) {
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:v1.34.12-k3s1"] = true
 	f.BlockRun = make(chan struct{})
 	ef := enteredFake{Fake: f, entered: make(chan string, 1)}

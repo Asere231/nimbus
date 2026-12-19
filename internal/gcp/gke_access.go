@@ -79,11 +79,11 @@ func (s *Server) prepareGKEWebhooks(cfg Config) (string, error) {
 	}
 	s.gkeWebhookEndpoint = strings.TrimRight(containerReachable(endpoint), "/")
 
-	dir := cfg.DataDir
-	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "nimbus-gcp")
+	dir, err := s.filesDir() // this server's own; see core/scratch.go
+	if err != nil {
+		return "", err
 	}
-	dir, err := filepath.Abs(filepath.Join(dir, "gke-webhooks"))
+	dir, err = filepath.Abs(filepath.Join(dir, "gke-webhooks"))
 	if err != nil {
 		return "", err
 	}

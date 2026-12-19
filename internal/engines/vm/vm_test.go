@@ -13,7 +13,7 @@ import (
 
 func testEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	f.Images["alpine:3.20"] = true
 	f.ExecAny = true
 	e := New(Config{NamePrefix: "nimbus-test-vm"}, f)
@@ -248,7 +248,7 @@ func TestReattachAdoptsContainersItFinds(t *testing.T) {
 // a step in CI. Resume is where stopping without removing belongs.
 func TestShutdownHonoursKeepRunning(t *testing.T) {
 	for _, keep := range []bool{false, true} {
-		f := docker.NewFake()
+		f := docker.NewFakeFor(t)
 		f.Images["alpine:3.20"] = true
 		e := New(Config{NamePrefix: "nimbus-test-vm", KeepRunning: keep}, f)
 		ctx := context.Background()

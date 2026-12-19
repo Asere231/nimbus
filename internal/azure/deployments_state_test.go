@@ -134,7 +134,7 @@ func TestADeploymentCaughtMidRunByARestartFails(t *testing.T) {
 	}
 
 	s := New(Config{PublicURL: "https://localhost:4701"}, store, bus)
-	s.useDocker(docker.NewFake())
+	s.useDocker(docker.NewFakeFor(t))
 	s.reattach(context.Background())
 
 	for _, id := range []string{running, legacy} {

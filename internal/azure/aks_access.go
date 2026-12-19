@@ -126,9 +126,19 @@ func (s *Server) prepareAKSWebhooks() error {
 	if s.cfg.CAFile == "" {
 		return fmt.Errorf("no CA file is configured, so a cluster's API server could not verify Nimbus")
 	}
+	// Without --persist, this server's own scratch directory: a fixed name
+	// under the system temp directory was shared by every Nimbus on the
+	// machine, so a cluster deleted in one removed the kubeconfigs another's
+	// same-named cluster had mounted. See core/scratch.go. Made here rather
+	// than in New, the only place that needs it, so a server without
+	// --enforce-iam leaves no directory behind.
 	dir := s.cfg.DataDir
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "nimbus-azure")
+		scratch, err := core.ScratchDir("azure")
+		if err != nil {
+			return err
+		}
+		s.scratch, dir = scratch, scratch
 	}
 	dir, err := filepath.Abs(filepath.Join(dir, "aks-webhooks"))
 	if err != nil {

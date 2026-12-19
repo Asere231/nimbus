@@ -77,9 +77,13 @@ func sortedRuntimes() []string {
 // against the process's working directory -- which, run from the repo,
 // committed 157 files of vendored packages into git.
 func (s *Server) functionCodeDir(id string) (string, error) {
-	base := s.cfg.DataDir
-	if base == "" {
-		base = filepath.Join(os.TempDir(), "nimbus-gcf")
+	// Without --persist, this server's own scratch directory: a fixed name
+	// under the system temp directory was shared by every Nimbus on the
+	// machine, and eight test processes deploying "fn" rewrote each other's
+	// main.py (2026-12-18). See core/scratch.go.
+	base, err := s.filesDir()
+	if err != nil {
+		return "", err
 	}
 	abs, err := filepath.Abs(base)
 	if err != nil {

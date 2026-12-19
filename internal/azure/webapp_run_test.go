@@ -45,7 +45,7 @@ func newWebRunServer(t *testing.T) (*Server, *docker.Fake) {
 	}
 	s := New(Config{PublicURL: "https://localhost:4701", DataDir: t.TempDir(),
 		ClusterTimeout: 100 * time.Millisecond}, store, bus)
-	f := docker.NewFake()
+	f := docker.NewFakeFor(t)
 	for _, img := range []string{"index.docker.io/nginx:alpine", "nginx:alpine", "httpd:alpine"} {
 		f.Images[img] = true
 	}

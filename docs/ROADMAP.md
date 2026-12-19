@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **138 entries under Shipped** (each saying what it
+three subsections: **139 entries under Shipped** (each saying what it
 leaves out), **48 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -571,6 +571,42 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **An ARM request that changes nothing no longer answers success: az's
+  double slash, other empty segments, and writes on lists (2026-12-18).**
+  Found on Event Grid the same day and measured with az 2.90.0 to be every
+  top-level type: `az resource ... -n X --resource-type NS/type` (or with
+  `--namespace`) fills the SDK's `{parentResourcePath}` with nothing and
+  asks for `providers/NS//type/X`. Nimbus read that as a collection, so
+  `show`, `update`, `tag`, `create` and `delete` each got 200 with an empty
+  list and exited 0 -- **a delete reported success and the resource
+  stayed**. `invoke-action` got 405, `az lock create --resource-name` 404
+  and `az lock list` nothing. `--ids` and `--parent` build clean paths.
+  - That one empty segment, right after `providers/{ns}`, is dropped, at
+    each `providers` in the path: the same resource and the same permission.
+  - Any other empty segment is **400** `InvalidResourcePath` naming the path.
+    It is not closed up, because it is a name left out: `virtualNetworks//
+    subnets/s` would address a network called "subnets". `PUT
+    /subscriptions//resourceGroups/x` had created a group with no
+    subscription. Outer slashes are still trimmed.
+  - A PUT, PATCH or DELETE on a collection, or any write on another path
+    that only reads (`/subscriptions`, `/resources`, `/locations`,
+    `/providers`, ...), is **405** naming the method and the path. Each had
+    answered 200 with its list, so `DELETE .../virtualNetworks` did nothing
+    with no slash involved. POST actions stay.
+  Live: create, show, update, tag, lock, lock list and delete on an Event
+  Grid topic, a virtual network and a key vault, and `invoke-action` on the
+  topic; `azure-basic` applied, planned clean and destroyed.
+  **What it leaves out**: 400 and 405 are Nimbus's choices; real ARM's
+  answer to any of these was not measured, though az's own help documents
+  the form that builds the double slash. A list under a missing group or
+  parent answers 200 and empty rather than 404. `az group export` exits 0
+  with nothing, because an unknown action answers `{}` by design, and `az
+  resource move` fails on that 200. Two older faults in management locks
+  showed up on the clean path too: `az lock delete` and `az group lock
+  delete` remove the lock and then exit 1, "invalid status 'Accepted'"; and
+  a lock is stored and never enforced -- a virtual network with
+  `CanNotDelete` was deleted.
+
 - **Event Grid domains publish, a topic or domain takes a Microsoft Entra
   token, and every Event Grid create answers what its client accepts
   (2026-12-18).** Measured first with az 2.90.0 and azurerm 4.81.0: a
@@ -613,11 +649,8 @@ this file is worth re-measuring before it is believed, including ours.
   reaches only the domain scope); a send assignment at a single DOMAIN
   TOPIC does not reach the domain endpoint, which is judged at the domain;
   namespaces stay unbuilt (Intake). Found in passing and fixed: a JSON
-  `null` request body panicked every ARM PUT. Found in passing and NOT
-  fixed: `az resource update -n X --resource-type Microsoft.EventGrid/topics`
-  addresses `.../Microsoft.EventGrid//topics/X` with a double slash, which
-  Nimbus answers as an empty list, so az changes nothing and exits 0;
-  `--ids` works. What real ARM does with that path was not measured.
+  `null` request body panicked every ARM PUT. The double-slash path `az
+  resource update` sends, also found then, is the entry above.
 
 - **The five restart tests that failed under load pass, and two causes were
   in Nimbus (2026-12-18).** Eight parallel copies of every lifecycle test,

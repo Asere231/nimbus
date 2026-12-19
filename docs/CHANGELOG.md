@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### ARM requests that did nothing and answered success
+
+- **Fixed**: `az resource show|update|tag|create|delete|invoke-action -n X
+  --resource-type NS/type`, and `az lock` on a resource named that way, work
+  on every top-level type. They had sent a double slash that Nimbus read as
+  a list, so a delete exited 0 and left the resource.
+- **Changed**: any other empty segment in an ARM path is 400, and a PUT,
+  PATCH or DELETE on a list or read-only path is 405; both had answered 200
+  or stored something nobody named.
+
 ### Event Grid domains, Microsoft Entra publishing, and the clients' statuses
 
 - **Domains** have an endpoint and keys and are published to like a custom

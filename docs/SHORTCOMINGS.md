@@ -331,7 +331,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 138 entries, each stating its
+[ROADMAP.md](ROADMAP.md) under Shipped — 139 entries, each stating its
 own gaps. Those per-entry gaps are not counted in the 75: an entry that
 works and says what it does not cover is not a shortcoming.
 

@@ -101,9 +101,9 @@ func TestEveryNewKeyVersionIsReported(t *testing.T) {
 	}
 	want(t, rec.types(), "Microsoft.KeyVault.KeyNewVersionCreated k")
 
-	putPolicy(t, srv, "k", `{"lifetimeActions":[{"action":{"type":"Rotate"},"trigger":{"timeAfterCreate":"P1D"}}]}`)
+	putPolicy(t, srv, "k", `{"lifetimeActions":[{"action":{"type":"Rotate"},"trigger":{"timeAfterCreate":"P7D"}}]}`)
 	rec.take()
-	if n := h.Store().SweepRotation(time.Now().Add(48 * time.Hour)); n != 1 {
+	if n := h.Store().SweepRotation(time.Now().Add(8 * 24 * time.Hour)); n != 1 {
 		t.Fatalf("sweep rotated %d", n)
 	}
 	want(t, rec.types(), "Microsoft.KeyVault.KeyNewVersionCreated k")

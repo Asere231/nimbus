@@ -230,7 +230,7 @@ func TestTheSweepRotatesAtItsTriggerAndNotBefore(t *testing.T) {
 	mustCreateKey(t, srv, "notify", `{"kty":"EC","crv":"P-256"}`)
 	putPolicy(t, srv, "notify", `{"lifetimeActions":[{"action":{"type":"Notify"},"trigger":{"timeAfterCreate":"P1D"}}]}`)
 	mustCreateKey(t, srv, "gone", `{"kty":"EC","crv":"P-256"}`)
-	putPolicy(t, srv, "gone", `{"lifetimeActions":[{"action":{"type":"Rotate"},"trigger":{"timeAfterCreate":"P1D"}}]}`)
+	putPolicy(t, srv, "gone", `{"lifetimeActions":[{"action":{"type":"Rotate"},"trigger":{"timeAfterCreate":"P7D"}}]}`)
 	call(t, srv, "DELETE", "/keys/gone?api-version=7.4", "")
 	h.Store().SweepRotation(time.Now().Add(5 * 365 * 24 * time.Hour))
 	if got := len(v.Key("notify").Versions); got != 1 {

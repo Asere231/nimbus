@@ -34,9 +34,8 @@ import (
 // What is deliberately NOT done:
 //   - Notify is stored and returned and never fires. In Azure it raises an
 //     Event Grid event; nothing here delivers Key Vault events.
-//   - Azure's numeric minimums (how soon a rotation may be scheduled, how
-//     short an expiry may be) are not enforced: they cannot be measured
-//     offline, and a guessed limit would refuse configurations Azure takes.
+//   - No minimum is enforced on a Notify trigger: no page read states one. A
+//     Rotate trigger and the expiry have theirs; see belowMinimum.
 //   - Secrets and certificates do not rotate: the policy is a key's.
 
 // RotationPolicy is a key's rotation policy. It is the wire shape, so a
@@ -126,6 +125,67 @@ func validatePolicy(p *RotationPolicy) string {
 	}
 	if rotates > 1 {
 		return "A rotation policy has at most one Rotate action; this one has " + strconv.Itoa(rotates) + "."
+	}
+	return belowMinimum(p)
+}
+
+// Microsoft's minimums, read 2026-12-19. The key-rotation page: "Rotation
+// time: key rotation interval. The minimum value is seven days from creation
+// and seven days from expiration time". The Update Key Rotation Policy
+// reference, on expiryTime: "It should be at least 28 days."
+const (
+	minRotateMargin = 7 * 24 * time.Hour
+	minKeyExpiry    = 28 * 24 * time.Hour
+)
+
+// belowMinimum names the first minimum a policy breaks, or returns "". Its
+// durations have already been read by validatePolicy.
+//
+// Either trigger fixes one end of the interval and the policy's expiry gives
+// the other, so both margins are checked whichever trigger was sent; with no
+// expiryTime there is no other end, and only the one sent is. A month is not a
+// fixed number of days, so the durations are laid out from one fixed date --
+// not from today, or the same policy would be taken in May and refused in
+// February. Only WRITING a policy is judged: one saved earlier still loads.
+func belowMinimum(p *RotationPolicy) string {
+	created := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	var expires time.Time
+	if p.ExpiryTime != "" {
+		d, _ := parsePeriod(p.ExpiryTime)
+		if expires = d.add(created, 1); expires.Sub(created) < minKeyExpiry {
+			return fmt.Sprintf("expiryTime %q is too short: it must be at least 28 days.", p.ExpiryTime)
+		}
+	}
+	trig, ok := p.rotateTrigger()
+	if !ok {
+		return ""
+	}
+	sent := trig.TimeAfterCreate + trig.TimeBeforeExpiry // exactly one is set
+	d, _ := parsePeriod(sent)
+	tooSoon := fmt.Sprintf("The Rotate trigger %q is too soon: a rotation must be at least 7 days after the key version was created.", sent)
+	tooLate := fmt.Sprintf("The Rotate trigger %q is too late: a rotation must be at least 7 days before the key version expires.", sent)
+	if trig.TimeAfterCreate != "" {
+		at := d.add(created, 1)
+		if at.Sub(created) < minRotateMargin {
+			return tooSoon
+		}
+		if !expires.IsZero() && expires.Sub(at) < minRotateMargin {
+			return tooLate
+		}
+		return ""
+	}
+	if expires.IsZero() {
+		if d.add(created, 1).Sub(created) < minRotateMargin {
+			return tooLate
+		}
+		return ""
+	}
+	at := d.add(expires, -1)
+	if expires.Sub(at) < minRotateMargin {
+		return tooLate
+	}
+	if at.Sub(created) < minRotateMargin {
+		return tooSoon
 	}
 	return ""
 }

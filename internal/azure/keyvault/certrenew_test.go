@@ -293,10 +293,10 @@ func TestTheKeySweepStillLeavesACertificatesKeyAlone(t *testing.T) {
 	// do: the key is addressable under the certificate's name.
 	if code, out, _ := call(t, srv, "PUT", "/keys/bothsweeps/rotationpolicy?api-version=7.4",
 		`{"attributes":{"expiryTime":"P90D"},"lifetimeActions":[{"action":{"type":"Rotate"},`+
-			`"trigger":{"timeAfterCreate":"P1D"}}]}`); code != 200 {
+			`"trigger":{"timeAfterCreate":"P7D"}}]}`); code != 200 {
 		t.Fatalf("set the key policy = %d: %v", code, out)
 	}
-	if n := h.Store().SweepRotation(time.Now().UTC().Add(2 * 24 * time.Hour)); n != 0 {
+	if n := h.Store().SweepRotation(time.Now().UTC().Add(8 * 24 * time.Hour)); n != 0 {
 		t.Errorf("the key sweep rotated a certificate's key: rotated %d", n)
 	}
 	if got := len(v.Key("bothsweeps").Versions); got != 1 {

@@ -427,7 +427,12 @@ func batchErrorJSON(rec *httptest.ResponseRecorder, index int) string {
 // for authorizeSAS is the pattern copy.go already uses for a copy's source.
 func (h *Handler) authorizeBatchPart(outer *http.Request, p batchPart, a *Account) *accessRefusal {
 	if !hasSAS(outer) {
-		return nil
+		if res, _ := Authenticate(outer, a, ServiceTable); res != AuthBearer {
+			return nil
+		}
+		one := p.req.Clone(p.req.Context())
+		one.Header.Set("Authorization", outer.Header.Get("Authorization"))
+		return h.authorizeBearer(one, a, ServiceTable)
 	}
 	one := p.req.Clone(p.req.Context())
 	one.URL.RawQuery = outer.URL.RawQuery

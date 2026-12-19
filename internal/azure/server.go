@@ -340,6 +340,9 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.storage.Authorize = s.authorizeStorage
 	s.storage.AccountSettings = s.storageAccountSettings
 	s.storage.Expired = bearerExpired
+	s.storage.Bearer = s.storageBearer
+	s.storage.Challenge = "Bearer authorization_uri=" + cfg.PublicURL + "/" + cfg.TenantID +
+		"/oauth2/authorize resource_id=" + storageAudience
 	if cfg.DataDir != "" {
 		if err := s.storage.Store().Persist(filepath.Join(cfg.DataDir, "storage")); err != nil {
 			log.Printf("nimbus: storage persistence disabled: %v", err)

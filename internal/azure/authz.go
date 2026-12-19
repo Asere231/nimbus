@@ -8,6 +8,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
 )
 
@@ -549,6 +550,12 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 				explainOnPlane(p, resourceID, action, rules))
 		}
 	}
+	// A storage account's contents are the same surprise.
+	if eq(resourceType, typeStorageAccount) {
+		for _, action := range storage.DataActions() {
+			report.Checks = append(report.Checks, explainOnPlane(p, resourceID, action, rules))
+		}
+	}
 	return report
 }
 
@@ -587,7 +594,7 @@ func isDataAction(action string) bool {
 			return true
 		}
 	}
-	return false
+	return storage.IsDataAction(action)
 }
 
 // principalFor resolves a named principal, or the default identity when

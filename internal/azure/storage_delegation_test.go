@@ -84,7 +84,7 @@ func mintAs(t *testing.T, srv *httptest.Server, host, oid string) (int, string, 
 	t.Helper()
 	body := "<KeyInfo><Expiry>" + time.Now().UTC().Add(2*time.Hour).Format(time.RFC3339) + "</Expiry></KeyInfo>"
 	code, raw := blobReq(t, srv, host, http.MethodPost, "/?restype=service&comp=userdelegationkey",
-		"Bearer "+fakeJWT(map[string]any{"oid": oid, "tid": DefaultTenantID}), body)
+		"Bearer "+fakeJWT(map[string]any{"oid": oid, "tid": DefaultTenantID, "aud": storageAudience}), body)
 	var k mintedKey
 	_ = xml.Unmarshal([]byte(raw), &k)
 	return code, raw, k

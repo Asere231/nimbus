@@ -3,6 +3,7 @@
   "read": "2026-12-12",
   "rolesSource": "github.com/MicrosoftDocs/azure-docs articles/role-based-access-control/built-in-roles/{page}, commit 56b41e87bb4933717c07e1a4851a323058fce56c (2026-11-26)",
   "actionsSource": "the same commit, articles/role-based-access-control/permissions/*.md: 13,979 actions",
+  "storageSource": "learn.microsoft.com/rest/api/storageservices/authorize-with-azure-active-directory, \"Permissions for calling data operations\", read 2026-12-19",
   "roles": [
     {
       "role": "AcrPull",
@@ -2362,6 +2363,337 @@
       "plane": "keyvault",
       "request": "DELETE /certificates/issuers/i",
       "action": "Microsoft.KeyVault/vaults/certificatecas/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /?comp=list",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c?restype=container",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"
+    },
+    {
+      "plane": "storage",
+      "request": "HEAD blob /c?restype=container",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/read"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c?restype=container&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c?restype=container&comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c?restype=container&comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/getAcl/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c?restype=container&comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/setAcl/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c?restype=container&comp=lease",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/write"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE blob /c?restype=container",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c?restype=container&comp=list",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c?restype=container&comp=blobs&where=x",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/filter/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /?comp=blobs&where=x",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/filter/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/new",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write or Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "HEAD blob /c/b",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b?comp=tags",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=tags",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=lease",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=snapshot",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write or Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b x-ms-copy-source",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/new x-ms-copy-source",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write or Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE blob /c/b",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=tier",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=block&blockid=x",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/new?comp=block&blockid=x",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=blocklist",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b?comp=blocklist",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=page",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b?comp=pagelist",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b?comp=appendblock",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write or Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+    },
+    {
+      "plane": "storage",
+      "request": "GET blob /c/b x-ms-if-tags",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read and Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT blob /c/b x-ms-tags",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write and Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /?comp=list",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/read"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT queue /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/write",
+      "undocumented": "Microsoft's per-operation table gives queueServices/read, which would let a reader change them; its permissions list has queueServices/write, 'Returns the result of setting queue service properties', which is what is asked for."
+    },
+    {
+      "plane": "storage",
+      "request": "PUT queue /q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE queue /q",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /q?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT queue /q?comp=metadata",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+    },
+    {
+      "plane": "storage",
+      "request": "POST queue /q/messages",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/add/action or Microsoft.Storage/storageAccounts/queueServices/queues/messages/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /q/messages",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action or (Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete and Microsoft.Storage/storageAccounts/queueServices/queues/messages/read)"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /q/messages?peekonly=true",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/read"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE queue /q/messages/i?popreceipt=p",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action or Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE queue /q/messages",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT queue /q/messages/i?popreceipt=p",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET table /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT table /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET table /Tables",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/read"
+    },
+    {
+      "plane": "storage",
+      "request": "GET table /Tables('t')",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/read"
+    },
+    {
+      "plane": "storage",
+      "request": "POST table /Tables",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/write"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE table /Tables('t')",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "GET table /t()",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/read"
+    },
+    {
+      "plane": "storage",
+      "request": "POST table /t",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write or Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT table /t(PartitionKey='a',RowKey='b')",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write or (Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action and Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action)"
+    },
+    {
+      "plane": "storage",
+      "request": "MERGE table /t(PartitionKey='a',RowKey='b')",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write or (Microsoft.Storage/storageAccounts/tableServices/tables/entities/add/action and Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action)"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT table /t(PartitionKey='a',RowKey='b') If-Match",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write or Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action"
+    },
+    {
+      "plane": "storage",
+      "request": "MERGE table /t(PartitionKey='a',RowKey='b') If-Match",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write or Microsoft.Storage/storageAccounts/tableServices/tables/entities/update/action"
+    },
+    {
+      "plane": "storage",
+      "request": "DELETE table /t(PartitionKey='a',RowKey='b')",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete"
+    },
+    {
+      "plane": "storage",
+      "request": "GET file /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/read"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT file /?restype=service&comp=properties",
+      "action": "Microsoft.Storage/storageAccounts/fileServices/write"
     }
   ]
 }

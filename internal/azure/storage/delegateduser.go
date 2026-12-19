@@ -35,6 +35,11 @@ func (h *Handler) checkDelegatedUser(r *http.Request, a *Account, tok *sasToken)
 	if h.Expired != nil && h.Expired(r) {
 		return authFailed("The bearer token sent with this user-bound SAS has expired.")
 	}
+	if h.Bearer != nil {
+		if why := h.Bearer(r, a.Name, string(ServiceBlob)); why != "" {
+			return authFailed("The bearer token sent with this user-bound SAS does not authenticate: " + why)
+		}
+	}
 	if !strings.EqualFold(oid, tok.delegatedOID) {
 		return refuse("AuthorizationPermissionMismatch", "This SAS is bound to user "+tok.delegatedOID+
 			" (sduoid), and the bearer token beside it belongs to "+strconv.Quote(oid)+".")

@@ -265,33 +265,6 @@ func delegationWindow(info keyInfoXML, now time.Time) (start, expiry time.Time, 
 	return start, expiry, ""
 }
 
-// delegatedAction is the RBAC action a user delegation SAS's principal needs
-// for an operation, and whether it is a DataAction.
-//
-// Blob operations are data actions -- the whole point of the second axis is
-// that holding a container is not holding its contents. Listing blobs is
-// blobs/read, as Microsoft maps it. Container-level operations are the
-// container's own control-plane actions.
-func delegatedAction(op sasOp) (string, bool) {
-	const base = "Microsoft.Storage/storageAccounts/blobServices/containers/"
-	switch {
-	case op.level == 'o' && (op.name == "read blob" || op.name == "get page ranges"):
-		return base + "blobs/read", true
-	case op.level == 'o' && op.name == "delete blob":
-		return base + "blobs/delete", true
-	case op.level == 'o':
-		return base + "blobs/write", true
-	case op.name == "list blobs":
-		return base + "blobs/read", true
-	case op.name == "delete container":
-		return base + "delete", false
-	case op.name == "read container properties":
-		return base + "read", false
-	default:
-		return base + "write", false
-	}
-}
-
 // checkUserDelegationShape refuses, by name, every user delegation form
 // Nimbus does not implement, before anything is attempted.
 func (t *sasToken) checkUserDelegationShape() *accessRefusal {

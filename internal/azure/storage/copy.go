@@ -222,8 +222,20 @@ func (h *Handler) copySource(a *Account, container, blob string, q url.Values) *
 // copying out of it.
 func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) (string, bool) {
 	switch res, _ := Authenticate(r, a, ServiceBlob); res {
-	case AuthSharedKey, AuthBearer:
+	case AuthSharedKey:
 		return "", true
+	case AuthBearer:
+		ref := h.mayReadSource(r, a, u)
+		if ref == nil {
+			return "", true
+		}
+		// The source may still be public or carry a SAS of its own.
+		if hasSourceCredential(u) {
+			break
+		}
+		if c, _ := splitBlobPath(u.Path); a.Container(c) == nil || a.Container(c).Access() == "" {
+			return ref.Msg, false
+		}
 	}
 	syn, err := http.NewRequest(http.MethodGet, u.RequestURI(), nil)
 	if err != nil {
@@ -260,3 +272,6 @@ func setCopyHeaders(w http.ResponseWriter, b *Blob) {
 	w.Header().Set("x-ms-copy-progress", b.CopyProgress)
 	w.Header().Set("x-ms-copy-completion-time", httpTime(b.CopyCompleted))
 }
+
+// hasSourceCredential says whether a copy source's URL carries a SAS.
+func hasSourceCredential(u *url.URL) bool { return hasSAS(&http.Request{URL: u}) }

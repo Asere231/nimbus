@@ -85,7 +85,13 @@ type Handler struct {
 	// Expired, if set, reports whether a request's bearer token is past its
 	// time. Asked only of the token a user-bound SAS needs.
 	Expired func(*http.Request) bool
-	now     func() time.Time // a test's clock; nil is the real one
+	// Bearer, if set, says why a request's bearer token does not
+	// authenticate it on this service, or "" when it does.
+	Bearer func(r *http.Request, account, service string) string
+	// Challenge is the WWW-Authenticate a token that does not authenticate is
+	// answered with.
+	Challenge string
+	now       func() time.Time // a test's clock; nil is the real one
 }
 
 // NewHandler creates the data-plane handler over the given store.
@@ -154,6 +160,15 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// answer 200 with fewer rows. Nothing is put there for a token
 		// with no range, so every other path is unchanged.
 		r = withTableRange(r, tok)
+
+	case AuthBearer:
+		if ref := h.authorizeBearer(r, a, t.Service); ref != nil {
+			if ref.status() == http.StatusUnauthorized && h.Challenge != "" {
+				w.Header().Set("WWW-Authenticate", h.Challenge)
+			}
+			WriteError(w, ref.status(), ref.Code, ref.Msg)
+			return "storage bearer token refused (" + ref.Code + "): " + t.Account
+		}
 
 	case AuthAnonymous:
 		// Whether an unauthenticated request is allowed depends on the

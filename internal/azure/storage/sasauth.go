@@ -464,13 +464,15 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		}
 	}
 	if kind == sasUserDelegation && h.Authorize != nil {
-		action, data := delegatedAction(op)
-		if ok, why := h.Authorize(RBACRequest{
-			ObjectID: tok.keyObjectID, Account: a.Name, Container: container, Action: action, Data: data,
-		}); !ok {
+		// What the principal needs is what the same request would need of
+		// its own bearer token. blob is the directory here for sr=d, which a
+		// user delegation SAS cannot be.
+		c := a.Container(container)
+		n := blobNeed(r, op, blob != "" && (c == nil || c.Blob(blob) == nil))
+		if ok, why := h.grants(tok.keyObjectID, a.Name, container, n); !ok {
 			return nil, refuse("AuthorizationPermissionMismatch",
 				"This user delegation SAS was issued to principal "+tok.keyObjectID+
-					", whose role assignments do not grant "+action+" on container "+
+					", whose role assignments do not grant "+n.String()+" on container "+
 					strconv.Quote(container)+": "+why+
 					". A user delegation SAS can do only what both its sp and its principal may.")
 		}

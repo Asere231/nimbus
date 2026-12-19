@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
@@ -22,16 +23,10 @@ import (
 // can delete a key vault and cannot read a secret out of it. Almost
 // nobody expects that the first time.
 //
-// Only KEY VAULT's data plane is enforced, and the reason is a fact
-// about credentials rather than a shortcut. A data action is evaluated
-// against a principal, and Azure Storage's Shared Key carries none at
-// all -- there is nothing in the request that says who is asking.
-// Enforcing blob data actions would therefore mean requiring OAuth on
-// the storage data plane, which would break `examples/terraform/
-// azure-storage` and the Python SDK harness for a model nobody asked
-// for. Key Vault's data plane uses a bearer token, after its own 401
-// challenge, and that token already carries `oid`. docs/ROADMAP.md says
-// so rather than leaving it to be discovered.
+// Two data planes ask: Key Vault's, and Storage's when the credential is a
+// bearer token or a SAS signed with a user delegation key. Storage's Shared
+// Key names nobody, so there is no principal for a role to belong to and the
+// key alone decides, as in Azure.
 
 // authorizeDataAction is the hook the Key Vault data plane calls. The
 // action it is given was worked out by the keyvault package, beside the
@@ -92,12 +87,13 @@ func (s *Server) vaultScope(vault string) string {
 	return "/vaults/" + strings.ToLower(vault)
 }
 
-// authorizeStorage is the hook the storage data plane calls for the one
-// storage credential that names a principal: a user delegation key, and the
-// SAS signed with one. Minting a key is the control-plane Action
-// generateUserDelegationKey at the account; what a user delegation SAS may
-// then do is its principal's DataActions at the container, intersected (by
-// the storage package) with the token's own sp.
+// authorizeStorage is the hook the storage data plane calls for the storage
+// credentials that name a principal: a bearer token, a user delegation key,
+// and the SAS signed with one. Which actions an operation needs is worked out
+// beside the operations, in storage/rbac.go.
+//
+// An empty action is an operation nobody has mapped. It is refused to anyone
+// whose roles decide, and only to them.
 //
 // Off without --enforce-iam, as every other identity check is.
 func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
@@ -108,7 +104,10 @@ func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
 	if p.Unrestricted {
 		return true, ""
 	}
-	scope := s.storageScope(req.Account, req.Container)
+	if req.Action == "" {
+		return false, "Nimbus has no permission mapped to this operation"
+	}
+	scope := s.storageScope(req.Account, req.Container, req.Action)
 	ar := authz.Request{Principal: p, Action: req.Action, Resource: scope}
 	if req.Data {
 		ar.Context = map[string]string{PlaneKey: DataPlane}
@@ -120,18 +119,66 @@ func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
 	return false, d.Reason
 }
 
-// storageScope is the ARM id an account's (or a container's) actions are
-// evaluated at, found by account NAME because that is all the data plane
-// has -- the same reason vaultScope exists. An account ARM does not know
-// gets a scope that matches nothing, which refuses.
-func (s *Server) storageScope(account, container string) string {
+// storageScope is the ARM id an account's, or a container's, queue's or
+// table's, actions are evaluated at. Found by account NAME because that is
+// all the data plane has, as vaultScope is. Which of the three the name is
+// comes from the action, which says so. An account ARM does not know gets a
+// scope that matches nothing, which refuses.
+func (s *Server) storageScope(account, name, action string) string {
 	for _, res := range s.store.List(func(r *core.Resource) bool {
 		return eq(r.Type, typeStorageAccount) && eq(r.Name, account)
 	}) {
-		if container == "" {
+		if name == "" {
 			return res.ID
 		}
-		return res.ID + "/blobServices/default/containers/" + container
+		switch {
+		case strings.Contains(action, "/queueServices/"):
+			return res.ID + "/queueServices/default/queues/" + name
+		case strings.Contains(action, "/tableServices/"):
+			return res.ID + "/tableServices/default/tables/" + name
+		}
+		return res.ID + "/blobServices/default/containers/" + name
 	}
 	return "/nimbus/unknown-storage-account/" + account
+}
+
+// storageAudience is the resource every storage client asks for a token to:
+// azure-storage-*, az and azurerm all send https://storage.azure.com/.default.
+const storageAudience = "https://storage.azure.com"
+
+// storageBearer says why a bearer token does not authenticate a storage
+// request, or "" when it does. Asked whether or not roles are enforced: this
+// is WHO is calling, and a token that has expired, or was issued for another
+// service, says nothing about that.
+//
+// Microsoft documents the answer -- "for requests made with an invalid OAuth
+// bearer token, the server will return status code 401 (Unauthorized)", with
+// the challenge -- and not its error code; InvalidAuthenticationInfo is from
+// the storage error-code list and is Nimbus's choice.
+func (s *Server) storageBearer(r *http.Request, account, service string) string {
+	header := r.Header.Get("Authorization")
+	claims := bearerClaims(header)
+	if claims == nil {
+		return "The bearer token could not be read: it is not a JWT."
+	}
+	if ref := checkBearerWindow(header, time.Now()); ref != nil {
+		return "Lifetime validation failed. " + ref.Message
+	}
+	if str(claims["oid"]) == "" {
+		return "The bearer token carries no oid claim, so it names no principal."
+	}
+	// The audience may also be one account's own endpoint, in Azure's spelling
+	// or in Nimbus's, which is what an SDK's `audience` option asks for.
+	aud := strings.TrimSuffix(str(claims["aud"]), "/")
+	host := account + "." + service + "."
+	if !eq(aud, storageAudience) && !eq(aud, "https://"+host+"core.windows.net") &&
+		!eq(aud, "https://"+host+s.storageSuffix()) {
+		return fmt.Sprintf("Audience validation failed. The token is for %q and storage needs one for %s.",
+			aud, storageAudience)
+	}
+	if tid := str(claims["tid"]); tid != "" && !eq(tid, s.cfg.TenantID) {
+		return fmt.Sprintf("Issuer validation failed. The token is from tenant %s and this storage account is in %s.",
+			tid, s.cfg.TenantID)
+	}
+	return ""
 }

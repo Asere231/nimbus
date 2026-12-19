@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/storage"
 )
 
 // The checked table: what Microsoft documents, in testdata/iam_checked.json
@@ -108,6 +109,13 @@ func TestEveryRequestAsksForTheActionMicrosoftNames(t *testing.T) {
 	for _, c := range requests {
 		method, path, _ := strings.Cut(c.Request, " ")
 		got := ""
+		if c.Plane == "storage" {
+			got = storageActionsOf(c.Request)
+			if !eq(got, c.Action) {
+				t.Errorf("%s asks for %q, Microsoft names it %q", c.Request, got, c.Action)
+			}
+			continue
+		}
 		if c.Plane == "keyvault" {
 			r := httptest.NewRequest(method, path, nil)
 			got = keyvault.DataActionFor(r, path)
@@ -118,6 +126,18 @@ func TestEveryRequestAsksForTheActionMicrosoftNames(t *testing.T) {
 			t.Errorf("%s asks for %q, Microsoft names it %q", c.Request, got, c.Action)
 		}
 	}
+}
+
+// storageActionsOf reads a storage row: method, service, path, and a header the
+// answer depends on. Everything exists but a blob called "new".
+func storageActionsOf(request string) string {
+	f := strings.Fields(request)
+	r := httptest.NewRequest(f[0], f[2], nil)
+	if len(f) > 3 {
+		r.Header.Set(f[3], "x")
+	}
+	return storage.BearerActions(r, storage.Service(f[1]),
+		func(_, blob string) bool { return blob != "new" })
 }
 
 // The explainer must put every Key Vault data action on the data axis, or it

@@ -15,9 +15,9 @@ is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
 three subsections: **139 entries under Shipped** (each saying what it
-leaves out), **48 Known limits** (deliberate, each with its reason) and
+leaves out), **32 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
-entries. **Intake is built only when a study design needs one of
+entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
 milestone is not a reason to start on it.
 
@@ -556,8 +556,9 @@ the record of the reasoning), and regrouped here the same milestone.
 
 - **Shipped, with what it leaves out** -- behaviour that exists, usually
   with the measurement that proved it and the residual gap beside it.
-- **Known limits** -- deliberate consequences of running offline in
-  containers, each with its reason. Not a backlog: nothing waits on them.
+- **Known limits** -- decided against, each with a reason that still
+  holds: not buildable offline, a client's bug, or a refusal better than
+  anything that could be faked. Not a backlog: nothing waits on them.
 - **Intake** -- bounded work that is not built, plus a list of the
   residual gaps inside shipped entries. **Built only when a study design
   needs one**, by the contract at the top of this file; not a queue to
@@ -1916,7 +1917,7 @@ this file is worth re-measuring before it is believed, including ours.
   two structured forms share ONE condition evaluator, because they differ
   in exactly one thing: where the left-hand side of a comparison comes
   from. What they still refuse is a `%regex%` and a `$.*` wildcard
-  selector, under Known limits below with the reasoning. A retention policy is applied by a
+  selector, under Intake below with the reasoning. A retention policy is applied by a
   sweeper, though CloudWatch's smallest retention is a DAY, so nothing
   expires in a session you are watching; the sweep takes a time, so a test
   pins the behaviour rather than leaving it hypothetical.
@@ -2188,7 +2189,7 @@ this file is worth re-measuring before it is believed, including ours.
   **Key Vault's data plane**, so a "Key Vault Secrets User" assignment
   decides and a Contributor can delete a vault without reading a secret
   out of it. Storage's data plane is the exception for RBAC (see Azure
-  Storage RBAC under Known limits). **It is not open, though** — since Milestone 22 a
+  Policy evaluation under Intake). **It is not open, though** — since Milestone 22 a
   SAS is verified (signature, expiry, `sp`, `sr`, `sip`, `spr`) and a
   container's `PublicAccess` decides what an anonymous request may do, both
   unconditionally rather than behind the flag, because neither needs a
@@ -2665,7 +2666,7 @@ this file is worth re-measuring before it is believed, including ours.
   replica's sidecar. After, same script: the three requests appeared live,
   the sidecar's tail and a followed sidecar printed its own `side-N`
   lines, one a second, and the destroy left no container. Leaves out:
-  `--type system` (Known limits).
+  `--type system` (Intake).
 - **Two flaky tests no longer flake (2026-12-06).** Both were test bugs;
   neither behaviour changed. `TestAnAppsFQDNSurvivesARestart` failed
   t.TempDir's cleanup with "directory not empty" -- 2 of 30 runs under
@@ -2832,7 +2833,7 @@ this file is worth re-measuring before it is believed, including ours.
   `az resource show` answers for all four types, a subnet and a container
   app; the destroy leaves no container. Leaves out: `--follow` is a tail,
   not a stream, and sidecars' logs (both closed 2026-12-06, in the
-  `--follow` entry); system events (501, Known limits); the other hooked
+  `--follow` entry); system events (501, Intake); the other hooked
   types outside the spec table (closed 2026-12-05 and 2026-12-06).
 - **A failed start leaves nothing that lies about it (2026-12-05).** Two
   measured bugs and one found while measuring them, with aws-cli 1.40.33
@@ -5047,7 +5048,7 @@ this file is worth re-measuring before it is believed, including ours.
 
   **Leaves out:** `sr=d`, still refused by name and now measured (Intake).
   The FILE service, which has no SAS because it has no operations to
-  authorize — a Known limit rather than work. **Update Message is
+  authorize (Intake, File service). **Update Message is
   classified and Nimbus does not serve it**: `PUT /{queue}/messages/{id}`
   answers 400, so the letters (`u` with `p` in addition) are asserted
   against the classifier rather than through a request. It is classified
@@ -5142,8 +5143,8 @@ this file is worth re-measuring before it is believed, including ours.
   **Leaves out:** `NOT`, which neither surface has. The index is
   IMMEDIATE where Microsoft's is "eventually consistent", which is the
   prompter direction and a Known limit. The RBAC data action
-  `.../blobs/filter/action` is recorded and not enforced, for the standing
-  reason that storage's Shared Key carries no principal. Microsoft's
+  `.../blobs/filter/action` is recorded and not enforced (Intake,
+  Policy evaluation). Microsoft's
   "Same sided range operations on the same key are invalid" is enforced for
   the filter and not the header, because only the find-blobs page states
   it.
@@ -5253,8 +5254,8 @@ this file is worth re-measuring before it is believed, including ours.
 
   **Leaves out:** the TagsPredicate parser and Find Blobs by Tags, both
   built later the same day (see below); snapshot soft delete and versioning, asynchronous and
-  cross-account Copy Blob, and the From-URL operations, each a Known limit
-  below. `x-ms-rehydrate-priority` is accepted and means nothing, because
+  cross-account Copy Blob, and the From-URL operations, each under
+  Intake below. `x-ms-rehydrate-priority` is accepted and means nothing, because
   there is no rehydration to prioritise.
 
 - **`nimbus env azure --storage-account` printed a connection string the
@@ -5291,73 +5292,6 @@ this file is worth re-measuring before it is believed, including ours.
   this emulator must not invent; accepting slightly too much is the
   harmless side. Stated here rather than hidden in the parser.
 
-- **A blob's snapshots are the only history Nimbus keeps: there is no
-  soft delete and no versioning.** Both were measured as residuals and
-  both are left out deliberately rather than queued. A deleted blob is
-  gone -- `x-ms-delete-snapshots` decides what happens to its snapshots
-  and nothing survives either way -- and a write replaces the blob rather
-  than adding a version. Each would be a SECOND history beside the
-  snapshots that already exist, with its own addressing (`versionid`
-  beside `snapshot`), its own listing include, its own retention clock and
-  its own undelete; and neither has a client waiting on it here: no
-  example, no SDK call in any harness, and azurerm reads neither. A
-  snapshot already covers what a learner comes to this for -- "take a
-  copy, read it back, restore it" -- so the cost buys a second way to do
-  it. Stated rather than hidden: a client asking for a version gets the
-  base blob's current bytes, because `versionid` is not a parameter Nimbus
-  reads.
-- **A same-account Copy Blob always finishes at once, and nothing else
-  copies at all.** Measured on 2026-12-15 and all three answers are
-  honest, which is why they stay here rather than in Intake. A copy within
-  one account answers 202 with `x-ms-copy-status: success` and the bytes
-  already in place, where real Azure may answer `pending` and finish
-  later; the divergence is in the harmless direction, since a client that
-  polls finds it done on the first poll, and `Abort Copy Blob` therefore
-  has nothing to abort. A copy whose source is another account -- even one
-  this same Nimbus holds -- is 400 `CopyAcrossAccountsNotSupported`,
-  naming both accounts. And every From-URL operation (Copy Blob From URL,
-  Put Blob From URL, Put Block / Put Page / Append Block From URL) is 400
-  `UnsupportedHeader`, named individually, because each of those headers
-  once truncated or staged nothing while answering success. The code is
-  from azure-storage-blob's own `StorageErrorCode` list; using it for
-  these is Nimbus's choice.
-- **The ADLS Gen2 endpoint is not served, so a directory SAS can only
-  arrive on the blob endpoint.** Measured 2026-12-16 while building
-  `sr=d`: `{account}.dfs.{suffix}` maps to no storage service at all --
-  `targetFor` knows blob, queue, table and file -- so the request falls
-  through to ARM and answers `InvalidResourceType`, naming the path and
-  nothing about ADLS. The hostname is in the certificate's SANs and the
-  account's `primaryEndpoints` advertises a `dfs` URL, which is what makes
-  this worth stating rather than leaving to be discovered: the endpoint
-  looks present and answers nothing.
-
-  The consequence for `sr=d` is specific. Every client that MINTS a
-  directory SAS is an ADLS client -- `az storage fs`,
-  azure-storage-file-datalake -- and those clients send their requests to
-  the dfs endpoint, so they can mint a token Nimbus honours and then not
-  reach it. The token itself is ordinary blob-endpoint material (its
-  canonical resource is `/blob/...`), so it works with the blob SDK, `az
-  storage blob`, or a URL built by hand, which is how it is proven. Nimbus
-  also has no directories: "directory" is a name-prefix convention over a
-  flat key space, where ADLS has a real directory object, POSIX ACLs and
-  atomic rename -- which is why the `e`, `o`, `p` and `m` permission
-  letters name operations Nimbus serves nothing for. Serving the dfs
-  endpoint is a data plane of its own and is not planned.
-
-- **The FILE service has no SAS, because it has no operations to
-  authorize.** Measured on 2026-12-15 while building the queue and table
-  service SAS, which were the other half of the same job. Nimbus serves the
-  file service's `restype=service` properties document — azurerm reads it
-  alongside the blob and queue ones and will not finish an apply without it
-  — and answers 501 `FeatureNotYetImplemented` for every other file
-  operation. So a SAS classifier there would be deciding about shares,
-  directories and files that do not exist, and the letters Microsoft
-  documents for them (`r`, `c`, `w`, `d` for a file; those plus `l` for a
-  share) would govern nothing. A token for the file service is refused by
-  name, saying which services ARE enforced and that this one is unserved.
-  This closes as a Known limit rather than as work for the same reason
-  `sr=d` does not: the gap is the file service itself, and a SAS over it
-  would be the authorization half of a feature whose other half is absent.
 - **The blob index is IMMEDIATE, where real Azure's is eventually
   consistent.** Microsoft: "The secondary index that `Find Blobs by Tags`
   uses is eventually consistent. Updates to blob tags via `Set Blob Tags`
@@ -5424,89 +5358,6 @@ this file is worth re-measuring before it is believed, including ours.
   through the extension too, measured the same day once the server answered
   it. The measured failures above are
   about `generate-sas` and an unauthenticated request, and they stand.
-- **A container app runs EVERY container in its template, and `minReplicas`
-  copies of the group.** They share one network namespace per replica, so a
-  sidecar reaches the main container on localhost exactly as it does in
-  Azure; only the first container's port is published and only it is
-  reached by the FQDN, which is also what Azure does. Requests are spread
-  across the replicas round robin.
-
-  **The FQDN carries the environment** (since 2026-12-04):
-  `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}`, the
-  environment's `defaultDomain` being everything after the app, so two
-  environments can each hold an app of one name -- as in real Azure, where
-  it collided here before. Requests route by the app's stored fqdn, and
-  the server mints `*.{envlabel}.{region}...` from its own CA at handshake
-  time, only for a live environment's domain, so TLS verifies with no
-  extra trust. Proven with `az resource create`/`show` + curl and with
-  azurerm 4.81.0 (two environments, app `web` in each, clean plan before
-  and after a `--persist` restart). What it leaves out: an app written
-  before keeps its one-label fqdn until it is rewritten, and two such apps
-  that already collided still collide.
-
-  **Two apps created at once get two host ports** (since 2026-12-04). The
-  `run` engine reserves each port it hands out (`allocPort`, under its
-  lock), skipping ports reserved by a start still in flight, ports of
-  registered services and every replica, and anything the OS refuses; a
-  start releases its reservations when it returns. If Docker still
-  reports the port taken -- something outside Nimbus won the race -- the
-  start is retried once on the next free port. Before, two containers
-  both asked for `127.0.0.1:9500` and the second failed to bind (2 of 5
-  azurerm applies at default parallelism). Proven with azurerm 4.81.0,
-  two environments with an app `web` in each at default parallelism: 6
-  fresh applies of 6 exited 0, the apps got 9500 and 9501 (which one got
-  9500 varied between runs, so the starts really raced), curl reached
-  both, and the plan was clean before and after a `--persist` restart; the
-  destroys left no container. What it leaves out: reservations are memory only (after a
-  restart Reattach registers what is running, which covers it), and
-  Lambda, k3s and ACR were given the same reservation on 2026-12-05
-  (Shipped).
-
-  `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
-  Both are honest rather than lazy: scaling OUT means reacting to load and
-  nothing in a local emulator measures load, and scale-to-zero needs a
-  request to wake a container up when the proxy needs something to forward
-  to. The count is capped at `run.MaxReplicas` (8) and a larger one is
-  REFUSED naming the cap, rather than silently clamped -- a configuration
-  asking for 50 and getting 8 is a divergence with nothing to read.
-
-  There are still no revisions: one app, one template,
-  `latestRevisionName` derived from the id and stable. Running every
-  revision at once is what traffic splitting would cost, and nothing a
-  local apply does needs it -- the same decision Cloud Run made here.
-- **Resource policies ARE evaluated since Milestone 17**, on all three
-  clouds: an S3 bucket policy (with its `Principal` element, and
-  `Principal: "*"` making a bucket genuinely public to unsigned
-  requests), a Pub/Sub topic's and a Cloud Run service's own bindings, a
-  GCS bucket's — which reaches its objects. Azure `dataActions` are
-  enforced on Key Vault's data plane.
-
-  A role's trust policy decides a plain `sts:AssumeRole` since 2026-12-08
-  (it already decided the web-identity and instance-credential paths), and
-  a Lambda's own resource policy decides who may invoke it, per qualifier
-  -- so a grant on `function:fn:prod` does not reach `$LATEST`.
-
-  What is still NOT evaluated: permission boundaries, SCPs, session
-  policies, Azure deny assignments (Terraform cannot create one — only
-  Blueprints and managed applications can, so there is nothing to drive
-  them with), S3 ACLs, and
-  cross-account combination — AWS requires BOTH sides to allow across
-  accounts, and Nimbus has one account, so an allow from either side is
-  enough here. An account-level `Principal` (`...:root`) refuses rather
-  than approximating that rule.
-
-  Azure Storage's RBAC `dataActions` are the one structural exception,
-  and they have a single entry of their own under Known limits -- this
-  paragraph, Azure role assignments' and that one used to say the same
-  thing three times, which is how one of them came to say it wrongly.
-
-  Nothing authenticates WHO a caller is: the credential IS the claim of
-  identity, so enforcement answers "would these permissions work", never
-  "is this caller genuine". What IS authenticated, since 2026-12-15, is
-  WHEN -- a credential past its own expiry is refused before any policy
-  check, on all three clouds. Those are different questions: a forgery no
-  local emulator can detect, an ageing-out one it can, because the
-  deadline is in the credential Nimbus itself issued.
 - **Which roles exist is a curation, and nothing detects a provider changing
   one.** Any role not in a catalogue REFUSES and names itself. Those that are
   match the provider's page, as read on 2026-12-12, for every permission
@@ -5514,27 +5365,6 @@ this file is worth re-measuring before it is believed, including ours.
   holds what was read. They are transcriptions, so they go stale when a cloud
   revises a role. Deliberate differences and the checks that do not exist
   (`iam:PassRole`, `actAs`, subnet use) are in `docs/IAM.md`.
-- **Ten condition keys and twenty-six operators are supported**, and the
-  rule for what is in the list is "can the server answer it from the
-  request in front of it". So the caller's ARN, name, derived id, type and
-  account; the requested region; the source address; whether the transport
-  is encrypted; and the clock, in both spellings. The operators are the
-  String, Arn, Numeric and Date families, `IpAddress`/`NotIpAddress`,
-  `Bool` and `Null`, with the `IfExists` suffix on all of them but `Null`.
-
-  Everything else REFUSES by name rather than passing. The notable
-  exclusions are `aws:ResourceTag/*`, `aws:PrincipalOrgID`, `aws:TagKeys`
-  and `aws:MultiFactorAuthAge` — Nimbus has no tags in the authorization
-  path, no organisation and no MFA, and inventing an answer is how a policy
-  comes to look as though it protects something it does not — and the
-  `ForAllValues:`/`ForAnyValue:` prefixes, which quantify over a
-  multivalued key when every key here is a single string.
-
-  Worth knowing: `aws:SecureTransport` is answered truthfully, and because
-  AWS is served over plain HTTP the truth is **false**. The standard
-  hardening policy, a `Deny` on `aws:SecureTransport: false`, therefore
-  denies everything here. That is what the policy says, and it is pinned by
-  a test rather than smoothed over.
 - **Bundling more AWS managed policies is NOT a to-do.** Six are bundled,
   chosen because their real documents are short enough to transcribe
   exactly -- transcriptions, not fetched, so they can drift as AWS revises
@@ -5554,14 +5384,6 @@ this file is worth re-measuring before it is believed, including ours.
 - **Cloud Routers and their NAT configuration round-trip as state and
   nothing routes.** The same is true of every other GCP networking object
   that implies traffic handling.
-- **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
-  workload identity, no private clusters, no release channels, no
-  autoscaling: those fields round-trip and nothing acts on them. Who may
-  do what inside a cluster follows Google IAM under `--enforce-iam`
-  (Shipped, 2026-12-04), as EKS's access entries do. A node pool's
-  nodes are agent containers, not VM instances, so nothing answers
-  `instances.list`; the instance group manager behind a pool is derived
-  on demand purely so the provider can compute a node count.
 - **EKS node groups are still k3s agent containers, not instances.** They do
   not appear in `DescribeInstances`, so a cluster's nodes and an account's
   instances are two separate worlds. NAT gateways are recorded but nothing
@@ -5576,12 +5398,6 @@ this file is worth re-measuring before it is believed, including ours.
   `sts:AssumeRole` does have a derived one, so those alone could be
   verified, and deliberately are not — verifying one form and not the other
   would make a failure mean two different things.
-- **Runs are inferred from gaps, not announced.** `core.RunGap` is 30 s,
-  measured against azurerm's silent ~20 s resource-group wait. Two things
-  done within half a minute of each other merge into one run, and a pause
-  longer than 30 s inside one apply would split it. A `nimbus run --
-  terraform apply` wrapper that marked the boundaries explicitly would remove
-  the guess; the heuristic needs no new CLI surface, so it went first.
 - **A run from before this was built replays without its baseline.** The
   journal is told what already exists only from the first restart that
   writes a snapshot, so runs recorded before that one still begin from an
@@ -5603,23 +5419,6 @@ this file is worth re-measuring before it is believed, including ours.
   to say only `default` was mirrored, which was never true; Milestone 12
   proved a custom namespace appears on all three clouds and added the tests
   that were missing.)
-- **Azure Storage RBAC `dataActions` are unevaluated**, and the reason is
-  structural rather than unfinished: Shared Key carries no principal at
-  all, so there is nothing to evaluate a blob data action against. Doing
-  it would mean requiring OAuth on that data plane, which would break
-  `examples/terraform/azure-storage` and `test/storage-sdk`. So a "Storage
-  Blob Data Reader" assignment governs nothing, while a "Key Vault Secrets
-  User" one decides.
-
-  That is the NARROW claim, and this file used to make the wide one --
-  "Azure storage's data plane cannot be enforced" -- which Milestone 22
-  falsified and CLAUDE.md records as corrected. A SAS carries its own
-  authorization and is verified in full, and a container's `PublicAccess`
-  decides what an anonymous request may do, both unconditionally. The
-  claim was stated in three entries until Milestone 28 consolidated it
-  here.
-- Table `$filter` supports `eq` joined by `and`. Anything else matches
-  everything rather than excluding on a guess.
 - **`examples/multicloud` is not in CI** -- deliberately: it wants Docker
   for three k3s clusters at once, a heavy job of exactly the kind nobody
   then looks at. It is verified on the owner's machine instead -- twelve
@@ -5633,16 +5432,6 @@ this file is worth re-measuring before it is believed, including ours.
   stopping Docker Desktop mid-session would disrupt the machine, so the ARM
   error and feed note are covered by a test against the Fake rather than by
   pulling the plug. (Moved here from "Left to confirm" in Milestone 28.)
-- **`az containerapp logs show --type system` answers 501** --
-  deliberately. az reads platform events from the `eventstream` path and
-  prints `Got bad status from the logstream API: 501` (measured with az
-  2.90.0 on 2026-12-06). Serving them honestly would mean Nimbus recording
-  Container Apps platform events (revision provisioning, replica starts,
-  probe failures), which it does not do, and the shape real Azure gives
-  those events cannot be checked offline. An empty stream would read as
-  "nothing happened", which is the ambiguity this project refuses
-  elsewhere. Console logs (the default) are served, followed and for
-  sidecars too.
 - **Key Vault refuses the HSM-backed key types, and there is no honest
   alternative.** `RSA-HSM`, `EC-HSM`, `OCT` and `OCT-HSM` are refused by
   name at `keys.go:225-229`, with the reason in the refusal itself: a key
@@ -5679,29 +5468,6 @@ this file is worth re-measuring before it is believed, including ours.
   they share one version ladder: evidence for either would likely cover
   the other. Decided on 2026-12-08. If a client that emits one ever turns
   up, its token is the oracle and each layout is about a 0.25 job.
-- **Azure's numeric rotation-policy minimums are not enforced.**
-  `rotation.go:37-39` records the reason: the numbers cannot be measured
-  offline, and a guessed minimum would refuse configurations real Azure
-  takes -- failing in the direction a user cannot work around, unlike
-  accepting one Azure would refuse. Decided on 2026-12-08 as a limit
-  rather than pending work. Conditional: if the real numbers surface, the
-  validation slots into `validatePolicy` and is about a 0.25 job.
-- **A user delegation SAS's four identity fields are refused by name.**
-  `saoid` (an authorized object id), `suoid` (an unauthorized one),
-  `skdutid` (a delegated user tenant) and `sduoid` (a delegated user object
-  id) are parsed, signed and refused rather than ignored, because each
-  would change WHO may use the token. They cannot be enforced here, and the
-  reason is the mechanism rather than the effort: a SAS bearer presents no
-  identity at all, so there is nobody to compare an object id against;
-  Nimbus has no POSIX ACLs and no directory identities for them to name;
-  and no offline source states what a correct server-side check would be,
-  so a check written here would be a guess with a signature over it.
-  Refusing is the honest answer and the one direction that cannot
-  over-grant. `srh` and `srq` were in this list until 2026-12-08 and are
-  built, because the SDK's own source states exactly what they sign --
-  which is the difference. Decided on 2026-12-08. Conditional: if Microsoft
-  documents the check, each is small, but the identity model has to exist
-  first.
 - **AmazonEKSClusterInsightsPolicy is refused when it is associated.** AWS
   names it, gives its ARN and describes it in PROSE -- "Node Access",
   "DaemonSet Access" -- and publishes no permission table for it, where the
@@ -5730,37 +5496,6 @@ this file is worth re-measuring before it is believed, including ours.
   nodes it does not run either. The existing refusal already says why.
   Decided on 2026-12-09. Conditional: if Nimbus ever runs nodes that
   authenticate as an IAM principal, the table is about a 0.25 job.
-- **A premium account's snapshot cap is not enforced.** Real Azure caps
-  snapshots per blob on a premium account -- reported as 100, which was
-  NOT verified here -- and `addSnapshot` (`snapshot.go:108`) is unbounded.
-  Same blocker as the rotation minimums, and the unverified number is the
-  point: neither the exact cap nor the error code it refuses with can be
-  obtained offline, and a limit transcribed from memory is the drift this
-  file warns about everywhere else. Decided on 2026-12-08. Conditional:
-  with evidence it is one counter and a refusal, about a 0.25 job.
-
-- **A filter pattern's `%regex%` and `$.*` wildcard selector are refused
-  by name.** Both halves of CloudWatch's structured filter patterns are
-  implemented (Shipped above); these two constructs inside them are not.
-  The regex is refused because **Go's RE2 accepts a strict SUPERSET of
-  CloudWatch's dialect**: AWS states "The `(` and `)` operators are not
-  supported. You cannot use parentheses to define a subpattern", which
-  RE2 allows — so handing the expression to `regexp` would make
-  `%a(b|c)%` work against Nimbus and fail against real CloudWatch, the
-  one direction an emulator teaching cloud engineering must not fail in.
-  There is no honest middle: implementing RE2's language under
-  CloudWatch's syntax is a different language with the same spelling. AWS
-  also **caps a filter pattern at two regexes** (and a log group at five
-  regex-carrying patterns, for metric and subscription filters), which
-  nothing here would enforce. A `$.*` or `[*]` wildcard SELECTOR is
-  refused for the neighbouring reason: AWS allows one per selector and
-  three per compound expression, quotas nothing here tracks, and it is
-  not what a pattern naming a field needs. `*` as a wildcard inside a
-  string VALUE is implemented and covers the ordinary cases. Both
-  refusals name themselves, so neither is a silent gap. Decided on
-  2026-12-09. Conditional: with a CloudWatch-dialect checker in front of
-  it the regex becomes buildable, at about a 0.5 job.
-
 - **A Lambda's execution-role credentials carry no deadline, and a
   container app's `getAuthToken` carries none either.** Both are the
   exception to "an expired credential stops working" (Shipped,
@@ -5943,10 +5678,30 @@ evaluated", when it was already evaluated on the web-identity and
 instance-credential paths and only the plain `AssumeRole` path was
 missing.
 
-- **Residual gaps of shipped entries.** Each of these sits inside an
-  entry under Shipped, which says what works around it; they are listed
-  here so striking an entry can never lose one.
-  - **Key Vault**: nothing outstanding. A key rotation policy's `Notify`
+**Sixteen more arrived on 2026-12-18, from Known limits**, which is not
+new work but an honest label on old work. The line is Bryan's: Intake is
+what a design might need and could be built offline when chosen; a Known
+limit is a decision not to, with a reason that still holds. All 48 limits
+were read against it. Six of the sixteen had a recorded reason that was
+false or had expired -- two of the numbers "no page states" are on
+Microsoft's pages, and two measurements contradicted their own entries --
+and nothing had said so, because nothing reads prose. The session counts
+above were not redone for them. Three things the paragraphs above call
+Known limits are among the sixteen: the rotation minimums, the snapshot
+cap, and 3.5's four identity fields.
+
+- **Residual gaps of shipped entries, and unbuilt work that was filed as a
+  limit.** The first kind sits inside an entry under Shipped, which says
+  what works around it; they are listed here so striking an entry can never
+  lose one.
+  - **Key Vault**: one item, moved here from Known limits on 2026-12-18.
+    - **A key rotation policy's numeric minimums are not enforced.**
+      `validatePolicy` accepts any duration. This was a limit because no page
+      was known to state them, and one does: Microsoft's key-rotation page
+      (read 2026-12-18) gives the rotation time a minimum of seven days from
+      creation and seven days from expiration. About a 0.25 job.
+
+    Everything else is closed. A key rotation policy's `Notify`
     fires since 2026-12-18 as `KeyNearExpiry`, delivered through Event Grid
     (see Shipped); a certificate policy's `EmailContacts` turned out to be
     EMAIL rather than an Event Grid event and is a Known limit. Key import, certificate issuer records
@@ -5954,8 +5709,7 @@ missing.
     of their own under Shipped; `storage`, `rng`, secret rotation and issuing
     through a non-Self issuer became Known limits the same day, each with its
     measurement. Key and secret BACKUP were built on 2026-12-09. HSM key
-    types, P-256K and the numeric policy minimums were decided on 2026-12-08
-    and are Known limits. Readers of a key, a secret or an issuer get a
+    types and P-256K were decided on 2026-12-08 and are Known limits. Readers of a key, a secret or an issuer get a
     snapshot since 2026-12-17; see Shipped. A certificate DELETE answered
     with the ordinary bundle, so `recoveryId` read null; fixed on
     2026-12-18, see Shipped.
@@ -5974,26 +5728,74 @@ missing.
     Service Bus, Event Hubs, Hybrid Connection and Monitor alert
     destinations are refused too, because Nimbus serves none of those
     services.
-  - **Storage tables**: nothing outstanding. `$batch`, the entity group
+  - **Storage tables**: one item, moved here from Known limits on 2026-12-18.
+    - **`$filter` supports `eq` joined by `and`, and everything else is a wrong
+      answer rather than a refusal.** The entry used to say anything else
+      matches everything. Measured with az 2.90.0 on 2026-12-18 over three
+      entities: `RowKey gt '2'` and `RowKey ne '2'` returned all three, and
+      `RowKey eq '1' or RowKey eq '2'` returned NONE. Microsoft documents the
+      whole grammar; until it is built, refusing by name would be the honest
+      answer.
+
+    Everything else is closed. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
-  - **Blob storage**: the TagsPredicate parser and Find Blobs by Tags were
+  - **Blob storage**: three items, moved here from Known limits on 2026-12-18.
+    - **A blob's snapshots are the only history Nimbus keeps: there is no soft
+      delete and no versioning.** A deleted blob is gone and a write replaces
+      the blob. The reason given until 2026-12-18 was that no client waits for
+      either and that azurerm reads neither, and that is false: azurerm
+      4.81.0's schema has `versioning_enabled`, `delete_retention_policy` and
+      `container_delete_retention_policy` under `blob_properties`. Measured
+      that day, an ARM write of `blobServices/default` turning versioning and a
+      seven-day delete retention on answered 200 and echoed both, and a blob
+      deleted afterwards could not be undeleted (`az storage blob undelete`:
+      `InvalidUri`) -- configuration that says yes and does nothing. Each is a
+      second history beside the snapshots, with its own addressing
+      (`versionid`), listing include, retention clock and undelete. A client
+      asking for a version gets the base blob's current bytes, because
+      `versionid` is not a parameter Nimbus reads.
+    - **A same-account Copy Blob always finishes at once, and nothing else
+      copies at all.** Measured on 2026-12-15. Every answer is honest, but
+      only the first is a decision: the copies that are refused are unbuilt,
+      and both a cross-account copy inside one Nimbus and a From-URL read of
+      Nimbus's own data plane can be served offline. A copy within
+      one account answers 202 with `x-ms-copy-status: success` and the bytes
+      already in place, where real Azure may answer `pending` and finish
+      later; the divergence is in the harmless direction, since a client that
+      polls finds it done on the first poll, and `Abort Copy Blob` therefore
+      has nothing to abort. A copy whose source is another account -- even one
+      this same Nimbus holds -- is 400 `CopyAcrossAccountsNotSupported`,
+      naming both accounts. And every From-URL operation (Copy Blob From URL,
+      Put Blob From URL, Put Block / Put Page / Append Block From URL) is 400
+      `UnsupportedHeader`, named individually, because each of those headers
+      once truncated or staged nothing while answering success. The code is
+      from azure-storage-blob's own `StorageErrorCode` list; using it for
+      these is Nimbus's choice.
+    - **A premium account's snapshot cap is not enforced.** `addSnapshot` is
+      unbounded. This was a limit because the number could not be verified, and
+      it can: Microsoft's Snapshot Blob page (read 2026-12-18) limits a PAGE
+      blob in a Premium account to 100 snapshots, 409 past it (Snapshot Count
+      Exceeded), and one every ten minutes, 409 as well (Snapshot Operation
+      Rate Exceeded). One counter, one clock and two refusals.
+
+    Everything else is closed. The TagsPredicate parser and Find Blobs by Tags were
     built on 2026-12-15 and are under Shipped, which closes what this entry
     was opened for. Everything else that used to be here was built on 2026-12-15 and is
     under Shipped: blob tags, blob tiers (on a snapshot too), Snapshot
     Blob's four conditional headers, the page sequence-number conditions
-    and Set Sequence Number, and Copy Blob's four source conditions. Of
-    SNAPSHOT soft delete and versioning, both stay out and are Known
-    limits rather than Intake: neither has a client waiting on it here and
-    both are a second history beside the snapshots Nimbus already keeps.
-    Asynchronous and cross-account Copy Blob and every From-URL operation
-    were each measured honest on 2026-12-15 -- a same-account copy
-    finishes at once with `x-ms-copy-status: success`, a cross-account one
-    is 400 `CopyAcrossAccountsNotSupported` naming both accounts, and a
-    From-URL operation is 400 `UnsupportedHeader` -- and are Known limits
-    too. The premium snapshot cap was decided on 2026-12-08 and is a Known
-    limit.
-  - **SAS**: nothing outstanding. The two residuals the account-SAS sweep
+    and Set Sequence Number, and Copy Blob's four source conditions.
+  - **SAS**: one item, moved here from Known limits on 2026-12-18.
+    - **Four identity fields of a user delegation SAS are refused by name**:
+      `saoid`, `suoid`, `skdutid` and `sduoid`. This was a limit because no
+      source stated the server-side check, and Microsoft's create-user-
+      delegation-sas page (read 2026-12-18) states it: with `sduoid` the caller
+      must also send a bearer token whose `oid` matches, `skdutid` names that
+      user's tenant, and `saoid` needs the key's owner to hold the
+      `runAsSuperUser` or `manageOwnership` action and checks no ACL. `suoid`
+      stays refused even then: it is a POSIX ACL check, and Nimbus has no ACLs.
+
+    Everything else is closed. The two residuals the account-SAS sweep
     left on 2026-12-16 -- a blob LEASE unclassifiable for a SAS, and a
     blob SERVICE SAS able to create and delete a container and read and
     write its metadata -- were both built on 2026-12-17 and are under
@@ -6004,15 +5806,120 @@ missing.
     on 2026-12-16 and is under
     Shipped, which was the last of it. The queue and table service SAS were
     built on 2026-12-15 and are
-    under Shipped; the FILE service SAS closed the same day as a Known limit
-    rather than as work, because Nimbus serves no file operation for a token
-    to authorize. User delegation SAS and stored access policies were built
+    under Shipped; the FILE service SAS waits for the file service (File service,
+    below). User delegation SAS and stored access policies were built
     on 2026-12-03 and moved to Shipped; `srh` and `srq` were built on
-    2026-12-08, and of the rest the `saoid`/`suoid`/`skdutid`/`sduoid`
-    fields are refused by name and are a Known limit. The older service and
+    2026-12-08, and the other four identity
+    fields are the item above. The older service and
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
 
+  - **ADLS Gen2**: one item, moved here from Known limits on 2026-12-18.
+    - **The ADLS Gen2 endpoint is not served, so a directory SAS can only
+      arrive on the blob endpoint.** Measured 2026-12-16 while building
+      `sr=d`: `{account}.dfs.{suffix}` maps to no storage service at all --
+      `targetFor` knows blob, queue, table and file -- so the request falls
+      through to ARM and answers `InvalidResourceType`, naming the path and
+      nothing about ADLS. The hostname is in the certificate's SANs and the
+      account's `primaryEndpoints` advertises a `dfs` URL, which is what makes
+      this worth stating rather than leaving to be discovered: the endpoint
+      looks present and answers nothing.
+
+      The consequence for `sr=d` is specific. Every client that MINTS a
+      directory SAS is an ADLS client -- `az storage fs`,
+      azure-storage-file-datalake -- and those clients send their requests to
+      the dfs endpoint, so they can mint a token Nimbus honours and then not
+      reach it. The token itself is ordinary blob-endpoint material (its
+      canonical resource is `/blob/...`), so it works with the blob SDK, `az
+      storage blob`, or a URL built by hand, which is how it is proven. Nimbus
+      also has no directories: "directory" is a name-prefix convention over a
+      flat key space, where ADLS has a real directory object, POSIX ACLs and
+      atomic rename -- which is why the `e`, `o`, `p` and `m` permission
+      letters name operations Nimbus serves nothing for. Serving the dfs
+      endpoint is a data plane of its own, which makes it big and not
+      impossible: az and azurerm (`azurerm_storage_data_lake_gen2_filesystem`
+      and `_path`) both have clients for it.
+  - **File service**: one item, moved here from Known limits on 2026-12-18.
+    - **The FILE service has no SAS, because it has no operations to
+      authorize.** Measured on 2026-12-15 while building the queue and table
+      service SAS, which were the other half of the same job. Nimbus serves the
+      file service's `restype=service` properties document — azurerm reads it
+      alongside the blob and queue ones and will not finish an apply without it
+      — and answers 501 `FeatureNotYetImplemented` for every other file
+      operation. So a SAS classifier there would be deciding about shares,
+      directories and files that do not exist, and the letters Microsoft
+      documents for them (`r`, `c`, `w`, `d` for a file; those plus `l` for a
+      share) would govern nothing. A token for the file service is refused by
+      name, saying which services ARE enforced and that this one is unserved.
+      The work is the file service itself -- shares, directories and files, which
+      `azurerm_storage_share` and `az storage share` ask for -- and its SAS
+      comes with it.
+  - **Container Apps**: two items, moved here from Known limits on 2026-12-18.
+    - **A container app runs EVERY container in its template, and `minReplicas`
+      copies of the group.** They share one network namespace per replica, so a
+      sidecar reaches the main container on localhost exactly as it does in
+      Azure; only the first container's port is published and only it is
+      reached by the FQDN, which is also what Azure does. Requests are spread
+      across the replicas round robin.
+
+      **The FQDN carries the environment** (since 2026-12-04):
+      `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}`, the
+      environment's `defaultDomain` being everything after the app, so two
+      environments can each hold an app of one name -- as in real Azure, where
+      it collided here before. Requests route by the app's stored fqdn, and
+      the server mints `*.{envlabel}.{region}...` from its own CA at handshake
+      time, only for a live environment's domain, so TLS verifies with no
+      extra trust. Proven with `az resource create`/`show` + curl and with
+      azurerm 4.81.0 (two environments, app `web` in each, clean plan before
+      and after a `--persist` restart). What it leaves out: an app written
+      before keeps its one-label fqdn until it is rewritten, and two such apps
+      that already collided still collide.
+
+      **Two apps created at once get two host ports** (since 2026-12-04). The
+      `run` engine reserves each port it hands out (`allocPort`, under its
+      lock), skipping ports reserved by a start still in flight, ports of
+      registered services and every replica, and anything the OS refuses; a
+      start releases its reservations when it returns. If Docker still
+      reports the port taken -- something outside Nimbus won the race -- the
+      start is retried once on the next free port. Before, two containers
+      both asked for `127.0.0.1:9500` and the second failed to bind (2 of 5
+      azurerm applies at default parallelism). Proven with azurerm 4.81.0,
+      two environments with an app `web` in each at default parallelism: 6
+      fresh applies of 6 exited 0, the apps got 9500 and 9501 (which one got
+      9500 varied between runs, so the starts really raced), curl reached
+      both, and the plan was clean before and after a `--persist` restart; the
+      destroys left no container. What it leaves out: reservations are memory only (after a
+      restart Reattach registers what is running, which covers it), and
+      Lambda, k3s and ACR were given the same reservation on 2026-12-05
+      (Shipped).
+
+      `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
+      The reason given until 2026-12-18 was that nothing in a local emulator
+      measures load, and it does not hold: the proxy sees every request, and
+      event-driven jobs already scale on a storage queue's length. Scaling out
+      under an http or queue rule, and scaling to zero, are what is unbuilt.
+      The count is capped at `run.MaxReplicas` (8) and a larger one is
+      REFUSED naming the cap, rather than silently clamped -- a configuration
+      asking for 50 and getting 8 is a divergence with nothing to read.
+
+      There are still no revisions: one app, one template,
+      `latestRevisionName` derived from the id and stable. Running every
+      revision at once is what traffic splitting would cost, and nothing a
+      local apply does needs it -- the same decision Cloud Run made here.
+    - **`az containerapp logs show --type system` answers 501** -- by
+      name. az reads platform events from the `eventstream` path and
+      prints `Got bad status from the logstream API: 501` (measured with az
+      2.90.0 on 2026-12-06). Serving them honestly would mean Nimbus recording
+      Container Apps platform events (revision provisioning, replica starts,
+      probe failures), which it does not do yet. The reason given until
+      2026-12-18, that the shape cannot be checked, is only half true:
+      Microsoft's log-monitoring page (read that day) lists the messages system
+      logs emit and the columns of `ContainerAppSystemLogs_CL`. The streamed
+      line's own JSON is undocumented, as the console stream's was when that was
+      built. An empty stream would read as
+      "nothing happened", which is the ambiguity this project refuses
+      elsewhere. Console logs (the default) are served, followed and for
+      sidecars too.
   - **Azure web sites**: `az functionapp create` offers ONE runtime,
     python 3.11, because that is the one Functions host image Nimbus has
     -- the listing is derived from `functionImages`, so a runtime it
@@ -6049,18 +5956,136 @@ missing.
   - **DynamoDB indexes**: nothing outstanding. An index read's
     `ExclusiveStartKey` must carry the index's keys since 2026-12-09 (A
     DynamoDB secondary index answers with what it projects).
-  - **CloudWatch Logs**: nothing outstanding. JSON and space-delimited
+  - **CloudWatch Logs**: one item, moved here from Known limits on 2026-12-18.
+    - **A filter pattern's `%regex%` and `$.*` wildcard selector are refused
+      by name.** Both halves of CloudWatch's structured filter patterns are
+      implemented (Shipped above); these two constructs inside them are not.
+      The regex is refused because **Go's RE2 accepts a strict SUPERSET of
+      CloudWatch's dialect**: AWS states "The `(` and `)` operators are not
+      supported. You cannot use parentheses to define a subpattern", which
+      RE2 allows — so handing the expression to `regexp` would make
+      `%a(b|c)%` work against Nimbus and fail against real CloudWatch, the
+      one direction an emulator teaching cloud engineering must not fail in.
+      Passing it straight through is what is ruled out: implementing RE2's language under
+      CloudWatch's syntax is a different language with the same spelling. AWS
+      also **caps a filter pattern at two regexes** (and a log group at five
+      regex-carrying patterns, for metric and subscription filters), which
+      nothing here would enforce. A `$.*` or `[*]` wildcard SELECTOR is
+      refused for the neighbouring reason: AWS allows one per selector and
+      three per compound expression, quotas nothing here tracks, and it is
+      not what a pattern naming a field needs. `*` as a wildcard inside a
+      string VALUE is implemented and covers the ordinary cases. Both
+      refusals name themselves, so neither is a silent gap. Decided on
+      2026-12-09. It is work rather than a limit because of the entry's own last line: with
+      a checker for the dialect AWS documents in front of it, refusing what RE2
+      would add, the regex becomes buildable, at about a 0.5 job.
+
+    Everything else is closed. JSON and space-delimited
     filter patterns were BUILT on 2026-12-09 (CloudWatch Logs keeps
     10,000 events); a `%regex%` and a `$.*` wildcard selector inside one
-    are Known limits above, each for a reason of its own rather than
-    being unbuilt.
+    are the item above.
   - **EKS**: Fargate profiles and add-ons. Reading the aws-auth ConfigMap
     and `UpdateClusterConfig` were BUILT on 2026-12-09 (A CONFIG_MAP
     cluster reads its aws-auth ConfigMap). Access entry types other than
     STANDARD and AmazonEKSClusterInsightsPolicy are Known limits above,
     each because building it would grant something nothing consults.
     AdminView and Hybrid were transcribed on 2026-12-08.
-  - **Policy evaluation**: nothing outstanding. A role's trust policy on a
+  - **GKE**: one item, moved here from Known limits on 2026-12-18.
+    - **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
+      workload identity, no private clusters, no release channels, no
+      autoscaling: those fields round-trip and nothing acts on them.
+      **Workload identity is the work**, since a pod already assumes an AWS role
+      on the same k3s (IRSA). Autopilot, private clusters and release channels
+      stay out: a k3s container has none of them to act on. Who may
+      do what inside a cluster follows Google IAM under `--enforce-iam`
+      (Shipped, 2026-12-04), as EKS's access entries do. A node pool's
+      nodes are agent containers, not VM instances, so nothing answers
+      `instances.list`; the instance group manager behind a pool is derived
+      on demand purely so the provider can compute a node count.
+  - **Nimbus itself**: one item, moved here from Known limits on 2026-12-18.
+    - **Runs are inferred from gaps, not announced.** `core.RunGap` is 30 s,
+      measured against azurerm's silent ~20 s resource-group wait. Two things
+      done within half a minute of each other merge into one run, and a pause
+      longer than 30 s inside one apply would split it. A `nimbus run --
+      terraform apply` wrapper that marked the boundaries explicitly would remove
+      the guess. The heuristic went first because it needs no new CLI surface,
+      which is an order and not a decision against the wrapper.
+  - **Policy evaluation**: three items, moved here from Known limits on 2026-12-18.
+    - **Azure Storage's RBAC `dataActions` are unevaluated, and a bearer token
+      is therefore unrestricted on that data plane.** The reason given until
+      2026-12-18 was that Shared Key carries no principal, so enforcing them
+      would mean requiring OAuth. The first half is true and the conclusion is
+      not: the blob data plane also accepts an Entra bearer token, which carries
+      an `oid` -- Get User Delegation Key already judges it. Measured with
+      `--enforce-iam` on: a principal with no role was refused an ARM read (403)
+      and then read (200), wrote (201) and deleted (202) a blob with a token of
+      its own. Judging the bearer path alone leaves Shared Key, SAS and every
+      example that uses them as they are. `.../blobs/filter/action` goes with
+      it.
+    - **Resource policies ARE evaluated since Milestone 17**, on all three
+      clouds: an S3 bucket policy (with its `Principal` element, and
+      `Principal: "*"` making a bucket genuinely public to unsigned
+      requests), a Pub/Sub topic's and a Cloud Run service's own bindings, a
+      GCS bucket's — which reaches its objects. Azure `dataActions` are
+      enforced on Key Vault's data plane.
+
+      A role's trust policy decides a plain `sts:AssumeRole` since 2026-12-08
+      (it already decided the web-identity and instance-credential paths), and
+      a Lambda's own resource policy decides who may invoke it, per qualifier
+      -- so a grant on `function:fn:prod` does not reach `$LATEST`.
+
+      What is still NOT evaluated: permission boundaries, SCPs, session
+      policies, Azure deny assignments (Terraform cannot create one — only
+      Blueprints and managed applications can, so there is nothing to drive
+      them with), S3 ACLs, and
+      cross-account combination — AWS requires BOTH sides to allow across
+      accounts, and Nimbus has one account, so an allow from either side is
+      enough here. An account-level `Principal` (`...:root`) refuses rather
+      than approximating that rule.
+
+      Two of those over-grant in silence, measured with aws-cli 1.40.33 under
+      `--enforce-iam` on 2026-12-18. A role created with
+      `--permissions-boundary` allowing only `ec2:DescribeVpcs` answered with no
+      boundary, and the role then created an S3 bucket
+      (`PutRolePermissionsBoundary` is refused by name). And `sts assume-role
+      --policy` with the same document gave credentials that created a bucket
+      too. Boundaries, session policies and S3 ACLs are the work; SCPs,
+      deny assignments and cross-account combination stay out for the reasons
+      above -- no organisation, no client, one account.
+
+      Nothing authenticates WHO a caller is: the credential IS the claim of
+      identity, so enforcement answers "would these permissions work", never
+      "is this caller genuine". What IS authenticated, since 2026-12-15, is
+      WHEN -- a credential past its own expiry is refused before any policy
+      check, on all three clouds. Those are different questions: a forgery no
+      local emulator can detect, an ageing-out one it can, because the
+      deadline is in the credential Nimbus itself issued.
+    - **Ten condition keys and twenty-six operators are supported**, and the
+      rule for what is in the list is "can the server answer it from the
+      request in front of it". So the caller's ARN, name, derived id, type and
+      account; the requested region; the source address; whether the transport
+      is encrypted; and the clock, in both spellings. The operators are the
+      String, Arn, Numeric and Date families, `IpAddress`/`NotIpAddress`,
+      `Bool` and `Null`, with the `IfExists` suffix on all of them but `Null`.
+
+      Everything else REFUSES by name rather than passing. The notable
+      exclusions are `aws:ResourceTag/*`, `aws:PrincipalOrgID`, `aws:TagKeys`
+      and `aws:MultiFactorAuthAge` — Nimbus has no tags in the authorization
+      path, no organisation and no MFA, and inventing an answer is how a policy
+      comes to look as though it protects something it does not. **The tag keys
+      are the work**: `aws:RequestTag/*` and `aws:TagKeys` are in the request,
+      so they pass the rule above, and `aws:ResourceTag/*` reads tags Nimbus
+      stores. The organisation and MFA keys stay out. Also excluded are the
+      `ForAllValues:`/`ForAnyValue:` prefixes, which quantify over a
+      multivalued key when every key here is a single string.
+
+      Worth knowing: `aws:SecureTransport` is answered truthfully, and because
+      AWS is served over plain HTTP the truth is **false**. The standard
+      hardening policy, a `Deny` on `aws:SecureTransport: false`, therefore
+      denies everything here. That is what the policy says, and it is pinned by
+      a test rather than smoothed over.
+
+    Everything else is closed. A role's trust policy on a
     plain `sts:AssumeRole` and a Lambda's own resource policy were both
     built on 2026-12-08; the Intake wording said "both stored, neither
     evaluated", which was WRONG about the trust policy -- it was already

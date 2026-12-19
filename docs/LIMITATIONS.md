@@ -195,21 +195,6 @@ identity token path is served there; the rest of a VM's details are
 `NIMBUS_VM_*` environment variables). **Code written against the literal
 address cannot work.**
 
-### Azure storage's RBAC `dataActions` cannot be enforced
-
-Shared Key carries **no principal at all** — it is an HMAC over the
-request with the account key — so there is nothing to evaluate a blob data
-action against. Enforcing them would mean requiring OAuth on that data
-plane, which would break `examples/terraform/azure-storage` and
-`test/storage-sdk`. So a "Storage Blob Data Reader" assignment governs
-nothing, while a "Key Vault Secrets User" one decides, because Key
-Vault's clients send a bearer token after its own 401 challenge.
-
-Not the same as "storage's data plane is unenforced": a **SAS** carries
-its own authorization and is verified in full, and a container's
-`PublicAccess` decides what an anonymous request may do — both
-unconditionally, because neither needs a principal.
-
 ### A mid-apply restart fails the apply
 
 Terraform polls while the port is closed; azurerm reports
@@ -319,11 +304,13 @@ survived because nothing failed when it was false.
 |---|---|
 | "EKS has no OIDC provider" | Milestone 25 built one. The entry was that milestone's own planning note, left in the present tense |
 | "No cloud mints instance credentials" | Milestone 26 made GCP's metadata server mint both an access token and an ID token |
-| "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The true claim is narrower: RBAC `dataActions` cannot be |
+| "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The narrower claim that replaced it was wrong too; next row |
+| "Azure storage's RBAC `dataActions` cannot be enforced" | Shared Key carries no principal, and the blob data plane also takes an Entra bearer token, which does. Measured 2026-12-18 under `--enforce-iam`: a token with no role read, wrote and deleted a blob. Judging that path is unbuilt work (ROADMAP, Intake) and needs nothing from Shared Key |
+| "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number |
 | "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
 | "Nimbus cannot implement an SSH server" | Every primitive is present; `internal/sshd` was built on them (2026-12-04) |
 
-Two shapes, both avoidable:
+Three shapes, all avoidable:
 
 - **A limitation written in the present tense and then shipped.** The fix
   is to keep measurements as dated records — in `CLAUDE.md` and the
@@ -331,3 +318,5 @@ Two shapes, both avoidable:
 - **An absent *package* read as an absent *capability*.** `go list std`
   answers the first question. Only reading the algorithm answers the
   second.
+- **A reason true of one mechanism read as true of the whole surface.**
+  Shared Key has no principal; storage's data plane has other ways in.

@@ -365,10 +365,11 @@ case the policy still says `*` and the bucket is not public. Azure's
 `dataActions` are enforced on Key Vault's data plane, so a Contributor
 can delete a vault and cannot read a secret out of it.
 
-What is still only recorded: permission boundaries, SCPs, a role's trust
-policy, Azure deny assignments, S3 ACLs, and Azure **storage's** data
-plane — Shared Key carries no principal, so there is nothing to evaluate
-a blob data action against. And nothing is *authenticated* — the
+What is still not evaluated: permission boundaries, session policies, SCPs,
+Azure deny assignments, S3 ACLs, and role assignments on Azure
+**storage's** data plane — Shared Key carries no principal, and a bearer
+token, which does, is accepted there without its roles being checked. And
+nothing is *authenticated* — the
 credential is the claim of identity, so this answers "would these
 permissions work", never "is this caller genuine". See
 `docs/ROADMAP.md` for the full list.

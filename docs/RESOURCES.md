@@ -235,7 +235,7 @@ Stated so you can tell "not built" from "built and broken":
 | Not modelled | Why |
 |---|---|
 | SQS, SNS, Secrets Manager, Firestore, Bigtable | nobody has needed them yet; they answer `InvalidAction` naming the service |
-| Azure Storage **data action** enforcement | Shared Key carries no principal, so enforcing would require OAuth and break every existing example. Key Vault **is** enforced |
+| Azure Storage **data action** enforcement | deferred, not impossible: a bearer token carries a principal and nothing evaluates it on the blob data plane yet. Shared Key carries none. Key Vault **is** enforced |
 | Cross-account IAM | Nimbus has one account, so the rule cannot arise |
 | `ForAllValues:` / `ForAnyValue:` IAM operators | they quantify over multivalued keys and every key here is a single string |
 | `uniqueString()` matching Azure's | the algorithm is unpublished; Nimbus is deterministic but different |

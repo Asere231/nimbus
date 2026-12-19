@@ -362,14 +362,13 @@ grants. Those answers are Nimbus's own.
   `arn:aws:iam::123:root` in a `Principal` is refused rather than
   approximated, because honouring half of it would be silently too
   generous.
-- **Azure Storage's `dataActions`, under Shared Key.** A data action is
-  evaluated against a principal and Shared Key carries none, so enforcing
-  RBAC data actions on the storage data plane would mean requiring OAuth
-  there and breaking every storage example. That remains true — but it is
-  narrower than it used to read here. A **SAS** carries its own
-  authorization and needs no principal, and it is enforced in full; see
-  above. What is unevaluated is RBAC data actions for storage, not storage's
-  data plane as such.
+- **Azure Storage's `dataActions` — unbuilt, not impossible.** Shared Key
+  carries no principal, so it is never judged by a role, and a **SAS**
+  carries its own authorization and is enforced in full; see above. But the
+  blob data plane also accepts an Entra **bearer token**, which does name a
+  principal, and nothing evaluates it: under `--enforce-iam` a token with no
+  role can read, write and delete blobs (measured 2026-12-18). Deferred work
+  in `docs/ROADMAP.md`, under Intake.
 - **ACLs.** Stored, never evaluated.
 - **Not every role is here.** The ones that are match their provider's page
   on everything Nimbus serves (above); their permissions on other services are
@@ -377,8 +376,9 @@ grants. Those answers are Nimbus's own.
 - **Conditions.** A key is supported when Nimbus can answer it from the
   request: the caller's ARN, name, id, type and account, the requested
   region, the source address, whether the transport is encrypted, and the
-  clock. Anything it would have to invent — resource tags, an organisation
-  id, an MFA age — refuses by name instead, and a condition that cannot be
+  clock. Anything else — resource and request tags, which are unbuilt, or
+  an organisation id and an MFA age, which it would have to invent — refuses
+  by name instead, and a condition that cannot be
   evaluated refuses the requests it is about and only those, never
   unrelated ones.
 

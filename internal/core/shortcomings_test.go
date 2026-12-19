@@ -91,8 +91,7 @@ func TestTheShortcomingsPageCountsWhatTheRoadmapHolds(t *testing.T) {
 // the first version of this guard compared only the Known-limits claim, so a
 // stale total or a stale category-3 count would have sat there unnoticed --
 // which is the exact drift this page exists to record about other files. The
-// deferred-work count is NOT checked, because it counts a listed GROUP as one
-// item by a judgement the page states in prose and no test can make.
+// deferred-work count is checked by TestTheDeferredWorkTableAddsUp.
 //
 // The category-3 count is checked against the numbered entries under its own
 // heading, so closing a finding without renumbering, or renumbering without
@@ -171,4 +170,48 @@ func countRoadmapBullets(t *testing.T, doc, want string) int {
 		}
 	}
 	return n
+}
+
+// The deferred count was the one number on the page nothing checked,
+// because it counts a listed GROUP as one item by judgement. The judgement
+// is written down per area now, in the table's items column, so the sum and
+// the number of areas can be checked even though the grouping cannot.
+//
+// Each area must also have a sub-bullet of its own under ROADMAP's Intake:
+// this page is an index, and a row pointing at nothing is a third copy.
+func TestTheDeferredWorkTableAddsUp(t *testing.T) {
+	root := repoRoot(t)
+	page := readDoc(t, filepath.Join(root, "docs", "SHORTCOMINGS.md"))
+	roadmap := readDoc(t, filepath.Join(root, "docs", "ROADMAP.md"))
+	_, intake, ok := strings.Cut(roadmap, "\n### Intake\n")
+	if !ok {
+		t.Fatal(`docs/ROADMAP.md has no "### Intake" section`)
+	}
+	intake, _, _ = strings.Cut(intake, "\n## ")
+
+	_, section, _ := strings.Cut(page, "\n## 1. Deferred work\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	row := regexp.MustCompile(`(?m)^\| \*\*([^*]+)\*\* \| (\d+) \| .+ \|$`)
+	areas, items := 0, 0
+	for _, m := range row.FindAllStringSubmatch(section, -1) {
+		n, _ := strconv.Atoi(m[2])
+		if n == 0 {
+			t.Errorf("%s defers nothing and is still listed as deferred work", m[1])
+		}
+		areas++
+		items += n
+		if !strings.Contains(intake, "\n  - **"+m[1]+"**:") {
+			t.Errorf("%s is in the deferred table and has no sub-bullet under ROADMAP's Intake", m[1])
+		}
+	}
+	// A row the pattern cannot read would otherwise drop out of both sums.
+	if got := strings.Count(section, "\n| **"); got != areas {
+		t.Errorf("the deferred table has %d rows and %d carry an items number", got, areas)
+	}
+	if want := claimedNumber(t, page, `(\d+) pieces of\s+deferred work`); items != want {
+		t.Errorf("the page claims %d pieces of deferred work; its table adds to %d", want, items)
+	}
+	if want := claimedNumber(t, page, `\*\*(\d+) areas still defer work`); areas != want {
+		t.Errorf("the page claims %d areas still defer work; its table lists %d", want, areas)
+	}
 }

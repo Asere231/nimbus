@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Documentation: unbuilt work is no longer filed as a limit
+
+- Sixteen of the 48 Known limits moved to deferred work, because they could
+  be built offline when a design needs them. Nothing was built; the total
+  stays 75, now 39 deferred, 32 Known limits and 4 findings.
+- Six of them had a recorded reason that was false. Two matter in use:
+  under `--enforce-iam` an Entra bearer token with no role can read, write
+  and delete Azure blobs, and a table `$filter` with `or` returns nothing.
+- Also written down: an IAM role's permissions boundary and an
+  `AssumeRole` session policy are ignored in silence.
+
 ### ARM requests that did nothing and answered success
 
 - **Fixed**: `az resource show|update|tag|create|delete|invoke-action -n X

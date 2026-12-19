@@ -1,12 +1,14 @@
 # Handoff — the shortcomings reclassification pass
 
-Written 2026-12-18 on the Mac. It assumes you have no context from earlier sessions.
+Written 2026-12-18 on the Mac and updated 2026-12-19 with the red CI job and its fix. It assumes you have no context from earlier sessions.
 
 - **Repository:** `/Users/bryananeyrohernandez/nimbus`, branch `main`. Nimbus is an offline cloud emulator in Go that covers Azure, AWS and GCP. The main module uses the standard library only. Read `CLAUDE.md` at the repository root first.
 - **At the start of the session:** HEAD was `93b1ace`, level with `origin/main`, with a clean tree.
 - **Commits this session:**
   - `b8d5d2f`: the docs and the new guard test, in one commit, because the guard fails without the docs.
-  - This handoff's own commit. Its hash is in the final report, not guessed here.
+  - `6fea7ff`: the first version of this handoff. One CI job failed on it; see "The red job" below.
+  - `3b26cc9`: the fix for that failure, in two engine test files, approved by Bryan separately on 2026-12-19.
+  - This updated handoff's own commit. Its hash is in the final report, not guessed here.
 
 ## What the job was
 
@@ -97,14 +99,24 @@ Two older faults in Azure management locks are recorded in ROADMAP's Shipped ent
 
 ## Disk
 
-`/System/Volumes/Data` had **13 Gi** free at the start and **13 Gi** at the end. `docker volume prune -f` reclaimed 0 B, and no other cleanup was needed. Trash was not emptied; that is Bryan's.
+`/System/Volumes/Data` had **13 Gi** free at the start and **13 Gi** at the end of the reclassification, and **12 Gi** when the test fix began on 2026-12-19. `docker volume prune -f` reclaimed 0 B, and no other cleanup was needed. Trash was not emptied; that is Bryan's.
 
 ## CI
 
 The run was read on the pushed `headSha`, with each job's conclusion and step count.
 
 - **`b8d5d2f`**, run `50441937957`: success, 30 of 30 jobs. None was cancelled or ran zero steps.
-- **This handoff's commit:** docs only. Its run is read after the push and reported in the final message.
+- **`6fea7ff`**, run `50443057164`: 29 of 30. `test (ubuntu-latest)` failed; see below. It was not rerun.
+- **`3b26cc9` and this updated handoff** are pushed together, so CI runs on the handoff's commit, which contains both. That run is read after the push and reported in the final message.
+
+### The red job: a test that deleted too early
+
+`TestADeleteCallsOffAStartInFlight` in `internal/engines/run` failed in the `go test -race` step with "the start of a deleted service succeeded". The race detector reported no data race. The commit was docs only, so it did not cause it.
+
+- **Cause:** the test waited until the engine had counted the start, then deleted the service. The engine counts a start a moment before it registers it as one a delete can cancel. The delete landed between the two, found nothing to cancel, and the start went on. The same test in `internal/engines/funcs`, the Lambda engine, had the same gap.
+- **Not a fault in the servers:** every cloud gives the engine a `Wanted` check, made right after the start is registered, which asks the store whether the resource still exists. With that check set and the gap held open, the delete worked 3 times of 3 in the `run` engine.
+- **Fix:** both tests wait for the engine to make that `Wanted` check before they delete. The check answers yes in the tests, so they still prove that the delete itself calls the start off. Only the two `shutdown_test.go` files changed.
+- **Proof, on a scratch copy, in both engines:** with a 20 ms gap injected, the old tests failed 3 of 3 and the new ones passed 3 of 3. With the delete's cancel removed, the new tests failed 3 of 3. In the repository, 20 runs of each under `-race` passed, as did `gofmt`, `go vet ./...` and `go test ./...`.
 
 ## Instruction for the next session
 

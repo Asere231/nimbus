@@ -1,7 +1,7 @@
 # Shortcomings
 
-**74 things are wrong with Nimbus, or chosen to stay wrong.** 36 pieces of
-deferred work, **34 Known limits**, and 4 findings reported and not fixed.
+**73 things are wrong with Nimbus, or chosen to stay wrong.** 34 pieces of
+deferred work, **35 Known limits**, and 4 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 34 known limits also appear in LIMITATIONS.md, because
+About five of the 35 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -35,9 +35,9 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 74 was counted.** 34 is the count of top-level bullets under
+**How the 73 was counted.** 35 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 36 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 34 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
@@ -50,7 +50,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**16 areas still defer work; five are closed.** Intake is built only when a
+**15 areas still defer work; six are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -60,15 +60,14 @@ offline when chosen. A Known limit is a decision not to, with a reason
 that still holds. Every limit was read against it that day and sixteen
 moved here; they are marked ◆. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
-was built that day, so the total did not change. Seven of the sixteen were
-built on 2026-12-19; what they left is limits 33 and 34 and the four
-Policy evaluation items, which is why the total went up by two.
+was built that day, so the total did not change. Nine of the sixteen were
+built on 2026-12-19; what they left is limits 33, 34 and 35 and the four
+Policy evaluation items.
 
 | area | items | what is deferred |
 |---|---|---|
 | **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
-| **Blob storage** | 2 | ◆ Soft delete and versioning: turning either on is refused by name since 2026-12-19; about 3 sessions to build. ◆ Cross-account Copy Blob and every From-URL form are refused with 400. |
-| **ADLS Gen2** | 1 | ◆ The `{account}.dfs` endpoint is not served |
+| **Blob storage** | 1 | ◆ Soft delete and versioning: turning either on is refused by name since 2026-12-19; about 3 sessions to build |
 | **File service** | 1 | ◆ Shares, directories and files are not served, so neither is their SAS |
 | **Container Apps** | 2 | ◆ Scaling out under load and to zero: `maxReplicas` is recorded and inert. ◆ System logs answer 501 |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
@@ -84,8 +83,8 @@ Policy evaluation items, which is why the total went up by two.
 | **Nimbus itself** | 1 | ◆ A `nimbus run -- terraform apply` wrapper marking a run's boundaries, which are inferred from gaps |
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
-**DynamoDB indexes**, **Storage tables**, **SAS** and **Key Vault** have nothing
-outstanding.
+**DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2** and **Key
+Vault** have nothing outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
@@ -98,7 +97,7 @@ here**. They cover neither the Event Grid row nor the sixteen marked ◆.
 
 ## 2. Known limits
 
-All 34, in ROADMAP's own order so the two can be compared line for line.
+All 35, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -234,14 +233,19 @@ a page giving the number. None is invented, and none is a promise.
     from a third-party SaaS provider, which is the network. A
     subscription on one is refused by name. *ground rule* | reopens:
     never.
-33. **A user delegation SAS's `suoid` is refused** — the service checks
-    that user's POSIX access control list, and Nimbus models none.
-    *by design* | reopens: if the ADLS Gen2 endpoint were built with ACLs.
+33. **POSIX ACLs on Azure storage are kept and not evaluated**, so `suoid`
+    on a user delegation SAS is refused. An ACL never grants here, where
+    Azure lets it help a caller whose roles said no. *by design* | reopens:
+    if a design depends on an ACL granting access.
 34. **Service control policies, deny assignments, cross-account rules, and
     the organisation and MFA keys are not modelled** — there is no
     organisation, no second account and no MFA here, and no client creates a
     deny assignment. The keys are refused by name. *by design* | reopens: if
     Nimbus ever held more than one account per cloud.
+35. **An Azure blob copy finishes at once, and its source must be inside
+    this Nimbus** — a client finds it done on the first poll; a source at
+    any other host is the network. *ground rule* | reopens: never for the
+    source; if a client must see a pending copy, for the rest.
 
 ---
 

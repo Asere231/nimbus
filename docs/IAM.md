@@ -108,7 +108,17 @@ no `delete` in it. On Storage they judge an Entra bearer token on blobs,
 queues and tables, so even an Owner needs a role such as Storage Blob Data
 Reader to read one with `--auth-mode login`; Shared Key and a SAS are judged
 as they always were. With the flag off the token must still be current, from
-this tenant and for `https://storage.azure.com`.
+this tenant and for `https://storage.azure.com`. The Data Lake Storage
+endpoint (`{account}.dfs...`) asks for the same actions, plus `move` for a
+rename's source, `modifyPermissions` to change an ACL and `manageOwnership` to
+change an owner. Storage Blob Data Contributor has neither of the last two and
+may still change the ACL of what it owns. **An ACL itself never grants**: it is
+stored, inherited and returned, and a caller no role allows is refused whatever
+it says.
+
+**Management locks are not IAM and are always on.** A `CanNotDelete` or
+`ReadOnly` lock refuses with 409 `ScopeLocked` on the resource it names and
+everything below it, the account owner included, with or without the flag.
 
 A template is checked one resource at a time, as whoever sent it, nested
 templates too. So **a Contributor cannot deploy a template that makes it
@@ -282,7 +292,7 @@ What is checked, in this order, each refusal naming what was wrong:
 |---|---|
 | `sig` | verified against both account keys. A mismatch quotes the string-to-sign it used, and names which layout — that one line is what makes it debuggable |
 | `se`, `st` | the validity window, and an expired token's refusal says **when** it expired |
-| `sp` | the permission letters (`r w a c d l`); a refusal names the letter it lacked and the operation that needed it |
+| `sp` | the permission letters (`r w a c d l`, `t` and `f` for tags, and `m e o p` on the Data Lake endpoint); a refusal names the letter it lacked and the operation that needed it |
 | `sr` | a service SAS's scope: `sr=b` one blob, `sr=c` one container — and the container is part of what was signed, so no permission juggling widens it |
 | `ss`, `srt` | an account SAS's services and resource levels |
 | `sip`, `spr` | the caller's address and whether the transport is TLS |

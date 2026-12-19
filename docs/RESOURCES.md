@@ -121,7 +121,8 @@ certificate SAN and, from inside a container, its own host alias.
 
 | Service | Address | Auth |
 |---|---|---|
-| Blob | `{account}.blob.storage.nimbus.localhost:4701` | Shared Key (verified) or Bearer (accepted on shape) |
+| Blob | `{account}.blob.storage.nimbus.localhost:4701` | Shared Key or SAS (verified), or Bearer (checked; roles decide under `--enforce-iam`) |
+| Data Lake Storage | `{account}.dfs.storage.nimbus.localhost:4701` | as blob, over the same containers. Directories, renames and ACLs need `isHnsEnabled` |
 | Queue | `{account}.queue.storage.nimbus.localhost:4701` | as blob |
 | Table | `{account}.table.storage.nimbus.localhost:4701` | as blob, but a **different signing scheme** |
 | Key Vault | `{vault}.vault.nimbus.localhost:4701` | Bearer, after a 401 challenge; **data actions ARE enforced** |

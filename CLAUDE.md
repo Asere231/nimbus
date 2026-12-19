@@ -1426,6 +1426,19 @@ lived in the reload path and all four were found by hand.
 - **aws-cli refuses a one-letter `--role-session-name` before sending anything**, and a script that then reads no credentials carries on as the caller before it: every "session" result in that run was the account root's.
 - **A queue made on Azure's data plane is not an ARM resource here**, so a role assignment at its scope is refused as naming nothing. Containers are mirrored both ways.
 
+### Locks, copies and the dfs endpoint (2026-12-19)
+
+- **A lock belongs in `handleARM`, not in `ServeHTTP`.** A deployment's inner PUTs go through the first and skip the second. Check the whole template before creating anything, and the whole group before deleting any of it. `az lock delete` and azurerm accept 200 or 204, never 202. azurerm's destroy of a lock takes 1m50s: it reads the 404 ten times, ten seconds apart.
+- **A copy's SOURCE is a second authorization, and the caller's own credential rarely answers it.** It does only in the same account and only for Copy Blob and Copy Blob From URL; every other form needs a SAS on the source URL, a public container or `x-ms-copy-source-authorization`. Decide that before looking the source up, or a refusal tells whether it exists. `x-ms-copy-source` is read back by `azurerm_storage_blob.source_uri`, so return it as sent.
+- **CRC64 in Azure Storage is the NVMe polynomial, 8 bytes little-endian, base64.** Go's table constant is `0x9A6C9329AC4BC9B5`. A constant from memory was wrong and only a value from Microsoft's own extension module showed it.
+- **A hierarchical namespace is one map of paths with directories in it, not a second store.** That is what makes the two endpoints agree. Every write path meets in `Container.PutBlob`, so the parents, the owner and the kept ACL live there (`hold`), and StageBlock, which does not go through it, calls it too.
+- **The dfs endpoint's refusals are its own**: JSON, `PathNotFound` for `BlobNotFound`, and 409 `PathAlreadyExists` for `If-None-Match: *` where the blob endpoint answers 412. `List Paths` sends numbers and booleans as strings.
+- **A directory SAS reads its directory from `directory` on dfs and from `prefix` on blob.** Reading both on either would let a token list a sibling by naming its own directory in the parameter that does nothing.
+- **A rename is two requests to a SAS.** The SDK puts the source's token on `x-ms-rename-source`; without one, the request's own token is asked again, for `m` or `d`.
+- **azurerm deletes a Data Lake path without `recursive`**, so a declared `a/b/c` leaves `a/b`, and destroying a declared `a` answers `DirectoryNotEmpty`, here and by Microsoft's page. Declare each level.
+- **az's `storage fs` and `storage share` commands need `--connection-string`** with `DfsEndpoint`: with a name and key they fail before sending, "Unable to determine account name".
+- **What a key or a SAS makes belongs to `$superuser`, and what a bearer token makes belongs to its principal.** Ownership decides one thing here: Contributor may change the ACL of what it owns.
+
 ### Resource policies and dataActions (Milestone 17)
 
 - **Concatenation IS AWS's same-account combination rule, so the core needed no change — for the third policy shape running.** `authz.Evaluate` already ranks a flat rule set as "an explicit deny beats everything, an allow from anywhere allows", which is exactly how an identity policy and a resource policy combine within one account. The two document sets are appended and nothing else moved. Cross-account requires BOTH to allow; Nimbus has one account, so that path cannot arise — a divergence stated rather than discovered.

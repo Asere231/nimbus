@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Azure Data Lake Storage, copies between accounts, and locks
+
+- **Added**: the Data Lake Storage endpoint, `{account}.dfs...`. Filesystems,
+  files, append and flush on any storage account; with `is_hns_enabled`, real
+  directories, renames, recursive delete, owners and POSIX ACLs. The datalake
+  SDKs, `az storage fs` and the `azurerm_storage_data_lake_gen2_*` resources
+  work. ACLs are kept and never grant.
+- **Changed**: on an account with `is_hns_enabled` the blob endpoint lists
+  directories, refuses page blobs and any delimiter but `/`, and deletes a
+  directory only when it is empty.
+- **Added**: Copy Blob from another account of the same Nimbus, Copy Blob From
+  URL, Put Blob From URL, and Put Block, Put Page and Append Block From URL.
+- **Changed**: Azure management locks are enforced. A `CanNotDelete` or
+  `ReadOnly` lock answers 409 `ScopeLocked`, below its scope too, and a group
+  holding a locked resource is not deleted at all.
+- **Fixed**: `az lock delete` exited 1 and `azurerm_management_lock` could not
+  be destroyed.
+- **Fixed**: a blob's content encoding, language and disposition survive a
+  restart, and the first two are returned.
+
 ### Policies that limit, and grants that cannot be checked
 
 - **Changed**: a bearer token on Azure blobs, queues and tables must be a

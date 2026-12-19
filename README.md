@@ -337,7 +337,7 @@ expect minutes and a few gigabytes of containers.
 | Transport | HTTPS (the SDKs insist) | HTTP | HTTP |
 | Endpoint config | one `metadata_host` | one per service | one per service |
 | Networking | VNets, subnets, NSGs, route tables | VPCs, subnets, gateways, security groups | VPC networks, subnetworks, firewalls, routes |
-| Object storage | Blob (+ Queue, Table) | S3 | Cloud Storage |
+| Object storage | Blob (+ Data Lake, Queue, Table) | S3 | Cloud Storage |
 | Managed Kubernetes | AKS | EKS | GKE |
 | Instances | Linux VMs | EC2 | Compute Engine |
 | Serverless compute | — | Lambda | Cloud Run |

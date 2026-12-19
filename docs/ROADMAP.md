@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **141 entries under Shipped** (each saying what it
-leaves out), **34 Known limits** (deliberate, each with its reason) and
+three subsections: **144 entries under Shipped** (each saying what it
+leaves out), **35 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -572,6 +572,97 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Azure Data Lake Storage has its endpoint, with real directories
+  (2026-12-19).** `{account}.dfs.{suffix}` fell through to ARM and answered
+  `InvalidResourceType`, so `azurerm_storage_data_lake_gen2_filesystem`
+  failed its apply and no datalake SDK or `az storage fs` command worked,
+  while the certificate and `primaryEndpoints` advertised the host.
+  - **Filesystems and paths are the blob service's containers and blobs.**
+    Create, list (paged, recursive or not, `beginFrom`), read, append and
+    flush, properties, leases and delete work on any account. What one
+    endpoint writes the other reads, except where Microsoft says otherwise: a
+    blob the blob endpoint made cannot be appended to
+    (`InvalidFlushOperation`), and Put Block cannot write a file dfs made.
+  - **With `isHnsEnabled` directories exist.** A write makes the ones above
+    it, they outlive their last file, a rename moves one with everything in
+    it, also to another filesystem of the account, and deleting a full one
+    needs `recursive=true`. The blob endpoint lists them and may delete an
+    empty one only; it refuses page blobs and any delimiter but `/`. Without
+    `isHnsEnabled`, directories, renames and access control are 400
+    `HierarchicalNamespaceNotEnabled`.
+  - **Owners, groups and POSIX ACLs** are stored, inherited from the parent's
+    default ACL or made from the permissions and umask, changed one path at a
+    time or recursively, and returned. They never grant (a Known limit).
+  - **A SAS and the caller's roles decide**: the letters `m`, `e`, `o` and `p`
+    have operations now, a directory SAS lists its own `directory`, a rename
+    needs permission on its source as well, and under `--enforce-iam` Storage
+    Blob Data Contributor changes the ACLs of what it owns and the Owner role
+    anybody's.
+  - Found on the way and fixed: a blob's `Content-Encoding`,
+    `Content-Language` and `Content-Disposition` were lost over a `--persist`
+    restart, and the first two were never returned; and `showonly=deleted` on
+    List Blobs listed the live blobs. It is refused by name.
+
+  Proven live with azure-storage-file-datalake 12.26.1 (a 10 MB parallel
+  upload, recursive ACLs, renames, directory and filesystem SAS, three roles),
+  `az storage fs` 2.90.0, azurerm 4.81.0 (a filesystem and two paths with
+  ACLs: applied, planned clean, changed, planned clean, destroyed) and a
+  restart.
+
+  **Leaves out:** file expiry, undelete and listing deleted paths, each
+  refused by name; `x-ms-lease-action` on an append and structured bodies,
+  refused by name; `upn=true`, which changes nothing because Nimbus has no
+  user names to show; the events BlobRenamed, DirectoryCreated,
+  DirectoryRenamed and DirectoryDeleted (BlobCreated and BlobDeleted are
+  raised); block uploads to a dfs file. Where a page gives no status or code
+  the choice is Nimbus's and the comment says so, and so are three rules: a
+  rename does not replace a directory that has something in it, a recursive
+  delete stops at a file with snapshots, and naming another owner on a create
+  needs what changing the owner needs. One client note: azurerm deletes a
+  path without `recursive`, so `azurerm_storage_data_lake_gen2_path` for
+  `a/b/c` leaves `a/b` and the destroy of a declared `a` then answers
+  `DirectoryNotEmpty`. Declare each level.
+
+- **Azure blobs copy from another account and from a URL (2026-12-19).** Every
+  one of these was 400: a Copy Blob whose source is another account, Copy Blob
+  From URL, Put Blob From URL, and Put Block, Put Page and Append Block From
+  URL. All six now read any account of this Nimbus.
+  - **The source authorizes itself**: a public container, a SAS on its URL or
+    `x-ms-copy-source-authorization`. The request's own key or token opens a
+    source only in its own account, and only for the two whole copies, as
+    Microsoft's tables have it. A refused caller learns nothing about whether
+    the source exists.
+  - `x-ms-source-range`, the four source conditions, the source's MD5 and
+    CRC64, the documented size limits, and `x-ms-copy-source-tag-option` all
+    decide. CRC64 is checked against Microsoft's own extension module.
+
+  Proven live with azure-storage-blob 12.31.1, `az storage blob copy start`
+  (with a source key, with a SAS, with `--requires-sync`) and `start-batch`,
+  and `azurerm_storage_blob` with `source_uri`, which plans clean.
+
+  **Leaves out:** a source outside this Nimbus and a copy that stays pending,
+  one Known limit; and `x-ms-copy-source` is returned as it was sent, SAS
+  included, because Terraform compares it. Error codes no page gives are marked
+  as Nimbus's choice.
+
+- **Azure management locks decide (2026-12-19).** A lock was stored and
+  ignored. `CanNotDelete` now refuses deletes and `ReadOnly` refuses deletes,
+  writes and actions, 409 `ScopeLocked`, on the resource it names and on everything
+  below it, whichever lock is strictest winning. Deleting a resource group
+  with a locked resource in it deletes nothing. A deployment is checked before
+  it creates anything. It is always on, as in Azure, where a lock binds an
+  Owner too. The data plane passes: a lock on an account does not stop a blob
+  being deleted. Deleting a lock answers 200, where the 202 had made `az lock
+  delete` exit 1 and every Terraform destroy fail; listing locks at a group
+  includes those on its resources.
+
+  Proven live with az 2.90.0 and azurerm 4.81.0 (applied, planned clean,
+  destroyed). `ReadOnly` refuses every POST action, `listKeys` included, as
+  Microsoft's page says. `ScopeLocked` is on no page read, so the status and
+  code are Nimbus's choice.
+  `azurerm_management_lock` takes about 1m50s to destroy, because azurerm
+  reads the missing lock ten times, ten seconds apart.
+
 - **Policies that were ignored now limit, and what cannot be evaluated no
   longer grants (2026-12-19).** Everything here was measured over-granting
   first, with az 2.90.0, aws-cli 1.40.33, curl and the Python SDKs, under
@@ -723,7 +814,7 @@ this file is worth re-measuring before it is believed, including ours.
   showed up on the clean path too: `az lock delete` and `az group lock
   delete` remove the lock and then exit 1, "invalid status 'Accepted'"; and
   a lock is stored and never enforced -- a virtual network with
-  `CanNotDelete` was deleted.
+  `CanNotDelete` was deleted. Both were fixed on 2026-12-19.
 
 - **Event Grid domains publish, a topic or domain takes a Microsoft Entra
   token, and every Event Grid create answers what its client accepts
@@ -4984,7 +5075,8 @@ this file is worth re-measuring before it is believed, including ours.
   account SAS, the `f` letter for Find Blobs by Tags, and `x-ms-if-tags`
   still needing `t` in addition.
 
-  **Leaves out:** the ADLS endpoint itself. `{account}.dfs.{suffix}` maps
+  **Leaves out (closed 2026-12-19, when the endpoint and real directories
+  were built):** the ADLS endpoint itself. `{account}.dfs.{suffix}` maps
   to no storage service at all -- measured 2026-12-16, it falls through to
   ARM and answers `InvalidResourceType` -- so a directory SAS can only
   ever arrive on the blob endpoint, which is where every client that
@@ -5691,12 +5783,17 @@ this file is worth re-measuring before it is believed, including ours.
   and channel on the partner's side, which is the network. A subscription
   on a partner topic is refused at create by name.
 
-- **A user delegation SAS's `suoid` is refused by name.** Microsoft's page
-  (read 2026-12-19) has the service check the POSIX access control list for
-  that user before it allows the operation, and Nimbus models no ACLs, so
-  honouring the token would grant what real Azure might refuse. Its three
-  sibling fields decide since 2026-12-19; see Shipped. Conditional: if the
-  ADLS Gen2 endpoint is built with ACLs, this comes with it.
+- **POSIX ACLs on Azure storage are kept and not evaluated, so a user
+  delegation SAS's `suoid` is refused by name.** Since 2026-12-19 an account
+  with a hierarchical namespace stores, inherits and returns owners, groups
+  and ACLs, and stops there. In Azure an ACL is consulted for a Microsoft
+  Entra caller whose roles did not already allow the request, so here such a
+  caller is refused where Azure might allow it: an ACL never grants, and the
+  direction is the safe one. `suoid` has the service check the ACL for that
+  user before it allows the operation, so honouring the token without doing so
+  would grant what real Azure might refuse. Conditional: if a design depends
+  on an ACL granting access, the check is the algorithm on Microsoft's "Access
+  control lists" page and `suoid` comes with it.
 
 - **Service control policies, Azure deny assignments, cross-account rules,
   and the organisation and MFA condition keys are not modelled.** Each needs
@@ -5708,6 +5805,14 @@ this file is worth re-measuring before it is believed, including ours.
   assignment, which only Blueprints and managed applications do. The keys
   refuse by name. Split out of the deferred Policy evaluation item on
   2026-12-19, when the rest of it was built.
+
+- **An Azure blob copy finishes at once, and its source must be inside this
+  Nimbus.** A copy answers `x-ms-copy-status: success` with the bytes in
+  place, where Azure may answer `pending` and finish later; a client that
+  polls finds it done on the first poll, and Abort Copy Blob has nothing to
+  abort. A copy source at any other host is 400 `CannotVerifyCopySource`,
+  because reading it is the network. Split out of the deferred Blob storage
+  item on 2026-12-19, when the copies themselves were built.
 
 ### Intake
 
@@ -5865,7 +5970,7 @@ cap, and 3.5's four identity fields.
     Everything else is closed. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
-  - **Blob storage**: two items, moved here from Known limits on 2026-12-18.
+  - **Blob storage**: one item, moved here from Known limits on 2026-12-18.
     - **There is no soft delete and no versioning, and turning either on is
       refused by name.** A deleted blob is gone and a write replaces the blob;
       a blob's snapshots are the only history Nimbus keeps. Until 2026-12-19
@@ -5876,23 +5981,9 @@ cap, and 3.5's four identity fields.
       addressing on every read and delete, a version per write, the listing
       include, and how each meets a snapshot and a lease). They are separate
       histories and can be built one at a time.
-    - **A same-account Copy Blob always finishes at once, and nothing else
-      copies at all.** Measured on 2026-12-15. Every answer is honest, but
-      only the first is a decision: the copies that are refused are unbuilt,
-      and both a cross-account copy inside one Nimbus and a From-URL read of
-      Nimbus's own data plane can be served offline. A copy within
-      one account answers 202 with `x-ms-copy-status: success` and the bytes
-      already in place, where real Azure may answer `pending` and finish
-      later; the divergence is in the harmless direction, since a client that
-      polls finds it done on the first poll, and `Abort Copy Blob` therefore
-      has nothing to abort. A copy whose source is another account -- even one
-      this same Nimbus holds -- is 400 `CopyAcrossAccountsNotSupported`,
-      naming both accounts. And every From-URL operation (Copy Blob From URL,
-      Put Blob From URL, Put Block / Put Page / Append Block From URL) is 400
-      `UnsupportedHeader`, named individually, because each of those headers
-      once truncated or staged nothing while answering success. The code is
-      from azure-storage-blob's own `StorageErrorCode` list; using it for
-      these is Nimbus's choice.
+
+    Copies from another account and the From-URL operations were built on
+    2026-12-19; see Shipped. That a copy finishes at once is a Known limit.
     Everything else is closed. The TagsPredicate parser and Find Blobs by Tags were
     built on 2026-12-15 and are under Shipped, which closes what this entry
     was opened for. Everything else that used to be here was built on 2026-12-15 and is
@@ -5920,31 +6011,9 @@ cap, and 3.5's four identity fields.
     user-delegation layouts were decided on 2026-12-08 and are one Known
     limit.
 
-  - **ADLS Gen2**: one item, moved here from Known limits on 2026-12-18.
-    - **The ADLS Gen2 endpoint is not served, so a directory SAS can only
-      arrive on the blob endpoint.** Measured 2026-12-16 while building
-      `sr=d`: `{account}.dfs.{suffix}` maps to no storage service at all --
-      `targetFor` knows blob, queue, table and file -- so the request falls
-      through to ARM and answers `InvalidResourceType`, naming the path and
-      nothing about ADLS. The hostname is in the certificate's SANs and the
-      account's `primaryEndpoints` advertises a `dfs` URL, which is what makes
-      this worth stating rather than leaving to be discovered: the endpoint
-      looks present and answers nothing.
-
-      The consequence for `sr=d` is specific. Every client that MINTS a
-      directory SAS is an ADLS client -- `az storage fs`,
-      azure-storage-file-datalake -- and those clients send their requests to
-      the dfs endpoint, so they can mint a token Nimbus honours and then not
-      reach it. The token itself is ordinary blob-endpoint material (its
-      canonical resource is `/blob/...`), so it works with the blob SDK, `az
-      storage blob`, or a URL built by hand, which is how it is proven. Nimbus
-      also has no directories: "directory" is a name-prefix convention over a
-      flat key space, where ADLS has a real directory object, POSIX ACLs and
-      atomic rename -- which is why the `e`, `o`, `p` and `m` permission
-      letters name operations Nimbus serves nothing for. Serving the dfs
-      endpoint is a data plane of its own, which makes it big and not
-      impossible: az and azurerm (`azurerm_storage_data_lake_gen2_filesystem`
-      and `_path`) both have clients for it.
+  - **ADLS Gen2**: nothing outstanding. The endpoint was built on 2026-12-19;
+    see Shipped, which lists what it refuses by name. ACLs being kept and not
+    evaluated is a Known limit, with `suoid`.
   - **File service**: one item, moved here from Known limits on 2026-12-18.
     - **The FILE service has no SAS, because it has no operations to
       authorize.** Measured on 2026-12-15 while building the queue and table

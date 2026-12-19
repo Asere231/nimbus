@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Event Grid domains, Microsoft Entra publishing, and the clients' statuses
+
+- **Domains** have an endpoint and keys and are published to like a custom
+  topic; each event names its domain topic and reaches that topic's
+  subscriptions and the domain-scope ones, on all four subscription paths.
+  A domain topic is created by its first subscription and removed with its
+  last, as the domain's flags say.
+- **Microsoft Entra publishing** to a topic or domain: a token for Event
+  Grid is accepted, and under `--enforce-iam` it needs EventGrid Data
+  Sender. `disableLocalAuth` now means Entra only.
+- **Fixed**: re-running `az eventgrid topic|domain|domain topic create` and
+  the first `az eventgrid partner registration create` failed on the
+  status; a JSON `null` request body crashed an ARM write.
+
 ### Restart tests under load, and the two faults they hid
 
 - **Fixed**: every memory-only Nimbus on one machine shared one temporary

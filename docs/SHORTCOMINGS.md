@@ -56,7 +56,7 @@ empty-looking milestone is not a reason to start on it.
 
 | area | what is deferred |
 |---|---|
-| **Event Grid** | Domain publishing (a domain has no endpoint and null keys), namespaces (MQTT and pull delivery) and Microsoft Entra publishing to a custom topic are not built; `az eventgrid partner registration create` fails on a 201. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
+| **Event Grid** | Namespaces (MQTT and pull delivery) are not built. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
 | **Cloud Run** | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -331,7 +331,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 137 entries, each stating its
+[ROADMAP.md](ROADMAP.md) under Shipped — 138 entries, each stating its
 own gaps. Those per-entry gaps are not counted in the 75: an entry that
 works and says what it does not cover is not a shortcoming.
 

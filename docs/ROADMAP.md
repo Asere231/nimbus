@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **137 entries under Shipped** (each saying what it
+three subsections: **138 entries under Shipped** (each saying what it
 leaves out), **48 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries. **Intake is built only when a study design needs one of
@@ -570,6 +570,54 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid domains publish, a topic or domain takes a Microsoft Entra
+  token, and every Event Grid create answers what its client accepts
+  (2026-12-18).** Measured first with az 2.90.0 and azurerm 4.81.0: a
+  domain answered `endpoint: null` and null keys, every subscription on a
+  domain or domain topic was refused, a bearer token was refused naming
+  Entra, `az eventgrid partner registration create` failed "invalid status
+  'Created'", and -- found by the sweep -- re-running `az eventgrid topic
+  create`, `domain create` or `domain topic create` failed "invalid status
+  'OK'", because azure-mgmt-eventgrid accepts ONLY 201 from those PUTs,
+  update included (and 200 or 202 from a partner registration's create).
+  - **Domains** have an endpoint of the topic's shape and keys, and are
+    published to by the topic's handler with keys, SAS tokens and
+    `disableLocalAuth`. An event names its domain topic (`topic`, CloudEvents
+    `source`, or a custom schema's mapped `topic`; none is a 400) and
+    reaches that domain topic's subscriptions and the domain-scope ones,
+    which Microsoft says get every event. All four subscription paths are
+    delivered: scoped on the domain or a domain topic (azurerm, az
+    `--source-resource-id`) and the two child paths (`az eventgrid domain
+    [topic] event-subscription`). A domain topic is auto-managed as
+    Microsoft describes -- the first subscription creates it and the last
+    one's delete removes it -- each only while the domain's flag is on.
+    Live: az created and re-created all of it, an event for `t1`, `t2` and
+    an unknown `ghost` reached the right queues, `ghost` was not created,
+    and `t2` went with its last subscription; Terraform applied a domain,
+    domain topic and both scoped subscriptions, planned clean, changed a
+    tag (the 201 update), and destroyed.
+  - **Entra**: a bearer token is accepted when it is within its window and
+    its audience is `https://eventgrid.azure.net` (401 otherwise); with
+    `--enforce-iam` its principal needs `Microsoft.EventGrid/events/send/action`
+    on the data axis at the topic or domain (403 otherwise), so Contributor
+    alone cannot publish. EventGrid Data Sender is bundled. Live with
+    azure-eventgrid 4.22.1 and azure-identity 1.27.1: a `disableLocalAuth`
+    topic refused the key and took the token; under `--enforce-iam` no role
+    and Contributor were refused, Data Sender at the topic published to the
+    topic and not to the domain, and Data Sender at the domain published.
+  **What it leaves out**: Microsoft's pages give no status for an Entra
+  refusal, so 401 and 403 are Nimbus's; three domain readings are Nimbus's
+  (a delivered event's `topic` is the domain topic's id, a CloudEvent's
+  `source` is delivered as sent, an event for an unknown domain topic
+  reaches only the domain scope); a send assignment at a single DOMAIN
+  TOPIC does not reach the domain endpoint, which is judged at the domain;
+  namespaces stay unbuilt (Intake). Found in passing and fixed: a JSON
+  `null` request body panicked every ARM PUT. Found in passing and NOT
+  fixed: `az resource update -n X --resource-type Microsoft.EventGrid/topics`
+  addresses `.../Microsoft.EventGrid//topics/X` with a double slash, which
+  Nimbus answers as an empty list, so az changes nothing and exits 0;
+  `--ids` works. What real ARM does with that path was not measured.
 
 - **The five restart tests that failed under load pass, and two causes were
   in Nimbus (2026-12-18).** Eight parallel copies of every lifecycle test,
@@ -5882,25 +5930,14 @@ missing.
     storage blob, resource-group and subscription events are delivered to
     a storage queue, a webhook on a Nimbus hostname or an Azure Function,
     with advanced filters, retries and dead-lettering (2026-12-18,
-    Shipped). What is left, each a job of its own, measured with az 2.90.0
-    on 2026-12-18:
-    - DOMAIN PUBLISHING. `az eventgrid domain create` answers Succeeded
-      with `endpoint: null`, and `domain key list` answers both keys null;
-      a domain topic is stored and nothing publishes to it. Subscriptions
-      on a domain or a domain topic are refused by name. A domain's events
-      name their domain topic in `topic` (event-domains.md), so this is the
-      custom-topic data plane plus that routing: medium.
+    Shipped); domains publish, a topic or domain takes a Microsoft Entra
+    token, and the partner registration 201 is fixed (2026-12-18, Shipped).
+    What is left, a job of its own, measured with az 2.90.0 on 2026-12-18:
     - NAMESPACES (`Microsoft.EventGrid/namespaces`), the MQTT broker and
       pull delivery: a different API (`:publish`, `:receive`), and az
       2.90.0 needs the `eventgrid` extension for `az eventgrid namespace`.
       A raw PUT answers Succeeded and nothing runs. Namespace-topic
       subscriptions are refused by name. Big.
-    - MICROSOFT ENTRA PUBLISHING to a custom topic (a bearer token and the
-      EventGrid Data Sender data action). Keys and SAS tokens are served;
-      a bearer token is refused naming this.
-    - `az eventgrid partner registration create` fails with "Operation
-      returned an invalid status 'Created'": the generic create answers 201
-      where az wants 200. Partner topics themselves are a Known limit.
     Service Bus, Event Hubs, Hybrid Connection and Monitor alert
     destinations are refused too, because Nimbus serves none of those
     services.

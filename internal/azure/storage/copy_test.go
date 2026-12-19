@@ -137,10 +137,11 @@ func TestCopyFromAMissingSourceIs404AndLeavesTheDestination(t *testing.T) {
 }
 
 // Any other source is refused WITH A REASON rather than truncating the
-// destination: another account, a non-blob host, an unreadable URL, and the
-// two cousins of Copy Blob that also carry x-ms-copy-source.
+// destination: a host outside Nimbus, a non-blob host, an unreadable URL, and
+// what belongs to another of the operations that carry x-ms-copy-source.
 func TestEveryOtherCopySourceIsRefusedWithAReason(t *testing.T) {
 	h, a := blobTestHandler(t)
+	h.Suffix = "storage.nimbus.localhost:4701"
 	putText(t, h, a, "/disks/src.txt", "s", nil)
 	putText(t, h, a, "/disks/dst.txt", "keep", nil)
 	cases := []struct {
@@ -148,12 +149,15 @@ func TestEveryOtherCopySourceIsRefusedWithAReason(t *testing.T) {
 		headers      map[string]string
 		code         string
 	}{
-		{"another account", "https://stother.blob.storage.nimbus.localhost:4701/disks/src.txt", nil, "CopyAcrossAccountsNotSupported"},
+		{"outside Nimbus", "https://stnimbus.blob.core.windows.net/disks/src.txt", nil, "CannotVerifyCopySource"},
+		{"a file", "https://stnimbus.file.storage.nimbus.localhost:4701/share/src.txt", nil, "InvalidHeaderValue"},
 		{"not a blob host", "https://stnimbus.queue.storage.nimbus.localhost:4701/disks/src.txt", nil, "InvalidHeaderValue"},
 		{"not a url", "::not a url::", nil, "InvalidHeaderValue"},
 		{"no blob in path", copyHost + "/disks", nil, "InvalidHeaderValue"},
-		{"copy blob from url", copyHost + "/disks/src.txt", map[string]string{"x-ms-requires-sync": "true"}, "UnsupportedHeader"},
-		{"put blob from url", copyHost + "/disks/src.txt", map[string]string{"x-ms-blob-type": "BlockBlob"}, "UnsupportedHeader"},
+		{"put page blob from url", copyHost + "/disks/src.txt", map[string]string{"x-ms-blob-type": "PageBlob"}, "InvalidHeaderValue"},
+		{"tag option on Copy Blob", copyHost + "/disks/src.txt", map[string]string{tagOptionHeader: "COPY"}, "UnsupportedHeader"},
+		{"source token on Copy Blob", copyHost + "/disks/src.txt", map[string]string{copySourceAuthHeader: "Bearer t"}, "UnsupportedHeader"},
+		{"source MD5 on Copy Blob", copyHost + "/disks/src.txt", map[string]string{sourceMD5Header: "x"}, "UnsupportedHeader"},
 	}
 	for _, c := range cases {
 		rec := copyCall(t, h, a, "/disks/dst.txt", c.source, c.headers)

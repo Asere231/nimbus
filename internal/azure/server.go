@@ -341,6 +341,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.storage.AccountSettings = s.storageAccountSettings
 	s.storage.Expired = bearerExpired
 	s.storage.Bearer = s.storageBearer
+	s.storage.Suffix = s.storageSuffix()
 	s.storage.Challenge = "Bearer authorization_uri=" + cfg.PublicURL + "/" + cfg.TenantID +
 		"/oauth2/authorize resource_id=" + storageAudience
 	if cfg.DataDir != "" {

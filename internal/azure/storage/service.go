@@ -91,7 +91,10 @@ type Handler struct {
 	// Challenge is the WWW-Authenticate a token that does not authenticate is
 	// answered with.
 	Challenge string
-	now       func() time.Time // a test's clock; nil is the real one
+	// Suffix is what every account's hostname ends with, port and all. A copy
+	// source anywhere else is outside this Nimbus.
+	Suffix string
+	now    func() time.Time // a test's clock; nil is the real one
 }
 
 // NewHandler creates the data-plane handler over the given store.

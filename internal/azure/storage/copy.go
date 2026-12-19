@@ -8,133 +8,78 @@ import (
 	"time"
 )
 
-// Copy Blob, narrowly: the source must be a blob or a snapshot in the SAME
-// account, and the copy finishes before the response is sent.
+// Copy Blob and Copy Blob From URL. Where the source may be and who may read
+// it is in fromurl.go, with the operations that take bytes from a URL.
 //
-// It exists because restoring a snapshot IS Copy Blob -- Microsoft: "Call
-// the Copy Blob operation and specify the snapshot URI as the copy source"
-// -- and because its absence was destructive rather than merely missing. A
-// PUT carrying x-ms-copy-source fell through to Put Blob with an empty body:
-// 201, and the destination replaced by zero bytes. Measured with az 2.90.0
-// (`az storage blob copy start` naming a source that did not exist: exit 0,
-// destination length 2 -> 0) and with azure-storage-blob 12.31.1's
-// start_copy_from_url, which then failed to parse the 201.
-//
-// What is NOT built, and refused by name rather than ignored:
-//   - a source in another account or outside Nimbus (CopyAcrossAccountsNotSupported);
-//   - Copy Blob From URL (x-ms-requires-sync) and Put Blob From URL
-//     (x-ms-copy-source with x-ms-blob-type), which carry the same header and
-//     would otherwise have hit the same truncation;
-//   - the "from URL" forms of Put Block, Put Page and Append Block;
-//   - asynchronous copies, so there is never a pending copy to abort.
+// Copy Blob was first built because restoring a snapshot IS Copy Blob --
+// Microsoft: "Call the Copy Blob operation and specify the snapshot URI as
+// the copy source" -- and because its absence was destructive rather than
+// merely missing. A PUT carrying x-ms-copy-source fell through to Put Blob
+// with an empty body: 201, and the destination replaced by zero bytes.
+// Measured with az 2.90.0 (`az storage blob copy start` naming a source that
+// did not exist: exit 0, destination length 2 -> 0) and with
+// azure-storage-blob 12.31.1's start_copy_from_url, which then failed to
+// parse the 201. So x-ms-copy-source on an operation that does not take it is
+// refused, never ignored.
 //
 // The response is 202 with x-ms-copy-status: success. Microsoft documents
 // both "202, success" and "202, pending" for this call and does not say when
 // each applies; a copy here is a memory copy, so it is always finished.
 
-// copyOp names the request: a refusal that does not say it is about the
-// copy sends somebody to look at the destination.
 const copySourceHeader = "x-ms-copy-source"
 
-// refuseCopyCousin refuses the operations that carry x-ms-copy-source and
-// are not Copy Blob. Returns true when it wrote a response.
-func refuseCopyCousin(w http.ResponseWriter, r *http.Request, comp string) bool {
-	if r.Header.Get(copySourceHeader) == "" {
-		return false
-	}
-	what := ""
+// copyOp routes a PUT carrying x-ms-copy-source.
+func (h *Handler) copyOp(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name, comp string) string {
 	switch {
-	case comp == "block":
-		what = "Put Block From URL"
-	case comp == "page":
-		what = "Put Page From URL"
-	case comp == "appendblock":
-		what = "Append Block From URL"
+	case comp == "block" || comp == "page" || comp == "appendblock":
+		return h.writeFromURL(w, r, a, c, name, comp)
 	case comp != "":
-		what = "x-ms-copy-source on comp=" + comp
-	case strings.EqualFold(r.Header.Get("x-ms-requires-sync"), "true"):
-		what = "Copy Blob From URL (x-ms-requires-sync)"
+		// UnsupportedHeader is in the SDK's StorageErrorCode list; using it
+		// for this is Nimbus's choice.
+		WriteError(w, 400, "UnsupportedHeader", "x-ms-copy-source means nothing on comp="+comp+", so this is not a copy.")
+		return "blob: x-ms-copy-source on comp=" + comp
 	case r.Header.Get("x-ms-blob-type") != "":
-		what = "Put Blob From URL (x-ms-copy-source with x-ms-blob-type)"
-	default:
-		return false
+		return h.putBlobFromURL(w, r, a, c, name)
 	}
-	// UnsupportedHeader is in the SDK's StorageErrorCode list; using it for
-	// this is Nimbus's choice.
-	WriteError(w, 400, "UnsupportedHeader",
-		what+" is not implemented by Nimbus. Copy Blob (a PUT with x-ms-copy-source and no x-ms-blob-type) is, "+
-			"for a source in the same account.")
-	return true
+	return h.copyBlob(w, r, a, c, name, strings.EqualFold(r.Header.Get("x-ms-requires-sync"), "true"))
 }
 
-// copyBlob answers Copy Blob.
-func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
-	raw := r.Header.Get(copySourceHeader)
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		WriteError(w, 400, "InvalidHeaderValue",
-			"x-ms-copy-source must be the URL of a blob, such as https://{account}.blob.{suffix}/{container}/{blob}; got "+raw+".")
-		return "copy: unreadable source"
+// copyBlob answers Copy Blob, and Copy Blob From URL when sync is true: the
+// same copy with a limit, a block blob at both ends, and three headers the
+// asynchronous one does not have.
+func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string, sync bool) string {
+	if !sync {
+		for _, hdr := range []string{copySourceAuthHeader, tagOptionHeader, sourceMD5Header} {
+			if r.Header.Get(hdr) != "" {
+				// Not in Copy Blob's table, and each would change what the
+				// copy does. The refusal is Nimbus's choice.
+				WriteError(w, 400, "UnsupportedHeader", hdr+" belongs to Copy Blob From URL (x-ms-requires-sync: true), not to Copy Blob.")
+				return "copy: header of the synchronous form"
+			}
+		}
 	}
-	labels := strings.Split(u.Hostname(), ".")
-	if len(labels) < 2 || !strings.EqualFold(labels[1], "blob") {
-		WriteError(w, 400, "InvalidHeaderValue",
-			"x-ms-copy-source must name a blob endpoint ({account}.blob.{suffix}); got host "+u.Host+".")
-		return "copy: source is not a blob endpoint"
+	src, ok := h.readCopySource(w, r, a, true)
+	if !ok {
+		return "copy: source refused"
 	}
-	if !strings.EqualFold(labels[0], a.Name) {
-		// The code is the SDK's; refusing every other account, including
-		// one Nimbus also holds, is Nimbus's narrowing.
-		WriteError(w, 400, "CopyAcrossAccountsNotSupported",
-			"Nimbus copies only within one account: the copy source is in account "+labels[0]+
-				" and the destination in "+a.Name+".")
-		return "copy: across accounts"
-	}
-	srcContainer, srcBlob := splitBlobPath(u.Path)
-	if srcContainer == "" || srcBlob == "" || !blobNameIsSafe(srcContainer) || !blobNameIsSafe(srcBlob) {
-		WriteError(w, 400, "InvalidHeaderValue",
-			"x-ms-copy-source must name a container and a blob; got path "+u.Path+".")
-		return "copy: source names no blob"
-	}
-
-	if u.Query().Has("versionid") {
-		WriteError(w, 400, "InvalidHeaderValue",
-			"x-ms-copy-source names a blob version (versionid), and Nimbus does not implement blob versioning.")
-		return "copy: source is a version"
-	}
-
-	// Authorize READING the source BEFORE looking it up, so a caller who may
-	// not read it cannot learn whether it exists.
-	if msg, ok := h.copySourceAuthorized(r, a, u); !ok {
-		WriteError(w, http.StatusForbidden, "CannotVerifyCopySource",
-			"This request is not authorized to read the copy source. "+msg)
-		return "copy: source not authorized"
-	}
-
-	src := h.copySource(a, srcContainer, srcBlob, u.Query())
-	if src == nil {
-		// The status is Nimbus's choice; the code is the
-		// SDK's StorageErrorCode for an unreachable copy source. The
-		// destination is untouched: nothing has been written yet.
-		WriteError(w, http.StatusNotFound, "CannotVerifyCopySource",
-			"The copy source "+raw+" does not exist.")
-		return "copy: source not found"
-	}
-
-	// The source conditions, which were ignored until 2026-12-15: a copy
-	// asking for the bytes only if the source was unchanged took them
-	// regardless (conditions.go). Judged after the source is found and
-	// before anything is written, so a refused copy leaves the
-	// destination alone. The DESTINATION's own If-* headers were already
-	// decided in blobOp, against the destination -- which is the whole
-	// reason there are two sets.
-	// x-ms-source-if-tags is a SECOND predicate against a SECOND blob, so
-	// a copy may be refused by either and the refusal has to say which.
-	if !checkSourceIfTags(w, r, src) {
-		return "copy: source tag condition not met"
-	}
-	if !sourceConditionsHold(w, r, src) {
-		return "copy: source condition not met"
+	dst := c.Blob(name)
+	if sync {
+		// "The source and destination blob for a Copy Blob From URL operation
+		// must be a block blob." The status and codes are Nimbus's choice,
+		// the codes from the SDK's list.
+		if src.BlobType != "BlockBlob" {
+			WriteError(w, http.StatusConflict, "InvalidSourceBlobType",
+				"Copy Blob From URL copies a block blob, and the copy source is a "+src.BlobType+".")
+			return "copy: source blob type"
+		}
+		if dst != nil && dst.BlobType != "BlockBlob" {
+			WriteError(w, http.StatusConflict, "InvalidBlobType",
+				"Copy Blob From URL writes a block blob, and the destination is a "+dst.BlobType+".")
+			return "copy: destination blob type"
+		}
+		if !withinCopyLimit(w, int64(len(src.Content)), copyFromURLMax) {
+			return "copy: too large"
+		}
 	}
 
 	b := cloneBlob(src)
@@ -149,39 +94,32 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	//
 	// Tags: "Tags are not copied from the copy source", and "If the
 	// x-ms-tags header doesn't provide tags, then tags aren't copied from
-	// the source blob". So a copy starts with none, and x-ms-tags -- a
-	// query-string-encoded set, not the XML the Set Blob Tags body uses --
-	// is the only way to give the destination any.
-	b.Tags = nil
-	tags, ok := requestTags(w, r)
+	// the source blob".
+	tags, ok := h.copyTags(w, r, a, src, true)
 	if !ok {
-		return "copy: bad x-ms-tags"
+		return "copy: tags"
 	}
-	if tags != nil {
-		b.Tags = tags
-	}
+	b.Tags = tags
 	// Tier: "For block blobs, overwriting the destination blob will
 	// inherit the tier from the destination if x-ms-access-tier is not
 	// provided." So the destination's own tier survives a copy over it,
 	// and a copy to a name nobody has used carries no tier at all --
 	// never the source's.
-	b.AccessTier = ""
-	if dst := c.Blob(name); dst != nil {
-		b.AccessTier = dst.AccessTier
+	tier, ok := requestTier(w, r)
+	if !ok {
+		return "copy: bad tier"
 	}
-	if raw := r.Header.Get("x-ms-access-tier"); raw != "" {
-		tier := canonicalTier(raw)
-		if tier == "" {
-			WriteError(w, 400, "InvalidHeaderValue",
-				"x-ms-access-tier "+raw+" is not a tier Nimbus accepts.")
-			return "copy: bad tier"
-		}
-		b.AccessTier = tier
+	if tier == "" && dst != nil {
+		tier = dst.AccessTier
+	}
+	b.AccessTier = tier
+	if sync && !checkSourceHash(w, r, src.Content) {
+		return "copy: hash"
 	}
 	now := time.Now().UTC()
 	b.CopyID = newRequestID()
 	b.CopyStatus = "success"
-	b.CopySource = raw
+	b.CopySource = r.Header.Get(copySourceHeader)
 	b.CopyProgress = strconv.Itoa(len(b.Content)) + "/" + strconv.Itoa(len(b.Content))
 	b.CopyCompleted = now
 	c.PutBlob(b)
@@ -220,8 +158,20 @@ func (h *Handler) copySource(a *Account, container, blob string, q url.Values) *
 // URL, or a public container -- exactly as a GET of that URL would be
 // decided. Otherwise a token for one container could read any other by
 // copying out of it.
-func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) (string, bool) {
-	switch res, _ := Authenticate(r, a, ServiceBlob); res {
+//
+// a is the SOURCE's account. Microsoft's table has no row that lets the
+// destination's key or token open a source in another one, so ownCredential is
+// false there, and for the operations whose source must always authorize
+// itself.
+func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL, ownCredential bool) (string, bool) {
+	if auth := r.Header.Get(copySourceAuthHeader); auth != "" {
+		return h.bearerReadsSource(r, a, u, auth)
+	}
+	res := AuthFailed
+	if ownCredential {
+		res, _ = Authenticate(r, a, ServiceBlob)
+	}
+	switch res {
 	case AuthSharedKey:
 		return "", true
 	case AuthBearer:
@@ -237,13 +187,12 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) 
 			return ref.Msg, false
 		}
 	}
-	syn, err := http.NewRequest(http.MethodGet, u.RequestURI(), nil)
+	// The caller's bearer token is NOT passed on: beside a source with no SAS
+	// it would authorize the source by itself.
+	syn, err := sourceRead(r, u)
 	if err != nil {
 		return "The copy source URL could not be read.", false
 	}
-	// The caller's bearer token is NOT passed on: beside a source with no SAS
-	// it would authorize the source by itself.
-	syn.Host, syn.RemoteAddr, syn.TLS = r.Host, r.RemoteAddr, r.TLS
 	switch res, msg := Authenticate(syn, a, ServiceBlob); res {
 	case AuthSAS:
 		if _, ref := h.authorizeSAS(syn, a, ServiceBlob); ref != nil {
@@ -258,6 +207,32 @@ func (h *Handler) copySourceAuthorized(r *http.Request, a *Account, u *url.URL) 
 	default:
 		return msg, false
 	}
+}
+
+// sourceRead is the GET of the source that the copy stands for.
+func sourceRead(r *http.Request, u *url.URL) (*http.Request, error) {
+	syn, err := http.NewRequest(http.MethodGet, u.RequestURI(), nil)
+	if err == nil {
+		syn.Host, syn.RemoteAddr, syn.TLS = u.Host, r.RemoteAddr, r.TLS
+	}
+	return syn, err
+}
+
+// bearerReadsSource judges x-ms-copy-source-authorization, the source's own
+// token. "Only the scheme bearer is supported for Microsoft Entra."
+func (h *Handler) bearerReadsSource(r *http.Request, a *Account, u *url.URL, auth string) (string, bool) {
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return copySourceAuthHeader + " must be a Bearer token.", false
+	}
+	syn, err := sourceRead(r, u)
+	if err != nil {
+		return "The copy source URL could not be read.", false
+	}
+	syn.Header.Set("Authorization", auth)
+	if ref := h.authorizeBearer(syn, a, ServiceBlob); ref != nil {
+		return ref.Msg, false
+	}
+	return "", true
 }
 
 // setCopyHeaders reports a blob's copy properties on Get Blob and Get Blob

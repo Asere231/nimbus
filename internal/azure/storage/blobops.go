@@ -78,12 +78,6 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 				return "blob: write without the lease"
 			}
 		}
-		// Every request carrying x-ms-copy-source that is not Copy Blob
-		// is refused by name: before copy.go, each of them truncated or
-		// staged nothing while answering success.
-		if refuseCopyCousin(w, r, comp) {
-			return "blob: unimplemented copy-from-URL"
-		}
 		// The conditional headers (conditions.go). Which comps take them
 		// is from Microsoft's conditional-headers page, read 2026-12-15:
 		// Snapshot Blob lists all four, while Set Blob Tier lists only
@@ -101,6 +95,9 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			if (b != nil || comp == "" || comp == "blocklist") && !conditionsHold(w, r, b) {
 				return "blob: condition not met"
 			}
+		}
+		if r.Header.Get(copySourceHeader) != "" {
+			return h.copyOp(w, r, a, c, blobName, comp)
 		}
 		switch comp {
 		case "snapshot":
@@ -180,9 +177,6 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			}
 			return h.leaseOp(w, r, a, blobLease{c: c, b: b})
 		case "":
-			if r.Header.Get(copySourceHeader) != "" {
-				return h.copyBlob(w, r, a, c, blobName)
-			}
 			return h.putBlob(w, r, a, c, blobName)
 		}
 

@@ -82,7 +82,7 @@ func (s *Server) resolveCaller(r *http.Request, service string) caller {
 		}
 		return s.rootCaller()
 	}
-	if c, ok := s.callerForKey(key); ok {
+	if c, ok := s.callerForCredential(key, sessionTokenOf(r)); ok {
 		return c
 	}
 	// A --principal naming something that does not exist is deliberately

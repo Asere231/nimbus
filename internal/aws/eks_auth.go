@@ -159,11 +159,11 @@ func (s *Server) reviewEKSToken(ctx context.Context, cluster, token string) (tok
 	if aerr != nil {
 		return refusedReview("there is no EKS cluster " + cluster)
 	}
-	key, reason := accessKeyOfEKSToken(token, time.Now())
+	key, session, reason := accessKeyOfEKSToken(token, time.Now())
 	if reason != "" {
 		return refusedReview(reason)
 	}
-	principal := s.principalForKey(key)
+	principal := s.principalForKey(key, session)
 
 	if c.mode() == authModeConfigMap {
 		// Classic EKS: the creator is mapped to system:masters invisibly,
@@ -220,8 +220,12 @@ func (s *Server) reviewEKSToken(ctx context.Context, cluster, token string) (tok
 
 // principalForKey is the IAM principal behind an access key, by the same
 // rules every other AWS call uses -- an unmapped key is the account root.
-func (s *Server) principalForKey(key string) string {
-	if c, ok := s.callerForKey(key); ok {
+//
+// The session token says whose key it is when the session has policies of its
+// own. They limit what it may do through the AWS API and not who it is, so
+// the cluster sees the role.
+func (s *Server) principalForKey(key, session string) string {
+	if c, ok := s.callerForCredential(key, session); ok {
 		return c.ID
 	}
 	return s.accountARN()
@@ -279,44 +283,44 @@ func defaultUsernameWith(principal, session string) string {
 
 // accessKeyOfEKSToken reads the signer's access key out of a get-token
 // token, or says why it is not one.
-func accessKeyOfEKSToken(token string, now time.Time) (string, string) {
+func accessKeyOfEKSToken(token string, now time.Time) (key, session, reason string) {
 	const prefix = "k8s-aws-v1."
 	if !strings.HasPrefix(token, prefix) {
-		return "", "the token is not an EKS token: it does not start with " + prefix
+		return "", "", "the token is not an EKS token: it does not start with " + prefix
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(strings.TrimPrefix(token, prefix), "="))
 	if err != nil {
-		return "", "the token is not base64url: " + err.Error()
+		return "", "", "the token is not base64url: " + err.Error()
 	}
 	u, err := url.Parse(string(raw))
 	if err != nil {
-		return "", "the token does not hold a URL: " + err.Error()
+		return "", "", "the token does not hold a URL: " + err.Error()
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "sts.amazonaws.com" && !(strings.HasPrefix(host, "sts.") && strings.HasSuffix(host, ".amazonaws.com")) {
-		return "", "the token's URL is not STS: " + host
+		return "", "", "the token's URL is not STS: " + host
 	}
 	q := u.Query()
 	if q.Get("Action") != "GetCallerIdentity" {
-		return "", "the token presigns " + q.Get("Action") + ", not GetCallerIdentity"
+		return "", "", "the token presigns " + q.Get("Action") + ", not GetCallerIdentity"
 	}
 	signed := ";" + strings.ToLower(q.Get("X-Amz-SignedHeaders")) + ";"
 	if !strings.Contains(signed, ";x-k8s-aws-id;") {
-		return "", "the token does not sign x-k8s-aws-id, so it names no cluster"
+		return "", "", "the token does not sign x-k8s-aws-id, so it names no cluster"
 	}
 	date, err := time.Parse("20060102T150405Z", q.Get("X-Amz-Date"))
 	if err != nil {
-		return "", "the token's X-Amz-Date is unreadable: " + q.Get("X-Amz-Date")
+		return "", "", "the token's X-Amz-Date is unreadable: " + q.Get("X-Amz-Date")
 	}
 	if age := now.Sub(date); age > tokenMaxAge || age < -tokenMaxAge {
-		return "", "the token was signed at " + date.Format(time.RFC3339) + ", outside the 15 minutes it is good for"
+		return "", "", "the token was signed at " + date.Format(time.RFC3339) + ", outside the 15 minutes it is good for"
 	}
 	cred := q.Get("X-Amz-Credential")
-	key, _, _ := strings.Cut(cred, "/")
+	key, _, _ = strings.Cut(cred, "/")
 	if key == "" {
-		return "", "the token carries no X-Amz-Credential"
+		return "", "", "the token carries no X-Amz-Credential"
 	}
-	return key, ""
+	return key, q.Get("X-Amz-Security-Token"), ""
 }
 
 // --- authorization ------------------------------------------------------

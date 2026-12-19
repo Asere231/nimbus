@@ -186,7 +186,7 @@ func TestATemporaryKeyThatMatchesNoRoleIsRefusedNotRoot(t *testing.T) {
 	// EKS resolves a token's key through the same rule, so an unmatched
 	// key is not the account root there either -- which is the creator a
 	// CONFIG_MAP cluster admits.
-	if got := s.principalForKey("ASIA0123456789ABCDEF"); got == s.accountARN() {
+	if got := s.principalForKey("ASIA0123456789ABCDEF", ""); got == s.accountARN() {
 		t.Errorf("EKS maps an unmatched temporary key to the account root %s", got)
 	}
 }

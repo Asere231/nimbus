@@ -174,6 +174,12 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 		name = role.RoleName
 	}
 
+	facts, aerr := s.sessionFactsFrom(roleARN, p)
+	if aerr != nil {
+		writeError(w, "sts", aerr)
+		return
+	}
+
 	duration := time.Duration(p.intOr("DurationSeconds", 3600)) * time.Second
 
 	doc := assumeRoleResponse{Xmlns: namespaceFor("sts")}
@@ -182,14 +188,15 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	// this key be mapped BACK to the role -- see principal.go. The one
 	// definition lives there, because two copies would drift and the
 	// symptom would be a principal silently becoming root.
-	c.AccessKeyID = sessionKeyFor(roleARN)
+	c.AccessKeyID = sessionKeyForFacts(facts)
 	c.SecretAccessKey = stableID(roleARN+"/secret", 40)
 	// ONE deadline, in the token and in Expiration: two values for one
 	// instant is how a client comes to believe a credential is good for
 	// longer than the server will honour it. See sessiontoken.go.
 	deadline := time.Now().Add(duration).Truncate(time.Second)
-	c.SessionToken = s.sessionTokenFor(roleARN, sessionName, deadline)
+	c.SessionToken = s.sessionTokenWith(facts, sessionName, deadline)
 	c.Expiration = deadline.UTC().Format(time.RFC3339)
+	doc.Result.PackedPolicySize = facts.packedSize()
 	doc.Result.AssumedRoleUser.Arn = "arn:aws:sts::" + s.cfg.AccountID +
 		":assumed-role/" + name + "/" + sessionName
 	doc.Result.AssumedRoleUser.AssumedRoleID = "AROA" + strings.ToUpper(stableID(roleARN, 17)) + ":" + sessionName

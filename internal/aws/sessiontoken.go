@@ -103,9 +103,24 @@ func (s *Server) sessionSecret() []byte {
 // everything; and the mac covers both, so neither can be changed without
 // the other being noticed.
 func (s *Server) sessionTokenFor(roleARN, sessionName string, deadline time.Time) string {
-	id := stableID(roleARN+"/"+sessionName, 32)
-	enc := encodeDeadline(deadline)
-	return sessionTokenPrefix + id + "." + enc + "." + s.sessionMAC(id, enc)
+	return s.sessionTokenWith(sessionFacts{Role: roleARN}, sessionName, deadline)
+}
+
+// sessionTokenWith is the same for a session that is more than its role,
+// with one more part holding what is different about it. See session.go.
+func (s *Server) sessionTokenWith(f sessionFacts, sessionName string, deadline time.Time) string {
+	parts := []string{stableID(f.Role+"/"+sessionName, 32), encodeDeadline(deadline)}
+	if !f.plain() {
+		parts = append(parts, f.encode())
+	}
+	return sessionTokenPrefix + strings.Join(append(parts, s.sessionMAC(parts[0], strings.Join(parts[1:], "."))), ".")
+}
+
+// sessionMACMatches checks the last part of a token against the rest.
+func (s *Server) sessionMACMatches(parts []string) bool {
+	last := len(parts) - 1
+	return subtle.ConstantTimeCompare(
+		[]byte(s.sessionMAC(parts[0], strings.Join(parts[1:last], "."))), []byte(parts[last])) == 1
 }
 
 // sessionTokenWithoutDeadline is the old form, for a credential that has
@@ -142,7 +157,7 @@ func deadlineOf(token string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	parts := strings.Split(strings.TrimPrefix(token, sessionTokenPrefix), ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return time.Time{}, false
 	}
 	secs, err := strconv.ParseInt(parts[1], 36, 64)
@@ -173,14 +188,13 @@ func (s *Server) checkSessionToken(r *http.Request, now time.Time) *apiError {
 	if len(parts) == 1 {
 		return nil // the deadline-less form: nothing to be past.
 	}
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return expiredTokenError("the session token is malformed")
 	}
 
 	// The mac BEFORE the clock, because a token whose deadline has been
 	// moved is not a question about time at all.
-	if subtle.ConstantTimeCompare(
-		[]byte(s.sessionMAC(parts[0], parts[1])), []byte(parts[2])) != 1 {
+	if !s.sessionMACMatches(parts) {
 		return expiredTokenError("the session token's deadline does not match its signature")
 	}
 	deadline, ok := deadlineOf(token)

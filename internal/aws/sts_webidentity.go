@@ -138,6 +138,12 @@ func (s *Server) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	facts, aerr := s.sessionFactsFrom(role.Arn, p)
+	if aerr != nil {
+		writeError(w, "sts", aerr)
+		return
+	}
+
 	sessionName := p.strOr("RoleSessionName", "nimbus")
 	duration := time.Duration(p.intOr("DurationSeconds", 3600)) * time.Second
 
@@ -148,10 +154,10 @@ func (s *Server) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reques
 	// separate scheme here would leave a pod's calls resolving to the
 	// account root -- unrestricted -- and every denial this exists to
 	// demonstrate would silently pass.
-	c.AccessKeyID = sessionKeyFor(role.Arn)
+	c.AccessKeyID = sessionKeyForFacts(facts)
 	c.SecretAccessKey = stableID(role.Arn+"/secret", 40)
 	deadline := time.Now().Add(duration).Truncate(time.Second)
-	c.SessionToken = s.sessionTokenFor(role.Arn, sessionName, deadline)
+	c.SessionToken = s.sessionTokenWith(facts, sessionName, deadline)
 	c.Expiration = deadline.UTC().Format(time.RFC3339)
 	doc.Result.SubjectFromWebIdentityToken = tok.Subject
 	doc.Result.Audience = tok.Audience

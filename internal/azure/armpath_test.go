@@ -40,6 +40,9 @@ func TestAzsEmptyParentSegmentIsTheResource(t *testing.T) {
 	if code, b := do(t, srv, "PUT", slashed+lock, map[string]any{"properties": map[string]any{"level": "CanNotDelete"}}); code >= 300 || str(b["id"]) != clean+lock {
 		t.Errorf("lock = %d %v, want id %s", code, b, clean+lock)
 	}
+	if code, _ := do(t, srv, "DELETE", slashed+lock, nil); code != 200 {
+		t.Errorf("delete lock = %d, want 200", code)
+	}
 	if code, _ := do(t, srv, "DELETE", slashed, nil); code >= 300 {
 		t.Errorf("delete = %d", code)
 	}

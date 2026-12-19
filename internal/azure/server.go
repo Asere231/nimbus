@@ -367,6 +367,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerAKSHooks(s)
 	registerIdentityHooks(s)
 	registerAuthorizationHooks(s)
+	registerLockHooks(s)
 	registerLogAnalyticsHooks(s)
 	registerContainerAppHooks(s)
 	registerJobHooks(s)

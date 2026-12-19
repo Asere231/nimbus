@@ -204,6 +204,13 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		s.ensureSubscription(t.Subscription)
 	}
 
+	// Here rather than beside the permission check in route, because a
+	// template's own resources arrive here and never pass through there.
+	if ref := s.lockRefusal(t, r.Method); ref != nil {
+		writeError(w, ref.Status, ref.Code, "%s", ref.Message)
+		return "locked"
+	}
+
 	// Role definitions are not stored resources: Azure's built-in roles exist
 	// in every subscription and nobody creates them, so they are served from
 	// a table instead of the store. Both a list (filtered by role name) and a
@@ -258,6 +265,11 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		writeError(w, 405, "MethodNotAllowed",
 			"%s is not supported on %s: the path names a list or a read-only view, not one resource.", r.Method, r.URL.Path)
 		return "write on a path that only reads"
+	}
+
+	if eq(t.Type, typeLock) && t.Kind == "collection" {
+		s.listLocks(w, r, t)
+		return ""
 	}
 
 	switch t.Kind {

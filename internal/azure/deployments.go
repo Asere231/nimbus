@@ -49,6 +49,13 @@ func registerDeploymentHooks(s *Server) {
 			if aerr := s.authorizeTemplate(t, plan); aerr != nil {
 				return aerr
 			}
+			ids := make([]string, 0, len(plan.Resources))
+			for _, r := range plan.Resources {
+				ids = append(ids, r.ID)
+			}
+			if aerr := s.lockedTemplate(ids); aerr != nil {
+				return aerr
+			}
 			if props["mode"] == nil {
 				props["mode"] = "Incremental"
 			}

@@ -294,6 +294,9 @@ type iamStatement struct {
 	principals, notPrincipals *rawPrincipal
 
 	conditions []iamCondition
+	// variables says ${...} means something in this statement, which it does
+	// only in a document of the current policy language.
+	variables bool
 	// unsupported is set when the statement carries something this
 	// emulator cannot evaluate. It is NOT a compile error: the statement
 	// still has to be matched on action and resource first, so that it
@@ -305,7 +308,7 @@ func (st *iamStatement) Effect() authz.Effect { return st.effect }
 func (st *iamStatement) Source() string       { return st.source }
 
 func (st *iamStatement) Applies(req authz.Request) (bool, error) {
-	if !st.matchesAction(req.Action) || !st.matchesResource(req.Resource) {
+	if !st.matchesAction(req.Action) || !st.matchesResource(req.Resource, req.Context) {
 		return false, nil
 	}
 	// The principal is part of "does this statement speak to this
@@ -385,17 +388,21 @@ func (st *iamStatement) matchesPrincipal(p authz.Principal) bool {
 
 // matchesResource is case-SENSITIVE, because ARNs are. An S3 key differing
 // only in case is a different object.
-func (st *iamStatement) matchesResource(resource string) bool {
+func (st *iamStatement) matchesResource(resource string, ctx map[string]string) bool {
+	glob := authz.Glob
+	if st.variables {
+		glob = func(p, s string) bool { return globWithVariables(p, s, ctx) }
+	}
 	if len(st.notResources) > 0 {
 		for _, p := range st.notResources {
-			if authz.Glob(p, resource) {
+			if glob(p, resource) {
 				return false
 			}
 		}
 		return true
 	}
 	for _, p := range st.resources {
-		if authz.Glob(p, resource) {
+		if glob(p, resource) {
 			return true
 		}
 	}
@@ -412,6 +419,9 @@ type iamCondition struct {
 	key      string
 	values   []string
 	ifExists bool // the operator carried the IfExists suffix
+	// variables is set when a value holds ${...}; escaped when filling one in
+	// left wildcards in their literal form. See authz_variables.go.
+	variables, escaped bool
 }
 
 // supportedConditionKeys are the keys Nimbus can genuinely answer, because
@@ -517,7 +527,11 @@ var negativeOps = map[string]bool{
 // is genuinely absent for a role, so this is an ordinary case rather than
 // an edge one.
 func (c iamCondition) satisfied(ctx map[string]string) (bool, error) {
+	c = c.filled(ctx)
 	have, present := lookupKey(ctx, c.key)
+	if c.escaped {
+		have = literalWildcards(have)
+	}
 
 	// Null comes first, because it is the one operator whose SUBJECT is
 	// whether the key exists -- so the "an absent key does not match" rule
@@ -799,7 +813,7 @@ func compileDocument(source, document string, kind policyKind, attached string) 
 		if name == "" {
 			name = fmt.Sprintf("#%d", i+1)
 		}
-		st, err := compileStatement(source+" statement "+name, raw, kind, attached)
+		st, err := compileStatement(source+" statement "+name, raw, kind, attached, doc.Version == variablesVersion)
 		if err != nil {
 			return nil, err
 		}
@@ -808,7 +822,7 @@ func compileDocument(source, document string, kind policyKind, attached string) 
 	return rules, nil
 }
 
-func compileStatement(source string, raw rawStatement, kind policyKind, attached string) (*iamStatement, error) {
+func compileStatement(source string, raw rawStatement, kind policyKind, attached string, variables bool) (*iamStatement, error) {
 	st := &iamStatement{source: source}
 
 	switch strings.ToLower(raw.Effect) {
@@ -896,8 +910,18 @@ func compileStatement(source string, raw rawStatement, kind policyKind, attached
 			}
 		}
 	}
+	if variables {
+		st.compileVariables()
+	}
 	return st, nil
 }
+
+// answerableKey reports whether Nimbus can give a condition key a value, as a
+// condition's subject or as a policy variable.
+func answerableKey(lowerKey string) bool { return supportedConditionKeys[lowerKey] }
+
+// answerableKeys lists them, for a refusal.
+func answerableKeys() []string { return sortedKeys(supportedConditionKeys) }
 
 // compilePrincipal settles the Principal element, which is the one part
 // of a statement whose rules depend on what the document is attached to.

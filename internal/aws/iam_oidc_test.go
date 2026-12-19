@@ -130,7 +130,7 @@ func TestAWebIdentityTrustPolicyCompiles(t *testing.T) {
 	// A trust policy is a RESOURCE policy: it names a principal and no
 	// resource, which an identity policy requires.
 	st, err := compileStatement("trust policy", doc.Statement[0], resourcePolicy,
-		"arn:aws:iam::000000000000:role/app")
+		"arn:aws:iam::000000000000:role/app", true)
 	if err != nil {
 		t.Fatalf("the statement did not compile: %v", err)
 	}

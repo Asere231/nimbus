@@ -88,8 +88,8 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, b *bucket, k
 		return aerr
 	}
 
-	// What the copy carries. The ACL is never copied, nor are the storage
-	// class, the encryption and the website redirect: those are the copy's
+	// What the copy carries. The storage class, the encryption and the
+	// website redirect are never copied: those are the copy's
 	// own, from this request or the default.
 	sent, aerr := uploadedInfo(r)
 	if aerr != nil {

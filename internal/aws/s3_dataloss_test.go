@@ -50,7 +50,7 @@ func TestACopyCarriesTheBytesAndWhatIsWithThem(t *testing.T) {
 	makeBucket(t, s, "from")
 	makeBucket(t, s, "to")
 	s3Put(t, s, "/from/dir/a%20b+c.txt", "hello", "Content-Type", "text/plain", "x-amz-meta-owner", "me",
-		"Cache-Control", "max-age=60", "x-amz-tagging", "team=red", "x-amz-acl", "public-read",
+		"Cache-Control", "max-age=60", "x-amz-tagging", "team=red",
 		"x-amz-website-redirect-location", "/elsewhere", "x-amz-storage-class", "GLACIER")
 
 	// The header is URL-encoded, and starts with a slash or does not.
@@ -74,9 +74,6 @@ func TestACopyCarriesTheBytesAndWhatIsWithThem(t *testing.T) {
 		}
 		if got.Header()["x-amz-meta-owner"] == nil {
 			t.Error("the copy lost its metadata")
-		}
-		if acl := s3req(t, s, http.MethodGet, path+"?acl", ""); strings.Contains(acl.Body.String(), "AllUsers") {
-			t.Error("the copy took the source's ACL")
 		}
 	}
 	if got := s3Content(t, s, "/from/dir/a%20b+c.txt"); got != "hello" {
@@ -357,32 +354,65 @@ func TestTagsBelongToAVersion(t *testing.T) {
 	wantS3(t, s3req(t, s, http.MethodGet, "/v/k?tagging&versionId=none", ""), "no such version", 404, "NoSuchVersion")
 }
 
-func TestAnACLIsStoredAndOneThatCannotBeIsRefused(t *testing.T) {
+// Every way to ask for an ACL, and what may be asked for.
+func TestAnACLThatGrantsAnythingIsRefused(t *testing.T) {
 	s := newTestServer(t)
 	makeBucket(t, s, "b")
 	s3Put(t, s, "/b/k", "keep me")
-	acl := func() string { return s3req(t, s, http.MethodGet, "/b/k?acl", "").Body.String() }
-	private := acl()
-	if !strings.Contains(private, "FULL_CONTROL") || strings.Contains(private, "AllUsers") {
-		t.Fatalf("a new object's ACL: %s", private)
+	owner := s3req(t, s, http.MethodGet, "/b/k?acl", "").Body.String()
+	if !strings.Contains(owner, "FULL_CONTROL") || strings.Contains(owner, "AllUsers") {
+		t.Fatalf("an object's ACL: %s", owner)
 	}
-	s3Put(t, s, "/b/k?acl", "", "x-amz-acl", "public-read")
-	public := acl()
-	if !strings.Contains(public, "AllUsers") || strings.Contains(public, "WRITE") {
-		t.Errorf("public-read reads back as %s", public)
+	if got := s3req(t, s, http.MethodGet, "/b?acl", "").Body.String(); got != owner {
+		t.Errorf("the bucket's: %s", got)
 	}
-	// What was read can be written back.
-	s3Put(t, s, "/b/k?acl", private)
-	if strings.Contains(acl(), "AllUsers") {
-		t.Errorf("the private document left %s", acl())
+	const open, close = "<AccessControlList>", "</AccessControlList>"
+	everyone := `<Grant><Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Group"><URI>http://acs.amazonaws.com/groups/global/AllUsers</URI></Grantee><Permission>READ</Permission></Grant>`
+	someone := `<Grant><Grantee><ID>abc</ID></Grantee><Permission>READ</Permission></Grant>`
+	before, after, _ := strings.Cut(owner, open)
+	_, tail, _ := strings.Cut(after, close)
+
+	for what, c := range map[string][]string{
+		"an upload":           {"PUT", "/b/k", "new"},
+		"a new bucket":        {"PUT", "/c", ""},
+		"the bucket's own":    {"PUT", "/b", ""},
+		"a bucket's ACL":      {"PUT", "/b?acl", ""},
+		"an object's ACL":     {"PUT", "/b/k?acl", ""},
+		"a copy":              {"PUT", "/b/copy", "", "x-amz-copy-source", "b/k"},
+		"a multipart upload":  {"POST", "/b/big?uploads", ""},
+		"a version's own ACL": {"PUT", "/b/k?acl&versionId=null", ""},
+	} {
+		for _, h := range [][2]string{{"x-amz-acl", "public-read"}, {"x-amz-acl", "public-read-write"}, {"x-amz-acl", "authenticated-read"},
+			{"x-amz-acl", "aws-exec-read"}, {"x-amz-acl", "bucket-owner-read"}, {"x-amz-acl", "log-delivery-write"}, {"x-amz-acl", "nonsense"},
+			{"x-amz-grant-read", "uri=x"}, {"x-amz-grant-full-control", "id=1"}} {
+			rec := s3req(t, s, c[0], c[1], c[2], append([]string{h[0], h[1]}, c[3:]...)...)
+			wantS3(t, rec, what+" with "+h[0]+" "+h[1], 400, "AccessControlListNotSupported")
+			wantS3(t, rec, what, 400, h[0])
+		}
 	}
-	s3Put(t, s, "/b/k?acl", public)
-	other := strings.Replace(public, "<Permission>READ<", "<Permission>READ_ACP<", 1)
-	wantS3(t, s3req(t, s, http.MethodPut, "/b/k?acl", other), "a grant no canned ACL makes", 400, "NotImplemented")
-	wantS3(t, s3req(t, s, http.MethodPut, "/b/k?acl", "", "x-amz-acl", "nonsense"), "a bad name", 400, "InvalidArgument")
-	wantS3(t, s3req(t, s, http.MethodPut, "/b/k?acl", "", "x-amz-grant-read", "id=1"), "a grant header", 400, "NotImplemented")
-	if acl() != public || s3Content(t, s, "/b/k") != "keep me" {
-		t.Errorf("a refused ACL changed something: %s", acl())
+	for _, path := range []string{"/b?acl", "/b/k?acl"} {
+		for what, body := range map[string]string{
+			"everyone":     before + open + strings.TrimSuffix(after, close+tail) + everyone + close + tail,
+			"somebody":     before + open + strings.TrimSuffix(after, close+tail) + someone + close + tail,
+			"nobody":       before + open + close + tail,
+			"owner's READ": strings.Replace(owner, "FULL_CONTROL", "READ", 1),
+		} {
+			wantS3(t, s3req(t, s, http.MethodPut, path, body), path+", "+what, 400, "AccessControlListNotSupported")
+		}
+		wantS3(t, s3req(t, s, http.MethodPut, path, "junk<"), "not XML", 400, "MalformedXML")
+		s3Put(t, s, path, owner) // what was read can be written back
+	}
+	if s.store.Exists(bucketARN("c")) || s3Content(t, s, "/b/k") != "keep me" ||
+		s3req(t, s, http.MethodGet, "/b/copy", "").Code != 404 {
+		t.Error("a refused ACL changed something")
+	}
+	for _, acl := range []string{"private", "bucket-owner-full-control"} {
+		for _, path := range []string{"/b/" + acl, "/c-" + acl, "/b?acl", "/b/k?acl"} {
+			s3Put(t, s, path, "", "x-amz-acl", acl)
+		}
+	}
+	if got := s3req(t, s, http.MethodGet, "/b/k?acl", "").Body.String(); got != owner {
+		t.Errorf("after all of it: %s", got)
 	}
 }
 
@@ -700,7 +730,6 @@ func TestTagsAndHeadersSurviveARestart(t *testing.T) {
 		first := s3Put(t, s, "/v/k/o", "one", "Cache-Control", "no-store").Header().Get("x-amz-version-id")
 		s3Put(t, s, "/v/k/o", "two")
 		s3Put(t, s, "/v/k/o?tagging&versionId="+first, "<Tagging><TagSet><Tag><Key>of</Key><Value>one</Value></Tag></TagSet></Tagging>")
-		s3Put(t, s, "/v/k/o?acl", "", "x-amz-acl", "public-read")
 
 		s.objects = newObjectStore(dir)
 		s.objects.load()
@@ -708,7 +737,6 @@ func TestTagsAndHeadersSurviveARestart(t *testing.T) {
 		if old.Body.String() != "one" || old.Header().Get("Cache-Control") != "no-store" || old.Header().Get("x-amz-tagging-count") != "1" {
 			t.Errorf("version one came back as %q %v", old.Body, old.Header())
 		}
-		wantS3(t, s3req(t, s, http.MethodGet, "/v/k/o?acl", ""), "the ACL", 200, "AllUsers")
 		if got := s3Content(t, s, "/v/k/o"); got != "two" {
 			t.Errorf("the current version came back as %q", got)
 		}

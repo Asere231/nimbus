@@ -158,6 +158,9 @@ func paramNames(q url.Values) []string {
 // and that would lose or expose data if it were ignored.
 func refusedHeader(r *http.Request) *apiError {
 	h := r.Header
+	if aerr := refusedACL(h); aerr != nil {
+		return aerr
+	}
 	switch {
 	case h.Get("x-amz-write-offset-bytes") != "":
 		// Appending. Taken for an upload, it would replace the object.
@@ -170,7 +173,7 @@ func refusedHeader(r *http.Request) *apiError {
 	}
 	for name := range h {
 		lower := strings.ToLower(name)
-		if strings.HasPrefix(lower, "x-amz-grant-") || strings.HasPrefix(lower, "x-amz-if-match-") {
+		if strings.HasPrefix(lower, "x-amz-if-match-") {
 			return errorf(400, "NotImplemented", "Nimbus does not serve the header %s", lower)
 		}
 	}

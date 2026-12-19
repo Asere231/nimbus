@@ -52,7 +52,6 @@ type bucket struct {
 	// LifecycleRaw is the rules exactly as the client sent them, echoed
 	// back because the provider compares structs rather than parsing.
 	LifecycleRaw string `json:"lifecycleRaw,omitempty"`
-	ACL          string `json:"acl,omitempty"`
 
 	// Public and PublicReason are DERIVED in saveBucket by asking the
 	// authorization evaluator what an anonymous caller may do here, and
@@ -292,6 +291,9 @@ func (s *Server) serveBucket(w http.ResponseWriter, r *http.Request, name string
 // --- the bucket itself ----------------------------------------------------
 
 func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name string) *apiError {
+	if aerr := refusedACL(r.Header); aerr != nil {
+		return aerr
+	}
 	if existing, _ := s.store.Get(bucketARN(name)); existing != nil {
 		// A bucket you already own is not an error for the owner in most
 		// regions, and the provider relies on that when it retries.
@@ -304,9 +306,6 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name strin
 		ARN:          bucketARN(name),
 		Region:       regionOf(r, s.cfg.Region),
 		CreationDate: time.Now().UTC(),
-	}
-	if acl := r.Header.Get("x-amz-acl"); acl != "" {
-		b.ACL = acl
 	}
 	if aerr := s.saveBucket(b); aerr != nil {
 		return aerr
@@ -532,7 +531,7 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 
 	case "acl":
 		// Always answers: a bucket always has an owner and a grant.
-		writeXML(w, 200, s.objectACL(""))
+		writeXML(w, 200, s.ownerACL())
 		return nil
 
 	case "requestPayment":
@@ -679,9 +678,7 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 			b.Ownership = doc.Rules[0].ObjectOwnership
 		}
 	case "acl":
-		if acl := r.Header.Get("x-amz-acl"); acl != "" {
-			b.ACL = acl
-		}
+		return s.checkACL(r.Header, body)
 	}
 	return nil
 }

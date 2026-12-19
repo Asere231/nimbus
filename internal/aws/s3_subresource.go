@@ -2,6 +2,7 @@ package aws
 
 import (
 	"encoding/xml"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,12 +49,6 @@ func uploadedInfo(r *http.Request) (objectInfo, *apiError) {
 		if v != "" {
 			info.Headers[name] = v
 		}
-	}
-	if acl := r.Header.Get("x-amz-acl"); acl != "" {
-		if _, ok := cannedGrants[acl]; !ok {
-			return info, errorf(400, "InvalidArgument", "x-amz-acl %q is not one Nimbus stores", acl)
-		}
-		info.ACL = acl
 	}
 	if sent := r.Header.Get("x-amz-tagging"); sent != "" {
 		q, err := url.ParseQuery(sent)
@@ -169,15 +164,18 @@ func (s *Server) serveObjectSubResource(w http.ResponseWriter, r *http.Request, 
 
 	case opGetACL:
 		writeVersionID(w, b, info.VersionID)
-		writeXML(w, 200, s.objectACL(info.ACL))
+		writeXML(w, 200, s.ownerACL())
 		return nil
 
 	case opPutACL:
-		acl, aerr := s.requestedACL(r)
+		body, aerr := readS3Body(r, 1<<20)
 		if aerr != nil {
 			return aerr
 		}
-		return change(200, func(i *objectInfo) { i.ACL = acl })
+		if aerr := s.checkACL(r.Header, body); aerr != nil {
+			return aerr
+		}
+		return change(200, func(*objectInfo) {})
 
 	case opGetAttributes:
 		return getAttributes(w, r, b, info)
@@ -192,28 +190,84 @@ func readSmallXML(r *http.Request, into any) *apiError {
 		return aerr
 	}
 	if err := xml.Unmarshal(body, into); err != nil {
-		return errorf(400, "MalformedXML", "The XML you provided was not well-formed or did not validate against our published schema: %v", err)
+		return malformedXML(err)
 	}
 	return nil
 }
 
-// --- the ACL, stored and never evaluated ----------------------------------
-
-const (
-	allUsers           = "http://acs.amazonaws.com/groups/global/AllUsers"
-	authenticatedUsers = "http://acs.amazonaws.com/groups/global/AuthenticatedUsers"
-)
-
-type groupGrant struct{ group, permission string }
-
-// cannedGrants is each canned ACL and what it grants beside the owner's full
-// control. The bucket's owner is the object's here: there is one account.
-var cannedGrants = map[string][]groupGrant{
-	"private": nil, "bucket-owner-read": nil, "bucket-owner-full-control": nil,
-	"public-read":        {{allUsers, "READ"}},
-	"public-read-write":  {{allUsers, "READ"}, {allUsers, "WRITE"}},
-	"authenticated-read": {{authenticatedUsers, "READ"}},
+func malformedXML(err error) *apiError {
+	return errorf(400, "MalformedXML", "The XML you provided was not well-formed or did not validate against our published schema: %v", err)
 }
+
+// --- ACLs, which are refused ------------------------------------------------
+//
+// Nimbus decides who may do what from policies and does not evaluate an ACL.
+// Until 2026-12-19 it stored one all the same: an upload as public-read
+// answered 200 and read back as public, while an anonymous GET of it got 403.
+//
+// Refusing is also what AWS does by default. Its Object Ownership page (read
+// that day): a bucket starts as "Bucket owner enforced", which disables ACLs,
+// and then it "accepts only PUT requests that do not specify an ACL or PUT
+// requests with bucket owner full control ACLs"; any other answers 400,
+// AccessControlListNotSupported. `private` passes here as well, which grants
+// the same thing while there is one account, and which clients send by
+// default. A bucket whose ownership controls switch ACLs on is refused too:
+// that setting is stored and the ACLs it allows are not evaluated.
+
+// refusedACL is the refusal of a request whose headers ask for an ACL that
+// grants anything to anybody but the owner.
+func refusedACL(h http.Header) *apiError {
+	for _, acl := range h.Values("x-amz-acl") {
+		if acl != "" && acl != "private" && acl != "bucket-owner-full-control" {
+			return noACL("x-amz-acl: " + acl)
+		}
+	}
+	for name := range h {
+		if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-amz-grant-") {
+			return noACL("the header " + lower)
+		}
+	}
+	return nil
+}
+
+func noACL(what string) *apiError {
+	return errorf(400, "AccessControlListNotSupported",
+		"The bucket does not allow ACLs. Nimbus does not evaluate them, so %s is refused rather than "+
+			"stored, and nothing was changed: grant access with a bucket policy", what)
+}
+
+// checkACL is refusedACL for a PUT ?acl, on a bucket or an object, which may
+// say it in a document instead. The owner's full control is the one thing
+// such a document may grant.
+func (s *Server) checkACL(h http.Header, body []byte) *apiError {
+	if aerr := refusedACL(h); aerr != nil || h.Get("x-amz-acl") != "" {
+		return aerr
+	}
+	var doc struct {
+		Grants []struct {
+			ID         string `xml:"Grantee>ID"`
+			URI        string `xml:"Grantee>URI"`
+			Email      string `xml:"Grantee>EmailAddress"`
+			Permission string `xml:"Permission"`
+		} `xml:"AccessControlList>Grant"`
+	}
+	if err := xml.Unmarshal(body, &doc); err != nil {
+		return malformedXML(err)
+	}
+	owner := false
+	for _, g := range doc.Grants {
+		if g.ID != s.s3OwnerID() || g.URI != "" || g.Email != "" {
+			return noACL(fmt.Sprintf("a grant of %s to %s", g.Permission, g.URI+g.ID+g.Email))
+		}
+		owner = owner || g.Permission == "FULL_CONTROL"
+	}
+	if !owner {
+		return noACL("an ACL without the owner's FULL_CONTROL")
+	}
+	return nil
+}
+
+func (s *Server) s3OwnerID() string { return stableID(s.cfg.AccountID, 64) }
 
 type aclXML struct {
 	XMLName xml.Name `xml:"AccessControlPolicy"`
@@ -222,77 +276,25 @@ type aclXML struct {
 		ID          string `xml:"ID"`
 		DisplayName string `xml:"DisplayName"`
 	} `xml:"Owner"`
-	Grants []grantXML `xml:"AccessControlList>Grant"`
+	Grant struct {
+		Grantee struct {
+			XSI         string `xml:"xmlns:xsi,attr"`
+			Type        string `xml:"xsi:type,attr"`
+			ID          string `xml:"ID"`
+			DisplayName string `xml:"DisplayName"`
+		} `xml:"Grantee"`
+		Permission string `xml:"Permission"`
+	} `xml:"AccessControlList>Grant"`
 }
 
-type grantXML struct {
-	Grantee struct {
-		XSI         string `xml:"xmlns:xsi,attr"`
-		Type        string `xml:"xsi:type,attr"`
-		ID          string `xml:"ID,omitempty"`
-		DisplayName string `xml:"DisplayName,omitempty"`
-		URI         string `xml:"URI,omitempty"`
-	} `xml:"Grantee"`
-	Permission string `xml:"Permission"`
-}
-
-func (s *Server) objectACL(canned string) aclXML {
+// ownerACL is the one ACL there is: the owner's full control.
+func (s *Server) ownerACL() aclXML {
 	doc := aclXML{Xmlns: s3Namespace}
-	doc.Owner.ID, doc.Owner.DisplayName = stableID(s.cfg.AccountID, 64), "nimbus"
-	owner := grantXML{Permission: "FULL_CONTROL"}
-	owner.Grantee.XSI, owner.Grantee.Type = "http://www.w3.org/2001/XMLSchema-instance", "CanonicalUser"
-	owner.Grantee.ID, owner.Grantee.DisplayName = doc.Owner.ID, "nimbus"
-	doc.Grants = []grantXML{owner}
-	for _, g := range cannedGrants[canned] {
-		grant := grantXML{Permission: g.permission}
-		grant.Grantee.XSI, grant.Grantee.Type, grant.Grantee.URI = owner.Grantee.XSI, "Group", g.group
-		doc.Grants = append(doc.Grants, grant)
-	}
+	doc.Owner.ID, doc.Owner.DisplayName = s.s3OwnerID(), "nimbus"
+	g := &doc.Grant
+	g.Grantee.XSI, g.Grantee.Type = "http://www.w3.org/2001/XMLSchema-instance", "CanonicalUser"
+	g.Grantee.ID, g.Grantee.DisplayName, g.Permission = doc.Owner.ID, "nimbus", "FULL_CONTROL"
 	return doc
-}
-
-// requestedACL is the canned ACL a PUT ?acl asks for, by header or by a
-// document that grants exactly what one does. Any other document is refused:
-// stored as the nearest one, it would read back as something nobody wrote.
-func (s *Server) requestedACL(r *http.Request) (string, *apiError) {
-	if aerr := refusedHeader(r); aerr != nil {
-		return "", aerr
-	}
-	if acl := r.Header.Get("x-amz-acl"); acl != "" {
-		if _, ok := cannedGrants[acl]; !ok {
-			return "", errorf(400, "InvalidArgument", "x-amz-acl %q is not one Nimbus stores", acl)
-		}
-		return acl, nil
-	}
-	var doc struct {
-		Grants []struct {
-			ID         string `xml:"Grantee>ID"`
-			URI        string `xml:"Grantee>URI"`
-			Permission string `xml:"Permission"`
-		} `xml:"AccessControlList>Grant"`
-	}
-	if aerr := readSmallXML(r, &doc); aerr != nil {
-		return "", aerr
-	}
-	owner, groups := 0, map[groupGrant]bool{}
-	for _, g := range doc.Grants {
-		if g.URI == "" && g.ID == stableID(s.cfg.AccountID, 64) && g.Permission == "FULL_CONTROL" {
-			owner++
-			continue
-		}
-		groups[groupGrant{g.URI, g.Permission}] = true
-	}
-	for _, name := range []string{"private", "public-read", "public-read-write", "authenticated-read"} {
-		same := owner == 1 && len(groups) == len(cannedGrants[name])
-		for _, g := range cannedGrants[name] {
-			same = same && groups[g]
-		}
-		if same {
-			return name, nil
-		}
-	}
-	return "", errorf(400, "NotImplemented",
-		"Nimbus stores an object ACL that grants what a canned ACL does, and no other; nothing was changed")
 }
 
 // --- attributes -------------------------------------------------------------

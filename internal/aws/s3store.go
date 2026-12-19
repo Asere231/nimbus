@@ -59,11 +59,10 @@ type objectInfo struct {
 	LastModified time.Time         `json:"lastModified"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 
-	// Headers are the ones sent back as they came (see keptHeaders), Tags
-	// the object's own, and ACL a canned one, stored and never evaluated.
+	// Headers are the ones sent back as they came (see keptHeaders), and Tags
+	// the object's own.
 	Headers map[string]string `json:"headers,omitempty"`
 	Tags    []tag             `json:"tags,omitempty"`
-	ACL     string            `json:"acl,omitempty"`
 
 	// VersionID is the id a client deletes by. It is "null" for an object
 	// in a bucket that has never had versioning enabled -- real S3's own

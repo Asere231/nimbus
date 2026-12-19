@@ -79,6 +79,10 @@ type Handler struct {
 	// principal may do. The server sets it to allow everything unless
 	// --enforce-iam is on. Nil allows everything.
 	Authorize func(RBACRequest) (bool, string)
+	// AccountSettings, if set, answers what ARM knows about an account. Asked
+	// on every request that needs it, so a change in ARM counts at once.
+	AccountSettings func(account string) AccountSettings
+	now     func() time.Time // a test's clock; nil is the real one
 }
 
 // NewHandler creates the data-plane handler over the given store.

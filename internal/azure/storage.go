@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
 )
 
@@ -270,6 +271,24 @@ func armPublicAccess(level string) string {
 		return "Container"
 	}
 	return "None"
+}
+
+// storageAccountSettings answers the data plane's questions about an account,
+// found by NAME because that is all the data plane has.
+func (s *Server) storageAccountSettings(account string) storage.AccountSettings {
+	var out storage.AccountSettings
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeStorageAccount) && eq(r.Name, account)
+	}) {
+		var body struct {
+			SKU        struct{ Name string }
+			Properties struct{ AllowCrossTenantDelegationSas bool }
+		}
+		_ = json.Unmarshal(res.Body, &body)
+		out.Premium = strings.HasPrefix(strings.ToLower(body.SKU.Name), "premium_")
+		out.CrossTenantDelegation = body.Properties.AllowCrossTenantDelegationSas
+	}
+	return out
 }
 
 // accountFromContainerID pulls the account out of

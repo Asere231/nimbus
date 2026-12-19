@@ -94,18 +94,32 @@ func cloneBlob(b *Blob) *Blob {
 // gives the snapshot its own ETag; without it the snapshot carries the
 // base's ETag and Last-Modified, as Azure reports them.
 func (c *Container) TakeSnapshot(name string, meta map[string]string) (*Blob, bool) {
+	s, _, _ := c.takeSnapshot(name, meta, time.Now(), false)
+	return s, s != nil
+}
+
+// takeSnapshot is TakeSnapshot at a given time, under the premium rules when
+// the account has them. They are decided under the lock that adds the
+// snapshot, or two at once would both find room for the last one. It returns
+// nil and an error code for a refusal, and nil alone when there is no blob.
+func (c *Container) takeSnapshot(name string, meta map[string]string, now time.Time, premium bool) (s *Blob, code, msg string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	base := c.blobs[name]
 	if base == nil {
-		return nil, false
+		return nil, "", ""
 	}
-	at := time.Now().UTC().Truncate(snapshotTick)
+	at := now.UTC().Truncate(snapshotTick)
 	existing := c.snaps[name]
+	if premium && base.BlobType == "PageBlob" {
+		if code, msg := premiumSnapshotRefusal(existing, at); code != "" {
+			return nil, code, msg
+		}
+	}
 	if n := len(existing); n > 0 && !at.After(existing[n-1].snapAt) {
 		at = existing[n-1].snapAt.Add(snapshotTick)
 	}
-	s := cloneBlob(base)
+	s = cloneBlob(base)
 	s.snapAt = at
 	s.Snapshot = at.Format(snapshotLayout)
 	if meta != nil {
@@ -117,7 +131,7 @@ func (c *Container) TakeSnapshot(name string, meta map[string]string) (*Blob, bo
 		c.snaps = map[string][]*Blob{}
 	}
 	c.snaps[name] = append(existing, s)
-	return s, true
+	return s, "", ""
 }
 
 // addSnapshot puts a loaded snapshot back in time order.
@@ -211,8 +225,12 @@ func (h *Handler) snapshotBlob(w http.ResponseWriter, r *http.Request, a *Accoun
 	if m := metadataFrom(r.Header); len(m) > 0 {
 		meta = m
 	}
-	s, ok := c.TakeSnapshot(name, meta)
-	if !ok {
+	s, code, msg := c.takeSnapshot(name, meta, h.clock(), h.settings(a).Premium)
+	if code != "" {
+		WriteError(w, http.StatusConflict, code, msg)
+		return "snapshot: refused: " + code
+	}
+	if s == nil {
 		notFoundBlob(w)
 		return ""
 	}
@@ -287,6 +305,13 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 			// snapshot carries are the base's as they were when it was
 			// taken -- which is the only way to read them back.
 			return h.getBlobTags(w, s)
+		case "":
+			if r.Method == http.MethodGet && s.BlobType == "PageBlob" && h.settings(a).Premium {
+				WriteError(w, 400, "InvalidOperation",
+					"A snapshot of a page blob in a Premium account cannot be read with Get Blob. "+
+						"Copy it to another page blob and read that.")
+				return "snapshot: Get Blob on a premium page blob's snapshot"
+			}
 		}
 		return h.getBlob(w, r, s)
 

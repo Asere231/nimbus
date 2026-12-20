@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Container Apps scale, and have system logs
+
+- **Added**: container apps scale with HTTP, `azure-queue` and `cron` rules,
+  on Azure's numbers, up to 8 replicas and down to none. The next request
+  starts an app again.
+- **Changed**: an app with no `minReplicas` loses its container after five
+  minutes without a request, as in Azure. Set `minReplicas` to 1 to keep it.
+- **Added**: `az containerapp logs show --type system`, `az containerapp env
+  logs show`, both with `--follow`, and the table `ContainerAppSystemLogs_CL`.
+- **Fixed**: an app with no ingress failed after five minutes. `stop` and
+  `start` did nothing. Only one replica's output reached Log Analytics. A
+  failed app's containers outlived Nimbus. `minReplicas` above `maxReplicas`
+  was accepted. `az containerapp revision list` was empty.
+- **Fixed**: `az storage container-rm list` left out containers made by
+  `az storage container create` or an SDK.
+
 ### Azure Files over REST
 
 - **Added**: the File service at `{account}.file...`: shares, directories,

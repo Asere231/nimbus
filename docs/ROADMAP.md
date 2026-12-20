@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **145 entries under Shipped** (each saying what it
+three subsections: **148 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -572,6 +572,73 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **A container app scales, out under load and in to nothing (2026-12-19).**
+  `maxReplicas` was recorded and inert and `minReplicas: 0` ran one replica:
+  with `max_replicas = 4`, twelve requests of five seconds each were answered
+  by one container (az 2.90.0, azurerm 4.81.0).
+  - **The numbers are Microsoft's** ("Set scaling rules in Azure Container
+    Apps", read 2026-12-19). An HTTP rule counts the requests of the last 15
+    seconds, divided by 15, every 15 seconds. The other rules are asked every
+    `pollingInterval` (30). Scaling out goes from 0 to 1 and then in steps of
+    the larger of 4 and double; scaling in waits 300 seconds, and scaling to 0
+    the `cooldownPeriod` (300). An app with no rule has the default one, 10
+    requests a second for each replica, between 0 and 10.
+  - **HTTP, azure-queue and cron rules decide.** A queue rule reads the length
+    of a Nimbus storage queue, as an event-driven job's does.
+  - **A request to an app at zero waits for it to start** and is then
+    answered: 0.7 to 0.9 seconds measured with nginx.
+  - **Any other rule** (tcp, cpu, memory, Service Bus, Kafka and the rest) is
+    stored, plans clean and is named in the activity feed and the system log.
+    An app with one keeps at least one replica.
+  - Fixed with it, each measured first: an app with no ingress was asked for an
+    answer on port 8080 and read `Failed` after five minutes with its container
+    running; only one replica's console reached the workspace; a failed app's
+    containers outlived Nimbus; `minReplicas` above `maxReplicas` was accepted
+    and is 400; `stop` and `start` answered 200 `{}` and did nothing.
+
+  Proven live with azurerm 4.81.0: an app at zero answered six requests that
+  came together with one container, went to its `max_replicas` of 4 within 12
+  seconds of 40 clients at once, all four answering, and back to none; a worker
+  with no ingress went 0, 3, 0 as five queue messages came and were cleared;
+  the plan stayed clean. Over a `--persist` restart an app with three replicas
+  kept the same three, and one at zero stayed there until a request.
+
+  **Nimbus's choices, where no page says:** it runs at most 8 replicas and says
+  so when a rule asks for more; a request still open counts as load, so a slow
+  app is not scaled in under its callers; a request starts an app at zero
+  whatever its rules are; and a stopped app's hostname answers 403. **What
+  changes for somebody upgrading:** an app with no `minReplicas` loses its
+  container after five quiet minutes, as in Azure. **Leaves out:** see Intake.
+- **A container app's system logs (2026-12-19).** `az containerapp logs show
+  --type system` answered 501 and `az containerapp env logs show` crashed with
+  `KeyError: 'properties'`. What the platform does is recorded now: a revision
+  created, provisioned or failed (with `ErrImagePull`, `Timeout` or
+  `ContainerCrashing`), its traffic weight, every replica scheduled, scaling,
+  and stopping.
+  - Read from the app's stream or its environment's, with `--tail` and
+    `--follow`, and as `ContainerAppSystemLogs_CL` in the environment's
+    workspace. Kept with `--persist`, 2,000 lines for an environment.
+  - An environment has an `eventStreamEndpoint` now, and one stored without
+    gets it at the start. Without it az builds an address at
+    `azurecontainerapps.dev`, which is a real one.
+  - `az containerapp revision list` was empty and lists the app's one revision.
+
+  This page said the streamed line's JSON was undocumented. It is not: the
+  scaling tutorial shows one, with `TimeStamp`, `Type`, `ContainerAppName`,
+  `RevisionName`, `ReplicaName`, `Msg`, `Reason`, `EventSource` and `Count`.
+  **Nimbus's own:** every `Reason` but `AssigningReplica`, and the wording of
+  what it says about scaling and stopping, as no page lists them. **Leaves
+  out:** messages about Dapr, volumes, custom domains and authentication, none
+  of which Nimbus does. An app's events start with the first thing that happens
+  to it under this version.
+- **ARM lists the containers made on the data plane (2026-12-19).** One made by
+  `az storage container create` could be read through ARM by its name and was
+  in no list, so `az storage container-rm list` showed only those ARM had made.
+  It was stored under the account instead of its blob service. Those an older
+  Nimbus stored are moved at the start: measured, the same data directory
+  listed `arm1` before and `arm1` and `dp1` after. **Leaves out:** queues and
+  tables made on the data plane are not in ARM at all, neither in a list nor by
+  name (SHORTCOMINGS, section 3).
 - **Azure Files is served over REST (2026-12-19).** Every File service request
   answered 501 `FeatureNotYetImplemented`, so `azurerm_storage_share` with
   `storage_account_name`, `az storage share` and `az storage file`, and the SDK
@@ -4712,7 +4779,7 @@ this file is worth re-measuring before it is believed, including ours.
   **Leaves out:** every other scaler (Service Bus, Event Hubs, Kafka and the
   rest). They are stored, plan clean and never fire, because the service they
   read is not here and Nimbus calls nothing outside itself; the feed says
-  which. `maxReplicas` on a container app still does nothing.
+  which. Container apps scale too since 2026-12-19 (above).
 - **Storage queues survive a restart (2026-12-12).** With `--persist`, a
   queue and its messages were lost unless a blob was written afterwards: no
   queue operation saved anything. Found by restarting under an event job.
@@ -6077,72 +6144,12 @@ cap, and 3.5's four identity fields.
     every kind of SAS for them, were built on 2026-12-19; see Shipped. That no
     share can be mounted is a Known limit, and share soft delete is part of
     the Blob storage item above.
-  - **Container Apps**: two items, moved here from Known limits on 2026-12-18.
-    - **A container app runs EVERY container in its template, and `minReplicas`
-      copies of the group.** They share one network namespace per replica, so a
-      sidecar reaches the main container on localhost exactly as it does in
-      Azure; only the first container's port is published and only it is
-      reached by the FQDN, which is also what Azure does. Requests are spread
-      across the replicas round robin.
-
-      **The FQDN carries the environment** (since 2026-12-04):
-      `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:{port}`, the
-      environment's `defaultDomain` being everything after the app, so two
-      environments can each hold an app of one name -- as in real Azure, where
-      it collided here before. Requests route by the app's stored fqdn, and
-      the server mints `*.{envlabel}.{region}...` from its own CA at handshake
-      time, only for a live environment's domain, so TLS verifies with no
-      extra trust. Proven with `az resource create`/`show` + curl and with
-      azurerm 4.81.0 (two environments, app `web` in each, clean plan before
-      and after a `--persist` restart). What it leaves out: an app written
-      before keeps its one-label fqdn until it is rewritten, and two such apps
-      that already collided still collide.
-
-      **Two apps created at once get two host ports** (since 2026-12-04). The
-      `run` engine reserves each port it hands out (`allocPort`, under its
-      lock), skipping ports reserved by a start still in flight, ports of
-      registered services and every replica, and anything the OS refuses; a
-      start releases its reservations when it returns. If Docker still
-      reports the port taken -- something outside Nimbus won the race -- the
-      start is retried once on the next free port. Before, two containers
-      both asked for `127.0.0.1:9500` and the second failed to bind (2 of 5
-      azurerm applies at default parallelism). Proven with azurerm 4.81.0,
-      two environments with an app `web` in each at default parallelism: 6
-      fresh applies of 6 exited 0, the apps got 9500 and 9501 (which one got
-      9500 varied between runs, so the starts really raced), curl reached
-      both, and the plan was clean before and after a `--persist` restart; the
-      destroys left no container. What it leaves out: reservations are memory only (after a
-      restart Reattach registers what is running, which covers it), and
-      Lambda, k3s and ACR were given the same reservation on 2026-12-05
-      (Shipped).
-
-      `maxReplicas` is recorded and inert, and `minReplicas: 0` runs one copy.
-      The reason given until 2026-12-18 was that nothing in a local emulator
-      measures load, and it does not hold: the proxy sees every request, and
-      event-driven jobs already scale on a storage queue's length. Scaling out
-      under an http or queue rule, and scaling to zero, are what is unbuilt.
-      The count is capped at `run.MaxReplicas` (8) and a larger one is
-      REFUSED naming the cap, rather than silently clamped -- a configuration
-      asking for 50 and getting 8 is a divergence with nothing to read.
-
-      There are still no revisions: one app, one template,
-      `latestRevisionName` derived from the id and stable. Running every
-      revision at once is what traffic splitting would cost, and nothing a
-      local apply does needs it -- the same decision Cloud Run made here.
-    - **`az containerapp logs show --type system` answers 501** -- by
-      name. az reads platform events from the `eventstream` path and
-      prints `Got bad status from the logstream API: 501` (measured with az
-      2.90.0 on 2026-12-06). Serving them honestly would mean Nimbus recording
-      Container Apps platform events (revision provisioning, replica starts,
-      probe failures), which it does not do yet. The reason given until
-      2026-12-18, that the shape cannot be checked, is only half true:
-      Microsoft's log-monitoring page (read that day) lists the messages system
-      logs emit and the columns of `ContainerAppSystemLogs_CL`. The streamed
-      line's own JSON is undocumented, as the console stream's was when that was
-      built. An empty stream would read as
-      "nothing happened", which is the ambiguity this project refuses
-      elsewhere. Console logs (the default) are served, followed and for
-      sidecars too.
+  - **Container Apps**: one item, what scaling and system logs left out on
+    2026-12-19 (Shipped). TCP ingress and its scale rule; cpu and memory
+    rules, which need a container's usage measured; the other KEDA scalers
+    (one for blobs could read Nimbus's own storage; most read a service that
+    is not here); and a revision's restart, activate and deactivate, which mean keeping more than the one
+    revision an app has.
   - **Azure web sites**: `az functionapp create` offers ONE runtime,
     python 3.11, because that is the one Functions host image Nimbus has
     -- the listing is derived from `functionImages`, so a runtime it

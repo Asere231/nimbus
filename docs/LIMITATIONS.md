@@ -232,6 +232,10 @@ messages in a Nimbus queue. Every other KEDA scaler reads a service that is
 not here, so a job with one is stored, plans clean and is never started by
 its events. The activity feed says so once.
 
+A container app scales by HTTP, `azure-queue` and `cron` rules. One with any
+other rule keeps at least one replica and says so, in the feed and in its
+system log.
+
 ### `gcloud auth login` needs a browser and real Google
 
 It is an interactive OAuth flow against Google's own authorization server.

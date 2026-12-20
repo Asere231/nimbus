@@ -104,12 +104,8 @@ func TestRolesDecideWhatAStorageTokenDoes(t *testing.T) {
 	a.Container("other").PutBlob(&storage.Blob{Name: "x", Content: []byte("X")})
 	queueHost, tableHost := strings.Replace(blobHost, ".blob.", ".queue.", 1), strings.Replace(blobHost, ".blob.", ".table.", 1)
 	root := map[string]string{"Authorization": storageToken(DefaultObjectID, nil)}
-	// The ARM resources the two narrow assignments are scoped to.
-	for _, child := range []string{"/queueServices/default/queues/jobs", "/tableServices/default/tables/rows"} {
-		if code, body := do(t, srv, http.MethodPut, id+child, map[string]any{"properties": map[string]any{}}); code >= 300 {
-			t.Fatalf("creating %s: %d %v", child, code, body)
-		}
-	}
+	// Each is in ARM too once it is made, which is what the two narrow
+	// assignments are scoped to.
 	for _, mk := range [][3]string{{queueHost, "PUT", "/jobs"}, {tableHost, "POST", "/Tables"}} {
 		h := map[string]string{"Authorization": root["Authorization"], "Content-Type": "application/json"}
 		if code, raw, _ := storageCall(t, srv, mk[0], mk[1], mk[2], h, `{"TableName":"rows"}`); code >= 300 {

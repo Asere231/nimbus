@@ -76,6 +76,8 @@ type Handler struct {
 	OnChange func(account, container, action string)
 	// OnShareChange is the same for a file share: create, update or delete.
 	OnShareChange func(account, share, action string)
+	// OnNameChange is the same for a "queue" or a "table": create or delete.
+	OnNameChange func(account, kind, name, action string)
 	// OnBlobEvent, if set, hears each blob created, deleted or re-tiered,
 	// for Event Grid. See blobevents.go.
 	OnBlobEvent func(BlobEvent)
@@ -108,6 +110,12 @@ func NewHandler(store *Store) *Handler { return &Handler{store: store} }
 func (h *Handler) changed(account, container, action string) {
 	if h.OnChange != nil {
 		h.OnChange(account, container, action)
+	}
+}
+
+func (h *Handler) named(a *Account, kind, name, action string) {
+	if h.OnNameChange != nil {
+		h.OnNameChange(a.Name, kind, name, action)
 	}
 }
 

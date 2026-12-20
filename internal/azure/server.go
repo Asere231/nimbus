@@ -371,11 +371,13 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}
 	s.storage.OnChange = s.mirrorDataPlaneContainer
 	s.storage.OnShareChange = s.mirrorDataPlaneShare
+	s.storage.OnNameChange = s.mirrorDataPlaneName
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
 	registerBlobServiceHooks(s)
 	registerContainerHooks(s)
 	registerQueueHooks(s)
+	registerTableHooks(s)
 	registerShareHooks(s)
 	registerAKSHooks(s)
 	registerIdentityHooks(s)
@@ -389,6 +391,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.warnDuplicateVaults()
 	s.adoptShares()
 	s.adoptContainers()
+	s.adoptNames()
 	registerManagementGroupHooks(s)
 	registerDeploymentHooks(s)
 	registerACRHooks(s)

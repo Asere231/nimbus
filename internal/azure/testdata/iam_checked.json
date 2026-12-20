@@ -1127,6 +1127,26 @@
     },
     {
       "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/tableServices/default/tables/t",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/tableServices/default/tables/t",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/tableServices/default/tables/t",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/tableServices/default/tables/t",
+      "action": "Microsoft.Storage/storageAccounts/tableServices/tables/delete"
+    },
+    {
+      "plane": "arm",
       "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/fileServices/default",
       "action": "Microsoft.Storage/storageAccounts/fileServices/read"
     },

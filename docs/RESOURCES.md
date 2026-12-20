@@ -110,7 +110,9 @@ at each.
 | `microsoft.storage/storageaccounts/fileservices` | spec |
 | `microsoft.storage/storageaccounts/fileservices/shares` | **runs** |
 | `microsoft.storage/storageaccounts/queueservices` | spec |
+| `microsoft.storage/storageaccounts/queueservices/queues` | **runs** |
 | `microsoft.storage/storageaccounts/tableservices` | spec |
+| `microsoft.storage/storageaccounts/tableservices/tables` | **runs** |
 | `microsoft.web/serverfarms` | hook |
 | `microsoft.web/sites` | **runs** |
 | `microsoft.web/sites/slots` | spec |

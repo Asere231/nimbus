@@ -22,6 +22,8 @@ export const TYPES = {
   "microsoft.storage/storageaccounts/blobservices": ["BSVC", "#8b949e", "Blob service"],
   "microsoft.storage/storageaccounts/queueservices": ["QSVC", "#8b949e", "Queue service"],
   "microsoft.storage/storageaccounts/tableservices": ["TSVC", "#8b949e", "Table service"],
+  "microsoft.storage/storageaccounts/queueservices/queues": ["QUE", "#2ea043", "Storage queue"],
+  "microsoft.storage/storageaccounts/tableservices/tables": ["TBL", "#2ea043", "Storage table"],
   "microsoft.storage/storageaccounts/fileservices": ["FSVC", "#8b949e", "File service"],
   "microsoft.storage/storageaccounts/fileservices/shares": ["SHR", "#2ea043", "File share"],
   "microsoft.containerservice/managedclusters": ["AKS", "#326ce5", "Kubernetes cluster"],

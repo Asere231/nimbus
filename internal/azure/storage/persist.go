@@ -256,8 +256,9 @@ func (s *Store) write(a *Account, content bool) {
 			c := *m
 			msgs[i] = &c
 		}
+		meta := q.Metadata
 		q.mu.Unlock()
-		f.Queues = append(f.Queues, persistedQueue{Name: q.Name, Metadata: q.Metadata, Messages: msgs})
+		f.Queues = append(f.Queues, persistedQueue{Name: q.Name, Metadata: meta, Messages: msgs})
 	}
 	for _, t := range a.Tables() {
 		t.mu.RLock()

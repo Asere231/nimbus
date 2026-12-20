@@ -214,6 +214,7 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 			return ""
 		}
 		h.store.SaveTables(a)
+		h.named(a, "table", req.TableName, "create")
 		writeJSON(w, 201, map[string]any{"TableName": req.TableName})
 		return ""
 
@@ -223,6 +224,7 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 			return ""
 		}
 		h.store.SaveTables(a)
+		h.named(a, "table", name, "delete")
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""

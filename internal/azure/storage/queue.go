@@ -90,6 +90,20 @@ func (a *Account) Queues() []*Queue {
 	return out
 }
 
+// Meta and SetMetadata read and replace a queue's metadata, which ARM and the
+// data plane share.
+func (q *Queue) Meta() map[string]string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.Metadata
+}
+
+func (q *Queue) SetMetadata(m map[string]string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.Metadata = m
+}
+
 // --- message operations ----------------------------------------------------
 
 // Put appends a message.
@@ -225,6 +239,9 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 	case http.MethodPut:
 		_, created := a.CreateQueue(name, metadataFrom(r.Header))
 		h.store.SaveQueues(a)
+		if created {
+			h.named(a, "queue", name, "create")
+		}
 		setCommonHeaders(w)
 		if created {
 			w.WriteHeader(201)
@@ -240,6 +257,7 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 			return ""
 		}
 		h.store.SaveQueues(a)
+		h.named(a, "queue", name, "delete")
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""
@@ -250,7 +268,7 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 			WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
 			return ""
 		}
-		setMetadata(w, q.Metadata)
+		setMetadata(w, q.Meta())
 		w.Header().Set("x-ms-approximate-messages-count", strconv.Itoa(q.Len()))
 		setCommonHeaders(w)
 		w.WriteHeader(200)

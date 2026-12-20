@@ -38,7 +38,9 @@ type keepRules struct {
 	days int
 	// permanent is allowPermanentDelete.
 	permanent bool
-	now       func() time.Time
+	// versioning is isVersioningEnabled.
+	versioning bool
+	now        func() time.Time
 }
 
 // deletion is set on whatever is soft-deleted.
@@ -67,7 +69,7 @@ func (h *Handler) ready(a *Account, name string) {
 		return
 	}
 	set := h.settings(a)
-	c.rules.Store(&keepRules{days: set.BlobRetention, permanent: set.PermanentDelete, now: h.clock})
+	c.rules.Store(&keepRules{days: set.BlobRetention, permanent: set.PermanentDelete, versioning: set.Versioning, now: h.clock})
 	if c.expire(h.clock()) {
 		h.persist(a)
 	}
@@ -109,21 +111,25 @@ func (c *Container) dropDeleted(match func(*Blob) bool, only string) (any bool) 
 			any = true
 		}
 	}
-	for name, list := range c.snaps {
-		if only != "" && name != only {
-			continue
-		}
-		var kept []*Blob
-		for _, s := range list {
-			if s.Deleted == nil || !match(s) {
-				kept = append(kept, s)
+	drop := func(all map[string][]*Blob, set func(string, []*Blob)) {
+		for name, list := range all {
+			if only != "" && name != only {
+				continue
+			}
+			var kept []*Blob
+			for _, s := range list {
+				if s.Deleted == nil || !match(s) {
+					kept = append(kept, s)
+				}
+			}
+			if len(kept) != len(list) {
+				set(name, kept)
+				any = true
 			}
 		}
-		if len(kept) != len(list) {
-			c.setSnaps(name, kept)
-			any = true
-		}
 	}
+	drop(c.snaps, c.setSnaps)
+	drop(c.versions, c.setVersions)
 	return any
 }
 
@@ -142,6 +148,9 @@ func (c *Container) setSnaps(name string, list []*Blob) {
 // The caller has the lock.
 func (c *Container) displace(name, newType string) {
 	k := c.keep()
+	// All versions are of one type, so deleted ones of another, which an
+	// undelete would bring back beside the new blob, go for good.
+	c.dropDeleted(func(b *Blob) bool { return b.prior && b.BlobType != newType }, name)
 	if old := c.gone[name]; old != nil {
 		delete(c.gone, name)
 		if old.BlobType != newType {
@@ -151,7 +160,11 @@ func (c *Container) displace(name, newType string) {
 		c.keepAsSnapshot(old, old.Deleted)
 		return
 	}
-	if old := c.blobs[name]; old != nil && !old.uncommitted && k.days > 0 {
+	switch old := c.blobs[name]; {
+	case old == nil || old.uncommitted:
+	case c.versioned(old):
+		c.archive(old)
+	case k.days > 0:
 		c.keepAsSnapshot(old, deletedFor(k.days, k.now()))
 	}
 }
@@ -162,6 +175,7 @@ func (c *Container) displace(name, newType string) {
 func (c *Container) keepAsSnapshot(b *Blob, d *deletion) {
 	s := *b
 	s.Lease, s.blocks, s.Deleted = nil, nil, d
+	s.Version, s.verAt = "", time.Time{}
 	s.snapAt = c.nextSnapshotTime(b.Name, c.keep().now())
 	s.Snapshot = s.snapAt.Format(snapshotLayout)
 	c.setSnaps(b.Name, append(c.snaps[b.Name], &s))
@@ -184,6 +198,11 @@ func (c *Container) removeBlob(name string) (permanent bool) {
 		return true
 	}
 	delete(c.blobs, name)
+	if !b.uncommitted && c.versioned(b) {
+		// "The soft delete retention period doesn't apply to the deleted blob."
+		c.archive(b)
+		return false
+	}
 	k := c.keep()
 	if k.days == 0 || b.uncommitted {
 		return true
@@ -231,15 +250,19 @@ func (c *Container) undelete(name string) bool {
 		delete(c.gone, name)
 		c.blobs[name] = restored(b)
 	}
-	list := append([]*Blob(nil), c.snaps[name]...)
-	for i, s := range list {
-		if s.Deleted != nil {
-			list[i] = restored(s)
+	all := func(list []*Blob) []*Blob {
+		list = append([]*Blob(nil), list...)
+		for i, s := range list {
+			if s.Deleted != nil {
+				list[i] = restored(s)
+			}
 		}
+		return list
 	}
-	c.setSnaps(name, list)
+	c.setSnaps(name, all(c.snaps[name]))
+	c.setVersions(name, all(c.versions[name])) // none of them becomes current
 	live := c.blobs[name]
-	return live != nil && !live.uncommitted || len(list) > 0
+	return live != nil && !live.uncommitted || len(c.snaps[name])+len(c.versions[name]) > 0
 }
 
 // --- handlers --------------------------------------------------------------
@@ -257,7 +280,7 @@ func (h *Handler) undeleteBlob(w http.ResponseWriter, a *Account, c *Container, 
 }
 
 // permanentDelete is Delete Blob with deletetype=permanent, which takes a
-// soft-deleted snapshot away before its time. Microsoft's page: 409 when the
+// soft-deleted snapshot or version away before its time. Microsoft's page: 409 when the
 // account does not allow it, when nothing but the blob itself is named, and
 // when what is named is not soft-deleted. The page prints no code;
 // InvalidOperation is Nimbus's choice.
@@ -273,19 +296,28 @@ func (h *Handler) permanentDelete(w http.ResponseWriter, r *http.Request, a *Acc
 	if !c.keep().permanent {
 		return refuse("needs allowPermanentDelete in the account's deleteRetentionPolicy, and " + a.Name + " does not have it.")
 	}
-	v := r.URL.Query().Get("snapshot")
+	q := r.URL.Query()
+	what, v := "snapshot", q.Get("snapshot")
 	if v == "" {
-		return refuse("removes a soft-deleted snapshot, and the request names none: a deleted blob itself is kept until its retention ends.")
+		what, v = "versionid", q.Get("versionid")
+	}
+	if v == "" {
+		return refuse("removes a soft-deleted snapshot or version, and the request names none: a deleted blob itself is kept until its retention ends.")
 	}
 	at, ok := parseSnapshotTime(v)
 	if !ok {
-		return badSnapshotTime(w, v)
+		return badTime(w, what, v)
 	}
 	c.mu.Lock()
-	gone := c.dropDeleted(func(b *Blob) bool { return b.Snapshot != "" && b.snapAt.Equal(at) }, name)
+	gone := c.dropDeleted(func(b *Blob) bool {
+		if what == "versionid" {
+			return b.prior && b.verAt.Equal(at)
+		}
+		return b.Snapshot != "" && b.snapAt.Equal(at)
+	}, name)
 	c.mu.Unlock()
 	if !gone {
-		return refuse("removes only what is already soft-deleted, and that snapshot is not.")
+		return refuse("removes only what is already soft-deleted, and that " + what + " is not.")
 	}
 	h.persist(a)
 	deleted(w, true)

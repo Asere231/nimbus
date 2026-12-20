@@ -34,10 +34,19 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return h.permanentDelete(w, r, a, c, blobName)
 	}
 
+	if q := r.URL.Query(); q.Has("versionid") && q.Has("snapshot") {
+		WriteError(w, 400, "MutuallyExclusiveQueryParameters", "A request names a snapshot or a versionid, not both.")
+		return "blob: snapshot and versionid"
+	}
+
 	// `?snapshot=` changes what the request is ABOUT, so it is decided
 	// before anything else: without this, the base answered instead.
 	if q := r.URL.Query(); q.Has("snapshot") {
 		return h.snapshotOp(w, r, a, c, blobName, comp, q.Get("snapshot"))
+	}
+
+	if q := r.URL.Query(); q.Has("versionid") {
+		return h.versionOp(w, r, a, c, blobName, comp, q.Get("versionid"))
 	}
 
 	// x-ms-if-tags against the BASE blob. Microsoft lists it for twenty
@@ -130,8 +139,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 				notFoundBlob(w)
 				return ""
 			}
-			b.Metadata = metadataFrom(r.Header)
-			c.PutBlob(b)
+			b = c.setMetadata(b, metadataFrom(r.Header))
 			h.persist(a)
 			writeBlobWriteResponse(w, b, 200)
 			return ""
@@ -268,6 +276,9 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, a *Account, c 
 		WriteError(w, 400, "InvalidInput", "The request body could not be read.")
 		return ""
 	}
+	if !typeHolds(w, c, name, "BlockBlob") {
+		return "blob: blob type"
+	}
 	b := &Blob{Name: name, Content: content, BlobType: "BlockBlob", Metadata: metadataFrom(r.Header), Tags: tags}
 	applyBlobHeaders(b, r.Header)
 	c.PutBlob(b)
@@ -304,7 +315,13 @@ func applyBlobHeaders(b *Blob, h http.Header) {
 	}
 }
 
+// versionHeader is the id of the version a write made or a read answered.
+const versionHeader = "x-ms-version-id"
+
 func writeBlobWriteResponse(w http.ResponseWriter, b *Blob, status int) {
+	if b.Version != "" {
+		w.Header().Set(versionHeader, b.Version)
+	}
 	w.Header().Set("ETag", b.ETag)
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
 	if md5 := b.MD5(); md5 != "" {
@@ -343,6 +360,12 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
 	w.Header().Set("x-ms-creation-time", httpTime(b.Created))
 	w.Header().Set("x-ms-blob-type", b.BlobType)
+	if b.Version != "" {
+		w.Header().Set(versionHeader, b.Version)
+		if !b.prior {
+			w.Header().Set("x-ms-is-current-version", "true")
+		}
+	}
 	// A page blob's sequence number, which until 2026-12-15 was reported
 	// on exactly one response -- Put Page's, which no read ever sees -- so
 	// get_blob_properties().page_blob_sequence_number was None for every
@@ -483,6 +506,9 @@ func (h *Handler) putBlockList(w http.ResponseWriter, r *http.Request, a *Accoun
 		return "blocklist: bad x-ms-tags"
 	}
 	// Order matters and is taken from the document; Latest is the common case.
+	if !typeHolds(w, c, name, "BlockBlob") {
+		return "blocklist: blob type"
+	}
 	ids := append(append(append([]string{}, req.Committed...), req.Uncommitted...), req.Latest...)
 	b, ok := c.CommitBlocks(name, ids)
 	if !ok {

@@ -111,7 +111,10 @@ type persistedBlob struct {
 	// Created is when the blob was first written; absent in a manifest from
 	// before 2026-12-19, where Modified stands in for it.
 	Created *time.Time `json:"created,omitempty"`
-	// Deleted is set on what is soft-deleted: a blob, or a snapshot.
+	// Version is a blob's version id, and Prior is set on a previous version.
+	Version string `json:"versionId,omitempty"`
+	Prior   bool   `json:"previousVersion,omitempty"`
+	// Deleted is set on what is soft-deleted: a blob, a snapshot or a version.
 	Deleted *deletion `json:"deleted,omitempty"`
 	// Copy* are the outcome of the Copy Blob that wrote the blob, omitted
 	// for a blob no copy wrote.
@@ -218,6 +221,9 @@ func (s *Store) write(a *Account, content bool) {
 				// store's `.meta%` sidecar already relies on.
 				rel += ".snap" + snapshotFileStamp(b.snapAt) + "%"
 			}
+			if b.prior {
+				rel += ".ver" + snapshotFileStamp(b.verAt) + "%"
+			}
 			if b.dir {
 				// A directory has no bytes, and its name is the directory its
 				// files are in.
@@ -240,6 +246,7 @@ func (s *Store) write(a *Account, content bool) {
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
 				Lease: b.Lease, Snapshot: b.Snapshot, Created: &b.Created, Deleted: b.Deleted,
+				Version: b.Version, Prior: b.prior,
 				Tags: b.Tags, Tier: b.AccessTier,
 				Dir: b.dir, DFS: b.dfs, Posix: b.posix,
 				Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition,
@@ -405,6 +412,15 @@ func (s *Store) load() error {
 			if pb.Created != nil {
 				b.Created = *pb.Created
 			}
+			if pb.Version != "" {
+				b.Version, b.prior = pb.Version, pb.Prior
+				b.verAt, _ = parseSnapshotTime(pb.Version)
+			}
+			if b.prior {
+				b.Lease = nil
+				c.addVersion(b)
+				continue
+			}
 			if pb.Snapshot != "" {
 				at, ok := parseSnapshotTime(pb.Snapshot)
 				if !ok {
@@ -492,7 +508,7 @@ func (s *Store) SaveBlobs(a *Account) { s.write(a, false) }
 func (c *Container) everything() []*Blob {
 	var out []*Blob
 	for _, name := range c.names("") {
-		for _, e := range c.entries(name, listWant{snapshots: true, deleted: true}) {
+		for _, e := range c.entries(name, listWant{snapshots: true, deleted: true, versions: true}) {
 			out = append(out, e.blob)
 		}
 	}

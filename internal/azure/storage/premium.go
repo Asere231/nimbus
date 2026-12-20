@@ -23,6 +23,8 @@ type AccountSettings struct {
 	// blob, 0 when it is off, and PermanentDelete its allowPermanentDelete.
 	BlobRetention   int
 	PermanentDelete bool
+	// Versioning is isVersioningEnabled.
+	Versioning bool
 	// ContainerRetention and ShareRetention are the same for a container and
 	// for a file share.
 	ContainerRetention, ShareRetention int

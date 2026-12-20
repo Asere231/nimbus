@@ -82,6 +82,9 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 		}
 	}
 
+	if !typeHolds(w, c, name, src.BlobType) {
+		return "copy: blob type"
+	}
 	b := cloneBlob(src)
 	b.Name = name
 	b.Snapshot, b.snapAt, b.Created = "", time.Time{}, time.Time{}
@@ -133,7 +136,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	return ""
 }
 
-// copySource finds the source blob or snapshot, or nil.
+// copySource finds the source blob, snapshot or version, or nil.
 func (h *Handler) copySource(a *Account, container, blob string, q url.Values) *Blob {
 	sc := a.Container(container)
 	if sc == nil {
@@ -145,6 +148,13 @@ func (h *Handler) copySource(a *Account, container, blob string, q url.Values) *
 			return nil
 		}
 		return sc.SnapshotOf(blob, at)
+	}
+	if q.Has("versionid") {
+		at, ok := parseSnapshotTime(q.Get("versionid"))
+		if !ok {
+			return nil
+		}
+		return sc.Version(blob, at)
 	}
 	return sc.Blob(blob)
 }

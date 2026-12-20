@@ -50,7 +50,10 @@ type blobItem struct {
 	// Snapshot is set only on a SNAPSHOT entry, which include=snapshots
 	// adds; a base blob has none.
 	Snapshot   string       `xml:"Snapshot,omitempty"`
+	Version    string       `xml:"VersionId,omitempty"`
+	Current    string       `xml:"IsCurrentVersion,omitempty"`
 	Deleted    string       `xml:"Deleted,omitempty"`
+	OnlyVers   string       `xml:"HasVersionsOnly,omitempty"`
 	Properties blobProps    `xml:"Properties"`
 	Metadata   *metadataXML `xml:"Metadata,omitempty"`
 	Tags       *tagsDoc     `xml:"Tags,omitempty"`
@@ -206,7 +209,7 @@ walk:
 
 // listWant is what a listing's `include` asked for.
 type listWant struct {
-	snapshots, metadata, uncommitted, copies, tags, permissions, deleted bool
+	snapshots, metadata, uncommitted, copies, tags, permissions, deleted, versions, onlyVersions bool
 }
 
 func listWants(include []string) listWant {
@@ -214,7 +217,8 @@ func listWants(include []string) listWant {
 		snapshots: includes(include, "snapshots"), metadata: includes(include, "metadata"),
 		uncommitted: includes(include, "uncommittedblobs"), copies: includes(include, "copy"),
 		tags: includes(include, "tags"), permissions: includes(include, "permissions"),
-		deleted: includes(include, "deleted"),
+		deleted: includes(include, "deleted"), versions: includes(include, "versions"),
+		onlyVersions: includes(include, "deletedwithversions"),
 	}
 }
 
@@ -222,6 +226,8 @@ func listWants(include []string) listWant {
 type listEntry struct {
 	blob *Blob
 	sub  string
+	// only is set for a name that has versions and no current one.
+	only bool
 }
 
 // names is every name the listing may have an entry for.
@@ -236,6 +242,9 @@ func (c *Container) names(prefix string) []string {
 		all[n] = true
 	}
 	for n := range c.snaps {
+		all[n] = true
+	}
+	for n := range c.versions {
 		all[n] = true
 	}
 	out := []string{}
@@ -260,15 +269,27 @@ func (c *Container) entries(name string, want listWant) []listEntry {
 			// "Deleted snapshots are included in list response if
 			// include=deleted,snapshot was specified".
 			if s.Deleted == nil || want.deleted {
-				out = append(out, listEntry{s, "s" + s.Snapshot})
+				out = append(out, listEntry{blob: s, sub: "s" + s.Snapshot})
+			}
+		}
+	}
+	if want.versions {
+		for _, v := range c.versions[name] {
+			if v.Deleted == nil || want.deleted {
+				out = append(out, listEntry{blob: v, sub: "v" + v.Version})
 			}
 		}
 	}
 	if b := c.blobs[name]; b != nil && (want.uncommitted || !b.uncommitted) {
-		out = append(out, listEntry{b, "z"})
+		out = append(out, listEntry{blob: b, sub: "z"})
 	}
 	if b := c.gone[name]; b != nil && want.deleted {
-		out = append(out, listEntry{b, "z"})
+		out = append(out, listEntry{blob: b, sub: "z"})
+	}
+	if list := c.versions[name]; len(list) > 0 && want.onlyVersions && c.blobs[name] == nil {
+		// Microsoft does not say what such an entry's properties are. The
+		// newest version's are Nimbus's choice.
+		out = append(out, listEntry{blob: list[len(list)-1], sub: "zz", only: true})
 	}
 	return out
 }
@@ -276,7 +297,16 @@ func (c *Container) entries(name string, want listWant) []listEntry {
 func (h *Handler) listed(e listEntry, want listWant, now time.Time) blobItem {
 	b := e.blob
 	item := blobItem{Name: b.Name, Snapshot: b.Snapshot, Properties: h.listedProps(b, want, now)}
-	if b.Deleted != nil {
+	if b.Version != "" && !e.only {
+		item.Version = b.Version
+		if !b.prior {
+			item.Current = "true"
+		}
+	}
+	if e.only {
+		item.OnlyVers = "true"
+	}
+	if b.Deleted != nil && !e.only {
 		item.Deleted = "true"
 	}
 	if want.metadata && len(b.Metadata) > 0 {

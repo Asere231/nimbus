@@ -93,10 +93,6 @@ func (h *Handler) parseCopySource(w http.ResponseWriter, r *http.Request) (*url.
 	if container == "" || blob == "" || !blobNameIsSafe(container) || !blobNameIsSafe(blob) {
 		return bad("InvalidHeaderValue", "x-ms-copy-source must name a container and a blob; got path "+u.Path+".")
 	}
-	if u.Query().Has("versionid") {
-		return bad("InvalidHeaderValue",
-			"x-ms-copy-source names a blob version (versionid), and Nimbus does not implement blob versioning.")
-	}
 	src := h.store.Account(account)
 	if src == nil {
 		WriteError(w, http.StatusNotFound, "CannotVerifyCopySource",
@@ -310,6 +306,9 @@ func (h *Handler) putBlobFromURL(w http.ResponseWriter, r *http.Request, a *Acco
 	tier, ok := requestTier(w, r)
 	if !ok || !checkSourceHash(w, r, src.Content) {
 		return "put blob from url: refused"
+	}
+	if !typeHolds(w, c, name, "BlockBlob") {
+		return "put blob from url: blob type"
 	}
 	b := &Blob{Name: name, BlobType: "BlockBlob", Content: append([]byte{}, src.Content...),
 		Metadata: metadataFrom(r.Header), Tags: tags, AccessTier: tier}

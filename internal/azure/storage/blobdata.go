@@ -73,6 +73,12 @@ type Blob struct {
 	// Created is when a blob was first written under the name. Overwriting it
 	// keeps the time, which is Nimbus's reading: no page says either way.
 	Created time.Time
+	// Version is the blob's version id, "" for a blob that has none, and
+	// verAt the same instant. prior is set on a previous version. See
+	// versions.go.
+	Version string
+	verAt   time.Time
+	prior   bool
 	// Deleted is set while this is soft-deleted. See softdelete.go.
 	Deleted *deletion
 	// The outcome of the Copy Blob that wrote this blob, if one did --
@@ -146,6 +152,8 @@ type Container struct {
 	// blobs and gone. Deleted snapshots are in snaps, with Deleted set.
 	gone  map[string]*Blob
 	rules atomic.Pointer[keepRules]
+	// versions holds each blob's previous versions, oldest first.
+	versions map[string][]*Blob
 	// policies are the container's stored access policies, in the order
 	// Set Container ACL wrote them. See AccessPolicy.
 	policies []AccessPolicy
@@ -329,6 +337,7 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 	// and hand it back, and nothing is kept of what it was.
 	if old != b {
 		c.displace(b.Name, b.BlobType)
+		c.stamp(b)
 	}
 	c.blobs[b.Name] = b
 	return b
@@ -424,6 +433,7 @@ func (c *Container) CommitBlocks(blobName string, ids []string) (*Blob, bool) {
 	if !b.uncommitted {
 		c.displace(blobName, b.BlobType)
 	}
+	c.stamp(b)
 	b.Content = content
 	b.blocks, b.uncommitted = nil, false
 	b.ETag = newETag()

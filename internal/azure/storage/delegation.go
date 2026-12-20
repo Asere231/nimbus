@@ -301,10 +301,10 @@ func (t *sasToken) checkUserDelegationShape(svc Service) *accessRefusal {
 		// them and anybody could have added them.
 		return authFailed("A user delegation SAS for Azure Files does not sign saoid, suoid, scid, srh or srq, " +
 			"and this one carries one of them.")
-	case svc == ServiceFile, t.resource == "b", t.resource == "c":
+	case svc == ServiceFile, t.resource == "b", t.resource == "bv", t.resource == "c":
 	default:
 		return authFailed("User delegation SAS signed resource sr=" + strconv.Quote(t.resource) +
-			" is not implemented; Nimbus supports sr=b (one blob) and sr=c (one container).")
+			" is not implemented; Nimbus supports sr=b (one blob), sr=bv (one version of a blob) and sr=c (one container).")
 	}
 	for name, v := range map[string]string{
 		"skoid": t.keyObjectID, "sktid": t.keyTenantID, "skt": t.keyStart,
@@ -347,7 +347,7 @@ func (t *sasToken) userDelegationStringToSign(account, container, blob string) s
 	res := "/blob/" + account + "/" + container
 	// As in the service layout: sr=d signs the directory, already derived
 	// from the request by the caller.
-	if (t.resource == "b" || t.resource == "d") && blob != "" {
+	if (t.resource == "b" || t.resource == "bv" || t.resource == "d") && blob != "" {
 		res += "/" + blob
 	}
 	fields := []string{

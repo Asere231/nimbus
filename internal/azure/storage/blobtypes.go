@@ -73,6 +73,9 @@ func (h *Handler) putPageBlob(w http.ResponseWriter, r *http.Request, a *Account
 			"Create Page Blob takes no body; write pages with PUT ...?comp=page.")
 		return "page blob: body on create"
 	}
+	if !typeHolds(w, c, name, "PageBlob") {
+		return "page blob: blob type"
+	}
 	b := &Blob{
 		Name: name, BlobType: "PageBlob",
 		Content:  make([]byte, length),
@@ -96,6 +99,9 @@ func (h *Handler) putAppendBlob(w http.ResponseWriter, r *http.Request, a *Accou
 		WriteError(w, 400, "InvalidOperation",
 			"Create Append Blob takes no body; append with PUT ...?comp=appendblock.")
 		return "append blob: body on create"
+	}
+	if !typeHolds(w, c, name, "AppendBlob") {
+		return "append blob: blob type"
 	}
 	b := &Blob{
 		Name: name, BlobType: "AppendBlob",

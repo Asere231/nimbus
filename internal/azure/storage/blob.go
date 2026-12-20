@@ -34,9 +34,6 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 			"The specified resource name contains invalid characters.")
 		return "blob: unsafe resource name"
 	}
-	if container != "" && refuseHistory(w, r, q) {
-		return "blob: needs versioning, which Nimbus does not implement"
-	}
 	h.ready(a, container)
 
 	switch {

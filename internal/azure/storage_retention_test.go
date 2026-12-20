@@ -153,3 +153,24 @@ func TestADeletedContainerIsListedAndRestoredOnBothSides(t *testing.T) {
 		t.Errorf("came back with %q", body)
 	}
 }
+
+func TestVersioningIsTurnedOnThroughARM(t *testing.T) {
+	srv, s, acct := shareLab(t)
+	id := acct + "/blobServices/default"
+	on := map[string]any{"properties": map[string]any{"isVersioningEnabled": true}}
+	if code, out := do(t, srv, "PATCH", id, on); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	signedStorage(t, srv, s, "stshares", storage.ServiceBlob, "PUT", "/c?restype=container", "", nil)
+	for _, body := range []string{"one", "two"} {
+		if res, _ := signedStorage(t, srv, s, "stshares", storage.ServiceBlob, "PUT", "/c/b", body, map[string]string{"x-ms-blob-type": "BlockBlob"}); res.Header.Get("x-ms-version-id") == "" {
+			t.Error("the write made no version")
+		}
+	}
+	_, acctBody := do(t, srv, "GET", acct, nil)
+	acctBody["properties"].(map[string]any)["isHnsEnabled"] = true
+	do(t, srv, "PUT", acct, acctBody)
+	if code, _ := do(t, srv, "PATCH", id, on); code != 409 {
+		t.Errorf("on a hierarchical namespace: %d", code)
+	}
+}

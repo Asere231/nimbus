@@ -126,7 +126,13 @@ func (c *Container) takeSnapshot(name string, meta map[string]string, now time.T
 		s.ETag = newETag()
 		s.Modified = time.Now().UTC()
 	}
+	s.Version, s.verAt = "", time.Time{}
 	c.setSnaps(name, append(c.snaps[name], s))
+	if c.keep().versioning {
+		// "creating a snapshot of a blob also generates a new version and
+		// saves the previous version of the base blob".
+		c.renew(base)
+	}
 	return s, "", ""
 }
 
@@ -228,16 +234,19 @@ func (h *Handler) snapshotBlob(w http.ResponseWriter, r *http.Request, a *Accoun
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
 	w.Header().Set("x-ms-snapshot", s.Snapshot)
+	if b := c.Blob(name); b != nil && b.Version != "" {
+		w.Header().Set(versionHeader, b.Version)
+	}
 	writeBlobWriteResponse(w, s, 201)
 	return ""
 }
 
-// badSnapshotTime: Microsoft documents no error for an unreadable snapshot
-// value. The code is Nimbus's choice, from the SDK's StorageErrorCode list.
-func badSnapshotTime(w http.ResponseWriter, raw string) string {
+// badTime: Microsoft documents no error for a snapshot or versionid value that
+// cannot be read. The code is Nimbus's choice, from the SDK's StorageErrorCode list.
+func badTime(w http.ResponseWriter, param, raw string) string {
 	WriteError(w, 400, "InvalidQueryParameterValue",
-		"The snapshot query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
-	return "snapshot: unreadable time"
+		"The "+param+" query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
+	return param + ": unreadable time"
 }
 
 // snapshotOp handles every request that carries `?snapshot=`. It is decided
@@ -246,7 +255,7 @@ func badSnapshotTime(w http.ResponseWriter, raw string) string {
 func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name, comp, raw string) string {
 	at, ok := parseSnapshotTime(raw)
 	if !ok {
-		return badSnapshotTime(w, raw)
+		return badTime(w, "snapshot", raw)
 	}
 	// x-ms-if-tags against the SNAPSHOT's tags, not the base's. A snapshot
 	// carries its own tags -- they are copied at the moment it is taken
@@ -273,6 +282,14 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 				return ""
 			}
 			return h.setBlobTier(w, r, a, c, s)
+		}
+		if comp == "tags" { // so does Set Blob Tags
+			s := c.SnapshotOf(name, at)
+			if s == nil {
+				notFoundBlob(w)
+				return ""
+			}
+			return h.setBlobTags(w, r, a, c, s)
 		}
 		// "After you create a snapshot, you can read, copy, or delete it,
 		// but you can't modify it." Microsoft documents no error code for

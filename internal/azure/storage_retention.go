@@ -28,7 +28,6 @@ func registerBlobServiceHooks(s *Server) {
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
 			props, _ := body["properties"].(map[string]any)
 			for _, f := range []struct{ setting, flag, what string }{
-				{"isVersioningEnabled", "", "blob versioning"},
 				{"changeFeed", "enabled", "the blob change feed"},
 				{"restorePolicy", "enabled", "point-in-time restore"},
 				{"lastAccessTimeTrackingPolicy", "enable", "last access time tracking"},
@@ -38,6 +37,13 @@ func registerBlobServiceHooks(s *Server) {
 						"properties." + f.setting + " turns on " + f.what + ", which Nimbus does not implement, " +
 							"so it is refused rather than accepted and ignored. Leave it off to use this account in Nimbus."}
 				}
+			}
+			if settingOn(props["isVersioningEnabled"], "") && s.storageAccountSettings(accountFromContainerID(t.ID)).HNS {
+				// Nor has real Azure: "Storage accounts with a hierarchical
+				// namespace enabled ... aren't currently supported." The page
+				// gives no code; this one is Nimbus's.
+				return &armError{409, "FeatureNotSupportedForAccount",
+					"properties.isVersioningEnabled cannot be true: the account has a hierarchical namespace, which blob versioning does not support."}
 			}
 			if err := retentionDays(props, "containerDeleteRetentionPolicy"); err != nil {
 				return err
@@ -152,6 +158,7 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 	}
 	var body struct {
 		Properties struct {
+			IsVersioningEnabled   bool
 			DeleteRetentionPolicy struct {
 				Enabled, AllowPermanentDelete bool
 				Days                          int
@@ -169,6 +176,7 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 		}
 	}
 	_ = json.Unmarshal(res.Body, &body)
+	out.Versioning = body.Properties.IsVersioningEnabled
 	if p := body.Properties.ContainerDeleteRetentionPolicy; p.Enabled {
 		out.ContainerRetention = p.Days
 	}

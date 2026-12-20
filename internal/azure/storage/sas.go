@@ -75,7 +75,7 @@ type sasToken struct {
 	permsFrom string
 
 	// Service SAS only.
-	resource string // sr: "b" one blob, "c" one container, "d" one directory, "f" one file, "s" one share
+	resource string // sr: "b" one blob, "bv" one version of one, "c" one container, "d" one directory, "f" one file, "s" one share
 	snapshot string // sst
 	encScope string // ses
 
@@ -339,6 +339,13 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 			" is older than " + sasVerOldest + ", which Nimbus does not implement.")
 	}
 
+	if t.resource == "bv" {
+		t.snapshot = q.Get("versionid")
+		if ref := t.checkVersionShape(); ref != nil {
+			return nil, 0, ref
+		}
+	}
+
 	// skoid/sktid mark a user delegation SAS, signed with a key rather than
 	// the account key. See delegation.go.
 	if t.keyObjectID != "" || t.keyTenantID != "" {
@@ -374,14 +381,14 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		return t, sasService, nil
 	case t.resource != "":
 		switch t.resource {
-		case "b", "c":
+		case "b", "bv", "c":
 		case "d":
 			if ref := t.checkDirectoryShape(); ref != nil {
 				return nil, 0, ref
 			}
 		default:
 			return nil, 0, authFailed("SAS signed resource sr=" + strconv.Quote(t.resource) +
-				" is not implemented; Nimbus supports sr=b (one blob), sr=c (one container) " +
+				" is not implemented; Nimbus supports sr=b (one blob), sr=bv (one version of a blob), sr=c (one container) " +
 				"and sr=d (one directory).")
 		}
 		return t, sasService, nil
@@ -478,7 +485,7 @@ func (t *sasToken) stringToSign(kind sasKind, account string, svc Service, conta
 	// the request -- see directoryOf. A depth of 0 is the container root,
 	// which Microsoft's own example gives, so the directory is empty and
 	// the resource is the container itself with NO trailing slash.
-	if (t.resource == "b" || t.resource == "d") && blob != "" {
+	if (t.resource == "b" || t.resource == "bv" || t.resource == "d") && blob != "" {
 		res += "/" + blob
 	}
 

@@ -320,6 +320,10 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 			// create-service-sas: "Permanent Delete | y | Blob | Permanently
 			// delete a blob snapshot or version."
 			return sasOp{name: "permanently delete a blob", perms: "y", level: 'o'}, true
+		case r.Method == http.MethodDelete && q.Has("versionid"):
+			// create-service-sas: "Delete version | x | Container, Blob | ...
+			// Delete a blob version."
+			return sasOp{name: "delete blob version", perms: "x", level: 'o'}, true
 		case r.Method == http.MethodDelete:
 			return sasOp{name: "delete blob", perms: "d", level: 'o'}, true
 		case get:
@@ -542,10 +546,10 @@ func (t *sasToken) checkScope(kind sasKind, svc Service, op sasOp) *accessRefusa
 			return refuse("AuthorizationResourceTypeMismatch",
 				"This SAS is scoped to one share (sr=s) and "+op.name+" is an account-level operation.")
 		}
-	case "b":
+	case "b", "bv":
 		if op.level != 'o' {
 			return refuse("AuthorizationResourceTypeMismatch",
-				"This SAS is scoped to a single blob (sr=b) and "+op.name+
+				"This SAS is scoped to a single blob (sr="+t.resource+") and "+op.name+
 					" is a "+sasLevelName(op.level)+"-level operation.")
 		}
 	case "c":

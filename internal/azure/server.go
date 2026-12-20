@@ -372,6 +372,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.storage.OnChange = s.mirrorDataPlaneContainer
 	s.storage.OnShareChange = s.mirrorDataPlaneShare
 	s.storage.OnNameChange = s.mirrorDataPlaneName
+	s.storage.SetBlobRetention = s.setBlobRetention
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
 	registerBlobServiceHooks(s)

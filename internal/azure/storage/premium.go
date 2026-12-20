@@ -19,6 +19,10 @@ type AccountSettings struct {
 	// test made by hand -- refuses nothing.
 	NoSharedKey    bool
 	NoPublicAccess bool
+	// BlobRetention is how many days deleteRetentionPolicy keeps a deleted
+	// blob, 0 when it is off, and PermanentDelete its allowPermanentDelete.
+	BlobRetention   int
+	PermanentDelete bool
 	// HNS is properties.isHnsEnabled: directories, ACLs and renames.
 	HNS bool
 }

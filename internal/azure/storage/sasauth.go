@@ -308,6 +308,14 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 		case r.Method == http.MethodPut && comp == "":
 			// Put Blob creates or overwrites, so either letter permits it.
 			return sasOp{name: "put blob", perms: "wc", level: 'o'}, true
+		case r.Method == http.MethodPut && comp == "undelete":
+			// "Calling the Undelete Blob operation using a SAS token delegated
+			// to a container resource requires the Write (w) permission".
+			return sasOp{name: "undelete blob", perms: "w", level: 'c'}, true
+		case r.Method == http.MethodDelete && q.Has("deletetype"):
+			// create-service-sas: "Permanent Delete | y | Blob | Permanently
+			// delete a blob snapshot or version."
+			return sasOp{name: "permanently delete a blob", perms: "y", level: 'o'}, true
 		case r.Method == http.MethodDelete:
 			return sasOp{name: "delete blob", perms: "d", level: 'o'}, true
 		case get:

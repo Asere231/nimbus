@@ -144,8 +144,8 @@ func TestServicePropertiesAreSaved(t *testing.T) {
 	}
 	for _, svc := range []Service{ServiceBlob, ServiceQueue, ServiceTable, ServiceFile} {
 		got := string(reloaded.ServiceProps[svc])
-		if got != props {
-			t.Errorf("%s service properties after a restart = %q, want the document that was set", svc, got)
+		if !strings.Contains(got, strings.TrimSuffix(strings.TrimPrefix(props, "<StorageServiceProperties>"), "</StorageServiceProperties>")) {
+			t.Errorf("%s service properties after a restart = %q, want the logging that was set", svc, got)
 		}
 	}
 	if raw, _ := os.ReadFile(blob); string(raw) != "as it is on disk" {

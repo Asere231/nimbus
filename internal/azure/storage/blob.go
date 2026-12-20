@@ -34,9 +34,10 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 			"The specified resource name contains invalid characters.")
 		return "blob: unsafe resource name"
 	}
-	if container != "" && refuseHistory(w, r, q) {
-		return "blob: needs soft delete or versioning, which Nimbus does not implement"
+	if container != "" && refuseHistory(w, r, q, blob) {
+		return "blob: needs versioning or container soft delete, which Nimbus does not implement"
 	}
+	h.ready(a, container)
 
 	switch {
 	case container == "" && restype == "service" && comp == "userdelegationkey":
@@ -104,14 +105,11 @@ func (h *Handler) serviceProperties(w http.ResponseWriter, r *http.Request, a *A
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if raw, ok := a.ServiceProps[svc]; ok && len(raw) > 0 {
-			w.Header().Set("Content-Type", "application/xml")
-			setCommonHeaders(w)
-			w.WriteHeader(200)
-			_, _ = w.Write(raw)
-			return ""
-		}
-		writeXML(w, 200, defaultServiceProperties(svc))
+		doc := h.servicePropsDoc(a, svc)
+		w.Header().Set("Content-Type", "application/xml")
+		setCommonHeaders(w)
+		w.WriteHeader(200)
+		_, _ = w.Write(doc.xml())
 		return ""
 	case http.MethodPut:
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -119,13 +117,20 @@ func (h *Handler) serviceProperties(w http.ResponseWriter, r *http.Request, a *A
 			WriteError(w, 400, "InvalidXmlDocument", "The XML document could not be read.")
 			return ""
 		}
-		if svc == ServiceBlob && refuseRetention(w, raw) {
+		sent, err := parseProps(raw)
+		if err != nil {
+			WriteError(w, 400, "InvalidXmlDocument", "The service properties document is not valid XML: "+err.Error())
+			return "storage: bad service properties"
+		}
+		if svc == ServiceBlob && !h.takeRetention(w, a, sent) {
 			return "blob: refused service properties"
 		}
+		doc := h.servicePropsDoc(a, svc)
+		doc.merge(sent)
 		if a.ServiceProps == nil {
 			a.ServiceProps = map[Service][]byte{}
 		}
-		a.ServiceProps[svc] = raw
+		a.ServiceProps[svc] = doc.xml()
 		// Without this the settings lived only in memory, and a --persist
 		// restart put the service's logging and metrics back to their
 		// defaults. See Store.SaveServiceProps.

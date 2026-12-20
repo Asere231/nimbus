@@ -152,7 +152,9 @@ func blobNeed(r *http.Request, op sasOp, fresh bool) need {
 		n = one(actContainers + "/read")
 	case "find blobs by tags":
 		n = one(actBlobs + "filter/action")
-	case "create container", "lease container", "set container metadata":
+	case "permanently delete a blob":
+		n = one(actBlobs + "permanentDelete/action")
+	case "create container", "undelete blob", "lease container", "set container metadata":
 		n = one(actContainers + "/write")
 	case "set container acl":
 		n = one(actContainers + "/setAcl/action")

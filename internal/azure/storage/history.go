@@ -1,10 +1,8 @@
 package storage
 
 import (
-	"encoding/xml"
 	"net/http"
 	"net/url"
-	"strings"
 )
 
 // Soft delete and versioning are NOT built, and this file is where they are
@@ -27,47 +25,16 @@ import (
 // refuseHistory answers a request that needs a history Nimbus does not keep.
 // It runs in front of every blob and container operation, because the
 // parameter changes what the request is ABOUT.
-func refuseHistory(w http.ResponseWriter, r *http.Request, q url.Values) bool {
+func refuseHistory(w http.ResponseWriter, r *http.Request, q url.Values, blob string) bool {
 	switch {
 	case q.Has("versionid"):
 		WriteError(w, 400, "UnsupportedQueryParameter",
 			"Nimbus does not implement blob versioning, so there is no version for versionid to name. "+
 				"The request was refused rather than applied to the current blob.")
 		return true
-	case r.Method == http.MethodDelete && q.Has("deletetype"):
-		// Microsoft's Delete Blob page: 409 when the feature is not enabled,
-		// when neither versionid nor snapshot is given, or when what is named
-		// is not soft-deleted. Here all three always hold. The page gives the
-		// status and no code; InvalidOperation is Nimbus's choice.
-		WriteError(w, http.StatusConflict, "InvalidOperation",
-			"deletetype=permanent removes something already soft-deleted, and Nimbus does not implement soft delete. "+
-				"Send the delete without it.")
-		return true
-	case r.Method == http.MethodPut && q.Get("comp") == "undelete":
+	case r.Method == http.MethodPut && q.Get("comp") == "undelete" && blob == "":
 		WriteError(w, 400, "UnsupportedQueryParameter",
-			"Nimbus does not implement soft delete, so comp=undelete has nothing to restore: a deleted blob or container is gone.")
-		return true
-	}
-	return false
-}
-
-// refuseRetention judges a Set Blob Service Properties document: the data
-// plane's own switch for soft delete. A document that cannot be read cannot be
-// judged, so it is refused too.
-func refuseRetention(w http.ResponseWriter, raw []byte) bool {
-	var doc struct {
-		Retention struct {
-			Enabled string `xml:"Enabled"`
-		} `xml:"DeleteRetentionPolicy"`
-	}
-	if err := xml.Unmarshal(raw, &doc); err != nil {
-		WriteError(w, 400, "InvalidXmlDocument", "The service properties document is not valid XML: "+err.Error())
-		return true
-	}
-	if strings.EqualFold(strings.TrimSpace(doc.Retention.Enabled), "true") {
-		WriteError(w, 400, "UnsupportedXmlNode",
-			"DeleteRetentionPolicy turns on soft delete, which Nimbus does not implement: "+
-				"a deleted blob would be gone while the setting said it was kept.")
+			"Nimbus does not implement container soft delete, so comp=undelete has nothing to restore: a deleted container is gone.")
 		return true
 	}
 	return false

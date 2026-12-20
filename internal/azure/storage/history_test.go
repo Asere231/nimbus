@@ -1,14 +1,11 @@
 package storage
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-// Soft delete and versioning are not built, so everything that asks for them
-// is refused BY NAME. Measured 2026-12-19 with azure-storage-blob 12.31.1
+// Versioning is not built, so a request for a version is refused BY NAME. Measured 2026-12-19 with azure-storage-blob 12.31.1
 // before this: DELETE ?versionid=... deleted the LIVE blob and answered 202,
 // and GET ?versionid=... answered the current bytes as though they were the
 // old ones.
@@ -46,61 +43,12 @@ func TestAVersionIDIsRefusedAndTheLiveBlobIsUntouched(t *testing.T) {
 	}
 }
 
-func TestUndeleteIsRefusedByName(t *testing.T) {
+func TestUndeletingAContainerIsRefusedByName(t *testing.T) {
 	h, a := blobTestHandler(t)
-	putText(t, h, a, "/disks/a.txt", "live", nil)
-	for path, says := range map[string]string{
-		"/disks/a.txt?comp=undelete":             "soft delete",
-		"/gone?restype=container&comp=undelete":  "soft delete",
-		"/disks?restype=container&comp=undelete": "soft delete",
-	} {
+	for _, path := range []string{"/gone?restype=container&comp=undelete", "/disks?restype=container&comp=undelete"} {
 		rec := blobCall(t, h, a, "PUT", path, "", nil)
-		if rec.Code != 400 || errorCode(rec.Body.String()) != "UnsupportedQueryParameter" || !strings.Contains(rec.Body.String(), says) {
-			t.Errorf("PUT %s = %d %s, want 400 UnsupportedQueryParameter naming %q", path, rec.Code, rec.Body, says)
+		if rec.Code != 400 || errorCode(rec.Body.String()) != "UnsupportedQueryParameter" || !strings.Contains(rec.Body.String(), "soft delete") {
+			t.Errorf("PUT %s = %d %s", path, rec.Code, rec.Body)
 		}
-	}
-}
-
-// Microsoft's Delete Blob page (read 2026-12-19): deletetype=permanent is 409
-// when the feature is not enabled for the account, when neither versionid nor
-// snapshot is given, or when the snapshot is not soft-deleted. All three hold
-// here, always. Ignoring it deleted the live blob.
-func TestAPermanentDeleteIsAConflictAndDeletesNothing(t *testing.T) {
-	h, a := blobTestHandler(t)
-	putText(t, h, a, "/disks/a.txt", "live", nil)
-	ts := takeSnapshot(t, h, a, "/disks/a.txt", nil)
-	for _, path := range []string{"/disks/a.txt?deletetype=permanent", snapURL("/disks/a.txt", ts) + "&deletetype=permanent"} {
-		if rec := blobCall(t, h, a, "DELETE", path, "", nil); rec.Code != 409 {
-			t.Errorf("DELETE %s = %d %s, want 409", path, rec.Code, rec.Body)
-		}
-	}
-	if c := a.Container("disks"); c.Blob("a.txt") == nil || len(c.Snapshots("a.txt")) != 1 {
-		t.Error("a refused permanent delete removed something")
-	}
-}
-
-// The data plane's own switch for soft delete, which the SDK's
-// set_service_properties(delete_retention_policy=...) sends.
-func TestTurningSoftDeleteOnThroughTheDataPlaneIsRefused(t *testing.T) {
-	h, a := blobTestHandler(t)
-	put := func(svc Service, doc string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		h.serviceProperties(rec, httptest.NewRequest(http.MethodPut, "/?restype=service&comp=properties", strings.NewReader(doc)), a, svc, "properties")
-		return rec
-	}
-	const on = `<StorageServiceProperties><DeleteRetentionPolicy><Enabled> true </Enabled><Days>7</Days></DeleteRetentionPolicy></StorageServiceProperties>`
-	const off = `<?xml version="1.0" encoding="utf-8"?><StorageServiceProperties><Logging><RetentionPolicy><Enabled>true</Enabled><Days>7</Days></RetentionPolicy></Logging><DeleteRetentionPolicy><Enabled>false</Enabled></DeleteRetentionPolicy></StorageServiceProperties>`
-	if rec := put(ServiceBlob, off); rec.Code != 202 {
-		t.Fatalf("soft delete off = %d %s, want 202", rec.Code, rec.Body)
-	}
-	rec := put(ServiceBlob, on)
-	if rec.Code != 400 || errorCode(rec.Body.String()) != "UnsupportedXmlNode" || !strings.Contains(rec.Body.String(), "DeleteRetentionPolicy") {
-		t.Errorf("soft delete on = %d %s, want 400 UnsupportedXmlNode naming DeleteRetentionPolicy", rec.Code, rec.Body)
-	}
-	if got := string(a.ServiceProps[ServiceBlob]); got != off {
-		t.Errorf("the refused document was stored: %s", got)
-	}
-	if rec := put(ServiceBlob, "<StorageServiceProperties><Del"); rec.Code != 400 {
-		t.Errorf("a document that does not parse = %d, want 400", rec.Code)
 	}
 }

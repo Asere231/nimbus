@@ -89,6 +89,9 @@ type Handler struct {
 	// AccountSettings, if set, answers what ARM knows about an account. Asked
 	// on every request that needs it, so a change in ARM counts at once.
 	AccountSettings func(account string) AccountSettings
+	// SetBlobRetention, if set, changes the account's blob soft delete, which
+	// ARM holds. days is 0 to turn it off. It returns why it did not.
+	SetBlobRetention func(account string, days int, permanent bool) string
 	// Expired, if set, reports whether a request's bearer token is past its
 	// time. Asked only of the token a user-bound SAS needs.
 	Expired func(*http.Request) bool
@@ -142,6 +145,15 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 
 	if t.Service == ServiceDFS {
 		w = &dfsWriter{ResponseWriter: w}
+	}
+	if a := h.store.Account(t.Account); a != nil && t.Service == ServiceDFS {
+		// "Blob soft delete ... blocks the DFS endpoint" on an account with a
+		// flat namespace. The code is Microsoft's; the page gives no status.
+		if set := h.settings(a); !set.HNS && set.BlobRetention > 0 {
+			WriteError(w, http.StatusConflict, "EndpointUnsupportedAccountFeatures",
+				"This endpoint does not support BlobStorageEvents or SoftDelete. Please disable these account features if you would like to use this endpoint.")
+			return "dfs: blob soft delete is on"
+		}
 	}
 
 	a := h.store.Account(t.Account)

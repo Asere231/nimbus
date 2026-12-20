@@ -30,6 +30,10 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		return "blob: bad " + srcIfTagsHeader
 	}
 
+	if r.Method == http.MethodDelete && r.URL.Query().Has("deletetype") {
+		return h.permanentDelete(w, r, a, c, blobName)
+	}
+
 	// `?snapshot=` changes what the request is ABOUT, so it is decided
 	// before anything else: without this, the base answered instead.
 	if q := r.URL.Query(); q.Has("snapshot") {
@@ -53,6 +57,9 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		}
 	}
 
+	if comp == "undelete" && r.Method == http.MethodPut && !c.hns.Load() {
+		return h.undeleteBlob(w, a, c, blobName)
+	}
 	if comp == "expiry" || comp == "undelete" {
 		return refuseExpiry(w, comp)
 	}
@@ -334,6 +341,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 	w.Header().Set("ETag", b.ETag)
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
+	w.Header().Set("x-ms-creation-time", httpTime(b.Created))
 	w.Header().Set("x-ms-blob-type", b.BlobType)
 	// A page blob's sequence number, which until 2026-12-15 was reported
 	// on exactly one response -- Put Page's, which no read ever sees -- so

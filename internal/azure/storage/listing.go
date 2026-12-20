@@ -50,12 +50,14 @@ type blobItem struct {
 	// Snapshot is set only on a SNAPSHOT entry, which include=snapshots
 	// adds; a base blob has none.
 	Snapshot   string       `xml:"Snapshot,omitempty"`
+	Deleted    string       `xml:"Deleted,omitempty"`
 	Properties blobProps    `xml:"Properties"`
 	Metadata   *metadataXML `xml:"Metadata,omitempty"`
 	Tags       *tagsDoc     `xml:"Tags,omitempty"`
 }
 
 type blobProps struct {
+	Created      string `xml:"Creation-Time"`
 	LastModified string `xml:"Last-Modified"`
 	ETag         string `xml:"Etag"`
 	Length       int    `xml:"Content-Length"`
@@ -67,8 +69,8 @@ type blobProps struct {
 	CacheControl string `xml:"Cache-Control,omitempty"`
 	Sequence     *int64 `xml:"x-ms-blob-sequence-number,omitempty"`
 	BlobType     string `xml:"BlobType"`
-	LeaseStatus  string `xml:"LeaseStatus"`
-	LeaseState   string `xml:"LeaseState"`
+	LeaseStatus  string `xml:"LeaseStatus,omitempty"`
+	LeaseState   string `xml:"LeaseState,omitempty"`
 	LeaseDur     string `xml:"LeaseDuration,omitempty"`
 	CopyID       string `xml:"CopyId,omitempty"`
 	CopyStatus   string `xml:"CopyStatus,omitempty"`
@@ -77,6 +79,8 @@ type blobProps struct {
 	CopyTime     string `xml:"CopyCompletionTime,omitempty"`
 	AccessTier   string `xml:"AccessTier,omitempty"`
 	ServerEncr   bool   `xml:"ServerEncrypted"`
+	DeletedTime  string `xml:"DeletedTime,omitempty"`
+	DaysLeft     int    `xml:"RemainingRetentionDays,omitempty"`
 	TagCount     int    `xml:"TagCount,omitempty"`
 	ResourceType string `xml:"ResourceType,omitempty"`
 	Owner        string `xml:"Owner,omitempty"`
@@ -202,7 +206,7 @@ walk:
 
 // listWant is what a listing's `include` asked for.
 type listWant struct {
-	snapshots, metadata, uncommitted, copies, tags, permissions bool
+	snapshots, metadata, uncommitted, copies, tags, permissions, deleted bool
 }
 
 func listWants(include []string) listWant {
@@ -210,6 +214,7 @@ func listWants(include []string) listWant {
 		snapshots: includes(include, "snapshots"), metadata: includes(include, "metadata"),
 		uncommitted: includes(include, "uncommittedblobs"), copies: includes(include, "copy"),
 		tags: includes(include, "tags"), permissions: includes(include, "permissions"),
+		deleted: includes(include, "deleted"),
 	}
 }
 
@@ -223,8 +228,18 @@ type listEntry struct {
 func (c *Container) names(prefix string) []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	out := []string{}
+	all := map[string]bool{}
 	for n := range c.blobs {
+		all[n] = true
+	}
+	for n := range c.gone {
+		all[n] = true
+	}
+	for n := range c.snaps {
+		all[n] = true
+	}
+	out := []string{}
+	for n := range all {
 		if strings.HasPrefix(n, prefix) {
 			out = append(out, n)
 		}
@@ -239,22 +254,31 @@ func (c *Container) names(prefix string) []string {
 func (c *Container) entries(name string, want listWant) []listEntry {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	b := c.blobs[name]
-	if b == nil || b.uncommitted && !want.uncommitted {
-		return nil
-	}
 	var out []listEntry
 	if want.snapshots {
 		for _, s := range c.snaps[name] {
-			out = append(out, listEntry{s, "s" + s.Snapshot})
+			// "Deleted snapshots are included in list response if
+			// include=deleted,snapshot was specified".
+			if s.Deleted == nil || want.deleted {
+				out = append(out, listEntry{s, "s" + s.Snapshot})
+			}
 		}
 	}
-	return append(out, listEntry{b, "z"})
+	if b := c.blobs[name]; b != nil && (want.uncommitted || !b.uncommitted) {
+		out = append(out, listEntry{b, "z"})
+	}
+	if b := c.gone[name]; b != nil && want.deleted {
+		out = append(out, listEntry{b, "z"})
+	}
+	return out
 }
 
 func (h *Handler) listed(e listEntry, want listWant, now time.Time) blobItem {
 	b := e.blob
 	item := blobItem{Name: b.Name, Snapshot: b.Snapshot, Properties: h.listedProps(b, want, now)}
+	if b.Deleted != nil {
+		item.Deleted = "true"
+	}
 	if want.metadata && len(b.Metadata) > 0 {
 		item.Metadata = &metadataXML{b.Metadata}
 	}
@@ -273,6 +297,7 @@ func (h *Handler) listed(e listEntry, want listWant, now time.Time) blobItem {
 // nobody has tiered.
 func (h *Handler) listedProps(b *Blob, want listWant, now time.Time) blobProps {
 	p := blobProps{
+		Created:      httpTime(b.Created),
 		LastModified: httpTime(b.Modified), ETag: b.ETag,
 		Length: len(b.Content), ContentType: contentTypeOf(b),
 		Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition, CacheControl: b.CacheControl,
@@ -280,6 +305,12 @@ func (h *Handler) listedProps(b *Blob, want listWant, now time.Time) blobProps {
 		LeaseStatus: leaseStatus(b.Lease, now), LeaseState: leaseState(b.Lease, now),
 		LeaseDur:   leaseDuration(b.Lease, now),
 		AccessTier: b.AccessTier, ServerEncr: true, TagCount: len(b.Tags),
+	}
+	if d := b.Deleted; d != nil {
+		// "Deleted blobs listed in the response don't include the Lease
+		// elements, because deleted blobs can't have active leases."
+		p.LeaseStatus, p.LeaseState, p.LeaseDur = "", "", ""
+		p.DeletedTime, p.DaysLeft = httpTime(d.At), d.daysLeft(now)
 	}
 	if b.BlobType == "PageBlob" {
 		n := b.SequenceNumber

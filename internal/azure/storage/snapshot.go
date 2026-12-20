@@ -111,15 +111,13 @@ func (c *Container) takeSnapshot(name string, meta map[string]string, now time.T
 		return nil, "", ""
 	}
 	at := now.UTC().Truncate(snapshotTick)
-	existing := c.snaps[name]
+	existing := c.liveSnapshots(name)
 	if premium && base.BlobType == "PageBlob" {
 		if code, msg := premiumSnapshotRefusal(existing, at); code != "" {
 			return nil, code, msg
 		}
 	}
-	if n := len(existing); n > 0 && !at.After(existing[n-1].snapAt) {
-		at = existing[n-1].snapAt.Add(snapshotTick)
-	}
+	at = c.nextSnapshotTime(name, at)
 	s = cloneBlob(base)
 	s.snapAt = at
 	s.Snapshot = at.Format(snapshotLayout)
@@ -128,11 +126,29 @@ func (c *Container) takeSnapshot(name string, meta map[string]string, now time.T
 		s.ETag = newETag()
 		s.Modified = time.Now().UTC()
 	}
-	if c.snaps == nil {
-		c.snaps = map[string][]*Blob{}
-	}
-	c.snaps[name] = append(existing, s)
+	c.setSnaps(name, append(c.snaps[name], s))
 	return s, "", ""
+}
+
+// nextSnapshotTime is now, or one tick after the newest snapshot of the name
+// when the clock has not passed it. The caller has the lock.
+func (c *Container) nextSnapshotTime(name string, now time.Time) time.Time {
+	at := now.UTC().Truncate(snapshotTick)
+	if list := c.snaps[name]; len(list) > 0 && !at.After(list[len(list)-1].snapAt) {
+		at = list[len(list)-1].snapAt.Add(snapshotTick)
+	}
+	return at
+}
+
+// liveSnapshots leaves out the soft-deleted ones. The caller has the lock.
+func (c *Container) liveSnapshots(name string) []*Blob {
+	var out []*Blob
+	for _, s := range c.snaps[name] {
+		if s.Deleted == nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // addSnapshot puts a loaded snapshot back in time order.
@@ -152,7 +168,7 @@ func (c *Container) SnapshotOf(name string, at time.Time) *Blob {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, s := range c.snaps[name] {
-		if s.snapAt.Equal(at) {
+		if s.snapAt.Equal(at) && s.Deleted == nil {
 			return s
 		}
 	}
@@ -164,33 +180,7 @@ func (c *Container) SnapshotOf(name string, at time.Time) *Blob {
 func (c *Container) Snapshots(name string) []*Blob {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return append([]*Blob(nil), c.snaps[name]...)
-}
-
-// DeleteSnapshot removes one snapshot.
-func (c *Container) DeleteSnapshot(name string, at time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	list := c.snaps[name]
-	for i, s := range list {
-		if s.snapAt.Equal(at) {
-			list = append(list[:i:i], list[i+1:]...)
-			if len(list) == 0 {
-				delete(c.snaps, name)
-			} else {
-				c.snaps[name] = list
-			}
-			return true
-		}
-	}
-	return false
-}
-
-// deleteSnapshotsOf removes every snapshot of a blob.
-func (c *Container) deleteSnapshotsOf(name string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.snaps, name)
+	return c.liveSnapshots(name)
 }
 
 // --- handlers --------------------------------------------------------------
@@ -242,17 +232,21 @@ func (h *Handler) snapshotBlob(w http.ResponseWriter, r *http.Request, a *Accoun
 	return ""
 }
 
+// badSnapshotTime: Microsoft documents no error for an unreadable snapshot
+// value. The code is Nimbus's choice, from the SDK's StorageErrorCode list.
+func badSnapshotTime(w http.ResponseWriter, raw string) string {
+	WriteError(w, 400, "InvalidQueryParameterValue",
+		"The snapshot query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
+	return "snapshot: unreadable time"
+}
+
 // snapshotOp handles every request that carries `?snapshot=`. It is decided
 // BEFORE anything else in blobOp, because the parameter changes what the
 // request is about: without this, the base blob answered instead.
 func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name, comp, raw string) string {
 	at, ok := parseSnapshotTime(raw)
 	if !ok {
-		// Code chosen by Nimbus: Microsoft documents no error for an
-		// unreadable snapshot value. It is in the SDK's StorageErrorCode list.
-		WriteError(w, 400, "InvalidQueryParameterValue",
-			"The snapshot query parameter must be a timestamp such as 2026-12-03T14:05:06.1234567Z; got "+raw+".")
-		return "snapshot: unreadable time"
+		return badSnapshotTime(w, raw)
 	}
 	// x-ms-if-tags against the SNAPSHOT's tags, not the base's. A snapshot
 	// carries its own tags -- they are copied at the moment it is taken
@@ -327,14 +321,14 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 		}
 		// No lease check: a snapshot cannot be leased, so the base's lease
 		// does not guard it.
-		if !c.DeleteSnapshot(name, at) {
+		found, permanent := c.removeSnapshots(name, func(s *Blob) bool { return s.snapAt.Equal(at) })
+		if !found {
 			notFoundBlob(w)
 			return ""
 		}
 		h.changed(a.Name, c.Name, "update")
 		h.persist(a)
-		setCommonHeaders(w)
-		w.WriteHeader(202)
+		deleted(w, permanent)
 		return ""
 	}
 	WriteError(w, 400, "InvalidUri", "Unsupported blob operation.")
@@ -358,8 +352,7 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	if b == nil {
 		// "The client can call Delete Blob to delete uncommitted blobs."
 		if mode == "" && c.DeleteBlob(name) {
-			setCommonHeaders(w)
-			w.WriteHeader(202)
+			deleted(w, true)
 			return ""
 		}
 		notFoundBlob(w)
@@ -371,7 +364,8 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	if !checkLeaseForWrite(w, r, blobLease{c: c, b: b}) {
 		return "blob: delete without the lease"
 	}
-	gone := mode != "only"
+	gone, all := mode != "only", func(*Blob) bool { return true }
+	var permanent bool
 	switch mode {
 	case "":
 		if len(c.Snapshots(name)) > 0 {
@@ -380,12 +374,12 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 					"Send x-ms-delete-snapshots: include to delete them with it, or only to delete just them.")
 			return "blob: delete with snapshots present"
 		}
-		c.DeleteBlob(name)
+		permanent = c.removeBlob(name)
 	case "include":
-		c.DeleteBlob(name)
-		c.deleteSnapshotsOf(name)
+		permanent = c.removeBlob(name)
+		c.removeSnapshots(name, all)
 	case "only":
-		c.deleteSnapshotsOf(name)
+		_, permanent = c.removeSnapshots(name, all)
 	}
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
@@ -394,8 +388,7 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	if gone {
 		h.blobEvent("BlobDeleted", "DeleteBlob", a, c, b)
 	}
-	setCommonHeaders(w)
-	w.WriteHeader(202)
+	deleted(w, permanent)
 	return ""
 }
 

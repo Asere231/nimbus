@@ -70,6 +70,11 @@ type Blob struct {
 	// is what lookups compare. See snapshot.go.
 	Snapshot string
 	snapAt   time.Time
+	// Created is when a blob was first written under the name. Overwriting it
+	// keeps the time, which is Nimbus's reading: no page says either way.
+	Created time.Time
+	// Deleted is set while this is soft-deleted. See softdelete.go.
+	Deleted *deletion
 	// The outcome of the Copy Blob that wrote this blob, if one did --
 	// reported on Get Blob, where a client looks for it. See copy.go.
 	CopyID        string
@@ -137,6 +142,10 @@ type Container struct {
 	// container's blobs -- listing, counting, persisting, the ARM mirror --
 	// sees exactly what it saw before snapshots existed.
 	snaps map[string][]*Blob
+	// gone holds the soft-deleted blobs, by name. A name is never in both
+	// blobs and gone. Deleted snapshots are in snaps, with Deleted set.
+	gone  map[string]*Blob
+	rules atomic.Pointer[keepRules]
 	// policies are the container's stored access policies, in the order
 	// Set Container ACL wrote them. See AccessPolicy.
 	policies []AccessPolicy
@@ -319,6 +328,18 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 		}
 	}
 	c.hold(b)
+	old := c.blobs[b.Name]
+	if b.Created.IsZero() {
+		b.Created = b.Modified
+		if old != nil && !old.Created.IsZero() {
+			b.Created = old.Created
+		}
+	}
+	// Metadata, properties, pages and appends change the blob that is there
+	// and hand it back, and nothing is kept of what it was.
+	if old != b {
+		c.displace(b.Name, b.BlobType)
+	}
 	c.blobs[b.Name] = b
 	return b
 }
@@ -380,6 +401,9 @@ func (c *Container) StageBlock(blobName, blockID string, data []byte) {
 	defer c.mu.Unlock()
 	b := c.blobs[blobName]
 	if b == nil {
+		if c.gone[blobName] != nil {
+			c.displace(blobName, "BlockBlob")
+		}
 		b = &Blob{Name: blobName, BlobType: "BlockBlob", Metadata: map[string]string{}, uncommitted: true}
 		c.hold(b)
 		c.blobs[blobName] = b
@@ -407,10 +431,16 @@ func (c *Container) CommitBlocks(blobName string, ids []string) (*Blob, bool) {
 		}
 		content = append(content, data...)
 	}
+	if !b.uncommitted {
+		c.displace(blobName, b.BlobType)
+	}
 	b.Content = content
 	b.blocks, b.uncommitted = nil, false
 	b.ETag = newETag()
 	b.Modified = time.Now().UTC()
+	if b.Created.IsZero() {
+		b.Created = b.Modified
+	}
 	if b.Metadata == nil {
 		b.Metadata = map[string]string{}
 	}

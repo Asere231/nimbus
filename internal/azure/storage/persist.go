@@ -104,6 +104,11 @@ type persistedBlob struct {
 	// Omitted for a base blob, so a manifest written before snapshots
 	// existed loads unchanged.
 	Snapshot string `json:"snapshot,omitempty"`
+	// Created is when the blob was first written; absent in a manifest from
+	// before 2026-12-19, where Modified stands in for it.
+	Created *time.Time `json:"created,omitempty"`
+	// Deleted is set on what is soft-deleted: a blob, or a snapshot.
+	Deleted *deletion `json:"deleted,omitempty"`
 	// Copy* are the outcome of the Copy Blob that wrote the blob, omitted
 	// for a blob no copy wrote.
 	CopyID        string     `json:"copyId,omitempty"`
@@ -183,12 +188,7 @@ func (s *Store) write(a *Account, content bool) {
 			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
 			Lease: c.Lease, Root: c.root,
 		})
-		entries := []*Blob{}
-		for _, b := range c.Blobs("") {
-			entries = append(entries, c.Snapshots(b.Name)...)
-			entries = append(entries, b)
-		}
-		for _, b := range entries {
+		for _, b := range c.everything() {
 			// Both names go through fsname.Encode, which is the identity
 			// for an ordinary lowercase name and escapes what a filesystem
 			// cannot hold. The manifest keeps the REAL name beside this
@@ -230,7 +230,7 @@ func (s *Store) write(a *Account, content bool) {
 				ContentMD5: b.ContentMD5, Cache: b.CacheControl, Metadata: b.Metadata,
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
-				Lease: b.Lease, Snapshot: b.Snapshot,
+				Lease: b.Lease, Snapshot: b.Snapshot, Created: &b.Created, Deleted: b.Deleted,
 				Tags: b.Tags, Tier: b.AccessTier,
 				Dir: b.dir, DFS: b.dfs, Posix: b.posix,
 				Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition,
@@ -382,6 +382,10 @@ func (s *Store) load() error {
 					b.CopyCompleted = *pb.CopyCompleted
 				}
 			}
+			b.Created, b.Deleted = b.Modified, pb.Deleted
+			if pb.Created != nil {
+				b.Created = *pb.Created
+			}
 			if pb.Snapshot != "" {
 				at, ok := parseSnapshotTime(pb.Snapshot)
 				if !ok {
@@ -390,6 +394,13 @@ func (s *Store) load() error {
 				}
 				b.Snapshot, b.snapAt, b.Lease = pb.Snapshot, at, nil
 				c.addSnapshot(b)
+				continue
+			}
+			if b.Deleted != nil {
+				if c.gone == nil {
+					c.gone = map[string]*Blob{}
+				}
+				c.gone[pb.Name] = b
 				continue
 			}
 			c.blobs[pb.Name] = b
@@ -447,6 +458,22 @@ func (s *Store) SaveQueues(a *Account) { s.write(a, false) }
 // written, because an entity insert must not rewrite every blob of the
 // account; the bytes are on disk already, since every blob write path saves.
 func (s *Store) SaveTables(a *Account) { s.write(a, false) }
+
+// SaveBlobs writes the account after blobs were only removed: no bytes
+// changed.
+func (s *Store) SaveBlobs(a *Account) { s.write(a, false) }
+
+// everything is all a container holds, as it is written to disk: snapshots,
+// then blobs, deleted ones included, in name order.
+func (c *Container) everything() []*Blob {
+	var out []*Blob
+	for _, name := range c.names("") {
+		for _, e := range c.entries(name, listWant{snapshots: true, deleted: true}) {
+			out = append(out, e.blob)
+		}
+	}
+	return out
+}
 
 // SaveShares writes the account after a change to a share. The blobs on disk
 // are left as they are.

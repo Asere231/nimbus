@@ -90,41 +90,6 @@ func registerStorageHooks(s *Server) {
 	})
 }
 
-// registerBlobServiceHooks judges blobServices/default, whose settings switch
-// account-wide features on. Six of them Nimbus does not have, and each used to
-// be stored and echoed back: the apply succeeded, the plan was clean and the
-// deleted blob was gone. They are refused when turned ON and accepted off,
-// which is what azurerm sends for a blob_properties block that names none.
-//
-// The status and code are Nimbus's: real Azure accepts all six.
-func registerBlobServiceHooks(s *Server) {
-	s.registerHook(typeStorageAccount+"/blobServices", Hook{
-		Backing: "real",
-		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
-			props, _ := body["properties"].(map[string]any)
-			for _, f := range []struct{ setting, flag, what string }{
-				{"isVersioningEnabled", "", "blob versioning"},
-				{"deleteRetentionPolicy", "enabled", "blob soft delete"},
-				{"containerDeleteRetentionPolicy", "enabled", "container soft delete"},
-				{"changeFeed", "enabled", "the blob change feed"},
-				{"restorePolicy", "enabled", "point-in-time restore"},
-				{"lastAccessTimeTrackingPolicy", "enable", "last access time tracking"},
-			} {
-				v := props[f.setting]
-				if m, ok := v.(map[string]any); ok && f.flag != "" {
-					v = m[f.flag]
-				}
-				if on, _ := v.(bool); on {
-					return &armError{400, "FeatureNotImplementedByNimbus",
-						"properties." + f.setting + " turns on " + f.what + ", which Nimbus does not implement, " +
-							"so it is refused rather than accepted and ignored. Leave it off to use this account in Nimbus."}
-				}
-			}
-			return nil
-		},
-	})
-}
-
 // Containers can be created two ways and must exist both ways.
 //
 // azurerm 4.x creates them through ARM when azurerm_storage_container is given
@@ -287,6 +252,7 @@ func (s *Server) storageAccountSettings(account string) storage.AccountSettings 
 		out.NoSharedKey = body.Properties.AllowSharedKeyAccess != nil && !*body.Properties.AllowSharedKeyAccess
 		out.HNS = body.Properties.IsHnsEnabled
 		out.NoPublicAccess = !body.Properties.AllowBlobPublicAccess
+		s.blobServiceSettings(res.ID, &out)
 	}
 	return out
 }

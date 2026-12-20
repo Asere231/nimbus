@@ -149,6 +149,8 @@ type Container struct {
 	// policies are the container's stored access policies, in the order
 	// Set Container ACL wrote them. See AccessPolicy.
 	policies []AccessPolicy
+	// removed is set while the container is soft-deleted. See trash.go.
+	removed *removal
 }
 
 // AccessPolicy is one stored access policy: a named set of SAS fields kept
@@ -276,18 +278,6 @@ func (a *Account) Container(name string) *Container {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.containers[strings.ToLower(name)]
-}
-
-// DeleteContainer removes a container and its blobs.
-func (a *Account) DeleteContainer(name string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	k := strings.ToLower(name)
-	if _, ok := a.containers[k]; !ok {
-		return false
-	}
-	delete(a.containers, k)
-	return true
 }
 
 // Containers lists containers by name.

@@ -61,6 +61,7 @@ func deletedFor(days int, now time.Time) *deletion {
 // ready gives a container the account's rules and lets go of what has been
 // kept long enough. Every request addressed at it comes through here.
 func (h *Handler) ready(a *Account, name string) {
+	h.expireRemoved(a)
 	c := a.Container(name)
 	if c == nil {
 		return
@@ -82,7 +83,7 @@ func (c *Container) keep() keepRules {
 // Sweep lets go of everything whose retention has ended, in every account.
 func (s *Store) Sweep(now time.Time) {
 	for _, a := range s.Accounts() {
-		gone := false
+		gone := a.expireRemoved(now)
 		for _, c := range a.Containers() {
 			gone = c.expire(now) || gone
 		}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,6 +44,7 @@ type Share struct {
 	root     *node
 	snaps    []*Share // oldest first
 	nextID   uint64
+	removed  atomic.Pointer[removal] // set while the share is soft-deleted
 }
 
 // node is one directory or file.
@@ -299,18 +301,6 @@ func (a *Account) ShareUsage(name string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.root.usage()
-}
-
-// DeleteShare removes a share with its snapshots.
-func (a *Account) DeleteShare(name string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	k := strings.ToLower(name)
-	if a.shares[k] == nil {
-		return false
-	}
-	delete(a.shares, k)
-	return true
 }
 
 func (s *Share) touch() { s.ETag, s.Modified = newETag(), time.Now().UTC() }

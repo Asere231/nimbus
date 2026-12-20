@@ -343,6 +343,8 @@ type containerList struct {
 
 type containerItem struct {
 	Name       string         `xml:"Name"`
+	Version    string         `xml:"Version,omitempty"`
+	Deleted    string         `xml:"Deleted,omitempty"`
 	Properties containerProps `xml:"Properties"`
 	Metadata   *metadataXML   `xml:"Metadata,omitempty"`
 }
@@ -350,12 +352,14 @@ type containerItem struct {
 type containerProps struct {
 	LastModified string `xml:"Last-Modified"`
 	ETag         string `xml:"Etag"`
-	LeaseStatus  string `xml:"LeaseStatus"`
-	LeaseState   string `xml:"LeaseState"`
+	LeaseStatus  string `xml:"LeaseStatus,omitempty"`
+	LeaseState   string `xml:"LeaseState,omitempty"`
 	LeaseDur     string `xml:"LeaseDuration,omitempty"`
 	PublicAccess string `xml:"PublicAccess,omitempty"`
 	HasImmutabil bool   `xml:"HasImmutabilityPolicy"`
 	HasLegalHold bool   `xml:"HasLegalHold"`
+	DeletedTime  string `xml:"DeletedTime,omitempty"`
+	DaysLeft     int    `xml:"RemainingRetentionDays,omitempty"`
 }
 
 func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q url.Values) string {
@@ -381,12 +385,12 @@ func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q url.Values
 		out.MaxResults = size
 	}
 	withMeta := includes(q["include"], "metadata")
-	for _, c := range a.Containers() {
-		if !strings.HasPrefix(c.Name, prefix) || c.Name < start.name {
+	for _, c := range a.containersToList(includes(q["include"], "deleted")) {
+		if !strings.HasPrefix(c.Name, prefix) || c.Name < start.name || c.Name == start.name && c.order() < start.sub {
 			continue
 		}
 		if len(out.Containers) == size {
-			out.NextMarker = listKey{name: c.Name}.marker()
+			out.NextMarker = listKey{c.Name, c.order()}.marker()
 			break
 		}
 		item := containerItem{
@@ -397,6 +401,11 @@ func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q url.Values
 				LeaseDur:     leaseDuration(c.Lease, now),
 				PublicAccess: c.PublicAccess,
 			},
+		}
+		if d := c.removed; d != nil {
+			item.Version, item.Deleted = d.Version, "true"
+			item.Properties.LeaseStatus, item.Properties.LeaseState, item.Properties.LeaseDur = "", "", ""
+			item.Properties.DeletedTime, item.Properties.DaysLeft = httpTime(d.At), d.daysLeft(now)
 		}
 		if withMeta && len(c.Metadata) > 0 {
 			item.Metadata = &metadataXML{c.Metadata}

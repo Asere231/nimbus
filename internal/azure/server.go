@@ -376,6 +376,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerNetworkHooks(s)
 	registerStorageHooks(s)
 	registerBlobServiceHooks(s)
+	registerFileServiceHooks(s)
 	registerContainerHooks(s)
 	registerQueueHooks(s)
 	registerTableHooks(s)

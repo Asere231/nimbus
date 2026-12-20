@@ -2,6 +2,7 @@ package azure
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -63,5 +64,92 @@ func TestBlobSoftDeleteIsRefusedOnAHierarchicalNamespace(t *testing.T) {
 	}
 	if why := s.setBlobRetention("stshares", 0, false); why != "" {
 		t.Errorf("turning it off: %q", why)
+	}
+}
+
+// setRetention turns the account's retention settings on through ARM.
+func setRetention(t *testing.T, srv *httptest.Server, acct, service, policy string, on bool, days any) (int, map[string]any) {
+	t.Helper()
+	return do(t, srv, http.MethodPatch, acct+"/"+service+"/default", map[string]any{"properties": map[string]any{
+		policy: map[string]any{"enabled": on, "days": days}}})
+}
+
+func TestADeletedShareIsRestoredThroughARM(t *testing.T) {
+	srv, s, acct := shareLab(t)
+	if got := s.storageAccountSettings("stshares"); got.ShareRetention != 7 || got.ContainerRetention != 0 {
+		t.Errorf("a new account keeps %+v", got)
+	}
+	if code, _ := setRetention(t, srv, acct, "fileServices", "shareDeleteRetentionPolicy", true, 400); code != 400 {
+		t.Errorf("400 days: %d", code)
+	}
+	if code, out := setRetention(t, srv, acct, "fileServices", "shareDeleteRetentionPolicy", true, 9); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	shares := acct + "/fileServices/default/shares"
+	do(t, srv, "PUT", shares+"/one", map[string]any{"properties": map[string]any{"shareQuota": 7, "metadata": map[string]any{"k": "v"}}})
+	if code, _ := do(t, srv, "DELETE", shares+"/one", nil); code != 200 {
+		t.Fatal(code)
+	}
+	_, out := armShare(t, srv, "GET", shares, "&$expand=deleted")
+	all := toList(out["value"])
+	if len(all) != 1 {
+		t.Fatalf("$expand=deleted lists %v", out)
+	}
+	props := all[0].(map[string]any)["properties"].(map[string]any)
+	if props["deleted"] != true || props["remainingRetentionDays"] != 9.0 || props["shareQuota"] != 7.0 || str(props["version"]) == "" {
+		t.Errorf("the deleted share: %v", props)
+	}
+	restore := func(version string) int {
+		code, _ := do(t, srv, "POST", shares+"/one/restore", map[string]any{"deletedShareName": "one", "deletedShareVersion": version})
+		return code
+	}
+	if code := restore("0"); code != 404 {
+		t.Errorf("no such version: %d", code)
+	}
+	if code := restore(str(props["version"])); code != 200 {
+		t.Fatalf("restore: %d", code)
+	}
+	code, one := do(t, srv, "GET", shares+"/one", nil)
+	if p, _ := one["properties"].(map[string]any); code != 200 || p["shareQuota"] != 7.0 {
+		t.Errorf("after it: %d %v", code, one)
+	}
+	if got := armNames(t, srv, shares); got != "one " {
+		t.Errorf("ARM lists %q", got)
+	}
+}
+
+func TestADeletedContainerIsListedAndRestoredOnBothSides(t *testing.T) {
+	srv, s, acct := shareLab(t)
+	if code, _ := setRetention(t, srv, acct, "blobServices", "containerDeleteRetentionPolicy", true, 0); code != 400 {
+		t.Errorf("0 days: %d", code)
+	}
+	if code, out := setRetention(t, srv, acct, "blobServices", "containerDeleteRetentionPolicy", true, 5); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	list := acct + "/blobServices/default/containers"
+	do(t, srv, "PUT", list+"/one", map[string]any{"properties": map[string]any{}})
+	signedStorage(t, srv, s, "stshares", storage.ServiceBlob, "PUT", "/one/b", "bytes", map[string]string{"x-ms-blob-type": "BlockBlob"})
+	if code, _ := do(t, srv, "DELETE", list+"/one", nil); code != 200 {
+		t.Fatal(code)
+	}
+	if got := armNames(t, srv, list); got != "" {
+		t.Errorf("ARM lists %q", got)
+	}
+	_, out := armShare(t, srv, "GET", list, "&$include=deleted")
+	all := toList(out["value"])
+	if len(all) != 1 {
+		t.Fatalf("$include=deleted lists %v", out)
+	}
+	props := all[0].(map[string]any)["properties"].(map[string]any)
+	res, body := signedStorage(t, srv, s, "stshares", storage.ServiceBlob, "PUT", "/one?restype=container&comp=undelete", "",
+		map[string]string{"x-ms-deleted-container-name": "one", "x-ms-deleted-container-version": str(props["version"])})
+	if res.StatusCode != 201 {
+		t.Fatalf("restore: %d %s", res.StatusCode, body)
+	}
+	if got := armNames(t, srv, list); got != "one " {
+		t.Errorf("after the restore ARM lists %q", got)
+	}
+	if _, body := signedStorage(t, srv, s, "stshares", storage.ServiceBlob, "GET", "/one/b", "", nil); body != "bytes" {
+		t.Errorf("came back with %q", body)
 	}
 }

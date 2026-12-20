@@ -57,6 +57,8 @@ type accountFile struct {
 }
 
 type persistedContainer struct {
+	// Removed is set on a soft-deleted container.
+	Removed  *removal          `json:"removed,omitempty"`
 	Name     string            `json:"name"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 	Access   string            `json:"publicAccess,omitempty"`
@@ -84,18 +86,20 @@ type persistedContainer struct {
 }
 
 type persistedBlob struct {
-	Container   string            `json:"container"`
-	Name        string            `json:"name"`
-	ContentType string            `json:"contentType,omitempty"`
-	ContentMD5  string            `json:"contentMD5,omitempty"`
-	Cache       string            `json:"cacheControl,omitempty"`
-	Encoding    string            `json:"contentEncoding,omitempty"`
-	Language    string            `json:"contentLanguage,omitempty"`
-	Disposition string            `json:"contentDisposition,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
-	ETag        string            `json:"etag"`
-	Modified    time.Time         `json:"modified"`
-	File        string            `json:"file"` // path relative to the account dir, "" for a directory
+	// ContainerVersion says which soft-deleted container this is in.
+	ContainerVersion string            `json:"containerVersion,omitempty"`
+	Container        string            `json:"container"`
+	Name             string            `json:"name"`
+	ContentType      string            `json:"contentType,omitempty"`
+	ContentMD5       string            `json:"contentMD5,omitempty"`
+	Cache            string            `json:"cacheControl,omitempty"`
+	Encoding         string            `json:"contentEncoding,omitempty"`
+	Language         string            `json:"contentLanguage,omitempty"`
+	Disposition      string            `json:"contentDisposition,omitempty"`
+	Metadata         map[string]string `json:"metadata,omitempty"`
+	ETag             string            `json:"etag"`
+	Modified         time.Time         `json:"modified"`
+	File             string            `json:"file"` // path relative to the account dir, "" for a directory
 	// Dir, DFS and Posix are a path's in a hierarchical namespace.
 	Dir   bool   `json:"directory,omitempty"`
 	DFS   bool   `json:"dfs,omitempty"`
@@ -182,11 +186,16 @@ func (s *Store) write(a *Account, content bool) {
 		f.Props[string(svc)] = raw
 	}
 
-	for _, c := range a.Containers() {
+	for _, c := range a.containersToList(true) {
+		home, version := fsname.Encode(c.Name), ""
+		if c.removed != nil {
+			version = c.removed.Version
+			home += ".gone" + version + "%" // beside a new container of the name
+		}
 		f.Contain = append(f.Contain, persistedContainer{
 			Name: c.Name, Metadata: c.Metadata, Access: c.PublicAccess,
 			ETag: c.ETag, Modified: c.Modified, Policies: c.AccessPolicies(),
-			Lease: c.Lease, Root: c.root,
+			Lease: c.Lease, Root: c.root, Removed: c.removed,
 		})
 		for _, b := range c.everything() {
 			// Both names go through fsname.Encode, which is the identity
@@ -195,8 +204,8 @@ func (s *Store) write(a *Account, content bool) {
 			// path, so load never has to decode it -- but the path still
 			// has to be one every machine can write, and the same one on
 			// each, or a persisted account stops being portable.
-			rel := filepath.Join("blobs",
-				fsname.Encode(c.Name), filepath.FromSlash(fsname.Encode(b.Name)))
+			rel := filepath.Join("blobs", home,
+				filepath.FromSlash(fsname.Encode(b.Name)))
 			// A failed write is REPORTED, not swallowed. It used to `continue`
 			// in silence, so a blob whose name the filesystem refused served
 			// perfectly from memory and was gone after a restart with nothing
@@ -226,7 +235,7 @@ func (s *Store) write(a *Account, content bool) {
 				}
 			}
 			pb := persistedBlob{
-				Container: c.Name, Name: b.Name, ContentType: b.ContentType,
+				Container: c.Name, ContainerVersion: version, Name: b.Name, ContentType: b.ContentType,
 				ContentMD5: b.ContentMD5, Cache: b.CacheControl, Metadata: b.Metadata,
 				ETag: b.ETag, Modified: b.Modified, File: rel,
 				Written: b.Written, Sequence: b.SequenceNumber, Blocks: b.CommittedBlocks,
@@ -328,17 +337,24 @@ func (s *Store) load() error {
 		for svc, raw := range f.Props {
 			a.ServiceProps[Service(svc)] = raw
 		}
+		removed := map[string]*Container{}
 		for _, pc := range f.Contain {
-			a.containers[strings.ToLower(pc.Name)] = &Container{
+			c := &Container{
 				Name: pc.Name, Metadata: pc.Metadata, PublicAccess: pc.Access,
 				ETag: pc.ETag, Modified: pc.Modified, blobs: map[string]*Blob{},
-				policies: pc.Policies, root: pc.Root,
+				policies: pc.Policies, root: pc.Root, removed: pc.Removed,
 				// On PROBATION, exactly as a blob's is: a container
 				// that outlived the process may still have a live
 				// holder renewing, and one whose holder died must be
 				// reclaimable. See loadedLease.
 				Lease: loadedLease(pc.Lease),
 			}
+			if c.removed != nil {
+				a.goneContainers = append(a.goneContainers, c)
+				removed[c.Name+"/"+c.removed.Version] = c
+				continue
+			}
+			a.containers[strings.ToLower(pc.Name)] = c
 		}
 		for _, pb := range f.Blobs {
 			// A blob the manifest names and the disk cannot produce is the
@@ -346,6 +362,9 @@ func (s *Store) load() error {
 			// came from a manifest rather than from the path, so this is the
 			// manifest and the directory disagreeing with each other.
 			c := a.containers[strings.ToLower(pb.Container)]
+			if pb.ContainerVersion != "" {
+				c = removed[pb.Container+"/"+pb.ContainerVersion]
+			}
 			if c == nil {
 				ignored++
 				continue
@@ -407,7 +426,12 @@ func (s *Store) load() error {
 		}
 		for _, ps := range f.Shares {
 			share, lost := loadShare(ps, filepath.Join(acctDir, "files"))
-			a.shares[strings.ToLower(ps.Name)] = share
+			if ps.Removed != nil {
+				share.removed.Store(ps.Removed)
+				a.goneShares = append(a.goneShares, share)
+			} else {
+				a.shares[strings.ToLower(ps.Name)] = share
+			}
 			ignored += lost
 		}
 		for _, pq := range f.Queues {

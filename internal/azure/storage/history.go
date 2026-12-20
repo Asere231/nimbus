@@ -25,16 +25,12 @@ import (
 // refuseHistory answers a request that needs a history Nimbus does not keep.
 // It runs in front of every blob and container operation, because the
 // parameter changes what the request is ABOUT.
-func refuseHistory(w http.ResponseWriter, r *http.Request, q url.Values, blob string) bool {
+func refuseHistory(w http.ResponseWriter, r *http.Request, q url.Values) bool {
 	switch {
 	case q.Has("versionid"):
 		WriteError(w, 400, "UnsupportedQueryParameter",
 			"Nimbus does not implement blob versioning, so there is no version for versionid to name. "+
 				"The request was refused rather than applied to the current blob.")
-		return true
-	case r.Method == http.MethodPut && q.Get("comp") == "undelete" && blob == "":
-		WriteError(w, 400, "UnsupportedQueryParameter",
-			"Nimbus does not implement container soft delete, so comp=undelete has nothing to restore: a deleted container is gone.")
 		return true
 	}
 	return false

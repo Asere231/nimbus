@@ -42,13 +42,3 @@ func TestAVersionIDIsRefusedAndTheLiveBlobIsUntouched(t *testing.T) {
 		t.Error("the refused copy wrote its destination")
 	}
 }
-
-func TestUndeletingAContainerIsRefusedByName(t *testing.T) {
-	h, a := blobTestHandler(t)
-	for _, path := range []string{"/gone?restype=container&comp=undelete", "/disks?restype=container&comp=undelete"} {
-		rec := blobCall(t, h, a, "PUT", path, "", nil)
-		if rec.Code != 400 || errorCode(rec.Body.String()) != "UnsupportedQueryParameter" || !strings.Contains(rec.Body.String(), "soft delete") {
-			t.Errorf("PUT %s = %d %s", path, rec.Code, rec.Body)
-		}
-	}
-}

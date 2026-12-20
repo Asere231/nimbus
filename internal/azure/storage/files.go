@@ -54,9 +54,14 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, a *Account) 
 		path: filePath(rest, r.Header.Get("x-ms-allow-trailing-dot"))}
 
 	if restype == "share" && c.path == "" && comp == "undelete" && r.Method == http.MethodPut {
-		WriteError(w, 400, "UnsupportedQueryParameter", "Restore Share is not implemented: deleting a share in Nimbus "+
-			"is final, so there is no deleted share to restore.")
-		return "file: restore share"
+		status, code, msg := h.RestoreShare(a, name, r.Header.Get("x-ms-deleted-share-name"), r.Header.Get("x-ms-deleted-share-version"))
+		if code != "" {
+			WriteError(w, status, code, msg)
+			return "file: restore share"
+		}
+		setCommonHeaders(w)
+		w.WriteHeader(status)
+		return ""
 	}
 	if restype == "share" && c.path == "" && r.Method == http.MethodPut && comp == "" {
 		return c.createShare(name)
@@ -438,7 +443,7 @@ func (c *fileCall) deleteShare() func() {
 			return nil
 		}
 	}
-	c.a.DeleteShare(c.base.Name)
+	c.h.RemoveShare(c.a, c.base.Name)
 	return c.deleted(c.base.Name)
 }
 
@@ -464,11 +469,15 @@ type sharePropsXML struct {
 	Status     string `xml:"LeaseStatus"`
 	State      string `xml:"LeaseState"`
 	Duration   string `xml:"LeaseDuration,omitempty"`
+	DeletedAt  string `xml:"DeletedTime,omitempty"`
+	DaysLeft   int    `xml:"RemainingRetentionDays,omitempty"`
 }
 
 type shareXML struct {
 	Name     string        `xml:"Name"`
 	Snapshot string        `xml:"Snapshot,omitempty"`
+	Version  string        `xml:"Version,omitempty"`
+	Deleted  string        `xml:"Deleted,omitempty"`
 	Props    sharePropsXML `xml:"Properties"`
 	Metadata *metadataXML  `xml:"Metadata,omitempty"`
 }
@@ -495,7 +504,12 @@ func (h *Handler) listShares(w http.ResponseWriter, r *http.Request, a *Account)
 		WriteError(w, 400, "OutOfRangeInput", "The marker is not one a listing answered with.")
 		return "file: marker"
 	}
-	for _, s := range a.Shares() {
+	shares := a.Shares()
+	if includes(include, "deleted") {
+		h.expireRemoved(a)
+		shares = a.withRemovedShares(shares)
+	}
+	for _, s := range shares {
 		if !strings.HasPrefix(s.Name, doc.Prefix) {
 			continue
 		}
@@ -507,6 +521,10 @@ func (h *Handler) listShares(w http.ResponseWriter, r *http.Request, a *Account)
 		for _, one := range all {
 			// "~" sorts after every snapshot time, as the share does.
 			at := one.Name + "\x00" + one.Snapshot
+			gone := s.removed.Load()
+			if gone != nil { // before a share that is there, oldest first
+				at = one.Name + "\x00!" + gone.Version + one.Snapshot
+			}
 			if one.Snapshot == "" {
 				at += "~"
 			}
@@ -521,6 +539,10 @@ func (h *Handler) listShares(w http.ResponseWriter, r *http.Request, a *Account)
 				Modified: httpTime(one.Modified), ETag: one.ETag, Quota: one.Quota, Tier: one.Tier, Protocols: "SMB",
 				Status: leaseStatus(one.Lease, now), State: leaseState(one.Lease, now), Duration: leaseDuration(one.Lease, now),
 			}}
+			if gone != nil {
+				x.Version, x.Deleted = gone.Version, "true"
+				x.Props.DeletedAt, x.Props.DaysLeft = httpTime(gone.At), gone.daysLeft(h.clock())
+			}
 			if x.Props.Tier == "" {
 				x.Props.Tier = h.defaultShareTier(a)
 			}

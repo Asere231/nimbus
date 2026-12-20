@@ -121,7 +121,7 @@ func TestWhatNimbusCannotDoWithAShareIsRefusedByName(t *testing.T) {
 		"fileSharePaidBursting": map[string]any{"paidBurstingEnabled": false}}}); code != 201 {
 		t.Errorf("defaults = %d %v", code, out)
 	}
-	for _, action := range []string{"lease", "restore"} {
+	for _, action := range []string{"lease"} {
 		if code, _ := do(t, srv, "POST", id+"/"+action, map[string]any{}); code != 400 {
 			t.Errorf("%s = %d", action, code)
 		}
@@ -185,7 +185,7 @@ func TestAnOlderShareGetsItsDataPlane(t *testing.T) {
 	srv, s, acct := shareLab(t)
 	do(t, srv, "PUT", acct+"/fileServices/default/shares/old", map[string]any{"properties": map[string]any{"shareQuota": 6}})
 	a := s.storage.Store().Account("stshares")
-	a.DeleteShare("old")
+	s.storage.RemoveShare(a, "old")
 	s.adoptShares()
 	if set, ok := a.ShareSettings("old"); !ok || set.Quota != 6 {
 		t.Errorf("= %v %+v", ok, set)

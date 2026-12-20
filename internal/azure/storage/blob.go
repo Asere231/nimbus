@@ -34,8 +34,8 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 			"The specified resource name contains invalid characters.")
 		return "blob: unsafe resource name"
 	}
-	if container != "" && refuseHistory(w, r, q, blob) {
-		return "blob: needs versioning or container soft delete, which Nimbus does not implement"
+	if container != "" && refuseHistory(w, r, q) {
+		return "blob: needs versioning, which Nimbus does not implement"
 	}
 	h.ready(a, container)
 
@@ -234,6 +234,9 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 		}
 		return h.leaseOp(w, r, a, containerLeased{c: c})
 
+	case r.Method == http.MethodPut && comp == "undelete":
+		return h.restoreContainer(w, r, a, name)
+
 	case r.Method == http.MethodPut && comp == "":
 		meta := metadataFrom(r.Header)
 		access := r.Header.Get("x-ms-blob-public-access")
@@ -257,12 +260,11 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 		return ""
 
 	case r.Method == http.MethodDelete:
-		if !a.DeleteContainer(name) {
+		if !h.RemoveContainer(a, name) {
 			WriteError(w, 404, "ContainerNotFound", "The specified container does not exist.")
 			return ""
 		}
 		h.changed(a.Name, name, "delete")
-		h.persist(a)
 		setCommonHeaders(w)
 		w.WriteHeader(202)
 		return ""

@@ -35,7 +35,7 @@ func registerShareHooks(s *Server) {
 			s.storage.Store().SaveShares(a)
 		},
 		AfterDelete: func(s *Server, t target, body map[string]any) {
-			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil && a.DeleteShare(t.Name) {
+			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil && s.storage.RemoveShare(a, t.Name) {
 				s.storage.Store().SaveShares(a)
 			}
 		},
@@ -216,13 +216,17 @@ func (s *Server) adoptShares() {
 // write of the stored resource: its size, and its snapshots, which ARM makes,
 // reads and deletes on the share's own address. done is false for the rest.
 func (s *Server) shareRequest(w http.ResponseWriter, r *http.Request, t target) (note string, done bool) {
-	if eq(t.Type, typeStorageShare+"/lease") || eq(t.Type, typeStorageShare+"/restore") {
-		what := "Leasing a share through ARM is not implemented. Use Lease Share on the share itself."
-		if eq(t.Type, typeStorageShare+"/restore") {
-			what = "Restoring a share is not implemented: deleting a share in Nimbus is final."
-		}
-		writeError(w, 400, "FeatureNotImplementedByNimbus", "%s", what)
+	if eq(t.Type, typeStorageShare+"/lease") {
+		writeError(w, 400, "FeatureNotImplementedByNimbus",
+			"Leasing a share through ARM is not implemented. Use Lease Share on the share itself.")
 		return "share action refused", true
+	}
+	if eq(t.Type, typeStorageShare+"/restore") {
+		return s.restoreShare(w, r, t), true
+	}
+	if eq(t.Type, typeStorageContainer) && t.Kind == "collection" && r.Method == http.MethodGet &&
+		eq(r.URL.Query().Get("$include"), "deleted") {
+		return s.listDeletedContainers(w, t)
 	}
 	if !eq(t.Type, typeStorageShare) {
 		return "", false
@@ -236,15 +240,26 @@ func (s *Server) shareRequest(w http.ResponseWriter, r *http.Request, t target) 
 	at := r.Header.Get("x-ms-snapshot")
 
 	if t.Kind == "collection" {
-		if r.Method != http.MethodGet || !strings.Contains(expand, "snapshots") {
+		snapshots, deleted := strings.Contains(expand, "snapshots"), strings.Contains(expand, "deleted")
+		if r.Method != http.MethodGet || !snapshots && !deleted {
 			return "", false
 		}
 		out := []any{}
+		if deleted {
+			for _, d := range s.storage.RemovedShares(a) {
+				out = append(out, deletedBody(t.ID+"/"+d.Name, typeStorageShare, d, func(props map[string]any) {
+					props["enabledProtocols"] = "SMB"
+					shareProps(d.Settings, props)
+				}))
+			}
+		}
 		for _, res := range s.store.List(func(r *core.Resource) bool {
 			return eq(r.Type, typeStorageShare) && eq(accountFromContainerID(r.ID), a.Name)
 		}) {
-			for _, snap := range a.ShareSnapshots(res.Name) {
-				out = append(out, shareSnapshotBody(res.Body, snap))
+			if snapshots {
+				for _, snap := range a.ShareSnapshots(res.Name) {
+					out = append(out, shareSnapshotBody(res.Body, snap))
+				}
 			}
 			out = append(out, shareSnapshotBody(res.Body, storage.ShareSnapshot{}))
 		}

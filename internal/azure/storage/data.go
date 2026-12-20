@@ -26,6 +26,9 @@ type Account struct {
 	queues     map[string]*Queue
 	tables     map[string]*Table
 	shares     map[string]*Share
+	// What is soft-deleted, in the order it went. See trash.go.
+	goneContainers []*Container
+	goneShares     []*Share
 	// ServiceProps is the blob service settings document, kept as the exact
 	// XML last written so it round-trips byte for byte.
 	ServiceProps map[Service][]byte

@@ -136,7 +136,7 @@ func registerContainerHooks(s *Server) {
 		},
 		AfterDelete: func(s *Server, t target, body map[string]any) {
 			if a := s.storage.Store().Account(accountFromContainerID(t.ID)); a != nil {
-				a.DeleteContainer(t.Name)
+				s.storage.RemoveContainer(a, t.Name)
 			}
 		},
 	})

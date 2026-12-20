@@ -308,7 +308,6 @@ func TestWhatNeedsSMBOrNFSIsRefusedAndTheDefaultsPass(t *testing.T) {
 	f.no(404, "ShareNotFound", "GET", "/other?restype=share", "")
 	f.no(400, "UnsupportedQueryParameter", "PUT", "/data?restype=share&comp=filepermission", `{"permission":"x"}`)
 	f.no(400, "UnsupportedQueryParameter", "GET", "/data?restype=share&comp=filepermission", "")
-	f.no(400, "UnsupportedQueryParameter", "PUT", "/data?restype=share&comp=undelete", "")
 	for _, k := range []string{"hardlink", "symboliclink"} {
 		f.no(400, "UnsupportedQueryParameter", "PUT", "/data/l?restype="+k, "")
 	}

@@ -248,9 +248,8 @@ func (h *Handler) dfsFilesystem(w http.ResponseWriter, r *http.Request, a *Accou
 		if !checkLeaseForWrite(w, r, containerLeased{c: c}) {
 			return "dfs: delete without the lease"
 		}
-		a.DeleteContainer(name)
+		h.RemoveContainer(a, name)
 		h.changed(a.Name, name, "delete")
-		h.persist(a)
 		setCommonHeaders(w)
 		w.WriteHeader(202)
 		return ""

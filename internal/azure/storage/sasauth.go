@@ -210,6 +210,10 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 			// would fail closed and lose `az storage container
 			// set-permission`, which has no other route here.
 			return sasOp{name: "set container " + comp, perms: "w", level: 'c', serviceCannot: true}, true
+		case r.Method == http.MethodPut && comp == "undelete":
+			// "Restore Container | Blob (b) | Container (c) | Write (w)", and
+			// an account SAS alone.
+			return sasOp{name: "restore container", perms: "w", level: 'c', serviceCannot: true}, true
 		case r.Method == http.MethodDelete:
 			return sasOp{name: "delete container", perms: "d", level: 'c', serviceCannot: true}, true
 		case get && comp == "list":

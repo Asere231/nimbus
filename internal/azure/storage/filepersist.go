@@ -19,6 +19,7 @@ import (
 // manifest says which ranges were written, and only those are read back.
 
 type persistedShare struct {
+	Removed  *removal          `json:"removed,omitempty"` // set on a soft-deleted share
 	Name     string            `json:"name"`
 	Snapshot string            `json:"snapshot,omitempty"`
 	Quota    int64             `json:"quota"`
@@ -72,9 +73,10 @@ func timeOrNil(t time.Time) *time.Time {
 // used collects the names of the files on disk that something still needs.
 func persistShares(a *Account, dir string, used map[string]bool) []persistedShare {
 	var out []persistedShare
-	for _, s := range a.Shares() {
+	for _, s := range a.withRemovedShares(a.Shares()) {
 		s.mu.Lock()
 		p := s.persisted(dir, used)
+		p.Removed = s.removed.Load()
 		for _, sn := range s.snaps {
 			p.Snaps = append(p.Snaps, sn.persisted(dir, used))
 		}

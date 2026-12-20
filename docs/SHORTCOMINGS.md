@@ -1,7 +1,7 @@
 # Shortcomings
 
-**73 things are wrong with Nimbus, or chosen to stay wrong.** 32 pieces of
-deferred work, **36 Known limits**, and 5 findings reported and not fixed.
+**71 things are wrong with Nimbus, or chosen to stay wrong.** 32 pieces of
+deferred work, **36 Known limits**, and 3 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -31,18 +31,18 @@ missed, and the reason is recorded beside it. Reading a refusal as an
 unfinished feature is the mistake this page exists to prevent — and so is
 the reverse, which this repository has made more often: a limitation
 written in the present tense that quietly stopped being true. Read a
-"cannot" here sceptically, including ours. One of the five findings in
+"cannot" here sceptically, including ours. One of the three findings in
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 73 was counted.** 36 is the count of top-level bullets under
+**How the 71 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
 `TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 32 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
 per area in the table below, and `TestTheDeferredWorkTableAddsUp` sums
-it. 5 is enumerated in full below. The three numbers measure different
+it. 3 is enumerated in full below. The three numbers measure different
 kinds of thing and adding them gives a size, not a score.
 
 ---
@@ -61,13 +61,13 @@ that still holds. Every limit was read against it that day and sixteen
 moved here; they are marked ◆. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
 was built that day, so the total did not change. Twelve of the sixteen were
-built on 2026-12-19; what they left is limits 33 to 36 and the four Policy
+built, and most of a thirteenth, on 2026-12-19; what they left is limits 33 to 36 and the four Policy
 evaluation items.
 
 | area | items | what is deferred |
 |---|---|---|
 | **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
-| **Blob storage** | 1 | ◆ Soft delete and versioning: turning either on is refused by name since 2026-12-19; about 3 sessions to build, and 0.5 for file shares, whose delete is final while ARM reports Azure's 7 days |
+| **Blob storage** | 1 | ◆ What soft delete and versioning left on 2026-12-19, each refused by name: the change feed, point-in-time restore, which needs it, and blob soft delete on an account with a hierarchical namespace |
 | **Container Apps** | 1 | What scaling and system logs left out on 2026-12-19: TCP ingress and its rule, cpu and memory rules, other KEDA scalers, and a revision's restart, activate and deactivate |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
@@ -255,8 +255,12 @@ a page giving the number. None is invented, and none is a promise.
 
 ## 3. Reported and not fixed
 
-Five findings a session surfaced and deliberately left, open as of
+Three findings a session surfaced and deliberately left, open as of
 2026-12-19. Two are not defects in Nimbus at all and say so.
+
+Two left on 2026-12-19: `newETag`, which adds one when the clock has not
+moved, and queues and tables made on Azure's data plane, which are in ARM
+now.
 
 Closed on 2026-12-18: the restart and readiness tests that failed under
 load. Two causes were in Nimbus -- every memory-only process shared one
@@ -269,19 +273,12 @@ container operations only an account SAS may perform are refused to a service
 SAS, and Lease Blob's letters are decided per lease action, which settles the
 divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 
-1. **`newETag` is `time.Now().UnixNano()`**, so two blobs written in one
-   nanosecond bucket share an ETag — verified still true in
-   `internal/azure/storage/blobdata.go:206`. Harmless for a client, which
-   compares an ETag only between reads of one blob, and it was found by a
-   test's own guard rather than by a client. Open, judged not worth a
-   change. **No longer true:** `newETag` has added one when the clock has not moved
-   since earlier on 2026-12-19. It leaves the count at the next recount.
-2. **No Postgres server runs.** A flexible server's
+1. **No Postgres server runs.** A flexible server's
    `fullyQualifiedDomainName` is derived and nothing listens on it, so a
    design's database query cannot be exercised. That is an engine rather
    than a hook, and it is recorded rather than faked. From the NovaBank
    IaC work; in CLAUDE.md.
-3. **Windows cannot run two of the checks**, and neither is a Nimbus
+2. **Windows cannot run two of the checks**, and neither is a Nimbus
    defect. `go test -race` needs cgo and there is no C toolchain, so the
    race leg runs on CI's Linux leg instead. And az 2.92.0 cannot mint a
    queue, table or directory SAS against Nimbus's hostname — every az
@@ -290,7 +287,7 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    were not run there; the layouts are covered on Windows by unit tests
    carrying real az-minted token fixtures, which pass. **Stated as
    verification gaps, not as behaviour.**
-4. **A "still unfixed" that had been false for five days.** CLAUDE.md's
+3. **A "still unfixed" that had been false for five days.** CLAUDE.md's
    GCE verb-permissions note ended "Still unfixed and recorded:
    `operations/{op}/wait` gives `compute.wait.create` and Cloud Storage's
    `b/{bucket}/iam` gives `storage.iam.list`". Both were fixed on
@@ -301,20 +298,14 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    because the genre is the point: a present-tense "still unfixed" is the
    most perishable sentence a note can carry, and this file is made of
    them.
-5. **A queue or a table made on Azure's data plane is not in ARM.** Measured
-   on 2026-12-19 with az 2.90.0: one made by `az storage queue create` or `az
-   storage table create` is in no ARM list and answers 404 by its ARM name,
-   where a container and a file share made that way are in both. So a role
-   assignment at such a queue names nothing. One made through ARM is on the
-   data plane. The fix is the mirror containers and shares already have.
 
 ---
 
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 141 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 74: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 154 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 71: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —
@@ -325,5 +316,5 @@ of Nimbus.
 LIMITATIONS.md's last section. Five were found false in a single audit,
 all the same shape: a limitation written in the present tense and then
 shipped, or an absent Go *package* read as an absent *capability*.
-Finding 4 above is another, and the reclassification of 2026-12-18 found
+Finding 3 above is another, and the reclassification of 2026-12-18 found
 six more among the Known limits themselves.

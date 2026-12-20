@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **148 entries under Shipped** (each saying what it
+three subsections: **154 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -572,6 +572,92 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Blob versioning (2026-12-19).** `isVersioningEnabled` was refused by name.
+  Every Put Blob, Put Block List, copy, snapshot and Set Blob Metadata now
+  makes a version, named by its time, and keeps the one before it. Pages,
+  appends, properties, tier and tags change the version that is there.
+  - **A previous version** is read, copied, tiered, tagged and deleted with
+    `?versionid=`, and nothing else is done to it. Deleting the blob leaves its
+    versions and no current one; copying a version over the name brings it
+    back. `include=versions` and `deletedwithversions` list them.
+  - **A blob from before versioning** becomes a previous version, with its
+    creation time as the id, at its next write. Turning versioning off keeps
+    the versions there are, and later writes make a blob without one.
+  - **With soft delete**, an overwrite makes a version and not a deleted
+    snapshot, a deleted version is kept for the retention, and Undelete Blob
+    brings deleted versions back and makes none of them current.
+  - **A name holds one blob type** while it has versions: another type is 409.
+  - **A SAS for one version (`sr=bv`)**, the permission `x`, and the data
+    actions `deleteBlobVersion` and `permanentDelete` decide. The SDK leaves
+    the version out of the token, so it is taken from the request and a token
+    for one version fails its signature on another. Checked against two tokens
+    azure-storage-blob 12.31.1 made offline.
+
+  Proven with that SDK, az 2.90.0 and azurerm 4.81.0 (`versioning_enabled`,
+  applied, planned clean, destroyed), and after a `--persist` restart.
+
+  **Leaves out:** versioning on an account with a hierarchical namespace, which
+  Azure does not have either; `sr=bs` SAS, refused as before. Nimbus's choices
+  where no page decides: the codes for another blob type (`InvalidBlobType`)
+  and for deleting the current version by its id (403); that a version is a
+  full copy; and that a name listed only for its versions shows the newest
+  one's properties.
+- **Blob soft delete (2026-12-19).** `deleteRetentionPolicy` was refused by
+  name. A deleted blob or snapshot is now kept for 1 to 365 days, and an
+  overwritten blob is kept as a deleted snapshot. Undelete Blob brings all of
+  them back, `include=deleted` lists them with the days left, and a write to a
+  deleted name keeps what was deleted as a snapshot.
+  - **One setting, two sides**: set over ARM or with Set Blob Service
+    Properties, which now merges instead of replacing the document whole.
+  - **Permanent delete** (`deletetype=permanent`) takes a deleted snapshot or
+    version where the account allows it, and needs the SAS permission `y`.
+  - Blobs also report `x-ms-creation-time`, which they did not.
+
+  Proven with azure-storage-blob 12.31.1, az 2.90.0 and azurerm 4.81.0, and
+  after a `--persist` restart.
+
+  **Leaves out:** accounts with a hierarchical namespace (Intake); there the
+  setting is 400, and the dfs endpoint on a flat account with soft delete is
+  409. How long a thing is kept is fixed when it is deleted; a changed number
+  of days reaching nothing already deleted is Nimbus's reading.
+- **Container and file share soft delete (2026-12-19).** Deleting either was
+  final, while ARM reported a share retention of 7 days. A deleted container
+  (`containerDeleteRetentionPolicy`) or share (`shareDeleteRetentionPolicy`,
+  on for 7 days by default, as in Azure) is now kept with everything in it.
+  Restore Container, Restore Share and ARM's share `restore` bring it back, and
+  the listings show deleted ones on request, on the data plane and in ARM.
+  Fixed with it: azurerm sends every SMB setting it was not given as `""`, and
+  echoing them back made every plan after a `share_properties` block want to
+  remove an `smb` block.
+
+  Proven with az 2.90.0 across a `--persist` restart, and azurerm 4.81.0.
+
+  **Leaves out:** Azure's wait of at least 30 seconds before a deleted name can
+  be used again; here it can be at once.
+- **Last access time tracking (2026-12-19).** `lastAccessTimeTrackingPolicy`
+  was refused by name. A block blob now remembers when it was last written or
+  read with Get Blob, one read in 24 hours, and reports it on reads and in List
+  Blobs. Proven with azure-storage-blob 12.31.1, az 2.90.0 and azurerm 4.81.0,
+  and after a `--persist` restart.
+
+  **Leaves out:** the lifecycle rules that would use it. Measured and not
+  built: a `managementPolicies` document is stored and nothing runs it, and
+  neither client can create one, because `az storage account management-policy
+  create` and `azurerm_storage_management_policy` refuse the 201 they are
+  answered (Azure answers 200). Being the source of a copy does not count as a
+  read, and a snapshot or a previous version has no last access time; both are
+  Nimbus's readings.
+- **List Blobs and List Containers answer in pages (2026-12-19).** `maxresults`
+  and `marker` were ignored: every blob came back at once. Both now page, up to
+  5,000 at a time, and `include` adds metadata, tags and copies as asked. A
+  blob that only has staged blocks is a 404 and is listed only with
+  `uncommittedblobs`; it had been listed as an empty blob.
+- **Queues and tables are in ARM whichever side made them (2026-12-19).** One
+  made by `az storage queue create`, `az storage table create` or an SDK was in
+  no ARM list and answered 404 by its ARM name, so a role could not be assigned
+  at it. Creates and deletes are mirrored both ways, as containers' and shares'
+  were, and those an older Nimbus made are taken in at start. Proven with az
+  2.90.0, a role assignment at such a queue included.
 - **A container app scales, out under load and in to nothing (2026-12-19).**
   `maxReplicas` was recorded and inert and `minReplicas: 0` ran one replica:
   with `max_replicas = 4`, twelve requests of five seconds each were answered
@@ -677,7 +763,7 @@ this file is worth re-measuring before it is believed, including ours.
   `storage_use_azuread`) and the existing storage checks unchanged.
 
   **Leaves out:** mounting a share and all that only a mount would use, one
-  Known limit; undelete (Intake, with blob soft delete); Create and Get
+  Known limit; undelete, built later the same day; Create and Get
   Permission, and structured bodies, refused by name. A copy finishes at once,
   as a blob's does. The response-header overrides of a SAS (`rscc` to `rsct`)
   are checked as part of the signature and change nothing in the answer, here
@@ -825,8 +911,7 @@ this file is worth re-measuring before it is believed, including ours.
   Microsoft's table says read.
 
   **Leaves out:** the four items under Intake, Policy evaluation, and one
-  Known limit. Also, uncounted: a queue or table created on the data plane is
-  not an ARM resource, so a role cannot be assigned at its scope; a create
+  Known limit. Also, uncounted: a create
   that carries tags does not also ask for the tagging permission AWS wants
   (`docs/IAM.md` lists it with `iam:PassRole`); the condition keys
   `iam:PermissionsBoundary`, `sts:ExternalId` and the like are refused by
@@ -845,8 +930,8 @@ this file is worth re-measuring before it is believed, including ours.
     naming the setting (`FeatureNotImplementedByNimbus` on ARM,
     `UnsupportedXmlNode` on the data plane); leaving it off, as every client
     does by default, still passes. `?versionid=` and `comp=undelete` are 400
-    too: a DELETE with a version id had deleted the live blob. Building the
-    two histories is still Intake.
+    too: a DELETE with a version id had deleted the live blob. Soft delete,
+    versioning and last-access tracking were built later the same day.
   - **Table `$filter`** is the whole documented grammar: six comparisons,
     `and`, `or`, `not`, brackets, every constant type, 15 comparisons at
     most, and 400 `InvalidInput` for anything else. Found beside it and
@@ -5574,9 +5659,9 @@ this file is worth re-measuring before it is believed, including ours.
   planning clean and destroying.
 
   **Leaves out:** the TagsPredicate parser and Find Blobs by Tags, both
-  built later the same day (see below); snapshot soft delete and versioning, asynchronous and
-  cross-account Copy Blob, and the From-URL operations, each under
-  Intake below. `x-ms-rehydrate-priority` is accepted and means nothing, because
+  built later the same day (see below); soft delete and versioning, cross-account Copy Blob
+  and the From-URL operations, each built on 2026-12-19; and an asynchronous
+  Copy Blob. `x-ms-rehydrate-priority` is accepted and means nothing, because
   there is no rehydration to prioritise.
 
 - **`nimbus env azure --storage-account` printed a connection string the
@@ -6095,19 +6180,15 @@ cap, and 3.5's four identity fields.
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
   - **Blob storage**: one item, moved here from Known limits on 2026-12-18.
-    - **There is no soft delete and no versioning, and turning either on is
-      refused by name.** A deleted blob is gone and a write replaces the blob;
-      a blob's snapshots are the only history Nimbus keeps. Until 2026-12-19
-      both settings answered 200 and did nothing (see Shipped for the
-      refusals). Building them is about **3 sessions**: blob soft delete 1
-      (retention clock, undelete, listing include, snapshots deleted with
-      their base), container soft delete 0.5, versioning 1.5 (`versionid`
-      addressing on every read and delete, a version per write, the listing
-      include, and how each meets a snapshot and a lease). They are separate
-      histories and can be built one at a time. **File shares have the same
-      gap**, about 0.5: deleting one is final and Restore Share is refused by
-      name, while ARM reports `shareDeleteRetentionPolicy` enabled for 7 days,
-      which is Azure's default and which azurerm reads.
+    - **Three things about a blob's history, each refused by name when turned
+      on**: the change feed (`changeFeed`), about a session, a log of every
+      change kept as Avro files in `$blobchangefeed`; point-in-time restore
+      (`restorePolicy`), about another, which Azure builds on the change feed;
+      and blob soft delete on an account with a hierarchical namespace, which
+      keeps deleted directories too and is undeleted through the dfs endpoint.
+
+    Blob, container and share soft delete, versioning and last-access tracking
+    were built on 2026-12-19; see Shipped.
 
     Copies from another account and the From-URL operations were built on
     2026-12-19; see Shipped. That a copy finishes at once is a Known limit.
@@ -6142,8 +6223,7 @@ cap, and 3.5's four identity fields.
     evaluated is a Known limit, with `suoid`.
   - **File service**: nothing outstanding. Shares, directories and files, and
     every kind of SAS for them, were built on 2026-12-19; see Shipped. That no
-    share can be mounted is a Known limit, and share soft delete is part of
-    the Blob storage item above.
+    share can be mounted is a Known limit.
   - **Container Apps**: one item, what scaling and system logs left out on
     2026-12-19 (Shipped). TCP ingress and its scale rule; cpu and memory
     rules, which need a container's usage measured; the other KEDA scalers

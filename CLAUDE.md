@@ -1424,7 +1424,15 @@ lived in the reload path and all four were found by hand.
 - **Tags belong to a RESOURCE, not to a request.** `RunInstances` asks about an instance, a volume, a subnet and an image, and its tag specifications are per kind; putting the request's tags in one context for all lets a tag on the instance satisfy a condition about the subnet. What a create makes has its tags as `aws:ResourceTag` already. Which actions read tags is a table: a parameter its action ignores must not satisfy a policy.
 - **Untag calls have their keys in a second place each.** `iam:Untag*` also removes what `Tags.member.N` names and `logs:UntagLogGroup` uses `tags` as a list, so `aws:TagKeys` has to read what the HANDLER reads.
 - **aws-cli refuses a one-letter `--role-session-name` before sending anything**, and a script that then reads no credentials carries on as the caller before it: every "session" result in that run was the account root's.
-- **A queue made on Azure's data plane is not an ARM resource here**, so a role assignment at its scope is refused as naming nothing. Containers are mirrored both ways.
+
+### Azure blob history: soft delete, versions, last access (2026-12-19)
+
+- **Every write that replaces a blob meets in `Container.displace`**, which decides what is kept: a version, a deleted snapshot, or nothing. Writes that change the blob in place (pages, appends, properties) must not reach it, and whatever is kept must be a deep copy if its bytes can still be written to.
+- **`sr=bv` signs a version the token does not carry.** azure-storage-blob puts the version id in the signed string's snapshot field and leaves it out of the token, so the server takes it from the request's `versionid`. A SAS for another blob resource also needs its name in the canonical resource in BOTH layouts (`sas.go` and `delegation.go`); a test that signs with Nimbus's own function cannot see it missing, only a real client's token can.
+- **Set Blob Service Properties merges.** An element left out keeps its value; stored whole, setting CORS alone would turn soft delete off.
+- **What a client sends as `""` must often come back absent.** azurerm sends every SMB setting it was not given as `""` and reads one that comes back as an `smb` block to remove.
+- **`Get Blob` and its sub-reads share one handler.** `comp=metadata` goes through `getBlob` too, so "this was a read of the content" has to look at `comp`.
+- **`azurerm_storage_management_policy` and `az storage account management-policy create` accept only 200**; measured answered 201 and refused. Nothing runs the rules.
 
 ### Locks, copies and the dfs endpoint (2026-12-19)
 

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Azure Storage keeps what is deleted and what is replaced
+
+- **Added**: soft delete for blobs, containers and file shares, with undelete
+  and restore from the data plane and, for shares, from ARM.
+- **Added**: blob versioning. Earlier versions are listed, read, copied,
+  tiered, tagged and deleted with `versionid`, and a SAS can be for one version
+  (`sr=bv`).
+- **Added**: last access time tracking.
+- **Changed**: a deleted file share is kept for 7 days unless the account says
+  otherwise, as in Azure.
+- **Fixed**: listing blobs and containers ignored `maxresults`, `marker` and
+  most of `include`, and showed blobs that had only staged blocks.
+- **Fixed**: queues and tables made with `az storage queue create`, `az storage
+  table create` or an SDK were not in ARM.
+- **Fixed**: an `azurerm_storage_account` with `share_properties` planned a
+  change for ever.
+- The change feed, point-in-time restore, and blob soft delete on an account
+  with a hierarchical namespace are still refused by name.
+
 ### Container Apps scale, and have system logs
 
 - **Added**: container apps scale with HTTP, `azure-queue` and `cron` rules,

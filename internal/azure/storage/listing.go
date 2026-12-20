@@ -61,6 +61,7 @@ type blobItem struct {
 
 type blobProps struct {
 	Created      string `xml:"Creation-Time"`
+	Accessed     string `xml:"LastAccessTime,omitempty"`
 	LastModified string `xml:"Last-Modified"`
 	ETag         string `xml:"Etag"`
 	Length       int    `xml:"Content-Length"`
@@ -183,7 +184,7 @@ walk:
 		} else if b := entries[len(entries)-1].blob; delim != "" && b.dir {
 			// A directory at this level is a prefix whether or not anything
 			// is in it.
-			props := h.listedProps(b, want, now)
+			props := h.listedProps(c, b, want, now)
 			p, dir = name+delim, &props
 		}
 		if p != "" {
@@ -198,7 +199,7 @@ walk:
 			continue
 		}
 		for _, e := range entries {
-			if !add(listKey{name, e.sub}, func() { out.Blobs.Blob = append(out.Blobs.Blob, h.listed(e, want, now)) }) {
+			if !add(listKey{name, e.sub}, func() { out.Blobs.Blob = append(out.Blobs.Blob, h.listed(c, e, want, now)) }) {
 				break walk
 			}
 		}
@@ -294,9 +295,9 @@ func (c *Container) entries(name string, want listWant) []listEntry {
 	return out
 }
 
-func (h *Handler) listed(e listEntry, want listWant, now time.Time) blobItem {
+func (h *Handler) listed(c *Container, e listEntry, want listWant, now time.Time) blobItem {
 	b := e.blob
-	item := blobItem{Name: b.Name, Snapshot: b.Snapshot, Properties: h.listedProps(b, want, now)}
+	item := blobItem{Name: b.Name, Snapshot: b.Snapshot, Properties: h.listedProps(c, b, want, now)}
 	if b.Version != "" && !e.only {
 		item.Version = b.Version
 		if !b.prior {
@@ -325,9 +326,10 @@ func (h *Handler) listed(e listEntry, want listWant, now time.Time) blobItem {
 // said "locked"/"leased", and every blob claimed AccessTier "Hot" whether or
 // not anybody had set a tier. An omitted tier is the honest answer for a blob
 // nobody has tiered.
-func (h *Handler) listedProps(b *Blob, want listWant, now time.Time) blobProps {
+func (h *Handler) listedProps(c *Container, b *Blob, want listWant, now time.Time) blobProps {
 	p := blobProps{
 		Created:      httpTime(b.Created),
+		Accessed:     c.lastAccess(b),
 		LastModified: httpTime(b.Modified), ETag: b.ETag,
 		Length: len(b.Content), ContentType: contentTypeOf(b),
 		Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition, CacheControl: b.CacheControl,

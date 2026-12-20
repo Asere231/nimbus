@@ -40,7 +40,9 @@ type keepRules struct {
 	permanent bool
 	// versioning is isVersioningEnabled.
 	versioning bool
-	now        func() time.Time
+	// tracking is lastAccessTimeTrackingPolicy.
+	tracking bool
+	now      func() time.Time
 }
 
 // deletion is set on whatever is soft-deleted.
@@ -69,7 +71,7 @@ func (h *Handler) ready(a *Account, name string) {
 		return
 	}
 	set := h.settings(a)
-	c.rules.Store(&keepRules{days: set.BlobRetention, permanent: set.PermanentDelete, versioning: set.Versioning, now: h.clock})
+	c.rules.Store(&keepRules{days: set.BlobRetention, permanent: set.PermanentDelete, versioning: set.Versioning, tracking: set.LastAccess, now: h.clock})
 	if c.expire(h.clock()) {
 		h.persist(a)
 	}
@@ -174,7 +176,7 @@ func (c *Container) displace(name, newType string) {
 // blob writes new ones.
 func (c *Container) keepAsSnapshot(b *Blob, d *deletion) {
 	s := *b
-	s.Lease, s.blocks, s.Deleted = nil, nil, d
+	s.Lease, s.blocks, s.accessed, s.Deleted = nil, nil, nil, d
 	s.Version, s.verAt = "", time.Time{}
 	s.snapAt = c.nextSnapshotTime(b.Name, c.keep().now())
 	s.Snapshot = s.snapAt.Format(snapshotLayout)

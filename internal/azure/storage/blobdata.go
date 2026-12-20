@@ -73,6 +73,9 @@ type Blob struct {
 	// Created is when a blob was first written under the name. Overwriting it
 	// keeps the time, which is Nimbus's reading: no page says either way.
 	Created time.Time
+	// accessed is when the blob was last read or written, in Unix
+	// nanoseconds, 0 for never since tracking began. See access.go.
+	accessed *atomic.Int64
 	// Version is the blob's version id, "" for a blob that has none, and
 	// verAt the same instant. prior is set on a previous version. See
 	// versions.go.
@@ -339,6 +342,7 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 		c.displace(b.Name, b.BlobType)
 		c.stamp(b)
 	}
+	c.written(b)
 	c.blobs[b.Name] = b
 	return b
 }
@@ -444,6 +448,7 @@ func (c *Container) CommitBlocks(blobName string, ids []string) (*Blob, bool) {
 	if b.Metadata == nil {
 		b.Metadata = map[string]string{}
 	}
+	c.written(b)
 	return b, true
 }
 

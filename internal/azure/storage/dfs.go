@@ -88,12 +88,12 @@ func (h *Handler) serveDFS(w http.ResponseWriter, r *http.Request, a *Account, h
 			WriteError(w, http.StatusConflict, "ResourceTypeMismatch", "A directory has no content to read.")
 			return "dfs: read of a directory"
 		}
-		return h.dfsRead(w, r, b, true)
+		return h.dfsRead(w, r, a, c, b, true)
 	case http.MethodHead:
 		if action == "getAccessControl" {
 			w.Header().Set("x-ms-acl", b.posix.ACL)
 		}
-		return h.dfsRead(w, r, b, action == "")
+		return h.dfsRead(w, r, a, c, b, action == "")
 	case http.MethodPost:
 		if path == "" {
 			break
@@ -502,14 +502,14 @@ func writePathResponse(w http.ResponseWriter, b *Blob, status int) {
 
 // --- read ------------------------------------------------------------------
 
-func (h *Handler) dfsRead(w http.ResponseWriter, r *http.Request, b *Blob, user bool) string {
+func (h *Handler) dfsRead(w http.ResponseWriter, r *http.Request, a *Account, c *Container, b *Blob, user bool) string {
 	if user {
 		w.Header().Set("x-ms-properties", propertiesHeader(b.Metadata))
 	}
 	w.Header().Set("x-ms-resource-type", resourceType(b))
 	v := *b
 	v.Metadata, v.CopyID = nil, "" // the blob endpoint's way of saying it
-	return h.getBlob(w, r, &v)
+	return h.getBlob(w, r, a, c, &v)
 }
 
 // properties reads x-ms-properties: "n1=v1, n2=v2, ...", each value base64. They

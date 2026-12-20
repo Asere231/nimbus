@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Three settings of blobServices/default switch on something Nimbus does not
+// Two settings of blobServices/default switch on something Nimbus does not
 // do. Measured 2026-12-19 before this, over ARM and with azurerm 4.81.0: every
 // one answered 200 and was echoed back, the next plan was clean, and nothing
 // was kept, tracked or restorable.
@@ -23,9 +23,8 @@ func TestTurningOnABlobFeatureNimbusDoesNotHaveIsRefused(t *testing.T) {
 	}
 	before := props()
 	for setting, on := range map[string]any{
-		"changeFeed":                   map[string]any{"enabled": true},
-		"restorePolicy":                map[string]any{"enabled": true, "days": 5},
-		"lastAccessTimeTrackingPolicy": map[string]any{"enable": true},
+		"changeFeed":    map[string]any{"enabled": true},
+		"restorePolicy": map[string]any{"enabled": true, "days": 5},
 	} {
 		for _, method := range []string{http.MethodPut, http.MethodPatch} {
 			code, body := do(t, srv, method, id, map[string]any{"properties": map[string]any{setting: on}})

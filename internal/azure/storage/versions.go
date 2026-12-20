@@ -35,7 +35,7 @@ import (
 // lock, and hands over a blob nothing writes to any more.
 func (c *Container) archive(b *Blob) {
 	v := *b
-	v.Lease, v.blocks, v.prior = nil, nil, true
+	v.Lease, v.blocks, v.accessed, v.prior = nil, nil, nil, true
 	if v.Version == "" {
 		v.verAt = v.Created.UTC().Truncate(snapshotTick)
 		for c.versionAt(v.Name, v.verAt) != nil {
@@ -113,6 +113,7 @@ func (c *Container) renew(b *Blob) *Blob {
 	c.archive(cloneBlob(b)) // a page write changes the live bytes in place
 	next := *b
 	c.stamp(&next)
+	c.written(&next)
 	c.blobs[b.Name] = &next
 	return &next
 }
@@ -228,7 +229,7 @@ func (h *Handler) versionOp(w http.ResponseWriter, r *http.Request, a *Account, 
 		case "tags":
 			return h.getBlobTags(w, v)
 		}
-		return h.getBlob(w, r, v)
+		return h.getBlob(w, r, a, c, v)
 	case http.MethodDelete:
 		if !conditionsHold(w, r, v) {
 			return "version: condition not met"

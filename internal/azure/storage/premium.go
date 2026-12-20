@@ -25,6 +25,8 @@ type AccountSettings struct {
 	PermanentDelete bool
 	// Versioning is isVersioningEnabled.
 	Versioning bool
+	// LastAccess is lastAccessTimeTrackingPolicy.enable.
+	LastAccess bool
 	// ContainerRetention and ShareRetention are the same for a container and
 	// for a file share.
 	ContainerRetention, ShareRetention int

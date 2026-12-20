@@ -67,7 +67,7 @@ func cloneBlob(b *Blob) *Blob {
 		c.Metadata[k] = v
 	}
 	c.Written = append([]pageRange(nil), b.Written...)
-	c.staged = nil
+	c.staged, c.accessed = nil, nil
 	// Microsoft, Snapshot Blob: "Any tags associated with the base blob
 	// are copied to the snapshot."
 	//
@@ -325,7 +325,7 @@ func (h *Handler) snapshotOp(w http.ResponseWriter, r *http.Request, a *Account,
 				return "snapshot: Get Blob on a premium page blob's snapshot"
 			}
 		}
-		return h.getBlob(w, r, s)
+		return h.getBlob(w, r, a, c, s)
 
 	case http.MethodDelete:
 		// Microsoft: "Specify this header only for a request against the

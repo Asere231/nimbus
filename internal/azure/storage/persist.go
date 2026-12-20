@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/datadir"
@@ -111,6 +112,8 @@ type persistedBlob struct {
 	// Created is when the blob was first written; absent in a manifest from
 	// before 2026-12-19, where Modified stands in for it.
 	Created *time.Time `json:"created,omitempty"`
+	// Accessed is when last access tracking last counted one.
+	Accessed *time.Time `json:"lastAccess,omitempty"`
 	// Version is a blob's version id, and Prior is set on a previous version.
 	Version string `json:"versionId,omitempty"`
 	Prior   bool   `json:"previousVersion,omitempty"`
@@ -250,6 +253,10 @@ func (s *Store) write(a *Account, content bool) {
 				Tags: b.Tags, Tier: b.AccessTier,
 				Dir: b.dir, DFS: b.dfs, Posix: b.posix,
 				Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition,
+			}
+			if b.accessed != nil && b.accessed.Load() != 0 {
+				at := time.Unix(0, b.accessed.Load()).UTC()
+				pb.Accessed = &at
 			}
 			if b.CopyID != "" {
 				done := b.CopyCompleted
@@ -411,6 +418,9 @@ func (s *Store) load() error {
 			b.Created, b.Deleted = b.Modified, pb.Deleted
 			if pb.Created != nil {
 				b.Created = *pb.Created
+			}
+			if b.accessed = new(atomic.Int64); pb.Accessed != nil {
+				b.accessed.Store(pb.Accessed.UnixNano())
 			}
 			if pb.Version != "" {
 				b.Version, b.prior = pb.Version, pb.Prior

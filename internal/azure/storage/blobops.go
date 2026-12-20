@@ -221,7 +221,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		if comp == "tags" {
 			return h.getBlobTags(w, b)
 		}
-		return h.getBlob(w, r, b)
+		return h.getBlob(w, r, a, c, b)
 
 	case http.MethodDelete:
 		if b := c.Blob(blobName); b != nil && !conditionsHold(w, r, b) {
@@ -335,7 +335,7 @@ func writeBlobWriteResponse(w http.ResponseWriter, b *Blob, status int) {
 // getBlob serves content, honouring a single Range header. Clients use ranges
 // for large downloads, and the SDK asks for one even on small blobs when it is
 // resuming.
-func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) string {
+func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, a *Account, c *Container, b *Blob) string {
 	content := b.Content
 	status := 200
 
@@ -359,6 +359,12 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, b *Blob) strin
 	w.Header().Set("ETag", b.ETag)
 	w.Header().Set("Last-Modified", httpTime(b.Modified))
 	w.Header().Set("x-ms-creation-time", httpTime(b.Created))
+	if r.Method == http.MethodGet && r.URL.Query().Get("comp") == "" && c.read(b) {
+		h.persist(a)
+	}
+	if at := c.lastAccess(b); at != "" {
+		w.Header().Set("x-ms-last-access-time", at)
+	}
 	w.Header().Set("x-ms-blob-type", b.BlobType)
 	if b.Version != "" {
 		w.Header().Set(versionHeader, b.Version)

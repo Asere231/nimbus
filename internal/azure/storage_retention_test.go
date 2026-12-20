@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -172,5 +173,18 @@ func TestVersioningIsTurnedOnThroughARM(t *testing.T) {
 	do(t, srv, "PUT", acct, acctBody)
 	if code, _ := do(t, srv, "PATCH", id, on); code != 409 {
 		t.Errorf("on a hierarchical namespace: %d", code)
+	}
+}
+
+func TestLastAccessTrackingIsTurnedOnThroughARM(t *testing.T) {
+	srv, s, acct := shareLab(t)
+	id := acct + "/blobServices/default"
+	code, out := do(t, srv, "PATCH", id, map[string]any{"properties": map[string]any{"lastAccessTimeTrackingPolicy": map[string]any{"enable": true}}})
+	p, _ := out["properties"].(map[string]any)["lastAccessTimeTrackingPolicy"].(map[string]any)
+	if code != 200 || p["name"] != "AccessTimeTracking" || fmt.Sprint(p["trackingGranularityInDays"], p["blobType"]) != "1 [blockBlob]" {
+		t.Fatalf("%d %v", code, out)
+	}
+	if !s.storageAccountSettings("stshares").LastAccess {
+		t.Error("the data plane is not told")
 	}
 }

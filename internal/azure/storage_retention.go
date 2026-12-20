@@ -30,13 +30,16 @@ func registerBlobServiceHooks(s *Server) {
 			for _, f := range []struct{ setting, flag, what string }{
 				{"changeFeed", "enabled", "the blob change feed"},
 				{"restorePolicy", "enabled", "point-in-time restore"},
-				{"lastAccessTimeTrackingPolicy", "enable", "last access time tracking"},
 			} {
 				if settingOn(props[f.setting], f.flag) {
 					return &armError{400, "FeatureNotImplementedByNimbus",
 						"properties." + f.setting + " turns on " + f.what + ", which Nimbus does not implement, " +
 							"so it is refused rather than accepted and ignored. Leave it off to use this account in Nimbus."}
 				}
+			}
+			if p, ok := props["lastAccessTimeTrackingPolicy"].(map[string]any); ok && settingOn(p, "enable") {
+				// The three are read-only in the API, and it answers them.
+				p["name"], p["trackingGranularityInDays"], p["blobType"] = "AccessTimeTracking", 1, []any{"blockBlob"}
 			}
 			if settingOn(props["isVersioningEnabled"], "") && s.storageAccountSettings(accountFromContainerID(t.ID)).HNS {
 				// Nor has real Azure: "Storage accounts with a hierarchical
@@ -158,8 +161,9 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 	}
 	var body struct {
 		Properties struct {
-			IsVersioningEnabled   bool
-			DeleteRetentionPolicy struct {
+			IsVersioningEnabled          bool
+			LastAccessTimeTrackingPolicy struct{ Enable bool }
+			DeleteRetentionPolicy        struct {
 				Enabled, AllowPermanentDelete bool
 				Days                          int
 			}
@@ -177,6 +181,7 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 	}
 	_ = json.Unmarshal(res.Body, &body)
 	out.Versioning = body.Properties.IsVersioningEnabled
+	out.LastAccess = body.Properties.LastAccessTimeTrackingPolicy.Enable
 	if p := body.Properties.ContainerDeleteRetentionPolicy; p.Enabled {
 		out.ContainerRetention = p.Days
 	}

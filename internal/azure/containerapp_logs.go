@@ -208,8 +208,10 @@ func (s *Server) containerAppReplicas(app *core.Resource, rev string) []appRepli
 	groups := []run.Replica{{Container: svc.Container, Sidecars: svc.Sidecars}}
 	groups = append(groups, svc.Extra...)
 	out := make([]appReplica, 0, len(groups))
-	for i, g := range groups {
-		name := rev + "-" + k3s.StableHex(strings.ToLower(app.ID)+"/replica/"+strconv.Itoa(i), 5)
+	for _, g := range groups {
+		// From the container's name, which a replica keeps while others
+		// come and go, and over a restart.
+		name := rev + "-" + k3s.StableHex(g.Container, 5)
 		out = append(out, appReplica{name: name, container: g.Container, sidecars: g.Sidecars})
 	}
 	return out

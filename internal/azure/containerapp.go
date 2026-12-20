@@ -5,8 +5,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
@@ -164,6 +164,10 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 		return aerr
 	}
 
+	if aerr := checkAppScale(props); aerr != nil {
+		return aerr
+	}
+
 	// An app with no ingress block is not externally reachable in real
 	// Azure and gets no fqdn, so neither the configuration object nor the
 	// ingress one is created here. Inventing them would be the thing
@@ -196,7 +200,10 @@ func beforeContainerAppPut(s *Server, t target, body, existing map[string]any) *
 	props["latestRevisionName"] = revision
 	props["latestReadyRevisionName"] = revision
 	props["latestRevisionFqdn"] = revision + "." + domain
-	props["runningStatus"] = "Running"
+	props["runningStatus"] = appRunning
+	if was, _ := existing["properties"].(map[string]any); eq(str(was["runningStatus"]), appStopped) {
+		props["runningStatus"] = appStopped // writing an app does not start it
+	}
 	// Keyed by what makes an app unique in ARM -- subscription, group and
 	// name -- in the shape real Azure uses
 	// (`.../subscriptions/{sub}/resourceGroups/{rg}/containerApps/{name}/eventstream`).
@@ -297,34 +304,50 @@ func containerAppPort(props map[string]any) int {
 
 func provisionContainerApp(s *Server, t target, body map[string]any) error {
 	props, _ := body["properties"].(map[string]any)
-	image := containerAppImage(props)
-	if image == "" {
+	if containerAppImage(props) == "" {
 		return fmt.Errorf("the container app has no image")
 	}
+	if s.appIsStopped(t.ID) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
+	defer cancel()
+	app := &core.Resource{ID: t.ID, Name: t.Name}
+	svc := s.appService(app, props)
+	svc.Replicas = readAppScale(props).start()
+	if err := s.apps.Start(ctx, svc); err != nil {
+		if s.appIsStopped(t.ID) {
+			return nil // a stop called it off
+		}
+		return err
+	}
+	s.appLoads.of(t.ID).restart(time.Now())
+	return nil
+}
 
-	secrets := s.secretsOf(t.ID)
-	svc := &run.Service{
-		ResourceID:    t.ID,
-		Name:          t.Name,
-		Image:         image,
+// appService is an app as the engine runs it. With no ingress nobody
+// connects to it, so there is no port to wait on.
+func (s *Server) appService(app *core.Resource, props map[string]any) *run.Service {
+	secrets := s.secretsOf(app.ID)
+	return &run.Service{
+		ResourceID:    app.ID,
+		Name:          app.Name,
+		Image:         containerAppImage(props),
 		Command:       containerAppCommand(props, "command"),
 		Args:          containerAppCommand(props, "args"),
 		Env:           containerAppEnv(props, secrets),
 		ContainerPort: containerAppPort(props),
 		Sidecars:      containerAppSidecars(props, secrets),
-		Replicas:      containerAppReplicas(props),
+		NoPort:        appIngress(props) == nil,
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
-	defer cancel()
-	if err := s.apps.Start(ctx, svc); err != nil {
-		return err
-	}
-	return nil
 }
 
 func teardownContainerApp(ctx context.Context, s *Server, t target) error {
-	return s.apps.Delete(ctx, t.ID)
+	if err := s.apps.Delete(ctx, t.ID); err != nil {
+		return err
+	}
+	s.appLoads.forget(t.ID)
+	return nil
 }
 
 // --- the data plane --------------------------------------------------------
@@ -349,26 +372,6 @@ func parseAppHost(host, suffix string) (name string, ok bool) {
 	return name, true
 }
 
-// serveContainerApp proxies a request through to the app's container.
-func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, host string) string {
-	name := strings.ToLower(stripHostPort(host))
-	svc := s.appForHost(host)
-	if svc == nil {
-		// Two cases, both 404 to a browser: no app has this fqdn, or its
-		// container is not running. The message names the host, because
-		// with environments in the name a typo in the middle of it is
-		// the likelier mistake.
-		writeError(w, 404, "ContainerAppNotFound",
-			"No running container app answers on %q. Check the app's ingress fqdn, or `docker ps` "+
-				"if it was expected to be up.", name)
-		return "container app " + name + ": not running"
-	}
-	if err := s.apps.Proxy(w, r, svc, ""); err != nil {
-		return "container app " + name + ": " + err.Error()
-	}
-	return ""
-}
-
 // stripHostPort drops a ":port" from a host, leaving the name.
 func stripHostPort(host string) string {
 	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.Contains(host[i:], "]") {
@@ -391,6 +394,8 @@ func (s *Server) containerAppAction(t target) (any, bool) {
 		// `az containerapp logs show` reads properties.token from this
 		// and fails with KeyError: 'properties' on the generic {}.
 		return s.containerAppAuthToken(res), true
+	case eq(t.Action, "stop"), eq(t.Action, "start"):
+		return s.appLifecycle(res, strings.ToLower(t.Action)), true
 	}
 	return nil, false
 }
@@ -455,40 +460,6 @@ func stringsFrom(v any) []string {
 		}
 	}
 	return out
-}
-
-// containerAppReplicas is how many copies of the group to run.
-//
-// Azure's `template.scale` has minReplicas and maxReplicas. The MINIMUM is
-// what Nimbus can honour, because it is a promise about what is running
-// without reference to traffic; maxReplicas is a ceiling for autoscaling,
-// and nothing here measures load to scale against. Treating a maximum as
-// a count would start containers nobody asked for.
-//
-// A number read back from JSON is a float64 and the same number set in Go
-// is an int, so both are accepted -- the trap GCP's node count fell into,
-// where every test passed and gcloud reported one node for a cluster of
-// three.
-func containerAppReplicas(props map[string]any) int {
-	template, _ := props["template"].(map[string]any)
-	scale, _ := template["scale"].(map[string]any)
-	if scale == nil {
-		return 1
-	}
-	switch v := scale["minReplicas"].(type) {
-	case float64:
-		if v >= 1 {
-			return int(v)
-		}
-	case int:
-		if v >= 1 {
-			return v
-		}
-	}
-	// minReplicas 0 is scale-to-zero, which Nimbus cannot do: there is no
-	// request to wake a container up, because the proxy needs something to
-	// forward to. One running copy is the nearest honest answer.
-	return 1
 }
 
 // --- the environment's domain ------------------------------------------------
@@ -564,19 +535,18 @@ func (s *Server) isContainerAppsHost(host string) bool {
 	return strings.HasSuffix(strings.ToLower(stripHostPort(host)), "."+ContainerAppsSuffix)
 }
 
-// appForHost finds the running app whose STORED fqdn is host, ignoring case
-// and port.
+// appForHost finds the app whose STORED fqdn is host, ignoring case and port.
 //
 // Never by name: two environments may each hold an app called web, and a
 // name match answers whichever comes first -- measured, every request
 // reached the same one. Matching the stored fqdn is also what keeps an app
 // written before environments had domains reachable at the one-label name
 // it was given, with no migration.
-func (s *Server) appForHost(host string) *run.Service {
+func (s *Server) appForHost(host string) *core.Resource {
 	want := strings.ToLower(stripHostPort(host))
 	for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeContainerApp) }) {
 		if strings.ToLower(hostOnly(containerAppFQDN(res.Body))) == want {
-			return s.apps.Get(res.ID)
+			return res
 		}
 	}
 	return nil

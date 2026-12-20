@@ -42,7 +42,12 @@ func (e *Engine) Leftovers(ctx context.Context, mine func(resourceID string) boo
 	found, _ := e.docker.List(ctx, docker.LabelRole+"="+e.cfg.Role)
 	for _, c := range found {
 		if id := c.Labels[docker.LabelResource]; mine(id) && e.Get(id) == nil {
-			_ = e.docker.Remove(ctx, strings.TrimPrefix(c.Name, "/"))
+			// The whole group: a sidecar carries another role and would not
+			// be found by this engine's own.
+			group, _ := e.docker.List(ctx, docker.LabelResource+"="+id)
+			for _, g := range append(group, c) {
+				_ = e.docker.Remove(ctx, strings.TrimPrefix(g.Name, "/"))
+			}
 			ids = append(ids, id)
 		}
 	}

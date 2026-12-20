@@ -286,7 +286,7 @@ func ruleNumber(meta map[string]any, key string, def int) (int, error) {
 func (s *Server) ruleAccount(job *core.Resource, props, rule, meta map[string]any) (string, error) {
 	if identity := str(rule["identity"]); identity != "" {
 		if !hasIdentity(appBody(job), identity) {
-			return "", fmt.Errorf("the job does not have the identity '%s'", identity)
+			return "", fmt.Errorf("it does not have the identity '%s'", identity)
 		}
 		if str(meta["accountName"]) == "" {
 			return "", fmt.Errorf("a rule with an identity needs accountName")

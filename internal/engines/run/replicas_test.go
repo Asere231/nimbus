@@ -23,9 +23,7 @@ import (
 // container with its own published port and its own sidecars in its own
 // namespace, and requests are spread across them.
 //
-// `maxReplicas` is still inert, and that is honest rather than lazy:
-// scaling OUT means reacting to load, and nothing here measures load. A
-// local emulator has no traffic to autoscale against.
+// How many to run while the service is up is Scale's; see scale_test.go.
 
 func newReplicaEngine(t *testing.T) (*Engine, *docker.Fake) {
 	t.Helper()

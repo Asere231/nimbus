@@ -151,22 +151,20 @@ func TestMinReplicasIsTheReplicaCount(t *testing.T) {
 		if c.scale != nil {
 			props["template"].(map[string]any)["scale"] = c.scale
 		}
-		if got := containerAppReplicas(props); got != c.want {
+		if got := readAppScale(props).start(); got != c.want {
 			t.Errorf("scale %v gave %d replicas, want %d", c.scale, got, c.want)
 		}
 	}
 }
 
-// maxReplicas alone changes nothing, and that is deliberate: scaling OUT
-// means reacting to load and nothing here measures load. Honouring a
-// maximum as though it were a minimum would run containers nobody asked
-// for.
+// maxReplicas alone starts one replica: it is what scaling may reach, and
+// what reaches it is the rules.
 func TestMaxReplicasAloneRunsOne(t *testing.T) {
 	props := map[string]any{"template": map[string]any{
 		"containers": []any{map[string]any{"name": "web", "image": "nginx:alpine"}},
 		"scale":      map[string]any{"maxReplicas": float64(10)},
 	}}
-	if got := containerAppReplicas(props); got != 1 {
+	if got := readAppScale(props).start(); got != 1 {
 		t.Errorf("maxReplicas alone gave %d replicas, want 1", got)
 	}
 }

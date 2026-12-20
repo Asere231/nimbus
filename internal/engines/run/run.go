@@ -30,11 +30,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httputil"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -123,6 +121,12 @@ type Service struct {
 	// rest are reachable from inside the group and from nowhere else,
 	// which is exactly what the two clouds do.
 	Sidecars []Sidecar
+	// NoPort is a service nobody connects to: a container app with no
+	// ingress, such as one that reads a queue. It publishes nothing, and is
+	// ready once its container stays up. Until 2026-12-19 such an app was
+	// asked for an answer on port 8080 for the whole start timeout and then
+	// failed, with its containers running.
+	NoPort bool
 	// BuildDir, when set, is a directory holding a Dockerfile that is
 	// BUILT into Image before the container starts, instead of Image
 	// being pulled.
@@ -173,9 +177,8 @@ type Service struct {
 	// mean one, so a caller that does not know about replicas is
 	// unchanged.
 	//
-	// This is a MINIMUM made real, not autoscaling: nothing here measures
-	// load, so there is nothing to scale out against. A cloud's
-	// maxReplicas stays inert and says so.
+	// It is how many to START with. Scale changes the number while the
+	// service runs; what decides that number is the cloud plugin's.
 	Replicas int
 	// Extra holds replicas 2..N. The first replica is this Service's own
 	// Container and Port, so everything that only ever knew about one
@@ -229,9 +232,12 @@ type Engine struct {
 	cfg      Config
 	docker   docker.Client
 
-	mu    sync.Mutex
-	svcs  map[string]*Service
-	proxy map[string]*httputil.ReverseProxy
+	mu   sync.Mutex
+	svcs map[string]*Service
+	// open counts the requests each container is answering, and next is
+	// where each service's round robin has got to; see scale.go.
+	open map[string]int
+	next map[string]int
 	// built maps a resource id to the image tag Nimbus built for it, so a
 	// delete removes that image and never a pulled one.
 	built map[string]string
@@ -245,7 +251,7 @@ type Engine struct {
 
 func New(cfg Config, d docker.Client) *Engine {
 	return &Engine{cfg: cfg.withDefaults(), docker: d,
-		svcs: map[string]*Service{}, proxy: map[string]*httputil.ReverseProxy{},
+		svcs: map[string]*Service{}, open: map[string]int{}, next: map[string]int{},
 		built: map[string]string{}, reserved: map[int]bool{}}
 }
 
@@ -366,33 +372,8 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	// ones inside the same namespace.
 	e.removeGroup(ctx, svc)
 
-	env := map[string]string{}
-	for k, v := range svc.Env {
-		env[k] = v
-	}
-	// PORT is the contract. A container is told where to listen rather
-	// than being assumed to have guessed the same number.
-	env["PORT"] = fmt.Sprintf("%d", svc.ContainerPort)
-
-	port, err := e.runPublished(ctx, e.cfg.PortBase, &held, func(port int) docker.RunOptions {
-		return docker.RunOptions{
-			Name:       svc.Container,
-			Image:      svc.Image,
-			Entrypoint: entrypointOf(svc.Command),
-			Args:       commandArgs(svc.Command, svc.Args),
-			Ports: map[string]string{
-				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
-			},
-			Env:     env,
-			Volumes: svc.Volumes,
-			Restart: restartPolicy(svc),
-			Labels: map[string]string{
-				docker.LabelService:  svc.Name,
-				docker.LabelResource: svc.ResourceID,
-				docker.LabelRole:     e.cfg.Role,
-			},
-		}
-	})
+	env := svc.env()
+	port, err := e.runMain(ctx, svc, svc.Container, env, e.cfg.PortBase, &held)
 	if err != nil {
 		return fmt.Errorf("starting the service container: %w", err)
 	}
@@ -415,14 +396,14 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	// just took one has not necessarily bound it yet -- against the Docker
 	// Fake it never will -- so searching from the same base would hand
 	// every replica the same port and the second would fail to start.
-	nextBase := svc.Port + 1
+	nextBase := max(svc.Port+1, e.cfg.PortBase)
 	for i := 1; i < replicas; i++ {
 		rep, err := e.startReplica(ctx, svc, i, env, nextBase, &held)
 		if err != nil {
 			return err
 		}
 		svc.Extra = append(svc.Extra, rep)
-		nextBase = rep.Port + 1
+		nextBase = max(rep.Port+1, nextBase)
 	}
 	svc.Started = time.Now()
 
@@ -436,7 +417,6 @@ func (e *Engine) start(ctx context.Context, svc *Service) error {
 	}
 	e.mu.Lock()
 	e.svcs[svc.ResourceID] = svc
-	delete(e.proxy, svc.ResourceID) // the port changed, so the proxy must be rebuilt
 	e.mu.Unlock()
 	return nil
 }
@@ -462,15 +442,23 @@ func restartPolicy(svc *Service) string {
 // application's own handler can have side effects, and did: an earlier
 // Lambda readiness check ran the handler once per deploy.
 func (e *Engine) waitReady(ctx context.Context, svc *Service) error {
+	return e.waitAnswer(ctx, svc, svc.Container, svc.Port)
+}
+
+// waitAnswer is waitReady for one replica's container.
+func (e *Engine) waitAnswer(ctx context.Context, svc *Service, container string, port int) error {
+	if svc.NoPort {
+		return e.waitUp(ctx, svc, container)
+	}
 	deadline := time.Now().Add(e.cfg.StartTimeout)
 	client := &http.Client{Timeout: 10 * time.Second}
-	url := fmt.Sprintf("http://127.0.0.1:%d/", svc.Port)
+	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
 	var last error
 	var looked time.Time
 	for time.Now().Before(deadline) {
 		if svc.ExitIsFailure && time.Since(looked) > time.Second {
 			looked = time.Now()
-			if c, err := e.docker.Inspect(ctx, svc.Container); err == nil && !c.Running {
+			if c, err := e.docker.Inspect(ctx, container); err == nil && !c.Running {
 				return fmt.Errorf("the app's process ended as it started (exit code %d)", c.ExitCode)
 			}
 		}
@@ -507,28 +495,29 @@ func (e *Engine) waitReady(ctx context.Context, svc *Service) error {
 			// was answering 503 the whole time and the error said
 			// nothing at all.
 			if last != nil {
-				return fmt.Errorf("%w: %v\n\nCheck `docker logs %s`", ctx.Err(), last, svc.Container)
+				return fmt.Errorf("%w: %v\n\nCheck `docker logs %s`", ctx.Err(), last, container)
 			}
 			return ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
 	return fmt.Errorf("the service container did not answer within %s: %v\n\n"+
-		"Check `docker logs %s`", e.cfg.StartTimeout, last, svc.Container)
+		"Check `docker logs %s`", e.cfg.StartTimeout, last, container)
 }
 
 // Proxy forwards one request to a service and writes back whatever it
 // answered, byte for byte. prefix is stripped from the path first, so a
 // service mounted under a URL prefix sees the paths it expects.
 func (e *Engine) Proxy(w http.ResponseWriter, r *http.Request, svc *Service, prefix string) error {
-	p, err := e.proxyFor(svc)
-	if err != nil {
-		return err
+	container, port, done, ok := e.pick(svc)
+	if !ok {
+		return fmt.Errorf("service %s is not running", svc.Name)
 	}
+	defer done()
 	out := r.Clone(r.Context())
 	out.URL.Path = StripPrefix(r.URL.Path, prefix)
 	out.RequestURI = ""
-	p.ServeHTTP(w, out)
+	forward(w, out, svc.Name, container, port)
 	return nil
 }
 
@@ -543,50 +532,6 @@ func StripPrefix(path, prefix string) string {
 		path = "/" + path
 	}
 	return path
-}
-
-func (e *Engine) proxyFor(svc *Service) (*httputil.ReverseProxy, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if p := e.proxy[svc.ResourceID]; p != nil {
-		return p, nil
-	}
-	if svc.Port == 0 {
-		return nil, fmt.Errorf("service %s is not running", svc.Name)
-	}
-
-	// Every replica's port, in a stable order. A three-replica service
-	// that sent every request to the first would be a worse lie than
-	// running one container: the configuration would look honoured while
-	// the behaviour was not.
-	ports := []int{svc.Port}
-	for _, rep := range svc.Extra {
-		if rep.Port != 0 {
-			ports = append(ports, rep.Port)
-		}
-	}
-
-	// Round robin, which is what a load balancer in front of identical
-	// replicas does and all a local emulator can honestly offer -- there
-	// is no health state to weight by and no sessions to be sticky about.
-	var next atomic.Uint64
-	p := &httputil.ReverseProxy{
-		Director: func(r *http.Request) {
-			port := ports[int(next.Add(1)-1)%len(ports)]
-			r.URL.Scheme = "http"
-			r.URL.Host = fmt.Sprintf("127.0.0.1:%d", port)
-		},
-	}
-	// A dead container must not produce a blank 502 with nothing to read:
-	// say which service and what went wrong, the way every other error
-	// here does.
-	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
-		http.Error(w, fmt.Sprintf("nimbus: service %q did not answer: %v\n\n"+
-			"Check `docker logs %s`", svc.Name, err, svc.Container),
-			http.StatusBadGateway)
-	}
-	e.proxy[svc.ResourceID] = p
-	return p, nil
 }
 
 // Logs returns what a service has printed since a moment -- from EVERY
@@ -653,7 +598,6 @@ func prefixLines(container string, raw []byte) []byte {
 func (e *Engine) Stop(ctx context.Context, svc *Service) {
 	e.mu.Lock()
 	delete(e.svcs, svc.ResourceID)
-	delete(e.proxy, svc.ResourceID)
 	e.mu.Unlock()
 	// The whole group. A sidecar outliving its app is the --persist leak
 	// one layer down: the store forgets the app while its containers keep
@@ -688,7 +632,6 @@ func (e *Engine) Forget(resourceID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.svcs, resourceID)
-	delete(e.proxy, resourceID)
 }
 
 // --- sidecars --------------------------------------------------------------
@@ -816,33 +759,15 @@ func (e *Engine) startReplica(ctx context.Context, svc *Service, index int,
 	// sets for exactly this reason.
 	env["CONTAINER_APP_REPLICA_NAME"] = rep.Container
 
-	port, err := e.runPublished(ctx, portBase, held, func(port int) docker.RunOptions {
-		return docker.RunOptions{
-			Name:       rep.Container,
-			Image:      svc.Image,
-			Entrypoint: entrypointOf(svc.Command),
-			Args:       commandArgs(svc.Command, svc.Args),
-			Ports: map[string]string{
-				fmt.Sprintf("127.0.0.1:%d", port): fmt.Sprintf("%d", svc.ContainerPort),
-			},
-			Env:     env,
-			Volumes: svc.Volumes,
-			Restart: restartPolicy(svc),
-			Labels: map[string]string{
-				docker.LabelService:  svc.Name,
-				docker.LabelResource: svc.ResourceID,
-				docker.LabelRole:     e.cfg.Role,
-			},
-		}
-	})
+	port, err := e.runMain(ctx, svc, rep.Container, env, portBase, held)
 	if err != nil {
-		return Replica{}, fmt.Errorf("starting replica %d of %s: %w", index+1, svc.Name, err)
+		return rep, fmt.Errorf("starting replica %d of %s: %w", index+1, svc.Name, err)
 	}
 	rep.Port = port
 
 	rep.Sidecars, err = e.startSidecars(ctx, svc, rep.Container, svc.Sidecars, index)
 	if err != nil {
-		return Replica{}, err
+		return rep, err
 	}
 	return rep, nil
 }

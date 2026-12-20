@@ -18,8 +18,8 @@ import (
 // and svc.Port was zero. The container was up, the resource read back
 // perfectly, and the address 503'd.
 //
-// The proxy itself needs no rebuilding here -- proxyFor builds one lazily
-// from svc.Port on the next request -- so restoring the Service with its
+// The proxy itself needs no rebuilding here -- a request is sent to
+// svc.Port as it comes -- so restoring the Service with its
 // port restores the serving path with it. That is why the port is the one
 // field this must get right.
 //

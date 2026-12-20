@@ -30,7 +30,7 @@ func unfinishedKinds() []unfinished {
 	app := `"properties":{"provisioningState":"Creating",`
 	return []unfinished{
 		{"regxyz", typeRegistry, "registry", "", `{` + app + `"loginServer":"localhost:%d"}}`, "registry:2"},
-		{"capp", typeContainerApp, "service", "nimbus-aca", `{` + app + `"template":{"containers":[
+		{"capp", typeContainerApp, "service", "nimbus-aca", `{` + app + `"configuration":{"ingress":{"targetPort":80}},"template":{"containers":[
 			{"name":"main","image":"new:2"},{"name":"side","image":"side:2"}]}}}`, "new:2"},
 		{"wapp", typeFunctionApp, roleFunctionApp, "nimbus-fnapp", `{"kind":"app,linux,container",` + app +
 			`"siteConfig":{"linuxFxVersion":"DOCKER|new:2"}}}`, "new:2"},

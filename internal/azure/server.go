@@ -198,8 +198,14 @@ type Server struct {
 	jobs     *batch.Engine
 	jobMu    sync.Mutex
 	jobPolls jobPolls
+	// appLoads is each container app's requests and scaling, and adopted is
+	// closed once a restart has found what is running. Nil for a server
+	// that was never Started, which has nothing to find.
+	appLoads appLoads
+	adopted  chan struct{}
 	jobRuns  sync.WaitGroup
 	jobLog   jobLogCursor
+	appLog   jobLogCursor // the same, for container apps
 	// logs is what a Log Analytics workspace actually holds. Bounded and
 	// in memory, like CloudWatch's -- see logstore.go.
 	logs *logStore
@@ -313,7 +319,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		NamePrefix:   "nimbus-aca",
 		PortBase:     DefaultContainerAppPortBase,
 		StartTimeout: cfg.ClusterTimeout,
-		Wanted:       store.Wanted,
+		Wanted:       s.appWanted,
 	}, s.docker)
 	s.funcapps = run.New(run.Config{
 		NamePrefix:   "nimbus-fnapp",
@@ -453,10 +459,15 @@ func (s *Server) Start() func() {
 	// moment is not taken for something a restart found.
 	s.failInterruptedDeployments()
 	saved := s.savedWork()
+	s.adopted = make(chan struct{})
 	go func() {
 		// Adopt first, so a restart with --persist picks up existing
 		// containers before the watcher starts asking about them.
 		s.adoptWhenDockerAnswers(ctx, saved)
+		close(s.adopted)
+		// And before any app is scaled: until then every one seems to have
+		// no replica.
+		go s.runScaling(ctx)
 		s.k3s.Watch(ctx)
 	}()
 	// Container app consoles into their workspaces. Its own goroutine
@@ -495,6 +506,8 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// 2026-12-05 this looped over registered apps only, and an app still
 	// in its readiness probe was left Up after Nimbus exited.
 	s.apps.Shutdown(ctx)
+	// And one that failed to start, which is kept for its logs.
+	s.apps.Leftovers(ctx, s.store.OwnedBy("azure"))
 	s.jobs.Shutdown(ctx)
 	// Function apps, with their built images and any still starting.
 	// Missing until 2026-12-04: a SIGTERM left a function app's container

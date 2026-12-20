@@ -150,9 +150,11 @@ resource "azurerm_container_app" "web" {
     #
     #   docker ps --filter label=nimbus.role=service
     #
-    # max_replicas is recorded and inert, which is honest rather than
-    # lazy: scaling OUT means reacting to load and nothing in a local
-    # emulator measures load.
+    # max_replicas is how far the app scales under load. With no scale rule
+    # of its own it gets Azure's default, one replica for every 10
+    # requests a second, and Nimbus runs at most 8. Set min_replicas to 0
+    # and it goes to none after five quiet minutes, and the next request
+    # starts it again.
     min_replicas = 2
     max_replicas = 10
   }

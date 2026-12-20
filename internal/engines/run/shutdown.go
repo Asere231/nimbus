@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -33,8 +34,12 @@ import (
 // shutdownPoll is how often Shutdown looks for starts still in flight.
 const shutdownPoll = 20 * time.Millisecond
 
+// ErrCalledOff is in every error for a start that was right and is no longer
+// wanted: Nimbus is stopping, or the service was deleted.
+var ErrCalledOff = errors.New("not started")
+
 func errShuttingDown(svc *Service) error {
-	return fmt.Errorf("service %s was not started: Nimbus is shutting down", svc.Name)
+	return fmt.Errorf("service %s was %w: Nimbus is shutting down", svc.Name, ErrCalledOff)
 }
 
 // Shutdown stops every service, with the images Nimbus built for them,
@@ -90,7 +95,7 @@ func (e *Engine) uncancelled(ctx context.Context) (context.Context, context.Canc
 }
 
 func errDeleted(svc *Service) error {
-	return fmt.Errorf("service %s was not started: it was deleted", svc.Name)
+	return fmt.Errorf("service %s was %w: it was deleted or stopped", svc.Name, ErrCalledOff)
 }
 
 // waitForStarts returns once no start is in flight or ctx is done.

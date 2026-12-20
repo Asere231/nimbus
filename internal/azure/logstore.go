@@ -284,10 +284,6 @@ const logTailInterval = 3 * time.Second
 func (s *Server) tailContainerApps(ctx context.Context) {
 	ticker := time.NewTicker(logTailInterval)
 	defer ticker.Stop()
-	// since remembers how far each app has been read, so a line is
-	// ingested once. Docker's --since is second-granular, so a line can
-	// repeat within a second; the dedupe below is what stops that.
-	seen := map[string]string{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -295,54 +291,65 @@ func (s *Server) tailContainerApps(ctx context.Context) {
 		case <-ticker.C:
 		}
 		for _, svc := range s.apps.All() {
-			s.ingestAppLogs(ctx, svc.ResourceID, svc.Name, seen)
+			s.ingestAppLogs(ctx, svc.ResourceID, svc.Name)
 		}
 	}
 }
 
-// ingestAppLogs reads one app's console and appends what is new.
-func (s *Server) ingestAppLogs(ctx context.Context, resourceID, name string, seen map[string]string) {
+// ingestAppLogs appends what an app's replicas have printed since they were
+// last read, each replica by itself.
+//
+// It counts lines, for the reasons followLogs gives. Until 2026-12-19 it read
+// every replica's output as one text and went on from the last line of it, so
+// with two replicas whatever the first one printed later stood before that
+// line and was never read: half of an app's requests were missing from its
+// workspace, with nothing saying so.
+func (s *Server) ingestAppLogs(ctx context.Context, resourceID, name string) {
 	customerID := s.workspaceForApp(resourceID)
-	if customerID == "" {
+	app, err := s.store.Get(resourceID)
+	if customerID == "" || err != nil {
 		return
 	}
-	svc := s.apps.Get(resourceID)
-	if svc == nil {
-		return
+	s.appLog.mu.Lock()
+	defer s.appLog.mu.Unlock()
+	if s.appLog.read == nil {
+		s.appLog.read = map[string]int{}
 	}
-	raw, err := s.apps.Logs(ctx, svc, time.Time{})
-	if err != nil {
-		return
-	}
-
-	// Everything after the last line already ingested. Comparing on the
-	// last line rather than on a timestamp, because `docker logs --since`
-	// is second-granular and a busy container writes several lines in one
-	// second -- a timestamp cursor would drop or repeat them.
-	text := string(raw)
-	if last := seen[resourceID]; last != "" {
-		if i := strings.LastIndex(text, last); i >= 0 {
-			text = text[i+len(last):]
-		}
-	}
-	var lines []logLine
+	revision := str(appProperties(app)["latestRevisionName"])
 	now := time.Now().UTC().Format(time.RFC3339)
-	var lastLine string
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if strings.TrimSpace(line) == "" {
+	for _, rep := range s.containerAppReplicas(app, revision) {
+		raw, err := s.apps.Docker().Logs(ctx, rep.container, time.Time{})
+		if err != nil {
 			continue
 		}
-		lines = append(lines, logLine{
-			Time: now, Table: tableContainerAppConsole,
-			App: name, Stream: "stdout", Message: line,
-		})
-		lastLine = line
+		var all []string
+		for _, line := range logLines(raw) {
+			if line = strings.TrimRight(line, "\r"); strings.TrimSpace(line) != "" {
+				all = append(all, line)
+			}
+		}
+		done, known := s.appLog.read[rep.container]
+		if !known { // a restart: what the workspace has of it already
+			for _, l := range s.logs.all(customerID) {
+				if l.Fields[containerGroupColumn] == rep.name {
+					done++
+				}
+			}
+		}
+		if done > len(all) {
+			done = 0 // a new container under the old name
+		}
+		var rows []logLine
+		for _, line := range all[done:] {
+			rows = append(rows, logLine{
+				Time: now, Table: tableContainerAppConsole, App: name, Revision: revision,
+				Stream: "stdout", Message: line,
+				Fields: map[string]string{containerGroupColumn: rep.name, "ContainerName_s": mainContainerName(app)},
+			})
+		}
+		s.logs.append(customerID, rows...)
+		s.appLog.read[rep.container] = len(all)
 	}
-	if lastLine != "" {
-		seen[resourceID] = lastLine
-	}
-	s.logs.append(customerID, lines...)
 }
 
 // workspaceForApp finds the customerId of the workspace an app's

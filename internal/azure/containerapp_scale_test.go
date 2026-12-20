@@ -270,6 +270,9 @@ func TestAnOpenRequestKeepsTheApp(t *testing.T) {
 }
 
 func TestTheDefaultsAreHTTPZeroToTen(t *testing.T) {
+	if got := readAppScale(map[string]any{}); got.min != 0 || got.max != 10 { // the run stops at 8
+		t.Errorf("no scale block reads as %d to %d", got.min, got.max)
+	}
 	a := newScaledApp(t, nil, nil)
 	a.after(14 * time.Second)
 	a.served(10*15 + 1)
@@ -443,6 +446,10 @@ func TestStopAndStart(t *testing.T) {
 		t.Errorf("a stopped app answers %d %s", code, body)
 	}
 	a.want(0, "stopped, and minReplicas is 2", time.Minute)
+	a.s.changeReplicas(appPath("web"), 0, 1, "decided before the stop")
+	if got := a.replicas(); got != 0 {
+		t.Errorf("a decision made before the stop started %d replicas", got)
+	}
 	a.s.reattach(context.Background())
 	a.put(scaleOf(2, 3), nil) // writing it does not start it
 	a.s.waitForProvisions()

@@ -95,6 +95,17 @@ func registerFileServiceHooks(s *Server) {
 		Backing: "real",
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
 			props, _ := body["properties"].(map[string]any)
+			if p, _ := props["protocolSettings"].(map[string]any); p != nil {
+				// azurerm sends every SMB setting it was not given as "", and
+				// reads one that comes back as an smb block to remove.
+				if smb, _ := p["smb"].(map[string]any); smb != nil {
+					for k, v := range smb {
+						if v == "" || v == nil {
+							delete(smb, k)
+						}
+					}
+				}
+			}
 			return retentionDays(props, "shareDeleteRetentionPolicy")
 		},
 	})

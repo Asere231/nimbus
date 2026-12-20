@@ -188,3 +188,14 @@ func TestLastAccessTrackingIsTurnedOnThroughARM(t *testing.T) {
 		t.Error("the data plane is not told")
 	}
 }
+
+// azurerm 4.81.0 sends each SMB setting it was not given as "". Echoed back,
+// every plan after a share_properties block wanted to remove an smb block.
+func TestEmptySMBSettingsAreNotEchoed(t *testing.T) {
+	srv, _, acct := shareLab(t)
+	_, out := do(t, srv, "PUT", acct+"/fileServices/default", map[string]any{"properties": map[string]any{
+		"protocolSettings": map[string]any{"smb": map[string]any{"versions": "", "channelEncryption": "", "authenticationMethods": "NTLMv2;"}}}})
+	if got := fmt.Sprint(out["properties"].(map[string]any)["protocolSettings"]); got != "map[smb:map[authenticationMethods:NTLMv2;]]" {
+		t.Errorf("%s", got)
+	}
+}

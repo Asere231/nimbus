@@ -292,19 +292,6 @@ func TestTheLogstreamRefusesWhatItCannotServe(t *testing.T) {
 	}
 }
 
-// --type system reads platform events, and Nimbus records none: it refuses
-// by name rather than answering an empty stream that reads as "nothing
-// happened".
-func TestTheSystemEventStreamRefuses(t *testing.T) {
-	srv, _, _, _ := runningLogsApp(t)
-	token := authToken(t, srv)
-	url := streamBase(t, srv) + "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg/containerApps/" + logsAppName + "/eventstream?output=json"
-	code, body := getStream(t, srv, url, token)
-	if code != 501 || !strings.Contains(body, "system") {
-		t.Errorf("eventstream answered %d %q, want 501 naming system logs", code, body)
-	}
-}
-
 // --follow: the tail, then every line the container writes afterwards,
 // until the client goes. Measured with az 2.90.0 before: the stream
 // answered the tail and closed, so az printed one line and exited while

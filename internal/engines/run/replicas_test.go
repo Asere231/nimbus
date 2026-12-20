@@ -33,7 +33,10 @@ func newReplicaEngine(t *testing.T) (*Engine, *docker.Fake) {
 	// Bounded tightly: the readiness probe is a real HTTP GET and cannot
 	// succeed against the Fake, so the default three minutes would be
 	// waited out once per replica.
-	return New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond}, f), f
+	// And ports of its own: from the default base, processes testing at once
+	// took a port from each other five times running, about once in 1200.
+	return New(Config{NamePrefix: "nimbus-app", StartTimeout: 50 * time.Millisecond,
+		PortBase: docker.FreeLoopbackPort()}, f), f
 }
 
 func TestAServiceRunsTheReplicasItWasAskedFor(t *testing.T) {

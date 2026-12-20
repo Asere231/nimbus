@@ -62,6 +62,7 @@ func isContainerAppRevisionView(r *http.Request, t target) bool {
 		return false
 	}
 	return (t.Kind == "resource" && eq(t.Type, typeContainerAppRevision)) ||
+		(t.Kind == "collection" && eq(t.Type, typeContainerAppRevision)) ||
 		(t.Kind == "resource" && eq(t.Type, typeContainerAppReplicas)) ||
 		(t.Kind == "collection" && eq(t.Type, typeContainerAppReplicas) && eq(t.Action, "replicas"))
 }
@@ -70,6 +71,10 @@ func (s *Server) handleContainerAppRevisionView(w http.ResponseWriter, t target)
 	// A revision's id is the app's id plus /revisions/{name}; a replica's
 	// parent is its revision; the replica list's target carries the
 	// revision's id.
+	if t.Kind == "collection" && eq(t.Type, typeContainerAppRevision) {
+		s.listRevisions(w, t)
+		return "container app revisions"
+	}
 	revID := t.ID
 	replicaRead := t.Kind == "resource" && eq(t.Type, typeContainerAppReplicas)
 	switch {
@@ -107,6 +112,22 @@ func (s *Server) handleContainerAppRevisionView(w http.ResponseWriter, t target)
 	}
 	writeJSON(w, 200, map[string]any{"value": value})
 	return "container app replicas"
+}
+
+// listRevisions answers the one revision an app has here. Until 2026-12-19 the
+// list was empty while the app named its latest revision.
+func (s *Server) listRevisions(w http.ResponseWriter, t target) {
+	id := t.ID
+	if i := strings.LastIndex(strings.ToLower(id), "/revisions"); i > 0 {
+		id = id[:i]
+	}
+	app, err := s.store.Get(id)
+	if err != nil || !eq(app.Type, typeContainerApp) {
+		writeError(w, 404, "ResourceNotFound", "The container app %q was not found.", id)
+		return
+	}
+	rev := str(appProperties(app)["latestRevisionName"])
+	writeJSON(w, 200, map[string]any{"value": []any{s.revisionJSON(app, rev, app.ID+"/revisions/"+rev)}})
 }
 
 // replicaJSON lists the replica's main container and its own sidecars, by
@@ -236,11 +257,11 @@ func mainContainerName(app *core.Resource) string {
 // on every command, so a restart costs nothing -- and cannot be computed
 // by anyone who has not been handed it by ARM. The expiry is a real time
 // an hour out; nothing checks it, as nothing here checks an Entra token's.
-func (s *Server) containerAppAuthToken(app *core.Resource) map[string]any {
+func (s *Server) logStreamAuthToken(app *core.Resource) map[string]any {
 	return map[string]any{
 		"id":       app.ID + "/getAuthToken",
 		"name":     app.Name,
-		"type":     typeContainerApp + "/getAuthToken",
+		"type":     app.Type + "/getAuthToken",
 		"location": appBody(app)["location"],
 		"properties": map[string]any{
 			"token":   s.logStreamToken(app.ID),
@@ -277,14 +298,19 @@ func (s *Server) serveContainerAppStream(w http.ResponseWriter, r *http.Request)
 	}
 	// subscriptions/{sub}/resourceGroups/{rg}/containerApps/{app}/...
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, containerAppStreamPrefix), "/"), "/")
-	if len(parts) < 7 || !eq(parts[0], "subscriptions") || !eq(parts[2], "resourceGroups") || !eq(parts[4], "containerApps") {
+	typ := typeContainerApp
+	if len(parts) == 7 && eq(parts[4], "managedEnvironments") && eq(parts[6], "eventstream") {
+		typ = typeManagedEnvironment
+	}
+	if len(parts) < 7 || !eq(parts[0], "subscriptions") || !eq(parts[2], "resourceGroups") ||
+		typ == typeContainerApp && !eq(parts[4], "containerApps") {
 		writeError(w, 404, "ResourceNotFound", "Nimbus does not recognise the log stream path %q.", r.URL.Path)
 		return "container app stream: path"
 	}
-	appID := "/subscriptions/" + parts[1] + "/resourceGroups/" + parts[3] + "/providers/" + typeContainerApp + "/" + parts[5]
+	appID := "/subscriptions/" + parts[1] + "/resourceGroups/" + parts[3] + "/providers/" + typ + "/" + parts[5]
 	app, err := s.store.Get(appID)
-	if err != nil || !eq(app.Type, typeContainerApp) {
-		writeError(w, 404, "ResourceNotFound", "The container app %q was not found.", appID)
+	if err != nil || !eq(app.Type, typ) {
+		writeError(w, 404, "ResourceNotFound", "The resource %q was not found.", appID)
 		return "container app stream: no app"
 	}
 	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -294,13 +320,13 @@ func (s *Server) serveContainerAppStream(w http.ResponseWriter, r *http.Request)
 	}
 	rest := parts[6:]
 
-	// --type system: Container Apps' platform events -- scheduling,
-	// revision and replica lifecycle. Nimbus records none, and an empty
-	// stream would read as "nothing has happened", so it refuses by name.
+	// --type system, or a whole environment's: what the platform did. See
+	// containerapp_syslog.go.
+	if typ == typeManagedEnvironment {
+		return s.serveSystemLog(w, r, app.ID, "", app.ID)
+	}
 	if len(rest) == 1 && eq(rest[0], "eventstream") {
-		writeError(w, 501, "NotImplemented",
-			"Nimbus records no Container Apps system logs (--type system). Console logs (--type console, the default) are served.")
-		return "container app stream: system logs refused"
+		return s.serveSystemLog(w, r, systemLogKey(app), app.ID, app.ID)
 	}
 
 	// revisions/{rev}/replicas/{replica}/containers/{container}/logstream

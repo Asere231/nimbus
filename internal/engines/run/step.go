@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -112,11 +113,15 @@ func (e *Engine) RunStep(ctx context.Context, st Step) error {
 	}
 }
 
+// ErrImagePull is in the error of a start whose image is not here and could
+// not be fetched.
+var ErrImagePull = errors.New("pulling")
+
 // ensureImage pulls an image that is not here.
 func (e *Engine) ensureImage(ctx context.Context, image string) error {
 	if present, err := e.docker.ImagePresent(ctx, image); err == nil && !present {
 		if err := e.docker.Pull(ctx, image); err != nil {
-			return fmt.Errorf("pulling %s: %w\n\nPre-pull it while online: docker pull %s", image, err, image)
+			return fmt.Errorf("%w %s: %w\n\nPre-pull it while online: docker pull %s", ErrImagePull, image, err, image)
 		}
 	}
 	return nil

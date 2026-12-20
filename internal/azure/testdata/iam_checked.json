@@ -2162,6 +2162,11 @@
     },
     {
       "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/e/getAuthToken",
+      "action": "microsoft.app/managedenvironments/getauthtoken/action"
+    },
+    {
+      "plane": "arm",
       "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.App/containerApps/a/start",
       "action": "microsoft.app/containerapps/start/action"
     },

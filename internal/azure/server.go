@@ -201,11 +201,12 @@ type Server struct {
 	// appLoads is each container app's requests and scaling, and adopted is
 	// closed once a restart has found what is running. Nil for a server
 	// that was never Started, which has nothing to find.
-	appLoads appLoads
-	adopted  chan struct{}
-	jobRuns  sync.WaitGroup
-	jobLog   jobLogCursor
-	appLog   jobLogCursor // the same, for container apps
+	appLoads  appLoads
+	systemLog systemLog
+	adopted   chan struct{}
+	jobRuns   sync.WaitGroup
+	jobLog    jobLogCursor
+	appLog    jobLogCursor // the same, for container apps
 	// logs is what a Log Analytics workspace actually holds. Bounded and
 	// in memory, like CloudWatch's -- see logstore.go.
 	logs *logStore
@@ -364,6 +365,9 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		if err := s.logs.Persist(filepath.Join(cfg.DataDir, "loganalytics")); err != nil {
 			log.Printf("nimbus: log analytics persistence disabled: %v", err)
 		}
+		if err := s.systemLog.Persist(filepath.Join(cfg.DataDir, "containerapp-events")); err != nil {
+			log.Printf("nimbus: container app system log persistence disabled: %v", err)
+		}
 	}
 	s.storage.OnChange = s.mirrorDataPlaneContainer
 	s.storage.OnShareChange = s.mirrorDataPlaneShare
@@ -458,6 +462,7 @@ func (s *Server) Start() func() {
 	// Before anything is served, so that a create arriving in the first
 	// moment is not taken for something a restart found.
 	s.failInterruptedDeployments()
+	s.adoptEnvironments()
 	saved := s.savedWork()
 	s.adopted = make(chan struct{})
 	go func() {

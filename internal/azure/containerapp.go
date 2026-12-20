@@ -83,7 +83,11 @@ func registerContainerAppHooks(s *Server) {
 			// the id, like every other value a client compares.
 			props["staticIp"] = "127.0.0.1"
 			setDefault(props, "zoneRedundant", false)
+			props["eventStreamEndpoint"] = s.environmentStreamEndpoint(t)
 			return nil
+		},
+		AfterDelete: func(s *Server, t target, _ map[string]any) {
+			s.systemLog.drop(t.ID, func(systemEvent) bool { return false })
 		},
 		// Deleting an environment takes its apps with it, which the
 		// store's cascade already does by ID prefix -- an app's ParentID
@@ -313,15 +317,20 @@ func provisionContainerApp(s *Server, t target, body map[string]any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.ClusterTimeout)
 	defer cancel()
 	app := &core.Resource{ID: t.ID, Name: t.Name}
+	s.reportNewRevision(app, props)
 	svc := s.appService(app, props)
 	svc.Replicas = readAppScale(props).start()
 	if err := s.apps.Start(ctx, svc); err != nil {
 		if s.appIsStopped(t.ID) {
 			return nil // a stop called it off
 		}
+		if !closing(err) {
+			s.reportRevisionFailed(app, props, err)
+		}
 		return err
 	}
 	s.appLoads.of(t.ID).restart(time.Now())
+	s.reportRevisionReady(app, props)
 	return nil
 }
 
@@ -347,6 +356,9 @@ func teardownContainerApp(ctx context.Context, s *Server, t target) error {
 		return err
 	}
 	s.appLoads.forget(t.ID)
+	if app, err := s.store.Get(t.ID); err == nil {
+		s.systemLog.drop(systemLogKey(app), func(e systemEvent) bool { return !eq(e.AppID, t.ID) })
+	}
 	return nil
 }
 
@@ -386,6 +398,9 @@ func stripHostPort(host string) string {
 // containerapp_secrets.go.
 func (s *Server) containerAppAction(t target) (any, bool) {
 	res, err := s.store.Get(t.ID)
+	if err == nil && eq(res.Type, typeManagedEnvironment) && eq(t.Action, "getAuthToken") {
+		return s.logStreamAuthToken(res), true // az containerapp env logs show
+	}
 	if err != nil || !eq(res.Type, typeContainerApp) {
 		return nil, false
 	}
@@ -393,7 +408,7 @@ func (s *Server) containerAppAction(t target) (any, bool) {
 	case eq(t.Action, "getAuthToken"):
 		// `az containerapp logs show` reads properties.token from this
 		// and fails with KeyError: 'properties' on the generic {}.
-		return s.containerAppAuthToken(res), true
+		return s.logStreamAuthToken(res), true
 	case eq(t.Action, "stop"), eq(t.Action, "start"):
 		return s.appLifecycle(res, strings.ToLower(t.Action)), true
 	}

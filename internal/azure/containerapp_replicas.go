@@ -184,11 +184,11 @@ func (s *Server) changeReplicas(id string, from, to int, why string) {
 	}
 	if err != nil {
 		if !closing(err) {
-			s.appEvent(app, "", "Warning", "ScalingFailed", fmt.Sprintf("Could not scale from %d to %d replicas: %v", from, to, err))
+			s.appEvent(app, "Warning", "ScalingFailed", sourceKEDA, fmt.Sprintf("Could not scale from %d to %d replicas: %v", from, to, err))
 		}
 		return
 	}
-	s.appEvent(app, "", "Normal", "Scaled", fmt.Sprintf("Scaled from %d to %d replicas: %s.", from, to, why))
+	s.appEvent(app, "Normal", "Scaled", sourceKEDA, fmt.Sprintf("Scaled from %d to %d replicas: %s.", from, to, why))
 	s.reportReplicas(app, before)
 }
 
@@ -227,17 +227,19 @@ func (s *Server) wakeApp(ctx context.Context, id string) error {
 		return err
 	}
 	if err != nil {
-		s.appEvent(app, "", "Warning", "ScalingFailed", fmt.Sprintf("A request came and the app did not start: %v", err))
+		s.appEvent(app, "Warning", "ScalingFailed", sourceKEDA, fmt.Sprintf("A request came and the app did not start: %v", err))
 		return err
 	}
 	s.appLoads.of(id).restart(time.Now())
-	s.appEvent(app, "", "Normal", "Scaled", fmt.Sprintf("Scaled from 0 to %d replicas: a request came.", n))
+	s.appEvent(app, "Normal", "Scaled", sourceKEDA, fmt.Sprintf("Scaled from 0 to %d replicas: a request came.", n))
 	s.reportReplicas(app, nil)
 	return nil
 }
 
-// appEvent reports something Container Apps did to an app.
-func (s *Server) appEvent(app *core.Resource, replica, typ, reason, msg string) {
+// appEvent reports something Container Apps did to an app, in its system log
+// and in the activity feed.
+func (s *Server) appEvent(app *core.Resource, typ, reason, source, msg string) {
+	s.logAppEvent(app, "", typ, reason, source, msg)
 	status := 0
 	if typ != "Normal" {
 		status = 500
@@ -245,9 +247,6 @@ func (s *Server) appEvent(app *core.Resource, replica, typ, reason, msg string) 
 	s.bus.Publish(core.Event{Kind: "resource", Action: "update", Cloud: "azure", Status: status,
 		ResourceID: app.ID, ResourceType: typeContainerApp, Name: app.Name, Note: msg})
 }
-
-// reportReplicas reports each replica that was not there before.
-func (s *Server) reportReplicas(app *core.Resource, before []appReplica) {}
 
 // sayOnce is appEvent for what would otherwise be said at every evaluation.
 // The caller holds load's lock.
@@ -259,7 +258,7 @@ func (s *Server) sayOnce(load *appLoad, app *core.Resource, typ, reason, msg str
 		load.said = map[string]bool{}
 	}
 	load.said[msg] = true
-	s.appEvent(app, "", typ, reason, msg)
+	s.appEvent(app, typ, reason, sourceKEDA, msg)
 }
 
 // --- requests ------------------------------------------------------------------
@@ -325,7 +324,7 @@ func (s *Server) appLifecycle(app *core.Resource, verb string) any {
 		ctx, cancel := context.WithTimeout(context.Background(), deleteTimeout)
 		defer cancel()
 		_ = s.apps.Delete(ctx, app.ID)
-		s.appEvent(app, "", "Normal", "Stopped", "The container app was stopped.")
+		s.appEvent(app, "Normal", "Stopped", sourceController, "The container app was stopped.")
 	}
 	if changed && verb == "start" {
 		if t, ok := parseTarget(app.ID); ok {

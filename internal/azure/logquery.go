@@ -99,6 +99,9 @@ func columnsForTable(table string, rows []logLine) []queryColumn {
 	if strings.EqualFold(canonicalTable(table), tableContainerAppConsole) {
 		return logColumns
 	}
+	if strings.EqualFold(table, tableContainerAppSystem) {
+		return systemColumns
+	}
 	if strings.EqualFold(table, tableAzureActivity) {
 		return activityColumns
 	}

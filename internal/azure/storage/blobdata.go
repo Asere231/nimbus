@@ -81,6 +81,10 @@ type Blob struct {
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.
 	blocks map[string][]byte
+	// uncommitted is a name that has only those: Put Block has been called
+	// and Put Block List has not. No operation finds it but the two, a
+	// delete, and a listing asked for uncommittedblobs.
+	uncommitted bool
 
 	// On an account with a hierarchical namespace (hns.go): dir says this is
 	// a directory, dfs that the dfs endpoint made the file, and posix is its
@@ -324,7 +328,10 @@ func (c *Container) PutBlob(b *Blob) *Blob {
 func (c *Container) Blob(name string) *Blob {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.blobs[name]
+	if b := c.blobs[name]; b != nil && !b.uncommitted {
+		return b
+	}
+	return nil
 }
 
 // DeleteBlob removes a blob.
@@ -345,7 +352,7 @@ func (c *Container) Blobs(prefix string) []*Blob {
 	defer c.mu.RUnlock()
 	out := []*Blob{}
 	for _, b := range c.blobs {
-		if strings.HasPrefix(b.Name, prefix) {
+		if strings.HasPrefix(b.Name, prefix) && !b.uncommitted {
 			out = append(out, b)
 		}
 	}
@@ -358,7 +365,7 @@ func (c *Container) Count() (n int, bytes int64) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, b := range c.blobs {
-		if b.dir {
+		if b.dir || b.uncommitted {
 			continue
 		}
 		n++
@@ -373,7 +380,7 @@ func (c *Container) StageBlock(blobName, blockID string, data []byte) {
 	defer c.mu.Unlock()
 	b := c.blobs[blobName]
 	if b == nil {
-		b = &Blob{Name: blobName, BlobType: "BlockBlob", Metadata: map[string]string{}}
+		b = &Blob{Name: blobName, BlobType: "BlockBlob", Metadata: map[string]string{}, uncommitted: true}
 		c.hold(b)
 		c.blobs[blobName] = b
 	}
@@ -401,7 +408,7 @@ func (c *Container) CommitBlocks(blobName string, ids []string) (*Blob, bool) {
 		content = append(content, data...)
 	}
 	b.Content = content
-	b.blocks = nil
+	b.blocks, b.uncommitted = nil, false
 	b.ETag = newETag()
 	b.Modified = time.Now().UTC()
 	if b.Metadata == nil {

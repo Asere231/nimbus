@@ -4,8 +4,6 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -188,59 +186,6 @@ func defaultServiceProperties(svc Service) StorageServiceProperties {
 	return p
 }
 
-// EnumerationResults is the container listing document.
-type containerList struct {
-	XMLName    xml.Name        `xml:"EnumerationResults"`
-	Endpoint   string          `xml:"ServiceEndpoint,attr"`
-	Prefix     string          `xml:"Prefix,omitempty"`
-	Containers []containerItem `xml:"Containers>Container"`
-	NextMarker string          `xml:"NextMarker"`
-}
-
-type containerItem struct {
-	Name       string            `xml:"Name"`
-	Properties containerProps    `xml:"Properties"`
-	Metadata   map[string]string `xml:"-"`
-}
-
-type containerProps struct {
-	LastModified string `xml:"Last-Modified"`
-	ETag         string `xml:"Etag"`
-	LeaseStatus  string `xml:"LeaseStatus"`
-	LeaseState   string `xml:"LeaseState"`
-	LeaseDur     string `xml:"LeaseDuration,omitempty"`
-	PublicAccess string `xml:"PublicAccess,omitempty"`
-	HasImmutabil bool   `xml:"HasImmutabilityPolicy"`
-	HasLegalHold bool   `xml:"HasLegalHold"`
-}
-
-func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q map[string][]string) string {
-	prefix := first(q, "prefix")
-	// The lease is read from each container rather than asserted: this
-	// listing said "unlocked"/"available" for a container that was
-	// plainly leased, which is the same fault Get Container Properties
-	// had with the same two constants.
-	now := time.Now().UTC()
-	out := containerList{Endpoint: "https://" + a.Name + ".blob/"}
-	out.Prefix = prefix
-	for _, c := range a.Containers() {
-		if !strings.HasPrefix(c.Name, prefix) {
-			continue
-		}
-		out.Containers = append(out.Containers, containerItem{
-			Name: c.Name,
-			Properties: containerProps{
-				LastModified: httpTime(c.Modified), ETag: c.ETag,
-				LeaseStatus: leaseStatus(c.Lease, now), LeaseState: leaseState(c.Lease, now),
-				LeaseDur:     leaseDuration(c.Lease, now),
-				PublicAccess: c.PublicAccess,
-			},
-		})
-	}
-	writeXML(w, 200, out)
-	return ""
-}
-
 // --- container level -------------------------------------------------------
 
 func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account, name, comp string) string {
@@ -384,169 +329,11 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, a *Account
 	return "blob: unsupported container op " + r.Method + " comp=" + comp
 }
 
-// --- blob listing ----------------------------------------------------------
-
-type blobList struct {
-	XMLName    xml.Name  `xml:"EnumerationResults"`
-	Endpoint   string    `xml:"ServiceEndpoint,attr"`
-	Container  string    `xml:"ContainerName,attr"`
-	Prefix     string    `xml:"Prefix,omitempty"`
-	Delimiter  string    `xml:"Delimiter,omitempty"`
-	MaxResults int       `xml:"MaxResults,omitempty"`
-	Blobs      blobsNode `xml:"Blobs"`
-	NextMarker string    `xml:"NextMarker"`
-}
-
-type blobsNode struct {
-	Blob       []blobItem   `xml:"Blob"`
-	BlobPrefix []prefixItem `xml:"BlobPrefix"`
-}
-
-type prefixItem struct {
-	Name string `xml:"Name"`
-	// Properties are the directory's, on a hierarchical namespace.
-	Properties *blobProps `xml:"Properties,omitempty"`
-}
-
-type blobItem struct {
-	Name string `xml:"Name"`
-	// Snapshot is set only on a SNAPSHOT entry, which include=snapshots
-	// adds; a base blob has none.
-	Snapshot   string    `xml:"Snapshot,omitempty"`
-	Properties blobProps `xml:"Properties"`
-}
-
-type blobProps struct {
-	LastModified string `xml:"Last-Modified"`
-	ETag         string `xml:"Etag"`
-	Length       int    `xml:"Content-Length"`
-	ContentType  string `xml:"Content-Type"`
-	ContentMD5   string `xml:"Content-MD5,omitempty"`
-	BlobType     string `xml:"BlobType"`
-	LeaseStatus  string `xml:"LeaseStatus"`
-	LeaseState   string `xml:"LeaseState"`
-	LeaseDur     string `xml:"LeaseDuration,omitempty"`
-	AccessTier   string `xml:"AccessTier,omitempty"`
-	ServerEncr   bool   `xml:"ServerEncrypted"`
-	ResourceType string `xml:"ResourceType,omitempty"`
-	Owner        string `xml:"Owner,omitempty"`
-	Group        string `xml:"Group,omitempty"`
-	Permissions  string `xml:"Permissions,omitempty"`
-	ACL          string `xml:"Acl,omitempty"`
-}
-
-// listBlobs implements the prefix/delimiter walk. With a delimiter, names that
-// share a prefix up to the next delimiter collapse into a single BlobPrefix --
-// that is what makes `az storage blob list` look like it has directories.
-func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, c *Container) string {
-	q := r.URL.Query()
-	prefix, delim := q.Get("prefix"), q.Get("delimiter")
-	max, _ := strconv.Atoi(q.Get("maxresults"))
-	withSnaps := includes(q["include"], "snapshots")
-	withACL := includes(q["include"], "permissions")
-	hns := c.hns.Load()
-	if v := q.Get("showonly"); v != "" {
-		// Ignored, "deleted" listed what is there as though it were gone.
-		WriteError(w, 400, "UnsupportedQueryParameter", "Nimbus does not implement showonly="+v+".")
-		return "blob: showonly"
-	}
-	if hns && delim != "" && delim != "/" {
-		WriteError(w, 400, "InvalidQueryParameterValue",
-			"On an account with a hierarchical namespace the only delimiter is /; got "+delim+".")
-		return "blob: bad delimiter"
-	}
-
-	out := blobList{
-		Endpoint:  "https://" + a.Name + ".blob/",
-		Container: c.Name, Prefix: prefix, Delimiter: delim,
-	}
-	// Both of these were CONSTANTS until 2026-12-15, and both were lies a
-	// client could read: a leased blob came back "unlocked"/"available"
-	// here while Get Blob Properties on the same blob said
-	// "locked"/"leased", and every blob claimed AccessTier "Hot" whether
-	// or not anybody had set a tier. An omitted tier is the honest answer
-	// for a blob nobody has tiered -- the field is `omitempty`.
-	now := time.Now().UTC()
-	seen := map[string]bool{}
-	blobs := c.Blobs(prefix)
-	if hns {
-		sort.Slice(blobs, func(i, j int) bool { return slashFirst(blobs[i].Name) < slashFirst(blobs[j].Name) })
-	}
-	props := func(e *Blob) blobProps {
-		p := blobProps{
-			LastModified: httpTime(e.Modified), ETag: e.ETag,
-			Length: len(e.Content), ContentType: contentTypeOf(e),
-			ContentMD5: e.MD5(), BlobType: e.BlobType,
-			LeaseStatus: leaseStatus(e.Lease, now), LeaseState: leaseState(e.Lease, now),
-			LeaseDur:   leaseDuration(e.Lease, now),
-			AccessTier: e.AccessTier, ServerEncr: true,
-		}
-		if e.posix != nil {
-			p.ResourceType = resourceType(e)
-			if withACL {
-				p.Owner, p.Group, p.Permissions, p.ACL = e.posix.Owner, e.posix.Group, e.posix.permissions(), e.posix.ACL
-			}
-		}
-		return p
-	}
-	for _, b := range blobs {
-		if b.dir && delim != "" && !strings.Contains(strings.TrimPrefix(b.Name, prefix), delim) {
-			// A directory at this level is a prefix whether or not anything
-			// is in it.
-			p, dirProps := b.Name+delim, props(b)
-			seen[p] = true
-			out.Blobs.BlobPrefix = append(out.Blobs.BlobPrefix, prefixItem{Name: p, Properties: &dirProps})
-			continue
-		}
-		if delim != "" {
-			rest := strings.TrimPrefix(b.Name, prefix)
-			if i := strings.Index(rest, delim); i >= 0 {
-				p := prefix + rest[:i+len(delim)]
-				if !seen[p] {
-					seen[p] = true
-					out.Blobs.BlobPrefix = append(out.Blobs.BlobPrefix, prefixItem{Name: p})
-				}
-				continue
-			}
-		}
-		// A blob's snapshots come before it, oldest to newest -- Microsoft:
-		// "Snapshots are listed from oldest to newest". Where they sit
-		// relative to the base is not stated; before it is Nimbus's choice.
-		entries := []*Blob{b}
-		if withSnaps {
-			entries = append(c.Snapshots(b.Name), b)
-		}
-		full := false
-		for _, e := range entries {
-			out.Blobs.Blob = append(out.Blobs.Blob, blobItem{
-				Name: e.Name, Snapshot: e.Snapshot,
-				Properties: props(e),
-			})
-			if max > 0 && len(out.Blobs.Blob) >= max {
-				full = true
-				break
-			}
-		}
-		if full {
-			break
-		}
-	}
-	writeXML(w, 200, out)
-	return ""
-}
-
 func contentTypeOf(b *Blob) string {
 	if b.ContentType != "" {
 		return b.ContentType
 	}
 	return "application/octet-stream"
-}
-
-func first(q map[string][]string, k string) string {
-	if v := q[k]; len(v) > 0 {
-		return v[0]
-	}
-	return ""
 }
 
 // metadataFrom collects x-ms-meta-* headers, lower-casing the name after the

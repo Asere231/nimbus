@@ -107,7 +107,7 @@ func (c *Container) takeSnapshot(name string, meta map[string]string, now time.T
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	base := c.blobs[name]
-	if base == nil {
+	if base == nil || base.uncommitted {
 		return nil, "", ""
 	}
 	at := now.UTC().Truncate(snapshotTick)
@@ -356,6 +356,12 @@ func (h *Handler) deleteBaseBlob(w http.ResponseWriter, r *http.Request, a *Acco
 	}
 	b := c.Blob(name)
 	if b == nil {
+		// "The client can call Delete Blob to delete uncommitted blobs."
+		if mode == "" && c.DeleteBlob(name) {
+			setCommonHeaders(w)
+			w.WriteHeader(202)
+			return ""
+		}
 		notFoundBlob(w)
 		return ""
 	}

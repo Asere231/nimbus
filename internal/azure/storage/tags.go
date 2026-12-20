@@ -143,7 +143,11 @@ var errTagsNotXML = errors.New("the request body is not a well-formed <Tags> XML
 // not guaranteed in the response", so any order is faithful, and a map's
 // own order would reshuffle on every read.
 func tagsXML(tags map[string]string) []byte {
-	var doc tagsDoc
+	out, _ := xml.Marshal(tagsDocOf(tags))
+	return append([]byte(xml.Header), out...)
+}
+
+func tagsDocOf(tags map[string]string) (doc tagsDoc) {
 	keys := make([]string, 0, len(tags))
 	for k := range tags {
 		keys = append(keys, k)
@@ -152,8 +156,7 @@ func tagsXML(tags map[string]string) []byte {
 	for _, k := range keys {
 		doc.TagSet.Tag = append(doc.TagSet.Tag, blobTag{Key: k, Value: tags[k]})
 	}
-	out, _ := xml.Marshal(doc)
-	return append([]byte(xml.Header), out...)
+	return doc
 }
 
 // getBlobTags answers GET .../blob?comp=tags with 200 and a <Tags>

@@ -5175,9 +5175,17 @@ jobs:
           # three seconds, so wait for a line rather than racing it --
           # "the apply returned" has never meant "the logs have arrived",
           # which is the lesson all three instance jobs learned.
+          # Asked of the console table by name: the app's SYSTEM events are
+          # in the workspace at once, and any line at all used to do.
+          query() {
+            curl -sk --max-time 20 -X POST \
+              -H 'Content-Type: application/json' \
+              -d "{\"query\":$1}" \
+              "https://localhost:4701/loganalytics/v1/workspaces/$WS/query"
+          }
           for i in $(seq 1 30); do
-            lines=$(curl -sf "http://localhost:4700/api/loganalytics/logs?workspace=$WS" \
-              | grep -c '"message"' || true)
+            lines=$(query '"ContainerAppConsoleLogs | count"' \
+              | sed -n 's/.*"rows":\[\[\([0-9]*\)\]\].*/\1/p')
             if [ "${lines:-0}" -gt 0 ]; then break; fi
             sleep 1
           done
@@ -5185,19 +5193,13 @@ jobs:
             echo "::error::nothing from the app's console reached the workspace"
             exit 1
           fi
-          echo "$lines log lines reached the workspace"
+          echo "$lines console lines reached the workspace"
 
           # And the query API answers the document the az extension reads.
           # (The CLI command itself lives in the `log-analytics` extension,
           # which needs installing in a shell without REQUESTS_CA_BUNDLE,
           # so CI exercises the endpoint directly -- it is the same server
           # code either way.)
-          query() {
-            curl -sk --max-time 20 -X POST \
-              -H 'Content-Type: application/json' \
-              -d "{\"query\":$1}" \
-              "https://localhost:4701/loganalytics/v1/workspaces/$WS/query"
-          }
           out=$(query '"ContainerAppConsoleLogs | take 5"')
           echo "$out" | head -c 400; echo
           for want in '"tables"' '"PrimaryResult"' '"columns"' '"rows"'; do

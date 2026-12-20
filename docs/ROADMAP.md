@@ -6378,6 +6378,15 @@ is a finding until shown otherwise.
   entry of that date). A failure of one of these on CI is a finding, not a
   flake: rerun it under the same sweep before calling it either.
 
+- **Two test faults failed run `50579624877` on 2026-12-19, and both are
+  fixed.** `test (windows-latest)` failed three port tests of the `run` engine
+  because `127.0.0.1:19300` was taken. Holding that port reproduces the three
+  failures exactly; the likely holder is another package's test process, whose
+  cluster ports, picked by pid, could start at 19300. They now leave 16800 to
+  20000 alone. `terraform azure-containerapp` found no console lines because
+  its wait accepted any line in the workspace, and an app's system events are
+  there first since the same day. It now waits for the console table.
+
 - **A k3s agent sometimes does not join inside the 5-minute deadline, and
   the log that would say why is never captured.** Seen ONCE, on 2026-12-16
   on run `49962252917`, a DOCS-ONLY commit whose diff holds zero files

@@ -388,6 +388,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerKeyVaultHooks(s)
 	s.warnDuplicateVaults()
 	s.adoptShares()
+	s.adoptContainers()
 	registerManagementGroupHooks(s)
 	registerDeploymentHooks(s)
 	registerACRHooks(s)

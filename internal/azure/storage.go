@@ -254,8 +254,24 @@ func (s *Server) mirrorDataPlaneContainer(account, container, action string) {
 		})
 		s.store.Put(&core.Resource{
 			Cloud: "azure", ID: id, Type: typeStorageContainer, Name: container,
-			ParentID: acct[0].ID, Backing: "real", Body: body,
+			ParentID: containerParent(id), Backing: "real", Body: body,
 		})
+	}
+}
+
+// containerParent is what a container's ARM list is asked of: the account's
+// blob service. With the account as parent a container made on the data plane
+// could be read but was in no list (measured 2026-12-19, az 2.90.0).
+func containerParent(id string) string { return id[:strings.LastIndex(id, "/containers/")] }
+
+// adoptContainers gives the containers an older Nimbus stored that parent.
+func (s *Server) adoptContainers() {
+	for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeStorageContainer) }) {
+		if strings.Contains(res.ID, "/containers/") && !eq(res.ParentID, containerParent(res.ID)) {
+			moved := *res
+			moved.ParentID = containerParent(res.ID)
+			s.store.Put(&moved)
+		}
 	}
 }
 

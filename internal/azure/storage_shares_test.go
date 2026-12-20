@@ -254,3 +254,39 @@ func TestRolesDecideWhatATokenDoesToAShare(t *testing.T) {
 		t.Errorf("a delegator's key: %d %s", code, raw)
 	}
 }
+
+// A container made on the data plane was readable through ARM and in no list
+// (`az storage container-rm list`), because it was stored under the account.
+func TestADataPlaneContainerIsInArmsList(t *testing.T) {
+	srv, s, acct := shareLab(t)
+	list := func() (names []string) {
+		_, body := do(t, srv, "GET", acct+"/blobServices/default/containers", nil)
+		for _, v := range toList(body["value"]) {
+			names = append(names, str(v.(map[string]any)["name"]))
+		}
+		return names
+	}
+	do(t, srv, "PUT", acct+"/blobServices/default/containers/arm1", map[string]any{"properties": map[string]any{}})
+	s.mirrorDataPlaneContainer("stshares", "dp1", "create")
+	if got := list(); len(got) != 2 {
+		t.Errorf("listed %v, want arm1 and dp1", got)
+	}
+	// One an older Nimbus stored under the account.
+	res, err := s.store.Get(acct + "/blobServices/default/containers/dp1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.ParentID = acct
+	s.store.Put(res)
+	if got := list(); len(got) != 1 {
+		t.Fatalf("the old way listed %v", got)
+	}
+	s.adoptContainers()
+	if got := list(); len(got) != 2 {
+		t.Errorf("after a start: %v", got)
+	}
+	s.mirrorDataPlaneContainer("stshares", "dp1", "delete")
+	if got := list(); len(got) != 1 {
+		t.Errorf("after its delete: %v", got)
+	}
+}

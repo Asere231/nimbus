@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### The rest of the Azure work, grouped (2026-12-20)
+
+- **Added**: storage lifecycle management policies run: tiering and deletion
+  of blobs, snapshots and versions by age, prefix, blob type and index tags.
+- **Added**: Get and Set Table ACL, and a table SAS naming a stored policy.
+- **Added**: a SAS's `rscc`, `rscd`, `rsce`, `rscl` and `rsct` override the
+  response headers of a blob or file read.
+- **Added**: blob soft delete on an account with a hierarchical namespace,
+  with directory delete, deleted-path listing and Undelete Path.
+- **Added**: Container Apps revision restart, activate and deactivate; TCP
+  ingress on the exposed port; `tcp`, `cpu`, `memory` and `azure-blob` scale
+  rules are evaluated.
+- **Added**: a Key Vault in access policy mode is judged by its access
+  policies under `--enforce-iam`.
+- **Changed**: ARM refuses a token issued for another resource
+  (`InvalidAuthenticationTokenAudience`, 401), and Key Vault answers one with
+  its challenge.
+- **Changed**: a premium account holds only its own blob types (409
+  `InvalidBlobType`).
+- **Changed**: an Event Grid namespace and everything under it is refused by
+  name instead of being stored.
+- **Fixed**: `azurerm_storage_table` could not be created: Create Table and
+  Insert Entity honour `Prefer: return-no-content`.
+- The change feed, point-in-time restore, condition languages on Azure and
+  GCP grants, and Event Grid namespaces with MQTT and pull delivery remain,
+  split out as jobs of their own.
+
 ### Azure Storage keeps what is deleted and what is replaced
 
 - **Added**: soft delete for blobs, containers and file shares, with undelete
@@ -18,8 +45,8 @@
   table create` or an SDK were not in ARM.
 - **Fixed**: an `azurerm_storage_account` with `share_properties` planned a
   change for ever.
-- The change feed, point-in-time restore, and blob soft delete on an account
-  with a hierarchical namespace are still refused by name.
+- The change feed and point-in-time restore are still refused by name; blob
+  soft delete on a hierarchical namespace followed on 2026-12-20.
 
 ### Container Apps scale, and have system logs
 

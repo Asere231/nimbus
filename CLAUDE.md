@@ -1434,6 +1434,17 @@ lived in the reload path and all four were found by hand.
 - **`Get Blob` and its sub-reads share one handler.** `comp=metadata` goes through `getBlob` too, so "this was a read of the content" has to look at `comp`.
 - **`azurerm_storage_management_policy` and `az storage account management-policy create` accept only 200**; measured answered 201 and refused. Nothing runs the rules.
 
+### The rest of the Azure work (2026-12-20)
+
+- **`Prefer: return-no-content` is what stopped `azurerm_storage_table`**: azurerm sends it on Create Table and fails on the 201 body; the next call is Set Table ACL, which must be served or it reads as an entity insert.
+- **A vault's permission model is ONE of two, never both.** `enableRbacAuthorization` false means access policies alone decide the data plane, and a role assignment on the vault grants nothing. A policy's permission names are azure-mgmt-keyvault's enums (`KeyPermissions` etc. in `models/_enums.py`), and they split get from list where the data actions do not. Test fixtures that assert RBAC must create RBAC vaults.
+- **`az keyvault create --enable-rbac-authorization false` calls Microsoft Graph** for the caller's object id to write a default policy; Nimbus has no Graph, so make such a vault with `az rest` or Terraform.
+- **A token's audience is checked on ARM, Key Vault, storage and Event Grid.** az's ARM tokens are for the registered cloud's own Resource Manager (`https://localhost:4701`); an SDK left at its default asks for `https://management.azure.com/`. Key Vault answers a wrong audience with its challenge, not a 403, so an SDK self-heals. An absent `aud` is accepted.
+- **A refusal that must cover a resource's CHILDREN belongs before the parent check**, not in a hook: hooks run after it, so a child of a refused type was answered `ParentResourceNotFound`.
+- **`run.Engine.Start` replaces containers of the same name**, so restarting an app needs no removal first; deactivating one does.
+- **A test of "nothing listens" must DIAL, not read**: a forwarder that accepts and closes reads as EOF, which a check of the read's error mistakes for refused.
+- **`docker stats --no-stream` takes about a second**, sampling CPU twice; its CPU is a percentage of one core.
+
 ### Locks, copies and the dfs endpoint (2026-12-19)
 
 - **A lock belongs in `handleARM`, not in `ServeHTTP`.** A deployment's inner PUTs go through the first and skip the second. Check the whole template before creating anything, and the whole group before deleting any of it. `az lock delete` and azurerm accept 200 or 204, never 202. azurerm's destroy of a lock takes 1m50s: it reads the 404 ten times, ten seconds apart.

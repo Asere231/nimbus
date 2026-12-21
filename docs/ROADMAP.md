@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **154 entries under Shipped** (each saying what it
+three subsections: **162 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -571,6 +571,87 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Event Grid namespaces are refused by name (2026-12-20).** A PUT of
+  `Microsoft.EventGrid/namespaces` answered 201 and stored a resource that
+  could deliver nothing. The whole tree -- the namespace, its topics and
+  their subscriptions -- is now refused ahead of the parent check with 400
+  `NamespaceNotSupported`, naming what is served instead; the status, code
+  and wording are Nimbus's. Measured with az 2.90.0: `az eventgrid
+  namespace create` and `az rest` both print the refusal.
+  - **Leaves out** the namespace itself, its MQTT broker and pull delivery,
+    which stay in Intake.
+- **Key Vault access policies decide, and ARM and Key Vault check a token's
+  audience (2026-12-20).** A vault with `enableRbacAuthorization` false is
+  judged by its access policies alone under `--enforce-iam`: an entry
+  applies to the token's `oid` in the vault's tenant, one naming an
+  `applicationId` only through that application, and the permission is
+  derived from the request in azure-mgmt-keyvault's vocabulary (get and list
+  told apart, `all` and `manageissuers` as Microsoft names them). Certificate
+  contacts stay open, as under RBAC. ARM refuses a token issued for another
+  resource with 401 `InvalidAuthenticationTokenAudience`; Key Vault answers
+  one with its challenge, which names the resource to ask for. A token with
+  no `aud` is accepted. Measured with azure-keyvault-secrets 4.12.0, az
+  2.90.0 and azurerm's Key Vault example.
+  - **Found, not counted**: `az keyvault create --enable-rbac-authorization
+    false` asks Microsoft Graph for the caller's object id to write a
+    default policy, and Nimbus serves no Graph, so it fails; `az rest` or
+    Terraform makes such a vault.
+  - **Leaves out** the vault-level `enabledForDeployment` switches, which
+    govern other Azure services reading the vault.
+- **Container Apps: revision verbs, TCP ingress and four more scale rules
+  (2026-12-20).** `az containerapp revision restart|activate|deactivate`
+  act: deactivate removes the replicas and leaves the app with no active
+  revision (404 at its address; scaling and a restart of Nimbus start
+  nothing), activate starts it, restart replaces every replica, and a write
+  activates it again. TCP ingress listens on `exposedPort` (or `targetPort`)
+  and copies each connection to a replica in turn; an HTTP request to such
+  an app is refused by name. Scale rules now evaluated: `tcp` (open
+  connections), `cpu` and `memory` (KEDA's Utilization against the
+  template's request, 0.5 cores and 1Gi when none, or AverageValue; read
+  with `docker stats`), and `azure-blob` against Nimbus's own storage.
+  Measured: a 50% cpu rule went from 1 to 3 replicas within 20 s of a
+  burned core, three blobs with `blobCount` 1 started three replicas.
+  - **Leaves out** `globPattern` on a blob rule, refused by name, and every
+    other KEDA type, which names a service Nimbus does not have and is said
+    in the app's system log. Nimbus still keeps one revision per app, so
+    multiple-revision mode is not modelled.
+- **Blob soft delete on a hierarchical namespace (2026-12-20).** Deleting a
+  directory soft-deletes it with everything under it, `showonly=deleted`
+  lists deleted paths with their `DeletionId`, and Undelete Path on the dfs
+  endpoint restores a path and its contents; a rename over a path
+  soft-deletes what it replaced, and an overwrite keeps nothing, as Azure
+  documents. Deleted paths survive `--persist`. Measured with
+  azure-storage-file-datalake and az, and an azurerm HNS account with
+  `delete_retention_policy` applied, planned clean and destroyed.
+- **A SAS's response-header overrides are honoured (2026-12-20).** `rscc`,
+  `rscd`, `rsce`, `rscl` and `rsct` replace Cache-Control,
+  Content-Disposition, Content-Encoding, Content-Language and Content-Type on
+  a successful read of a blob or a file, and change nothing stored.
+  Measured with az-generated and SDK-generated tokens.
+- **A premium account holds only its own blob types (2026-12-20).** A
+  premium StorageV2 account takes page blobs only, and a BlockBlobStorage
+  account block and append blobs only; anything else is refused 409
+  `InvalidBlobType` (Nimbus's status) on Put Blob, Put Block, Put Block List
+  and Copy Blob. Measured with az and the SDK.
+  - **Leaves out** a rule about copies with snapshots that no current
+    Microsoft page states.
+- **Tables: Prefer return-no-content, and Get and Set Table ACL
+  (2026-12-20).** Create Table and Insert Entity honour `Prefer:
+  return-no-content` with 204 and `Preference-Applied`, which azurerm sends
+  and which left `azurerm_storage_table` impossible to create; the next call
+  it makes, Set Table ACL, is served with Get, and a table SAS may name a
+  stored policy with `si`. Measured: azurerm applied, planned clean and
+  destroyed; azure-data-tables set and read a policy.
+- **Storage lifecycle management policies run (2026-12-20).**
+  `managementPolicies/default` is validated and swept with the key rotation
+  ticker: tierToCool, tierToCold, tierToArchive, tierToHot and delete on
+  base blobs, snapshots and versions, by days since modification, creation
+  or last access, filtered by blob type, prefix and index tags, the
+  cheapest action winning. Measured with az and azurerm; a tier set by a
+  rule survived a `--persist` restart.
+  - **Leaves out** `daysAfterLastTierChangeGreaterThan` and
+    `enableAutoTierToHotFromCool`, refused by name.
 
 - **Blob versioning (2026-12-19).** `isVersioningEnabled` was refused by name.
   Every Put Blob, Put Block List, copy, snapshot and Set Blob Metadata now
@@ -6167,25 +6248,25 @@ cap, and 3.5's four identity fields.
     - NAMESPACES (`Microsoft.EventGrid/namespaces`), the MQTT broker and
       pull delivery: a different API (`:publish`, `:receive`), and az
       2.90.0 needs the `eventgrid` extension for `az eventgrid namespace`.
-      A raw PUT answers Succeeded and nothing runs. Namespace-topic
-      subscriptions are refused by name. Big.
+      A namespace and everything under it is refused by name since
+      2026-12-20 (Shipped). Big.
     Service Bus, Event Hubs, Hybrid Connection and Monitor alert
     destinations are refused too, because Nimbus serves none of those
     services.
   - **Storage tables**: nothing outstanding. The whole `$filter` grammar was
-    built on 2026-12-19; see Shipped, which also records one small fault found
-    with it and not counted: `azurerm_storage_table` cannot be created.
+    built on 2026-12-19; see Shipped. The fault found with it,
+    `azurerm_storage_table` could not be created, was fixed on 2026-12-20.
 
     Everything else is closed. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
   - **Blob storage**: one item, moved here from Known limits on 2026-12-18.
-    - **Three things about a blob's history, each refused by name when turned
+    - **Two things about a blob's history, each refused by name when turned
       on**: the change feed (`changeFeed`), about a session, a log of every
-      change kept as Avro files in `$blobchangefeed`; point-in-time restore
-      (`restorePolicy`), about another, which Azure builds on the change feed;
-      and blob soft delete on an account with a hierarchical namespace, which
-      keeps deleted directories too and is undeleted through the dfs endpoint.
+      change kept as Avro files in `$blobchangefeed`; and point-in-time
+      restore (`restorePolicy`), about another, which Azure builds on the
+      change feed. Blob soft delete on a hierarchical namespace, the third,
+      was built on 2026-12-20; see Shipped. Split out as a job of their own.
 
     Blob, container and share soft delete, versioning and last-access tracking
     were built on 2026-12-19; see Shipped.
@@ -6224,12 +6305,11 @@ cap, and 3.5's four identity fields.
   - **File service**: nothing outstanding. Shares, directories and files, and
     every kind of SAS for them, were built on 2026-12-19; see Shipped. That no
     share can be mounted is a Known limit.
-  - **Container Apps**: one item, what scaling and system logs left out on
-    2026-12-19 (Shipped). TCP ingress and its scale rule; cpu and memory
-    rules, which need a container's usage measured; the other KEDA scalers
-    (one for blobs could read Nimbus's own storage; most read a service that
-    is not here); and a revision's restart, activate and deactivate, which mean keeping more than the one
-    revision an app has.
+  - **Container Apps**: nothing outstanding. What scaling and system logs
+    left on 2026-12-19 -- TCP ingress and its rule, cpu and memory rules,
+    the blob scaler and a revision's restart, activate and deactivate -- was
+    built on 2026-12-20; see Shipped. The other KEDA scalers name services
+    Nimbus does not have and are said so by name.
   - **Azure web sites**: `az functionapp create` offers ONE runtime,
     python 3.11, because that is the one Functions host image Nimbus has
     -- the listing is derived from `functionImages`, so a runtime it
@@ -6320,7 +6400,7 @@ cap, and 3.5's four identity fields.
       terraform apply` wrapper that marked the boundaries explicitly would remove
       the guess. The heuristic went first because it needs no new CLI surface,
       which is an order and not a decision against the wrapper.
-  - **Policy evaluation**: four items. What was here until 2026-12-19 --
+  - **Policy evaluation**: two items. What was here until 2026-12-19 --
     storage `dataActions`, boundaries and session policies, tag keys -- was
     built that day (see Shipped), and these are what it left.
     - **A condition on an Azure role assignment or a GCP binding is not
@@ -6329,21 +6409,14 @@ cap, and 3.5's four identity fields.
       refused where the cloud would allow it. Azure's is its own expression
       language over `@Resource`, `@Request` and `@Principal` attributes; GCP's
       is CEL over `request.time` and `resource.name`. Two small parsers.
-    - **A Key Vault that uses access policies is judged by roles.** Nimbus
-      stores `properties.accessPolicies` and never reads it, whatever
-      `enableRbacAuthorization` says. Measured 2026-12-19 under
-      `--enforce-iam`: a principal whose access policy allows setting a secret
-      was refused (403). The other direction, a role holder reaching such a
-      vault, follows from the same code and was not measured.
-    - **A token's audience is checked by storage and Event Grid only.** ARM
-      took a token issued for storage (200), and a vault took one issued for
-      ARM (200), both measured 2026-12-19. The roles still decide, so a wrong
-      audience gains nothing a right one would not have; it hides a mistake
-      real Azure answers with 401.
     - **S3 ACLs are refused rather than evaluated.** Evaluating them is
       Object Ownership's other two settings, the grants on a bucket and on an
       object, `BlockPublicAcls` and `IgnorePublicAcls`, and the `s3:x-amz-acl`
       and `s3:x-amz-grant-*` condition keys.
+
+    Key Vault access policies and a token's audience on ARM and Key Vault,
+    the other two, were built on 2026-12-20; see Shipped. The two condition
+    languages are split out as a job of their own.
 
     Nothing authenticates WHO a caller is: the credential IS the claim of
     identity, so enforcement answers "would these permissions work", never "is

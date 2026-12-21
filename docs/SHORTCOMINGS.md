@@ -1,6 +1,6 @@
 # Shortcomings
 
-**71 things are wrong with Nimbus, or chosen to stay wrong.** 32 pieces of
+**68 things are wrong with Nimbus, or chosen to stay wrong.** 29 pieces of
 deferred work, **36 Known limits**, and 3 findings reported and not fixed.
 
 This page is the index. It does not restate
@@ -35,9 +35,9 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 71 was counted.** 36 is the count of top-level bullets under
+**How the 68 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 32 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 29 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
@@ -50,7 +50,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**14 areas still defer work; seven are closed.** Intake is built only when a
+**13 areas still defer work; eight are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -62,13 +62,14 @@ moved here; they are marked ◆. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
 was built that day, so the total did not change. Twelve of the sixteen were
 built, and most of a thirteenth, on 2026-12-19; what they left is limits 33 to 36 and the four Policy
-evaluation items.
+evaluation items. On 2026-12-20 Container Apps was closed, two of the four
+Policy evaluation items and one of Blob storage's three were built, and Event
+Grid namespaces became a refusal by name: the total went from 71 to 68.
 
 | area | items | what is deferred |
 |---|---|---|
-| **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
-| **Blob storage** | 1 | ◆ What soft delete and versioning left on 2026-12-19, each refused by name: the change feed, point-in-time restore, which needs it, and blob soft delete on an account with a hierarchical namespace |
-| **Container Apps** | 1 | What scaling and system logs left out on 2026-12-19: TCP ingress and its rule, cpu and memory rules, other KEDA scalers, and a revision's restart, activate and deactivate |
+| **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built, and are refused by name. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
+| **Blob storage** | 1 | ◆ What soft delete and versioning left, each refused by name: the change feed and point-in-time restore, which needs it |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | 2 | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -78,12 +79,12 @@ evaluation items.
 | **CloudWatch Logs** | 1 | ◆ A filter pattern's `%regex%` and `$.*` selector are refused by name |
 | **EKS** | 2 | Fargate profiles, add-ons |
 | **GKE** | 1 | ◆ Workload identity round-trips and nothing acts on it; Autopilot, private clusters and release channels would stay out |
-| **Policy evaluation** | 4 | Conditions on Azure role assignments and GCP bindings are stored and not evaluated, so the grant is refused. A Key Vault with access policies is judged by roles. ARM and Key Vault take a token issued for another audience. S3 ACLs that grant anything are refused by name |
+| **Policy evaluation** | 2 | Conditions on Azure role assignments and GCP bindings are stored and not evaluated, so the grant is refused. S3 ACLs that grant anything are refused by name |
 | **Nimbus itself** | 1 | ◆ A `nimbus run -- terraform apply` wrapper marking a run's boundaries, which are inferred from gaps |
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
 **DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2** and **Key
-Vault** have nothing outstanding.
+Vault** and **Container Apps** have nothing outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
@@ -304,8 +305,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 154 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 71: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 162 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 68: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

@@ -35,6 +35,31 @@ type Table struct {
 
 	mu       sync.RWMutex
 	entities map[string]*Entity // keyed by partition + "\x00" + row
+	// policies are the table's stored access policies, which Set Table ACL
+	// writes and a table SAS names with si.
+	policies []AccessPolicy
+}
+
+// Policies is a copy of the stored access policies.
+func (t *Table) Policies() []AccessPolicy {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return append([]AccessPolicy(nil), t.policies...)
+}
+
+func (t *Table) setPolicies(p []AccessPolicy) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.policies = append([]AccessPolicy(nil), p...)
+}
+
+func (t *Table) policy(id string) (AccessPolicy, bool) {
+	for _, p := range t.Policies() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return AccessPolicy{}, false
 }
 
 func entityKey(pk, rk string) string { return pk + "\x00" + rk }
@@ -174,6 +199,9 @@ func (h *Handler) serveTable(w http.ResponseWriter, r *http.Request, a *Account)
 	if name, isTables := tablesPath(path); isTables {
 		return h.tablesOp(w, r, a, name)
 	}
+	if strings.EqualFold(r.URL.Query().Get("comp"), "acl") && !strings.ContainsAny(path, "/(") {
+		return h.tableACL(w, r, a, path)
+	}
 	table, pk, rk := parseEntityPath(path)
 	if table == "" {
 		WriteError(w, 400, "InvalidUri", "The request URI is not valid.")
@@ -215,6 +243,9 @@ func (h *Handler) tablesOp(w http.ResponseWriter, r *http.Request, a *Account, n
 		}
 		h.store.SaveTables(a)
 		h.named(a, "table", req.TableName, "create")
+		if noContent(w, r) {
+			return ""
+		}
 		writeJSON(w, 201, map[string]any{"TableName": req.TableName})
 		return ""
 
@@ -280,6 +311,9 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, a *Account, t
 		t.Put(e)
 		h.store.SaveTables(a)
 		w.Header().Set("ETag", e.ETag)
+		if noContent(w, r) {
+			return ""
+		}
 		writeJSON(w, 201, entityJSON(e, metadataLevel(r.Header.Get("Accept")), nil))
 		return ""
 
@@ -345,4 +379,49 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	setCommonHeaders(w)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// noContent answers 204 for a create that asked for Prefer: return-no-content.
+// Microsoft's Create Table and Insert Entity pages: the response is then 204,
+// with Preference-Applied naming what was honoured. azurerm 4.81.0 asks for
+// it on a table create and takes nothing else (measured 2026-12-20: "unexpected
+// status 201 (201 Created) with EOF").
+func noContent(w http.ResponseWriter, r *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Prefer")), "return-no-content") {
+		return false
+	}
+	w.Header().Set("Preference-Applied", "return-no-content")
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+// tableACL is Get Table ACL and Set Table ACL: the same SignedIdentifiers
+// document a container's ACL is, with no public access level. Microsoft's Set
+// Table ACL page answers 204, and Get Table ACL 200. azurerm 4.81.0 sets one
+// straight after creating a table, an empty document when the configuration
+// has no acl block; until 2026-12-20 it was read as an entity insert and
+// refused for having no PartitionKey.
+func (h *Handler) tableACL(w http.ResponseWriter, r *http.Request, a *Account, name string) string {
+	t := a.Table(name)
+	if t == nil {
+		WriteError(w, 404, "TableNotFound", "The table specified does not exist.")
+		return ""
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeXML(w, 200, policiesXML(t.Policies()))
+		return ""
+	case http.MethodPut:
+		pols, why := readPolicies(w, r, "table")
+		if why != "" {
+			return "table: set table acl refused: " + why
+		}
+		t.setPolicies(pols)
+		h.store.SaveTables(a)
+		setCommonHeaders(w)
+		w.WriteHeader(http.StatusNoContent)
+		return ""
+	}
+	WriteError(w, 405, "UnsupportedHttpVerb", "A table ACL is read with GET and written with PUT.")
+	return ""
 }

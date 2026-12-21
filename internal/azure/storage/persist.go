@@ -162,6 +162,8 @@ type persistedQueue struct {
 type persistedTable struct {
 	Name     string    `json:"name"`
 	Entities []*Entity `json:"entities,omitempty"`
+	// Policies are the table's stored access policies.
+	Policies []AccessPolicy `json:"policies,omitempty"`
 }
 
 // save writes everything for one account. Called after any mutation; cheap
@@ -290,7 +292,7 @@ func (s *Store) write(a *Account, content bool) {
 			ents = append(ents, e)
 		}
 		t.mu.RUnlock()
-		f.Tables = append(f.Tables, persistedTable{Name: t.Name, Entities: ents})
+		f.Tables = append(f.Tables, persistedTable{Name: t.Name, Entities: ents, Policies: t.Policies()})
 	}
 
 	shareDir, used := filepath.Join(acctDir, "files"), map[string]bool{}
@@ -466,7 +468,7 @@ func (s *Store) load() error {
 			}
 		}
 		for _, pt := range f.Tables {
-			tbl := &Table{Name: pt.Name, entities: map[string]*Entity{}}
+			tbl := &Table{Name: pt.Name, entities: map[string]*Entity{}, policies: pt.Policies}
 			for _, ent := range pt.Entities {
 				tbl.entities[entityKey(ent.PartitionKey, ent.RowKey)] = ent
 			}

@@ -247,8 +247,12 @@ func tableNeed(r *http.Request) (string, need, bool) {
 		return op.name, one(actTables + "/write"), true
 	case "deleting a table":
 		return op.name, one(actTables + "/delete"), true
-	case "listing tables":
+	case "listing tables", "getting a table ACL":
 		return op.name, one(actTables + "/read"), true
+	case "setting a table ACL":
+		// No data action names a table ACL; the table's own write is
+		// Nimbus's choice.
+		return op.name, one(actTables + "/write"), true
 	case "query entities":
 		return op.name, one(actEntities + "read"), true
 	case "insert entity":

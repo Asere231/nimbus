@@ -403,10 +403,11 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		// refusal was, which is the evidence the order was never
 		// intended, and it is why the bug survived: anyone reading the
 		// branch was told the case could not arise.
-		if t.identifier != "" {
+		if t.identifier != "" && svc == ServiceQueue {
 			// `si` names a stored access policy, and Nimbus serves no
-			// queue or table ACL at all -- there is no Set Queue ACL or
-			// Set Table ACL operation here, so a policy could never have
+			// queue ACL -- there is no Set Queue ACL operation here (a
+			// table's has been served since 2026-12-20, and a table's si is
+			// resolved as a container's is), so a policy could never have
 			// been created for a token to name. Refused BY NAME rather
 			// than resolved to nothing: a policy that resolved to
 			// nothing would silently supply no permissions, and a token

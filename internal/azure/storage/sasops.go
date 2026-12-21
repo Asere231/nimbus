@@ -210,6 +210,17 @@ func tableSASOperation(r *http.Request) (sasOp, bool) {
 		return sasOp{}, false
 	}
 
+	// Get and Set Table ACL. Both pages say "Only the account owner may call
+	// this operation", and create-account-sas has no row for either, so no
+	// SAS reaches them; the letters and level are the container ACL's,
+	// Nimbus's choice, for the refusal to name.
+	if strings.EqualFold(r.URL.Query().Get("comp"), "acl") && !strings.ContainsAny(path, "/(") {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			return sasForbidden("getting a table ACL", "r", 'c'), true
+		}
+		return sasForbidden("setting a table ACL", "w", 'c'), true
+	}
+
 	table, _, _ := parseEntityPath(path)
 	if table == "" {
 		return sasOp{}, false

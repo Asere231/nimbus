@@ -763,9 +763,11 @@ func (t *sasToken) withStoredPolicy(a *Account, svc Service, container string) (
 		"A deleted or renamed policy revokes every token that names it.")
 	var p AccessPolicy
 	found := false
-	if c, s := a.Container(container), a.Share(container); svc == ServiceFile && s != nil {
+	if c, s, tb := a.Container(container), a.Share(container), a.Table(container); svc == ServiceFile && s != nil {
 		p, found = s.policy(t.identifier)
-	} else if svc != ServiceFile && c != nil {
+	} else if svc == ServiceTable && tb != nil {
+		p, found = tb.policy(t.identifier)
+	} else if svc != ServiceFile && svc != ServiceTable && c != nil {
 		p, found = c.AccessPolicy(t.identifier)
 	}
 	if !found {
@@ -810,8 +812,11 @@ func (t *sasToken) withStoredPolicy(a *Account, svc Service, container string) (
 
 // holderOf names what a service's contents are kept in.
 func holderOf(svc Service) string {
-	if svc == ServiceFile {
+	switch svc {
+	case ServiceFile:
 		return "share"
+	case ServiceTable:
+		return "table"
 	}
 	return "container"
 }

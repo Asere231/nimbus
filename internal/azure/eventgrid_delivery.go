@@ -83,7 +83,8 @@ func registerEventGridDelivery(s *Server) {
 	s.registerHook(typeEventGridSubscription, domainHook)
 	s.registerHook(typeEventGridDomainSub, domainHook)
 	s.registerHook(typeEventGridDomainTopicSub, domainHook)
-	// A subscription under a partner topic or a namespace topic went
+	// A subscription under a partner topic (or, until namespaces were
+	// refused whole, a namespace topic) went
 	// through as a plain ARM resource with no check at all: measured
 	// 2026-12-18, az created domain and domain-topic subscriptions to a
 	// webhook at https://example.com before domains were delivered. Nimbus
@@ -105,8 +106,9 @@ func registerEventGridDelivery(s *Server) {
 }
 
 var unservedSubscriptionParents = map[string]string{
-	"Microsoft.EventGrid/partnerTopics/eventSubscriptions":     "a partner topic",
-	"Microsoft.EventGrid/namespaces/topics/eventSubscriptions": "an Event Grid namespace topic",
+	"Microsoft.EventGrid/partnerTopics/eventSubscriptions": "a partner topic",
+	// A namespace topic's subscriptions are refused with the whole namespace
+	// tree, before any hook (arm.go, refuseEventGridNamespace).
 }
 
 func badSubscription(format string, args ...any) *armError {

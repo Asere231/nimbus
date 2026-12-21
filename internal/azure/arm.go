@@ -472,6 +472,15 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		return s.putAccessPolicies(w, t, body)
 	}
 
+	// An Event Grid namespace and everything under it is refused by name,
+	// ahead of the parent check, so a child of one is told why rather than
+	// that its parent is missing; see eventgrid.go.
+	if t.Kind == "resource" && strings.HasPrefix(strings.ToLower(t.Type), strings.ToLower(typeEventGridNamespace)) {
+		e := refuseEventGridNamespace(s, t, body, nil)
+		writeError(w, e.Status, e.Code, "%s", e.Message)
+		return "event grid namespace refused"
+	}
+
 	// The parent must exist (a VNet needs its resource group, a subnet its VNet).
 	// One parent never does: a role assignment at an AKS cluster's
 	// {cluster}/namespaces/{ns} -- Microsoft's own documented scope for a

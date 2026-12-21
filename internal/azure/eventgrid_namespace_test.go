@@ -21,7 +21,9 @@ func TestAnEventGridNamespaceIsRefusedByName(t *testing.T) {
 		t.Errorf("the refused namespace reads %d", code)
 	}
 	// Its children have no parent to be made under.
-	if code, _ := do(t, srv, http.MethodPut, id+"/topics/t1", map[string]any{"properties": map[string]any{}}); code < 400 {
-		t.Errorf("a namespace topic: %d", code)
+	// Its children are refused for the same reason, not for a missing parent.
+	if code, out := do(t, srv, http.MethodPut, id+"/topics/t1", map[string]any{"properties": map[string]any{}}); code != 400 ||
+		!strings.Contains(message(out), "Event Grid namespaces") {
+		t.Errorf("a namespace topic: %d %v", code, out)
 	}
 }

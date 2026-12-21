@@ -126,12 +126,18 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		case "snapshot":
 			return h.snapshotBlob(w, r, a, c, blobName)
 		case "block":
+			if h.premiumRefuses(w, a, "BlockBlob") {
+				return "blob: a block in a premium account"
+			}
 			return h.putBlock(w, r, c, blobName)
 		case "page":
 			return h.putPage(w, r, a, c, blobName)
 		case "appendblock":
 			return h.appendBlock(w, r, a, c, blobName)
 		case "blocklist":
+			if h.premiumRefuses(w, a, "BlockBlob") {
+				return "blob: a block list in a premium account"
+			}
 			return h.putBlockList(w, r, a, c, blobName)
 		case "metadata":
 			b := c.Blob(blobName)
@@ -253,7 +259,17 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, a *Account, c 
 	// genuinely different operations: a block blob's PUT carries the
 	// bytes, while the other two create an empty blob and are written
 	// afterwards by range or by append. See blobtypes.go.
-	switch t := r.Header.Get("x-ms-blob-type"); t {
+	t := r.Header.Get("x-ms-blob-type")
+	if t == "" || t == "BlockBlob" || t == "PageBlob" || t == "AppendBlob" {
+		typ := t
+		if typ == "" {
+			typ = "BlockBlob"
+		}
+		if h.premiumRefuses(w, a, typ) {
+			return "blob: " + t + " in a premium account"
+		}
+	}
+	switch t {
 	case "", "BlockBlob":
 	case "PageBlob":
 		return h.putPageBlob(w, r, a, c, name)

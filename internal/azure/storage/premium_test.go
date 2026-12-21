@@ -103,6 +103,10 @@ func TestAPremiumPageBlobSnapshotIsNotReadWithGetBlob(t *testing.T) {
 // The rules are about page blobs in premium accounts and nothing else.
 func TestThePremiumRulesReachNothingElse(t *testing.T) {
 	h, a, _ := premiumHandler(t)
+	// A block blob is in a premium BlockBlobStorage account, as a premium
+	// StorageV2 account holds page blobs only (premiumtypes.go).
+	page := h.AccountSettings
+	h.AccountSettings = func(string) AccountSettings { return AccountSettings{Premium: true, Kind: "BlockBlobStorage"} }
 	putText(t, h, a, "/disks/block", "x", nil)
 	var last string
 	for i := 0; i < 101; i++ {
@@ -111,6 +115,7 @@ func TestThePremiumRulesReachNothingElse(t *testing.T) {
 	if rec := blobCall(t, h, a, http.MethodGet, snapURL("/disks/block", last), "", nil); rec.Code != 200 {
 		t.Errorf("a block blob's snapshot in a premium account = %d, want 200", rec.Code)
 	}
+	h.AccountSettings = page
 	for name, s := range map[string]func(string) AccountSettings{
 		"standard": func(string) AccountSettings { return AccountSettings{} }, "unset": nil,
 	} {

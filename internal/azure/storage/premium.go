@@ -9,8 +9,11 @@ import (
 // AccountSettings is what the data plane needs to know about an account and
 // only ARM holds.
 type AccountSettings struct {
-	// Premium is a Premium_* SKU.
+	// Premium is a Premium_* SKU, and Kind the account's kind: a premium
+	// StorageV2 account holds page blobs only, a premium BlockBlobStorage
+	// one block and append blobs only (premiumtypes.go).
 	Premium bool
+	Kind    string
 	// CrossTenantDelegation is properties.allowCrossTenantDelegationSas.
 	CrossTenantDelegation bool
 	// NoSharedKey is properties.allowSharedKeyAccess set to false, and

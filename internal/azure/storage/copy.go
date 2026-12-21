@@ -82,6 +82,9 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 		}
 	}
 
+	if h.premiumRefuses(w, a, src.BlobType) {
+		return "copy: a " + src.BlobType + " into a premium account"
+	}
 	if !typeHolds(w, c, name, src.BlobType) {
 		return "copy: blob type"
 	}

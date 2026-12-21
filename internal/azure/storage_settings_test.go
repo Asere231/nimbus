@@ -32,6 +32,7 @@ func TestTheDataPlaneIsToldAboutItsAccount(t *testing.T) {
 		{"Standard_LRS", map[string]any{"allowCrossTenantDelegationSas": false}, storage.AccountSettings{NoPublicAccess: true}},
 	} {
 		c.want.ShareRetention = 7 // what a new account has
+		c.want.Kind = "StorageV2"
 		if code, b := do(t, srv, http.MethodPut, acct, map[string]any{"location": "eastus", "kind": "StorageV2",
 			"sku": map[string]any{"name": c.sku}, "properties": c.props}); code >= 300 {
 			t.Fatalf("PUT = %d %v", code, b)

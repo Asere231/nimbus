@@ -239,6 +239,7 @@ func (s *Server) storageAccountSettings(account string) storage.AccountSettings 
 	}) {
 		var body struct {
 			SKU        struct{ Name string }
+			Kind       string
 			Properties struct {
 				AllowCrossTenantDelegationSas bool
 				AllowSharedKeyAccess          *bool
@@ -248,6 +249,7 @@ func (s *Server) storageAccountSettings(account string) storage.AccountSettings 
 		}
 		_ = json.Unmarshal(res.Body, &body)
 		out.Premium = strings.HasPrefix(strings.ToLower(body.SKU.Name), "premium_")
+		out.Kind = body.Kind
 		out.CrossTenantDelegation = body.Properties.AllowCrossTenantDelegationSas
 		out.NoSharedKey = body.Properties.AllowSharedKeyAccess != nil && !*body.Properties.AllowSharedKeyAccess
 		out.HNS = body.Properties.IsHnsEnabled

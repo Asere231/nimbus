@@ -82,7 +82,8 @@ func (f filesT) sasFor(tok sasToken, signed, method, target string, kv ...string
 	for k, v := range map[string]string{"sv": tok.version, "sp": tok.perms, "se": tok.expiry, "st": tok.start, "sr": tok.resource,
 		"ss": tok.services, "srt": tok.resTypes, "si": tok.identifier, "skoid": tok.keyObjectID, "sktid": tok.keyTenantID,
 		"skt": tok.keyStart, "ske": tok.keyExpiry, "sks": tok.keyService, "skv": tok.keyVersion, "sduoid": tok.delegatedOID,
-		"saoid": tok.authorizedOID} {
+		"saoid": tok.authorizedOID,
+		"rscc":  tok.rscc, "rscd": tok.rscd, "rsce": tok.rsce, "rscl": tok.rscl, "rsct": tok.rsct} {
 		if v != "" {
 			q.Set(k, v)
 		}

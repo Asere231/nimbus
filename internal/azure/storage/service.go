@@ -206,6 +206,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// answer 200 with fewer rows. Nothing is put there for a token
 		// with no range, so every other path is unchanged.
 		r = withTableRange(r, tok)
+		w = withHeaderOverrides(w, r, t.Service, tok)
 
 	case AuthBearer:
 		if ref := h.authorizeBearer(r, a, t.Service); ref != nil {

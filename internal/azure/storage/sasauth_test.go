@@ -35,7 +35,8 @@ func sasQuery(t *testing.T, a *Account, tok *sasToken, kind sasKind, container, 
 	for k, v := range map[string]string{
 		"sp": tok.perms, "se": tok.expiry, "st": tok.start, "sip": tok.ip, "spr": tok.protocol,
 		"sr": tok.resource, "ss": tok.services, "srt": tok.resTypes,
-		"si": tok.identifier,
+		"si":   tok.identifier,
+		"rscc": tok.rscc, "rscd": tok.rscd, "rsce": tok.rsce, "rscl": tok.rscl, "rsct": tok.rsct,
 	} {
 		if v != "" {
 			q.Set(k, v)

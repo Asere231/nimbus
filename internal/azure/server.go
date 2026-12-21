@@ -380,6 +380,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	registerContainerHooks(s)
 	registerQueueHooks(s)
 	registerTableHooks(s)
+	registerManagementPolicyHooks(s)
 	registerShareHooks(s)
 	registerAKSHooks(s)
 	registerIdentityHooks(s)

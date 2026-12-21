@@ -416,8 +416,8 @@ func TestARuleNimbusCannotReadKeepsOneReplicaAndSaysSo(t *testing.T) {
 		says string
 	}{
 		"service bus": {customRule("azure-servicebus", map[string]any{"queueName": "x"}), `does not evaluate "azure-servicebus" rules`},
-		"cpu":         {customRule("cpu", nil), `does not evaluate "cpu" rules`},
-		"tcp":         {map[string]any{"name": "t", "tcp": map[string]any{"metadata": map[string]any{"concurrentConnections": "5"}}}, `does not evaluate "tcp" rules`},
+		"kafka":       {customRule("kafka", map[string]any{"topic": "x"}), `does not evaluate "kafka" rules`},
+		"blob glob":   {customRule("azure-blob", map[string]any{"blobContainerName": "c", "globPattern": "*.csv"}), "does not read globPattern"},
 		"no queue": {map[string]any{"name": "q", "azureQueue": map[string]any{"queueName": "other", "queueLength": float64(1),
 			"auth": []any{map[string]any{"triggerParameter": "connection", "secretRef": "cs"}}}}, "has no queue 'other'"},
 	} {

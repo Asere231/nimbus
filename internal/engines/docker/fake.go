@@ -24,6 +24,9 @@ import (
 type Fake struct {
 	mu sync.Mutex
 
+	// stats is what Stats reads for a container, set with SetStats.
+	stats map[string]Stats
+
 	// ExecStreamFunc stands in for a command run with its streams
 	// connected (an SSH session). Nil makes ExecStream an error.
 	ExecStreamFunc func(name string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) int
@@ -832,4 +835,28 @@ func (f *Fake) RemoveImage(ctx context.Context, tag string) error {
 	}
 	delete(f.Images, tag)
 	return nil
+}
+
+// SetStats sets what Stats reads for a container.
+func (f *Fake) SetStats(name string, st Stats) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stats == nil {
+		f.stats = map[string]Stats{}
+	}
+	f.stats[name] = st
+}
+
+// Stats is a running container's SetStats, zero when none was set.
+func (f *Fake) Stats(ctx context.Context, name string) (Stats, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Unavailable {
+		return Stats{}, ErrUnavailable
+	}
+	c := f.containers[name]
+	if c == nil || !c.Running {
+		return Stats{}, fmt.Errorf("Error response from daemon: No such container: %s", name)
+	}
+	return f.stats[name], nil
 }

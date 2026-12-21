@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -62,6 +63,9 @@ type Client interface {
 	Logs(ctx context.Context, name string, since time.Time) ([]byte, error)
 	// Inspect returns what Nimbus needs to know about one container.
 	Inspect(ctx context.Context, name string) (Container, error)
+	// Stats is a running container's CPU and memory use now: what a
+	// Container Apps cpu or memory scale rule reads.
+	Stats(ctx context.Context, name string) (Stats, error)
 	// List returns containers carrying the given label, running or not.
 	List(ctx context.Context, label string) ([]Container, error)
 	// EnsureNetwork creates a user-defined network if it does not exist.
@@ -745,3 +749,59 @@ func sharesNamespace(network string) bool {
 // NamespaceOf is the network mode that joins a container's namespace.
 // Spelled once here so a caller does not compose the string itself.
 func NamespaceOf(container string) string { return "container:" + container }
+
+// Stats is one reading of a container's use. CPU is in cores, so a
+// container using a whole core and a half reads 1.5 -- what `docker stats`
+// prints as 150%.
+type Stats struct {
+	CPU    float64
+	Memory int64 // bytes
+}
+
+// Stats runs `docker stats --no-stream`, which takes about a second because
+// the daemon samples the CPU twice to say how much is used.
+func (c *CLI) Stats(ctx context.Context, name string) (Stats, error) {
+	out, err := c.run(ctx, "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", name)
+	if err != nil {
+		return Stats{}, err
+	}
+	return parseStats(strings.TrimSpace(string(out)))
+}
+
+// parseStats reads "12.34%|45.6MiB / 7.6GiB".
+func parseStats(line string) (Stats, error) {
+	cpu, mem, ok := strings.Cut(line, "|")
+	if !ok {
+		return Stats{}, fmt.Errorf("docker stats printed %q", line)
+	}
+	pct, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(cpu), "%"), 64)
+	if err != nil {
+		return Stats{}, fmt.Errorf("docker stats printed CPU %q", cpu)
+	}
+	used, _, _ := strings.Cut(mem, "/")
+	bytes, err := parseSize(strings.TrimSpace(used))
+	if err != nil {
+		return Stats{}, fmt.Errorf("docker stats printed memory %q", mem)
+	}
+	return Stats{CPU: pct / 100, Memory: bytes}, nil
+}
+
+// parseSize reads Docker's sizes: 512B, 45.6MiB, 1.2GiB, and the kB/MB/GB it
+// prints for some.
+func parseSize(v string) (int64, error) {
+	units := []struct {
+		suffix string
+		mult   float64
+	}{{"KiB", 1 << 10}, {"MiB", 1 << 20}, {"GiB", 1 << 30}, {"TiB", 1 << 40},
+		{"kB", 1e3}, {"MB", 1e6}, {"GB", 1e9}, {"TB", 1e12}, {"B", 1}}
+	for _, u := range units {
+		if strings.HasSuffix(v, u.suffix) {
+			n, err := strconv.ParseFloat(strings.TrimSuffix(v, u.suffix), 64)
+			if err != nil {
+				return 0, err
+			}
+			return int64(n * u.mult), nil
+		}
+	}
+	return 0, fmt.Errorf("no unit in %q", v)
+}

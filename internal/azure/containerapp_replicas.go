@@ -68,6 +68,7 @@ func (s *Server) pollScaling(now time.Time) {
 	for _, app := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeContainerApp) && !r.Deleting }) {
 		s.evaluateScale(app, now)
 	}
+	s.reconcileTCP()
 }
 
 // settledApp is an app that has been provisioned and not stopped, as it is
@@ -78,7 +79,7 @@ func (s *Server) settledApp(id string) (*core.Resource, map[string]any) {
 		return nil, nil
 	}
 	props := appProperties(app)
-	if str(props["provisioningState"]) != "Succeeded" || eq(str(props["runningStatus"]), appStopped) {
+	if str(props["provisioningState"]) != "Succeeded" || eq(str(props["runningStatus"]), appStopped) || revisionInactive(app) {
 		return nil, nil
 	}
 	return app, props
@@ -280,6 +281,17 @@ func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, host 
 			"The container app %q is stopped. Start it with a POST to its resource id + /start (Nimbus's wording).", app.Name)
 		return "container app " + app.Name + ": stopped"
 	}
+	if props := appProperties(app); isTCPIngress(props) {
+		writeError(w, 400, "ContainerAppTCPIngress",
+			"The container app %q has TCP ingress: connect to port %d on %s, which speaks no HTTP here (Nimbus's wording).",
+			app.Name, tcpPort(props), name)
+		return "container app " + app.Name + ": tcp ingress"
+	}
+	if revisionInactive(app) {
+		writeError(w, 404, "ContainerAppNotFound",
+			"The container app %q has no active revision: its only one was deactivated. Activate it, or write the app (Nimbus's wording).", app.Name)
+		return "container app " + app.Name + ": no active revision"
+	}
 	load := s.appLoads.of(app.ID)
 	load.begin()
 	defer func() { load.end(time.Now()) }()
@@ -342,7 +354,15 @@ func (s *Server) appLifecycle(app *core.Resource, verb string) any {
 }
 
 // appWanted is what the engine asks before it starts anything.
-func (s *Server) appWanted(id string) bool { return s.store.Wanted(id) && !s.appIsStopped(id) }
+// An app whose only revision was deactivated is not wanted either, which is
+// what stops a restart of Nimbus starting it again.
+func (s *Server) appWanted(id string) bool {
+	if !s.store.Wanted(id) || s.appIsStopped(id) {
+		return false
+	}
+	app, err := s.store.Get(id)
+	return err != nil || !revisionInactive(app)
+}
 
 func (s *Server) appIsStopped(id string) bool {
 	app, err := s.store.Get(id)

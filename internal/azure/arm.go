@@ -257,6 +257,9 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 	if isContainerAppRevisionView(r, t) {
 		return s.handleContainerAppRevisionView(w, t)
 	}
+	if verb, ok := revisionVerb(r, t); ok {
+		return s.revisionVerb(w, t, verb)
+	}
 
 	// A job's executions are stored, and only Nimbus writes them.
 	if isJobExecutionPath(t) {

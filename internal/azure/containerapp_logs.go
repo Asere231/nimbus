@@ -187,7 +187,7 @@ func (s *Server) revisionJSON(app *core.Resource, rev, id string) map[string]any
 		"name": rev,
 		"type": typeContainerAppRevision,
 		"properties": map[string]any{
-			"active":            true,
+			"active":            !revisionInactive(app),
 			"fqdn":              props["latestRevisionFqdn"],
 			"template":          props["template"],
 			"provisioningState": "Provisioned",

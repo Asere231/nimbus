@@ -201,7 +201,10 @@ type Server struct {
 	// appLoads is each container app's requests and scaling, and adopted is
 	// closed once a restart has found what is running. Nil for a server
 	// that was never Started, which has nothing to find.
-	appLoads  appLoads
+	appLoads appLoads
+	// tcp is the listeners of container apps with TCP ingress
+	// (containerapp_tcp.go).
+	tcp       tcpIngresses
 	systemLog systemLog
 	adopted   chan struct{}
 	jobRuns   sync.WaitGroup
@@ -506,6 +509,7 @@ func (s *Server) Start() func() {
 // behind would be a surprise: nothing on the machine would say where they
 // came from.
 func (s *Server) Shutdown(ctx context.Context) {
+	s.tcp.closeAll()
 	if s.cfg.KeepClusters {
 		return
 	}

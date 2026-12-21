@@ -30,9 +30,9 @@ import (
 //
 // Several rules: the one that asks for the most decides, as KEDA has it.
 //
-// http, azure-queue and cron rules are evaluated. tcp, cpu, memory and the
-// ones that read a service Nimbus does not have are stored and not
-// evaluated. An app that has one keeps a replica whatever minReplicas says,
+// http, azure-queue, cron, cpu and memory rules are evaluated (cpu and
+// memory in containerapp_resource_scale.go). tcp and the ones that read a
+// service Nimbus does not have are stored and not evaluated. An app that has one keeps a replica whatever minReplicas says,
 // because nothing here could ever start it again; that is Nimbus's choice.
 //
 // Doing it is in containerapp_replicas.go.
@@ -69,7 +69,9 @@ type appRule struct {
 func (r appRule) is(kind string) bool { return r.kind == kind }
 
 // evaluated reports whether Nimbus reads this kind of rule.
-func (r appRule) evaluated() bool { return r.is("http") || r.is("azure-queue") || r.is("cron") }
+func (r appRule) evaluated() bool {
+	return r.is("http") || r.is("azure-queue") || r.is("cron") || r.is("cpu") || r.is("memory") || r.is("tcp") || r.is("azure-blob")
+}
 
 func readAppScale(props map[string]any) appScale {
 	template, _ := props["template"].(map[string]any)
@@ -89,7 +91,7 @@ func readAppScale(props map[string]any) appScale {
 		// "If you don't create a scale rule, the default scale rule is
 		// applied": http. An ingress that is tcp has no http to count.
 		rule := appRule{name: "the default rule", kind: "http", concurrency: defaultConcurrency}
-		if eq(str(appIngress(props)["transport"]), "tcp") {
+		if isTCPIngress(props) {
 			rule.kind = "tcp"
 		}
 		out.rules = []appRule{rule}
@@ -109,8 +111,14 @@ func readAppRule(rule map[string]any) appRule {
 		out.concurrency = n
 		return out
 	}
-	if rule["tcp"] != nil {
+	if tcp, _ := rule["tcp"].(map[string]any); tcp != nil {
 		out.kind = "tcp"
+		meta, _ := tcp["metadata"].(map[string]any)
+		n, err := ruleNumber(meta, "concurrentConnections", defaultConcurrency)
+		if err != nil {
+			n = 0 // refused by checkAppScale
+		}
+		out.concurrency = n
 		return out
 	}
 	if q, _ := rule["azureQueue"].(map[string]any); q != nil {
@@ -158,8 +166,16 @@ func checkAppScale(props map[string]any) *armError {
 		if rule.kind == "" {
 			return bad("the scale rule '%s' has no type: it needs http, tcp, azureQueue or custom", rule.name)
 		}
+		if rule.is("tcp") && rule.concurrency < 1 {
+			return bad("the scale rule '%s' needs concurrentConnections of at least 1", rule.name)
+		}
 		if rule.is("http") && rule.concurrency < 1 {
 			return bad("the scale rule '%s' needs concurrentRequests of at least 1", rule.name)
+		}
+		if rule.is("cpu") || rule.is("memory") {
+			if _, err := readResourceTarget(rule); err != nil {
+				return bad("the scale rule '%s' %v", rule.name, err)
+			}
 		}
 	}
 	return nil
@@ -354,6 +370,13 @@ func (s *Server) readRules(app *core.Resource, props map[string]any, scale appSc
 			a, err = s.queueAsks(app, props, rule)
 		case rule.is("cron"):
 			a, err = cronAsks(rule, now)
+		case rule.is("tcp"):
+			n := s.tcp.connections(app.ID)
+			a = asks{active: n > 0, want: (n + rule.concurrency - 1) / rule.concurrency, rule: rule.name}
+		case rule.is("azure-blob"):
+			a, err = s.blobAsks(app, props, rule)
+		case rule.is("cpu"), rule.is("memory"):
+			a, err = s.resourceAsks(app, props, rule)
 		default:
 			err = fmt.Errorf("Nimbus does not evaluate %s rules", strconv.Quote(rule.kind))
 		}

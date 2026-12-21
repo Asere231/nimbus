@@ -51,20 +51,21 @@ func TestBlobSoftDeleteIsOneSettingOnBothSides(t *testing.T) {
 	}
 }
 
-func TestBlobSoftDeleteIsRefusedOnAHierarchicalNamespace(t *testing.T) {
+// Refused until 2026-12-20; built that day (storage/hnssoftdelete_test.go).
+func TestBlobSoftDeleteIsTakenOnAHierarchicalNamespace(t *testing.T) {
 	srv, s, acct := shareLab(t)
 	_, body := do(t, srv, "GET", acct, nil)
 	body["properties"].(map[string]any)["isHnsEnabled"] = true
 	do(t, srv, "PUT", acct, body)
 	if code, out := do(t, srv, "PATCH", acct+"/blobServices/default", map[string]any{"properties": map[string]any{
-		"deleteRetentionPolicy": map[string]any{"enabled": true, "days": 7}}}); code != 400 {
+		"deleteRetentionPolicy": map[string]any{"enabled": true, "days": 7}}}); code != 200 {
 		t.Errorf("ARM: %d %v", code, out)
 	}
-	if why := s.setBlobRetention("stshares", 7, false); !strings.Contains(why, "hierarchical") {
-		t.Errorf("the data plane: %q", why)
+	if got := s.storageAccountSettings("stshares"); got.BlobRetention != 7 || !got.HNS {
+		t.Errorf("the data plane is told %+v", got)
 	}
-	if why := s.setBlobRetention("stshares", 0, false); why != "" {
-		t.Errorf("turning it off: %q", why)
+	if why := s.setBlobRetention("stshares", 3, false); why != "" {
+		t.Errorf("the data plane's own setting: %q", why)
 	}
 }
 

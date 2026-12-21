@@ -527,9 +527,10 @@ func TestWhatTheBlobEndpointMayNotDoToAHierarchy(t *testing.T) {
 		{"a snapshot of a directory", l.blob("PUT", "d?comp=snapshot", ""), 409, "ResourceTypeMismatch"},
 		{"an empty element", l.blob("PUT", "d//x", "x", "x-ms-blob-type", "BlockBlob"), 400, "InvalidResourceName"},
 		{"expiry", l.blob("PUT", "d/f?comp=expiry", "", "x-ms-expiry-option", "NeverExpire"), 400, "UnsupportedQueryParameter"},
-		{"undelete", l.dfs("PUT", "d/f?comp=undelete", ""), 400, "UnsupportedQueryParameter"},
+		// Served since 2026-12-20 (hnssoftdelete_test.go): f is not deleted.
+		{"undelete", l.dfs("PUT", "d/f?comp=undelete", ""), 404, "PathNotFound"},
 		{"expiry on create", l.dfs("PUT", "n?resource=file", "", "x-ms-expiry-option", "RelativeToNow"), 400, "UnsupportedHeader"},
-		{"deleted paths", ask(t, l.h, l.a, ServiceBlob, "GET", "/fs?restype=container&comp=list&showonly=deleted", ""), 400, "UnsupportedQueryParameter"},
+		{"deleted paths", ask(t, l.h, l.a, ServiceBlob, "GET", "/fs?restype=container&comp=list&showonly=deleted", ""), 200, ""},
 		{"another delimiter", ask(t, l.h, l.a, ServiceBlob, "GET", "/fs?restype=container&comp=list&delimiter=-", ""), 400, "InvalidQueryParameterValue"},
 	} {
 		wantStatus(t, c.why, c.rec, c.code, c.err)

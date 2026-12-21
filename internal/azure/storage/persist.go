@@ -520,7 +520,7 @@ func (s *Store) SaveBlobs(a *Account) { s.write(a, false) }
 func (c *Container) everything() []*Blob {
 	var out []*Blob
 	for _, name := range c.names("") {
-		for _, e := range c.entries(name, listWant{snapshots: true, deleted: true, versions: true}) {
+		for _, e := range c.entries(name, listWant{snapshots: true, deleted: true, versions: true, inside: true}) {
 			out = append(out, e.blob)
 		}
 	}

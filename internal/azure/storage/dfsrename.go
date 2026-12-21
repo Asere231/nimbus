@@ -145,6 +145,16 @@ func move(src, dst *Container, from, to string) *Blob {
 			b.ETag = newETag()
 			top = &b
 		}
+		// "The existing destination blob or empty directory is
+		// soft-deleted and the source replaces it."
+		if old := dst.blobs[b.Name]; old != nil && dst.hns.Load() {
+			if k := dst.keep(); k.days > 0 && !old.uncommitted {
+				if dst.gone == nil {
+					dst.gone = map[string]*Blob{}
+				}
+				dst.gone[b.Name] = marked(old, deletedFor(k.days, k.now()))
+			}
+		}
 		dst.blobs[b.Name] = &b
 	}
 	return top

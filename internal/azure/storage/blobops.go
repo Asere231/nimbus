@@ -66,7 +66,10 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		}
 	}
 
-	if comp == "undelete" && r.Method == http.MethodPut && !c.hns.Load() {
+	if comp == "undelete" && r.Method == http.MethodPut && c.hns.Load() {
+		return h.undeletePath(w, r, a, c, blobName)
+	}
+	if comp == "undelete" && r.Method == http.MethodPut {
 		return h.undeleteBlob(w, a, c, blobName)
 	}
 	if comp == "expiry" || comp == "undelete" {

@@ -39,12 +39,15 @@ func (h *Handler) serveDFS(w http.ResponseWriter, r *http.Request, a *Account, h
 		}
 		return dfsUnsupported(w, r)
 	}
-	if comp := q.Get("comp"); comp == "expiry" || comp == "undelete" {
+	if comp := q.Get("comp"); comp == "expiry" || comp == "undelete" && !hns {
 		return refuseExpiry(w, comp)
 	}
 	if path == "" && q.Get("resource") == "filesystem" {
 		return h.dfsFilesystem(w, r, a, fs, hns)
 	}
+	// The account's keep rules, and letting go of what has been kept long
+	// enough, as every blob request does (softdelete.go).
+	h.ready(a, fs)
 	c := a.Container(fs)
 	if c == nil {
 		filesystemNotFound(w)
@@ -59,6 +62,9 @@ func (h *Handler) serveDFS(w http.ResponseWriter, r *http.Request, a *Account, h
 				why+" needs an account with a hierarchical namespace (isHnsEnabled).")
 			return "dfs: no hierarchical namespace"
 		}
+	}
+	if r.Method == http.MethodPut && q.Get("comp") == "undelete" {
+		return h.undeletePath(w, r, a, c, path)
 	}
 	if r.Method == http.MethodPut {
 		if src := r.Header.Get(renameSourceHeader); src != "" {
@@ -795,9 +801,11 @@ func (h *Handler) dfsDelete(w http.ResponseWriter, r *http.Request, a *Account, 
 			return "dfs: snapshots present"
 		}
 	}
-	for _, p := range gone {
-		c.DeleteBlob(p.Name)
+	var inside []string
+	for _, p := range gone[1:] {
+		inside = append(inside, p.Name)
 	}
+	c.removeTree(b.Name, inside)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
 	if !b.dir {

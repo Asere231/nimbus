@@ -2,6 +2,9 @@ package storage
 
 import (
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -49,7 +52,15 @@ type keepRules struct {
 type deletion struct {
 	At    time.Time `json:"at"`
 	Until time.Time `json:"until"`
+	// With is, on an account with a hierarchical namespace, the deleted
+	// directory whose delete took this path: "You can only access the
+	// soft-deleted directory", and undeleting it brings this back.
+	With string `json:"with,omitempty"`
 }
+
+// id is the deletion id a hierarchical namespace lists and Undelete Path
+// names: the deletion's own instant, so one name deleted twice has two.
+func (d *deletion) id() string { return strconv.FormatInt(d.At.UnixNano(), 10) }
 
 // daysLeft counts a part of a day as one, so it is never 0 while the thing is
 // still there.
@@ -153,6 +164,21 @@ func (c *Container) displace(name, newType string) {
 	// All versions are of one type, so deleted ones of another, which an
 	// undelete would bring back beside the new blob, go for good.
 	c.dropDeleted(func(b *Blob) bool { return b.prior && b.BlobType != newType }, name)
+	if old := c.gone[name]; old != nil && c.hns.Load() {
+		// "soft delete protects against deletes only. Overwrites aren't
+		// captured." A name written again lets the deleted one go, and what
+		// its delete took with it: Nimbus keeps one deletion per name, where
+		// Azure keeps each under its own deletion id.
+		for n, g := range c.gone {
+			if n == name || g.Deleted.With == name && g.Deleted.At.Equal(old.Deleted.At) {
+				delete(c.gone, n)
+			}
+		}
+		return
+	}
+	if c.hns.Load() {
+		return
+	}
 	if old := c.gone[name]; old != nil {
 		delete(c.gone, name)
 		if old.BlobType != newType {
@@ -331,4 +357,90 @@ func deleted(w http.ResponseWriter, permanent bool) {
 	setCommonHeaders(w)
 	w.Header().Set("x-ms-delete-type-permanent", map[bool]string{true: "true", false: "false"}[permanent])
 	w.WriteHeader(202)
+}
+
+// removeTree is a delete on an account with a hierarchical namespace: the path,
+// and for a directory everything under it. With soft delete on, all of it is
+// kept, the contents marked as taken by the directory's delete. It reports
+// whether it went for good.
+func (c *Container) removeTree(top string, inside []string) (permanent bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := c.keep()
+	d := deletedFor(k.days, k.now())
+	for _, name := range append([]string{top}, inside...) {
+		b := c.blobs[name]
+		if b == nil {
+			continue
+		}
+		delete(c.blobs, name)
+		if k.days == 0 || b.uncommitted {
+			continue
+		}
+		mine := *d
+		if name != top {
+			mine.With = top
+		}
+		if c.gone == nil {
+			c.gone = map[string]*Blob{}
+		}
+		c.gone[name] = marked(b, &mine)
+	}
+	return k.days == 0
+}
+
+// undeleteTree is Undelete Blob on an account with a hierarchical namespace:
+// the path and, for a directory, everything its delete took. id, when given,
+// must be the deletion's. It returns the restored path, or nil.
+func (c *Container) undeleteTree(name, id string) *Blob {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b := c.gone[name]
+	if b == nil || b.Deleted.With != "" || (id != "" && b.Deleted.id() != id) {
+		return nil
+	}
+	back := func(g *Blob) *Blob {
+		r := *g
+		r.Deleted = nil
+		return &r
+	}
+	for n, g := range c.gone {
+		if n == name || g.Deleted.With == name && g.Deleted.At.Equal(b.Deleted.At) {
+			delete(c.gone, n)
+			c.blobs[n] = back(g)
+		}
+	}
+	return c.blobs[name]
+}
+
+// undeletePath is Undelete Blob, or the dfs endpoint's Undelete Path, on an
+// account with a hierarchical namespace. The datalake SDK sends it to the blob
+// endpoint with x-ms-undelete-source "{path}?deletionid={id}", and reads
+// x-ms-resource-type off the answer to know what came back. A path inside a
+// deleted directory is not found by itself: the directory is undeleted.
+func (h *Handler) undeletePath(w http.ResponseWriter, r *http.Request, a *Account, c *Container, name string) string {
+	id := ""
+	if src := r.Header.Get("x-ms-undelete-source"); src != "" {
+		path, query, _ := strings.Cut(src, "?")
+		if p, err := url.PathUnescape(path); err == nil {
+			path = p
+		}
+		if strings.Trim(path, "/") != name {
+			WriteError(w, 400, "InvalidHeaderValue", "x-ms-undelete-source names "+path+", and this request is for "+name+".")
+			return "dfs: undelete source mismatch"
+		}
+		v, _ := url.ParseQuery(query)
+		id = v.Get("deletionid")
+	}
+	b := c.undeleteTree(name, id)
+	if b == nil {
+		notFoundBlob(w)
+		return ""
+	}
+	h.changed(a.Name, c.Name, "update")
+	h.persist(a)
+	w.Header().Set("x-ms-resource-type", resourceType(b))
+	setCommonHeaders(w)
+	w.WriteHeader(200)
+	return ""
 }

@@ -53,6 +53,7 @@ type blobItem struct {
 	Version    string       `xml:"VersionId,omitempty"`
 	Current    string       `xml:"IsCurrentVersion,omitempty"`
 	Deleted    string       `xml:"Deleted,omitempty"`
+	DeletionID string       `xml:"DeletionId,omitempty"`
 	OnlyVers   string       `xml:"HasVersionsOnly,omitempty"`
 	Properties blobProps    `xml:"Properties"`
 	Metadata   *metadataXML `xml:"Metadata,omitempty"`
@@ -114,8 +115,10 @@ func readMarker(v string) (k listKey, ok bool) {
 func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, c *Container) string {
 	q := r.URL.Query()
 	prefix, delim, hns := q.Get("prefix"), q.Get("delimiter"), c.hns.Load()
-	if v := q.Get("showonly"); v != "" {
+	if v := q.Get("showonly"); v != "" && !(hns && v == "deleted") {
 		// Ignored, "deleted" listed what is there as though it were gone.
+		// It is what the datalake SDK's list_deleted_paths sends, on an
+		// account with a hierarchical namespace, and is served there.
 		WriteError(w, 400, "UnsupportedQueryParameter", "Nimbus does not implement showonly="+v+".")
 		return "blob: showonly"
 	}
@@ -154,6 +157,9 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, a *Account, 
 		out.MaxResults = size
 	}
 	want := listWants(q["include"])
+	if q.Get("showonly") == "deleted" {
+		want.deleted, want.onlyDeleted = true, true
+	}
 	now := h.clock()
 	seen, listed := map[string]bool{}, 0
 	// add puts one entry in, or ends the page with a marker at it.
@@ -211,6 +217,9 @@ walk:
 // listWant is what a listing's `include` asked for.
 type listWant struct {
 	snapshots, metadata, uncommitted, copies, tags, permissions, deleted, versions, onlyVersions bool
+	// onlyDeleted is showonly=deleted, and inside what a deleted directory
+	// took, which only persistence asks for.
+	onlyDeleted, inside bool
 }
 
 func listWants(include []string) listWant {
@@ -269,22 +278,23 @@ func (c *Container) entries(name string, want listWant) []listEntry {
 		for _, s := range c.snaps[name] {
 			// "Deleted snapshots are included in list response if
 			// include=deleted,snapshot was specified".
-			if s.Deleted == nil || want.deleted {
+			if (s.Deleted == nil && !want.onlyDeleted) || (s.Deleted != nil && want.deleted) {
 				out = append(out, listEntry{blob: s, sub: "s" + s.Snapshot})
 			}
 		}
 	}
 	if want.versions {
 		for _, v := range c.versions[name] {
-			if v.Deleted == nil || want.deleted {
+			if (v.Deleted == nil && !want.onlyDeleted) || (v.Deleted != nil && want.deleted) {
 				out = append(out, listEntry{blob: v, sub: "v" + v.Version})
 			}
 		}
 	}
-	if b := c.blobs[name]; b != nil && (want.uncommitted || !b.uncommitted) {
+	if b := c.blobs[name]; b != nil && (want.uncommitted || !b.uncommitted) && !want.onlyDeleted {
 		out = append(out, listEntry{blob: b, sub: "z"})
 	}
-	if b := c.gone[name]; b != nil && want.deleted {
+	// A path inside a deleted directory is reached only through it.
+	if b := c.gone[name]; b != nil && want.deleted && (b.Deleted.With == "" || want.inside) {
 		out = append(out, listEntry{blob: b, sub: "z"})
 	}
 	if list := c.versions[name]; len(list) > 0 && want.onlyVersions && c.blobs[name] == nil {
@@ -309,6 +319,9 @@ func (h *Handler) listed(c *Container, e listEntry, want listWant, now time.Time
 	}
 	if b.Deleted != nil && !e.only {
 		item.Deleted = "true"
+		if c.hns.Load() && b.Snapshot == "" {
+			item.DeletionID = b.Deleted.id()
+		}
 	}
 	if want.metadata && len(b.Metadata) > 0 {
 		item.Metadata = &metadataXML{b.Metadata}

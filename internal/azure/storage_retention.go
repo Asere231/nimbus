@@ -54,16 +54,10 @@ func registerBlobServiceHooks(s *Server) {
 			if !settingOn(props["deleteRetentionPolicy"], "enabled") {
 				return nil
 			}
-			if s.storageAccountSettings(accountFromContainerID(t.ID)).HNS {
-				return &armError{400, "FeatureNotImplementedByNimbus", hnsSoftDelete}
-			}
 			return retentionDays(props, "deleteRetentionPolicy")
 		},
 	})
 }
-
-const hnsSoftDelete = "deleteRetentionPolicy turns on blob soft delete, which Nimbus does not implement for an account with a " +
-	"hierarchical namespace, so it is refused rather than accepted and ignored."
 
 // settingOn reads a setting that is a boolean, or an object with one in flag.
 func settingOn(v any, flag string) bool {
@@ -203,9 +197,6 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 
 // setBlobRetention is the data plane's side of the same setting.
 func (s *Server) setBlobRetention(account string, days int, permanent bool) string {
-	if days > 0 && s.storageAccountSettings(account).HNS {
-		return hnsSoftDelete
-	}
 	for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeStorageAccount) && eq(r.Name, account) }) {
 		_ = s.store.Update(res.ID+"/blobServices/default", func(body map[string]any) error {
 			props, _ := body["properties"].(map[string]any)

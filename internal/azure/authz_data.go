@@ -41,6 +41,10 @@ func (s *Server) authorizeDataAction(r *http.Request, vault, action string) *key
 		return nil
 	}
 
+	if res := s.vaultResource(vault); res != nil && !vaultUsesRBAC(res) {
+		return s.judgeAccessPolicies(r, res, p)
+	}
+
 	scope := s.vaultScope(vault)
 	d := authz.Evaluate(authz.Request{
 		Principal: p,
@@ -183,4 +187,78 @@ func (s *Server) storageBearer(r *http.Request, account, service string) string 
 			tid, s.cfg.TenantID)
 	}
 	return ""
+}
+
+func (s *Server) vaultResource(vault string) *core.Resource {
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeKeyVault) && eq(r.Name, vault)
+	}) {
+		return res
+	}
+	return nil
+}
+
+// vaultUsesRBAC is the vault's permission model. Microsoft ("Azure RBAC vs.
+// access policies", read 2026-12-20): a vault uses Azure RBAC for its data
+// plane when enableRbacAuthorization is true and its access policies
+// otherwise; the two are not combined. Until 2026-12-20 Nimbus judged every
+// vault by RBAC, so an access policy decided nothing and a vault in access
+// policy mode was opened by a role assignment that real Key Vault ignores.
+func vaultUsesRBAC(res *core.Resource) bool {
+	v, _ := appProperties(res)["enableRbacAuthorization"].(bool)
+	return v
+}
+
+// judgeAccessPolicies decides a request on a vault in access policy mode.
+// An entry applies to the token's oid, in the vault's tenant; an entry that
+// also names an applicationId is a compound identity, and applies only when
+// the token's appid is that application. Permissions come from the request
+// (keyvault.PolicyPermission).
+func (s *Server) judgeAccessPolicies(r *http.Request, vault *core.Resource, p authz.Principal) *keyvault.Denial {
+	kind, perm := keyvault.PolicyPermission(r, r.URL.Path)
+	if perm == "" {
+		return nil
+	}
+	props := appProperties(vault)
+	claims := bearerClaims(r.Header.Get("Authorization"))
+	appid := str(claims["appid"])
+	if appid == "" {
+		appid = str(claims["azp"])
+	}
+	held := 0
+	for _, raw := range toList(props["accessPolicies"]) {
+		e, _ := raw.(map[string]any)
+		if !eq(str(e["objectId"]), p.ID) {
+			continue
+		}
+		if t := str(e["tenantId"]); t != "" && !eq(t, str(props["tenantId"])) {
+			continue
+		}
+		if a := str(e["applicationId"]); a != "" && !eq(a, appid) {
+			continue
+		}
+		held++
+		perms, _ := e["permissions"].(map[string]any)
+		var granted []string
+		for _, g := range toList(perms[kind]) {
+			granted = append(granted, str(g))
+		}
+		if keyvault.PolicyAllows(granted, perm) {
+			return nil
+		}
+	}
+	why := "no access policy of the vault names this principal"
+	if held > 0 {
+		why = fmt.Sprintf("its access policy does not grant %s permission '%s'", kind, perm)
+	}
+	return &keyvault.Denial{
+		// Key Vault's refusal for a missing policy, as a client reports it:
+		// 403 Forbidden, code Forbidden, with the operation and the caller.
+		Status: http.StatusForbidden,
+		Code:   "Forbidden",
+		Message: fmt.Sprintf("The user, group or application 'oid=%s' does not have %s %s permission on key vault '%s': %s. "+
+			"The vault uses access policies, not Azure RBAC (enableRbacAuthorization is false).",
+			p.ID, kind, perm, vault.Name, why),
+		Note: "denied by access policy: " + kind + " " + perm + " for " + p.ID,
+	}
 }

@@ -29,21 +29,31 @@ const (
 )
 
 // makeVault creates a vault through ARM as the unrestricted default
-// identity, and returns its data-plane host.
+// identity, and returns its data-plane host. It uses Azure RBAC, which is
+// what a role assignment is judged in; makePolicyVault makes one that uses
+// access policies.
 func makeVault(t *testing.T, srv *httptest.Server, name string) (host, id string) {
+	return makeVaultWith(t, srv, name, map[string]any{"enableRbacAuthorization": true})
+}
+
+func makeVaultWith(t *testing.T, srv *httptest.Server, name string, extra map[string]any) (host, id string) {
 	t.Helper()
 	rg := rgPath("rg-kv")
 	if code, body := do(t, srv, http.MethodPut, rg, map[string]any{"location": "eastus"}); code >= 300 {
 		t.Fatalf("creating the resource group: %d %v", code, body)
 	}
 	id = rg + "/providers/Microsoft.KeyVault/vaults/" + name
-	code, body := do(t, srv, http.MethodPut, id, map[string]any{
+	vault := map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			"tenantId": DefaultTenantID,
 			"sku":      map[string]any{"family": "A", "name": "standard"},
 		},
-	})
+	}
+	for k, v := range extra {
+		vault["properties"].(map[string]any)[k] = v
+	}
+	code, body := do(t, srv, http.MethodPut, id, vault)
 	if code >= 300 {
 		t.Fatalf("creating the vault: %d %v", code, body)
 	}

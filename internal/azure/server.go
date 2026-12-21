@@ -346,7 +346,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// An expired bearer is challenged rather than refused on the data
 	// plane, so a client that is one token-fetch away from working gets
 	// the 401 it knows how to answer. See tokenexpiry.go.
-	s.keyvault.Expired = bearerExpired
+	s.keyvault.Expired = s.bearerUnusableForVault
 	s.storage.Authorize = s.authorizeStorage
 	s.storage.AccountSettings = s.storageAccountSettings
 	s.storage.Expired = bearerExpired
@@ -672,6 +672,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	// for a new token is how a stale one is fixed. See tokenexpiry.go.
 	if !isIdentityPath(r.URL.Path) {
 		if ref := checkBearerWindow(r.Header.Get("Authorization"), time.Now()); ref != nil {
+			writeError(w, ref.Status, ref.Code, "%s", ref.Message)
+			return ref.Note
+		}
+		if ref := s.checkARMAudience(r.Header.Get("Authorization")); ref != nil {
 			writeError(w, ref.Status, ref.Code, "%s", ref.Message)
 			return ref.Note
 		}

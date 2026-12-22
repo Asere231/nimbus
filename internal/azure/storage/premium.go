@@ -35,6 +35,10 @@ type AccountSettings struct {
 	ContainerRetention, ShareRetention int
 	// HNS is properties.isHnsEnabled: directories, ACLs and renames.
 	HNS bool
+	// ChangeFeed is changeFeed.enabled, and ChangeFeedRetention its
+	// retentionInDays, 0 when it keeps the feed for ever. See changefeed.go.
+	ChangeFeed          bool
+	ChangeFeedRetention int
 }
 
 // keyRefused is the answer to a request signed with an account key when the

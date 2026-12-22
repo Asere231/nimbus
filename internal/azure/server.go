@@ -349,6 +349,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.keyvault.Expired = s.bearerUnusableForVault
 	s.storage.Authorize = s.authorizeStorage
 	s.storage.AccountSettings = s.storageAccountSettings
+	// The two fields of a change feed record only the server knows: the
+	// account's ARM id, which is the event's topic, and the blob's own URL.
+	s.storage.ChangeFeedTopic = s.changeFeedTopic
+	s.storage.ChangeFeedURL = s.changeFeedURL
 	s.storage.Expired = bearerExpired
 	s.storage.Bearer = s.storageBearer
 	s.storage.Suffix = s.storageSuffix()

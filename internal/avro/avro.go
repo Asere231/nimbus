@@ -50,57 +50,43 @@ type Writer struct {
 	sync   [SyncSize]byte
 	block  bytes.Buffer
 	count  int64
-	header bool
 	err    error
 }
 
-// NewWriter starts a file carrying schemaJSON. The schema is checked here,
-// rather than when the first record is appended, so a type the writer cannot
-// encode is refused before any bytes are written -- a half-written file whose
-// schema names something unencodable is worse than no file.
+// NewWriter starts a file carrying schemaJSON, with a random sync marker.
 func NewWriter(w io.Writer, schemaJSON string) (*Writer, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(schemaJSON), &parsed); err != nil {
-		return nil, fmt.Errorf("avro: the schema is not JSON: %w", err)
-	}
-	rec, _ := parsed.(map[string]any)
-	if rec == nil {
-		return nil, fmt.Errorf("avro: the schema must be a record object")
-	}
-	if err := checkSchema(parsed); err != nil {
+	var sync [SyncSize]byte
+	if _, err := rand.Read(sync[:]); err != nil {
 		return nil, err
 	}
-	aw := &Writer{w: w, schema: rec}
-	if _, err := rand.Read(aw.sync[:]); err != nil {
-		return nil, err
-	}
-	return aw, aw.start(schemaJSON)
+	return NewWriterWithSync(w, schemaJSON, sync)
 }
 
-// newWriterWithSync is NewWriter with the marker chosen rather than random, so
-// a test can compare a file byte for byte against one a real reader has
-// already accepted. Production never calls it: a predictable marker is
-// exactly what the marker exists not to be.
-func newWriterWithSync(w io.Writer, schemaJSON string, sync [SyncSize]byte) (*Writer, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(schemaJSON), &parsed); err != nil {
-		return nil, fmt.Errorf("avro: the schema is not JSON: %w", err)
-	}
-	rec, _ := parsed.(map[string]any)
-	if rec == nil {
-		return nil, fmt.Errorf("avro: the schema must be a record object")
-	}
-	if err := checkSchema(parsed); err != nil {
+// NewWriterWithSync is NewWriter with the marker given, for a file that will
+// be appended to: every block ends with the marker the header declared, so a
+// caller that comes back to the file must be able to produce it again.
+func NewWriterWithSync(w io.Writer, schemaJSON string, sync [SyncSize]byte) (*Writer, error) {
+	aw, err := NewBlockWriter(w, schemaJSON, sync)
+	if err != nil {
 		return nil, err
 	}
-	aw := &Writer{w: w, schema: rec, sync: sync}
-	return aw, aw.start(schemaJSON)
+	// The schema goes in as it was given, not re-marshalled.
+	return aw, aw.writeHeader(schemaJSON)
 }
 
-func (w *Writer) start(schemaJSON string) error {
-	// The schema is written back as it was GIVEN, not re-marshalled from the
-	// parse, so a reader comparing it sees what the caller declared.
-	return w.writeHeader(schemaJSON)
+// NewBlockWriter writes blocks with no header, for appending to a file that
+// has one: a second header in the middle of a file is not readable. The
+// schema is checked here, so a type the writer cannot encode is refused
+// before any byte is written.
+func NewBlockWriter(w io.Writer, schemaJSON string, sync [SyncSize]byte) (*Writer, error) {
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(schemaJSON), &rec); err != nil {
+		return nil, fmt.Errorf("avro: the schema is not a JSON object: %w", err)
+	}
+	if err := checkSchema(rec); err != nil {
+		return nil, err
+	}
+	return &Writer{w: w, schema: rec, sync: sync}, nil
 }
 
 func (w *Writer) writeHeader(schemaJSON string) error {
@@ -119,7 +105,6 @@ func (w *Writer) writeHeader(schemaJSON string) error {
 	writeLong(&b, 0)
 	b.Write(w.sync[:])
 	_, err := w.w.Write(b.Bytes())
-	w.header = err == nil
 	return err
 }
 

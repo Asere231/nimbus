@@ -431,7 +431,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, a *Account, q url.Values
 	}
 	withMeta := includes(q["include"], "metadata")
 	for _, c := range a.containersToList(includes(q["include"], "deleted")) {
-		if !strings.HasPrefix(c.Name, prefix) || c.Name < start.name || c.Name == start.name && c.order() < start.sub {
+		if c.Name == ChangeFeedContainer || !strings.HasPrefix(c.Name, prefix) || c.Name < start.name || c.Name == start.name && c.order() < start.sub {
 			continue
 		}
 		if len(out.Containers) == size {

@@ -42,6 +42,9 @@ func (h *Handler) serveDFS(w http.ResponseWriter, r *http.Request, a *Account, h
 	if comp := q.Get("comp"); comp == "expiry" || comp == "undelete" && !hns {
 		return refuseExpiry(w, comp)
 	}
+	if changeFeedRefuses(w, r, fs) {
+		return "dfs: the change feed is read-only"
+	}
 	if path == "" && q.Get("resource") == "filesystem" {
 		return h.dfsFilesystem(w, r, a, fs, hns)
 	}
@@ -198,7 +201,7 @@ func (h *Handler) dfsListFilesystems(w http.ResponseWriter, prefix, after, max s
 		return "dfs: bad maxResults"
 	}
 	for _, c := range a.Containers() {
-		if !strings.HasPrefix(c.Name, prefix) || c.Name <= decodeToken(after) {
+		if c.Name == ChangeFeedContainer || !strings.HasPrefix(c.Name, prefix) || c.Name <= decodeToken(after) {
 			continue
 		}
 		if len(out) == n {

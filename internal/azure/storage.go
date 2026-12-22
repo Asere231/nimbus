@@ -2,6 +2,7 @@ package azure
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -413,4 +414,22 @@ func accountNameFromID(id string) string {
 		return ""
 	}
 	return seg[len(seg)-1]
+}
+
+// changeFeedTopic is a change feed record's `topic`, which Microsoft's schema
+// gives as the storage account's own ARM id.
+func (s *Server) changeFeedTopic(account string) string {
+	for _, res := range s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeStorageAccount) && eq(r.Name, account)
+	}) {
+		return res.ID
+	}
+	return account
+}
+
+// changeFeedURL is a record's data.url: the blob's own data-plane address,
+// built from the storage suffix exactly as primaryEndpoints is, so a consumer
+// reading the record can fetch what changed.
+func (s *Server) changeFeedURL(account, container, blob string) string {
+	return fmt.Sprintf("https://%s.blob.%s/%s/%s", account, s.storageSuffix(), container, blob)
 }

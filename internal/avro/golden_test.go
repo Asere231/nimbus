@@ -26,7 +26,7 @@ func TestTheBytesAreWhatARealReaderAccepted(t *testing.T) {
 		sync[i] = byte(i)
 	}
 	var buf bytes.Buffer
-	w, err := newWriterWithSync(&buf, goldenSchema, sync)
+	w, err := NewWriterWithSync(&buf, goldenSchema, sync)
 	if err != nil {
 		t.Fatal(err)
 	}

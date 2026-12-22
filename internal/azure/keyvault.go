@@ -495,6 +495,7 @@ func (s *Server) rotateKeys(ctx context.Context) {
 			s.keyvault.Store().SweepCertificates(now)
 			s.keyvault.Store().SweepExpiry(now)
 			s.storage.Store().Sweep(now)
+			s.storage.SweepChangeFeeds(now)
 			s.sweepLifecycle(now)
 		}
 	}

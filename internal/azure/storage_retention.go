@@ -25,10 +25,19 @@ import (
 func registerBlobServiceHooks(s *Server) {
 	s.registerHook(typeStorageAccount+"/blobServices", Hook{
 		Backing: "real",
+		// Switching the change feed on creates its container and the empty
+		// initialisation file, which is what Microsoft documents happening
+		// when the feature is enabled. Done AFTER the write, so a refused
+		// write leaves no feed behind.
+		AfterPut: func(s *Server, t target, body map[string]any) {
+			props, _ := body["properties"].(map[string]any)
+			if settingOn(props["changeFeed"], "enabled") {
+				s.storage.EnsureChangeFeed(accountFromContainerID(t.ID))
+			}
+		},
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
 			props, _ := body["properties"].(map[string]any)
 			for _, f := range []struct{ setting, flag, what string }{
-				{"changeFeed", "enabled", "the blob change feed"},
 				{"restorePolicy", "enabled", "point-in-time restore"},
 			} {
 				if settingOn(props[f.setting], f.flag) {
@@ -49,6 +58,9 @@ func registerBlobServiceHooks(s *Server) {
 					"properties.isVersioningEnabled cannot be true: the account has a hierarchical namespace, which blob versioning does not support."}
 			}
 			if err := retentionDays(props, "containerDeleteRetentionPolicy"); err != nil {
+				return err
+			}
+			if err := s.changeFeedAllowed(props, accountFromContainerID(t.ID)); err != nil {
 				return err
 			}
 			if !settingOn(props["deleteRetentionPolicy"], "enabled") {
@@ -168,7 +180,11 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 		Properties struct {
 			IsVersioningEnabled          bool
 			LastAccessTimeTrackingPolicy struct{ Enable bool }
-			DeleteRetentionPolicy        struct {
+			ChangeFeed                   struct {
+				Enabled         bool
+				RetentionInDays int
+			}
+			DeleteRetentionPolicy struct {
 				Enabled, AllowPermanentDelete bool
 				Days                          int
 			}
@@ -186,6 +202,8 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 	}
 	_ = json.Unmarshal(res.Body, &body)
 	out.Versioning = body.Properties.IsVersioningEnabled
+	out.ChangeFeed = body.Properties.ChangeFeed.Enabled
+	out.ChangeFeedRetention = body.Properties.ChangeFeed.RetentionInDays
 	out.LastAccess = body.Properties.LastAccessTimeTrackingPolicy.Enable
 	if p := body.Properties.ContainerDeleteRetentionPolicy; p.Enabled {
 		out.ContainerRetention = p.Days
@@ -216,4 +234,38 @@ func (s *Server) setBlobRetention(account string, days int, permanent bool) stri
 		})
 	}
 	return ""
+}
+
+// changeFeedAllowed judges changeFeed. Microsoft's change feed page (read
+// 2026-12-22): "Only standard general-purpose v2, premium block blob, and Blob
+// storage accounts can enable the change feed. Accounts with a hierarchical
+// namespace enabled are not currently supported." And its REST reference gives
+// retentionInDays a "minimum value [of] 1 day and maximum value [of] 146000
+// days", absent for ever. Neither names a code, so both are Nimbus's.
+func (s *Server) changeFeedAllowed(props map[string]any, account string) *armError {
+	cf, _ := props["changeFeed"].(map[string]any)
+	if v := cf["retentionInDays"]; v != nil {
+		if days := intOr(v, 0); days < 1 || days > 146000 {
+			return &armError{400, "InvalidValuesForRequestParameters",
+				fmt.Sprintf("properties.changeFeed.retentionInDays must be from 1 to 146000, or absent to keep the feed for ever; got %v.", v)}
+		}
+	}
+	if !settingOn(props["changeFeed"], "enabled") {
+		return nil
+	}
+	set := s.storageAccountSettings(account)
+	why := ""
+	switch {
+	case set.HNS:
+		why = "the account has a hierarchical namespace"
+	case eq(set.Kind, "Storage"), eq(set.Kind, "FileStorage"), set.Premium && eq(set.Kind, "StorageV2"):
+		why = "the account is a " + set.Kind + " one"
+		if set.Premium {
+			why += " on a premium SKU"
+		}
+	default:
+		return nil
+	}
+	return &armError{409, "FeatureNotSupportedForAccount", "properties.changeFeed.enabled cannot be true: " + why +
+		", and the change feed needs a standard StorageV2, a BlobStorage or a BlockBlobStorage account."}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -81,6 +82,14 @@ type Handler struct {
 	// OnBlobEvent, if set, hears each blob created, deleted or re-tiered,
 	// for Event Grid. See blobevents.go.
 	OnBlobEvent func(BlobEvent)
+	// ChangeFeedTopic and ChangeFeedURL, if set, answer the two fields of a
+	// change feed record that only the server knows: the account's ARM id,
+	// and a blob's own URL. See changefeed.go.
+	ChangeFeedTopic func(account string) string
+	ChangeFeedURL   func(account, container, blob string) string
+	// feedMu makes an append to a change feed one step: two at once would
+	// read the same chunk and the second would drop the first one's record.
+	feedMu sync.Mutex
 	// Authorize, if set, is the Azure server's RBAC evaluator: it decides
 	// who may mint a user delegation key and what a user delegation SAS's
 	// principal may do. The server sets it to allow everything unless

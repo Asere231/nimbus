@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Two settings of blobServices/default switch on something Nimbus does not
-// do. Measured 2026-12-19 before this, over ARM and with azurerm 4.81.0: every
+// A setting of blobServices/default that switches on something Nimbus does not
+// do is refused. changeFeed was one until 2026-12-22 (changefeed_test.go). Measured 2026-12-19 before this, over ARM and with azurerm 4.81.0: every
 // one answered 200 and was echoed back, the next plan was clean, and nothing
 // was kept, tracked or restorable.
 func TestTurningOnABlobFeatureNimbusDoesNotHaveIsRefused(t *testing.T) {
@@ -23,7 +23,6 @@ func TestTurningOnABlobFeatureNimbusDoesNotHaveIsRefused(t *testing.T) {
 	}
 	before := props()
 	for setting, on := range map[string]any{
-		"changeFeed":    map[string]any{"enabled": true},
 		"restorePolicy": map[string]any{"enabled": true, "days": 5},
 	} {
 		for _, method := range []string{http.MethodPut, http.MethodPatch} {

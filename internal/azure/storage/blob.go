@@ -34,6 +34,9 @@ func (h *Handler) serveBlob(w http.ResponseWriter, r *http.Request, a *Account) 
 			"The specified resource name contains invalid characters.")
 		return "blob: unsafe resource name"
 	}
+	if changeFeedRefuses(w, r, container) {
+		return "blob: the change feed is read-only"
+	}
 	h.ready(a, container)
 
 	switch {

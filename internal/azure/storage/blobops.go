@@ -150,6 +150,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			}
 			b = c.setMetadata(b, metadataFrom(r.Header))
 			h.persist(a)
+			h.blobUpdated("SetBlobMetadata", a, c, b, feedProperties(b))
 			writeBlobWriteResponse(w, b, 200)
 			return ""
 		case "properties":
@@ -169,9 +170,11 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 			if !setSequenceNumber(w, r, b) {
 				return "blob: bad sequence number"
 			}
+			before := feedProperties(b)
 			applyBlobHeaders(b, r.Header)
 			c.PutBlob(b)
 			h.persist(a)
+			h.blobUpdated("SetBlobProperties", a, c, b, before)
 			// Microsoft, Set Blob Properties: "If the blob is a page
 			// blob, the blob's current sequence number is returned with
 			// this header." Set here rather than in

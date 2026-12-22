@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The blob change feed, point-in-time restore, and az's Graph reads (2026-12-22)
+
+- **Added**: the blob change feed. `changeFeed.enabled` keeps a log of every
+  change to a blob in `$blobchangefeed`, which the Python and JavaScript
+  change feed clients read. `retentionInDays` deletes what is older.
+- **Added**: point-in-time restore for block blobs: `restorePolicy`, `az
+  storage blob restore` and `azurerm_storage_account`'s `restore_policy`.
+- **Fixed**: `az keyvault create --enable-rbac-authorization false` failed.
+  Nimbus answers the Microsoft Graph reads az makes to find the caller's
+  object id.
+- Event Grid namespaces, and Service Bus, Event Hubs, Hybrid Connection and
+  Monitor alert destinations, are still refused by name.
+
 ### The rest of the Azure work, grouped (2026-12-20)
 
 - **Added**: storage lifecycle management policies run: tiering and deletion

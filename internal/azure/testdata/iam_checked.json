@@ -977,6 +977,11 @@
     },
     {
       "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/a/restoreBlobRanges",
+      "action": "Microsoft.Storage/storageAccounts/restoreBlobRanges/action"
+    },
+    {
+      "plane": "arm",
       "request": "GET /subscriptions/s",
       "action": "Microsoft.Resources/subscriptions/read"
     },

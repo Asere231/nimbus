@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **162 entries under Shipped** (each saying what it
+three subsections: **165 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -572,6 +572,52 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Point-in-time restore for block blobs (2026-12-22).** `restorePolicy`
+  was refused by name. It can be turned on now, beside soft delete,
+  versioning and the change feed, which it needs, and `POST
+  {account}/restoreBlobRanges` puts the block blobs of the account, or of up
+  to ten ranges, back to an earlier moment, all of them or none. The rules
+  are Microsoft's overview page, read that day. Each previous version now
+  records when it ENDED as well as when it began: a delete leaves a version
+  just as an overwrite does, so without the end a blob deleted before the
+  restore point came back. A tier changes a version in place, so its moves
+  are recorded beside it. Measured with azurerm 4.81.0 (`restore_policy`,
+  clean plan before and after the restores) and az 2.90.0 (`az storage blob
+  restore`, one range and then the account, after a `--persist` restart).
+  - **Leaves out**: index tags and what Set Blob Properties changed are not
+    put back, as Microsoft's page says nothing of either. A restore is
+    finished when it is answered, so there is never one `InProgress`.
+    `minRestoreTime` reads as the moment the policy was turned on, also once
+    that is further back than its days; a restore is judged by both. A
+    container deleted for good since the restore point is not known, so it
+    does not fail a restore, where a soft-deleted one does.
+- **The blob change feed (2026-12-22).** `changeFeed` was refused by name.
+  Turned on, it makes `$blobchangefeed`, and each blob created, deleted,
+  re-tiered, changed in its properties or metadata, or snapshotted is
+  appended there as an Avro record under an hourly segment. `internal/avro`
+  is the writer, standard library only, pinned to bytes that
+  azure-storage-blob's own reader read back. The container is read-only and
+  not in List Containers, requests to the dfs endpoint are not recorded, a
+  segment is `Publishing` until its hour is over, and `retentionInDays`
+  deletes, all as Microsoft's page says. Read back by both clients,
+  azure-storage-blob-changefeed 12.0.0b5 and @azure/storage-blob-changefeed
+  12.0.0-preview.4, across a `--persist` restart: twelve changes, in order.
+  - **Leaves out**: a record appears at once and `lastConsumable` covers the
+    current hour, where Azure takes minutes and up to an hour. There is one
+    shard. Client request ids are empty, and the Avro types are Nimbus's
+    reading of the JSON the page prints. Two writes to one blob at the same
+    moment may be recorded in either order.
+- **The Microsoft Graph reads az makes to find its own object id
+  (2026-12-22).** `az keyvault create --enable-rbac-authorization false`
+  failed, and the recorded reason, that Nimbus serves no Graph, was half of
+  it: Nimbus's audience check refused az's Graph token before any path was
+  looked at. Graph has its own audience now. `/v1.0/me` is refused in Graph's
+  error shape, as real Graph refuses a service principal, which is what makes
+  az go on to `/v1.0/servicePrincipals`; that answers the object id the
+  caller's tokens carry. Measured with az 2.90.0: the vault is created with a
+  default access policy for the caller.
+  - **Leaves out** everything else of Graph, refused by name. Nimbus keeps no
+    directory, so any service principal name is answered with its derived id.
 - **Event Grid namespaces are refused by name (2026-12-20).** A PUT of
   `Microsoft.EventGrid/namespaces` answered 201 and stored a resource that
   could deliver nothing. The whole tree -- the namespace, its topics and
@@ -594,9 +640,7 @@ this file is worth re-measuring before it is believed, including ours.
   no `aud` is accepted. Measured with azure-keyvault-secrets 4.12.0, az
   2.90.0 and azurerm's Key Vault example.
   - **Found, not counted**: `az keyvault create --enable-rbac-authorization
-    false` asks Microsoft Graph for the caller's object id to write a
-    default policy, and Nimbus serves no Graph, so it fails; `az rest` or
-    Terraform makes such a vault.
+    false` failed on Microsoft Graph. Fixed on 2026-12-22, see above.
   - **Leaves out** the vault-level `enabledForDeployment` switches, which
     govern other Azure services reading the vault.
 - **Container Apps: revision verbs, TCP ingress and four more scale rules
@@ -6251,8 +6295,12 @@ cap, and 3.5's four identity fields.
       A namespace and everything under it is refused by name since
       2026-12-20 (Shipped). Big.
     Service Bus, Event Hubs, Hybrid Connection and Monitor alert
-    destinations are refused too, because Nimbus serves none of those
-    services.
+    destinations are refused too. Measured on 2026-12-22 with az 2.90.0: a
+    Service Bus, Event Hubs or Relay namespace is stored in ARM and has no
+    data plane at all, no hostname in the certificate and nothing on AMQP's
+    port. So a subscription naming one could be accepted and could deliver
+    nothing. The first two need an AMQP server, Hybrid Connection a relay and
+    Monitor alert Azure Monitor. None is small.
   - **Storage tables**: nothing outstanding. The whole `$filter` grammar was
     built on 2026-12-19; see Shipped. The fault found with it,
     `azurerm_storage_table` could not be created, was fixed on 2026-12-20.
@@ -6260,13 +6308,8 @@ cap, and 3.5's four identity fields.
     Everything else is closed. `$batch`, the entity group
     transaction, was built on 2026-12-17 and their persistence gap closed
     on 2026-12-15; both are under Shipped.
-  - **Blob storage**: one item, moved here from Known limits on 2026-12-18.
-    - **Two things about a blob's history, each refused by name when turned
-      on**: the change feed (`changeFeed`), about a session, a log of every
-      change kept as Avro files in `$blobchangefeed`; and point-in-time
-      restore (`restorePolicy`), about another, which Azure builds on the
-      change feed. Blob soft delete on a hierarchical namespace, the third,
-      was built on 2026-12-20; see Shipped. Split out as a job of their own.
+  - **Blob storage**: nothing outstanding. The change feed and point-in-time
+    restore were built on 2026-12-22; see Shipped.
 
     Blob, container and share soft delete, versioning and last-access tracking
     were built on 2026-12-19; see Shipped.

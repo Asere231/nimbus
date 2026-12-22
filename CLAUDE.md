@@ -1445,6 +1445,18 @@ lived in the reload path and all four were found by hand.
 - **A test of "nothing listens" must DIAL, not read**: a forwarder that accepts and closes reads as EOF, which a check of the read's error mistakes for refused.
 - **`docker stats --no-stream` takes about a second**, sampling CPU twice; its CPU is a percentage of one core.
 
+### The change feed, point-in-time restore and Graph (2026-12-22)
+
+- **Read every client of a format, not one.** The Python change feed client lists the segments and parses each manifest; the JavaScript one reads `meta/segments.json` first and, when it is missing, reports an empty feed and NO error. Built from the first alone, the feed was silently empty to the second.
+- **"An always empty initialization file" has 584 bytes in the same page's listing.** It is a manifest with no chunks. A zero-byte one crashed the client, which parses it.
+- **An in-place append needs one lock and a new slice.** Two events that read the same chunk lose one, and a reader holding the blob sees its bytes change.
+- **The feed's own files must not go through `PutBlob`**, which keeps a version or a soft-deleted copy of the manifest at every event. The rules only load when a client addresses the container, so a test that never reads the feed cannot see it.
+- **A previous version needs an END as well as a start.** A delete and an overwrite both leave one, so from starts alone a blob deleted before the restore point comes back. One with no end is from before ends were kept, and so from before the policy could be turned on.
+- **A Go nil slice is JSON `null`, and az does `list.extend(doc["value"])`.** Test the raw body: decoded, null and `[]` look the same.
+- **An audience is per destination.** az's Graph token was refused by ARM's list before any path was looked at, so the recorded cause, "Nimbus serves no Graph", was half wrong. Graph's `/me` must stay refused, in Graph's `{"error":{"message"}}`, or az never tries `servicePrincipals`.
+- **The az session on a machine may be logged in as any principal**, so a lookup keyed on the server's own `--client-id` fails for the person who runs it.
+- **az reads `--time-to-restore` in whole seconds only**; a fraction is refused before a request is sent.
+
 ### Locks, copies and the dfs endpoint (2026-12-19)
 
 - **A lock belongs in `handleARM`, not in `ServeHTTP`.** A deployment's inner PUTs go through the first and skip the second. Check the whole template before creating anything, and the whole group before deleting any of it. `az lock delete` and azurerm accept 200 or 204, never 202. azurerm's destroy of a lock takes 1m50s: it reads the 404 ten times, ten seconds apart.

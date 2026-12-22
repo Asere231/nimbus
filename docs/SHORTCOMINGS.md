@@ -1,6 +1,6 @@
 # Shortcomings
 
-**68 things are wrong with Nimbus, or chosen to stay wrong.** 29 pieces of
+**67 things are wrong with Nimbus, or chosen to stay wrong.** 28 pieces of
 deferred work, **36 Known limits**, and 3 findings reported and not fixed.
 
 This page is the index. It does not restate
@@ -35,9 +35,9 @@ written in the present tense that quietly stopped being true. Read a
 section 3 is a false claim of exactly that shape, found while measuring
 this page.
 
-**How the 68 was counted.** 36 is the count of top-level bullets under
+**How the 67 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 29 counts a *listed
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 28 counts a *listed
 group* as one item — S3's nine forgotten bucket settings are one, not
 nine — because the group is what somebody would pick up as a job; counted
 as individual API surfaces it would be more. The grouping is written down
@@ -50,7 +50,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**13 areas still defer work; eight are closed.** Intake is built only when a
+**12 areas still defer work; nine are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -64,12 +64,13 @@ was built that day, so the total did not change. Twelve of the sixteen were
 built, and most of a thirteenth, on 2026-12-19; what they left is limits 33 to 36 and the four Policy
 evaluation items. On 2026-12-20 Container Apps was closed, two of the four
 Policy evaluation items and one of Blob storage's three were built, and Event
-Grid namespaces became a refusal by name: the total went from 71 to 68.
+Grid namespaces became a refusal by name: the total went from 71 to 68. On
+2026-12-22 the change feed and point-in-time restore were built, which closed
+Blob storage: 67.
 
 | area | items | what is deferred |
 |---|---|---|
-| **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built, and are refused by name. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused, as Nimbus serves none of those services |
-| **Blob storage** | 1 | ◆ What soft delete and versioning left, each refused by name: the change feed and point-in-time restore, which needs it |
+| **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built, and are refused by name. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused: the first three need an AMQP or relay data plane and the last Azure Monitor, and Nimbus has none of them |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | 2 | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -83,8 +84,8 @@ Grid namespaces became a refusal by name: the total went from 71 to 68.
 | **Nimbus itself** | 1 | ◆ A `nimbus run -- terraform apply` wrapper marking a run's boundaries, which are inferred from gaps |
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
-**DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2** and **Key
-Vault** and **Container Apps** have nothing outstanding.
+**DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2**, **Key
+Vault**, **Container Apps** and **Blob storage** have nothing outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
@@ -305,8 +306,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 162 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 68: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 165 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 67: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

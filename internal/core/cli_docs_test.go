@@ -166,6 +166,62 @@ func TestEveryCLICommandHasAReferenceSection(t *testing.T) {
 	}
 }
 
+// Every command the binary dispatches is in `nimbus help`, and every line of
+// the help is a command it dispatches. `gcp install-auth-plugin` was served,
+// documented and missing from the help until 2026-12-22.
+func TestTheHelpListsEveryCommand(t *testing.T) {
+	root := repoRoot(t)
+	internal := map[string]bool{
+		"gcp auth-token": true, // what the installed plugin runs, not a person
+	}
+	source := func(name string) string { return readDoc(t, filepath.Join(root, "cmd", "nimbus", name)) }
+	arm := regexp.MustCompile(`(?m)^\tcase "([a-z-]+)"`)
+	served := func(src, from, to, group string) (out []string) {
+		_, body, ok := strings.Cut(src, from)
+		body, _, ok2 := strings.Cut(body, to)
+		if !ok || !ok2 {
+			t.Fatalf("no dispatch between %q and %q", from, to)
+		}
+		for _, m := range arm.FindAllStringSubmatch(body, -1) {
+			out = append(out, group+m[1])
+		}
+		return out
+	}
+	main := source("main.go")
+	want := map[string]bool{"az register": true} // az has one command, and no switch
+	for _, c := range append(served(main, "func main() {", "\n}\n", ""), served(source("gcp.go"), "func gcpCLI(", "\n}\n", "gcp ")...) {
+		if c != "az" && c != "gcp" && !internal[c] {
+			want[c] = true
+		}
+	}
+	_, help, _ := strings.Cut(main, "func usage(")
+	help, _, _ = strings.Cut(help, "`)")
+	got := map[string]bool{}
+	for _, line := range strings.Split(help, "\n") {
+		if rest, ok := strings.CutPrefix(line, "  nimbus "); ok {
+			rest, _, _ = strings.Cut(rest, "  ")
+			verbs := commandVerbs(rest)
+			if first, _, _ := strings.Cut(verbs, " "); want[first] {
+				verbs = first // "env azure" is the command env and its argument
+			}
+			got[verbs] = true
+		}
+	}
+	if len(want) < 10 {
+		t.Fatalf("found only %d commands: %v", len(want), want)
+	}
+	for c := range want {
+		if !got[c] {
+			t.Errorf("nimbus %s is a command and `nimbus help` does not list it", c)
+		}
+	}
+	for c := range got {
+		if !want[c] {
+			t.Errorf("`nimbus help` lists nimbus %s, which is not a command", c)
+		}
+	}
+}
+
 // commandVerbs reduces a command line to its verbs, dropping ARGUMENT
 // placeholders and [--optional] flags: "gcp kubeconfig CLUSTER" and
 // "gcp kubeconfig" both become "gcp kubeconfig", so the help text and

@@ -84,16 +84,17 @@ func usage(w io.Writer) {
 
 Usage:
   nimbus start [--home DIR] [--ui-port 4700] [--clouds azure,aws,gcp] [--persist]
-  nimbus cert  [--home DIR]      where the CA is, and how to trust it on your OS
-  nimbus env azure               environment variables for Terraform and the SDKs
-  nimbus az register [--run]     register Nimbus as a custom cloud for the az CLI
-  nimbus gcp register [--run]    point the gcloud CLI at Nimbus
-  nimbus gcp kubeconfig CLUSTER  a kubeconfig for a GKE cluster, for kubectl
-  nimbus ssh INSTANCE            a shell on an instance (docker exec, not SSH)
-  nimbus plan-view PLAN          show a terraform plan on the graph before applying it
-  nimbus can ACTION RESOURCE     ask whether a principal may do something, and why
+  nimbus cert [--home DIR]        where the CA is, and how to trust it on your OS
+  nimbus env azure                environment variables for Terraform and the SDKs
+  nimbus az register [--run]      register Nimbus as a custom cloud for the az CLI
+  nimbus gcp register [--run]     point the gcloud CLI at Nimbus
+  nimbus gcp kubeconfig CLUSTER   a kubeconfig for a GKE cluster, for kubectl
+  nimbus gcp install-auth-plugin  the plugin gcloud's own GKE kubeconfig calls
+  nimbus ssh INSTANCE             a shell on an instance (docker exec, not SSH)
+  nimbus plan-view PLAN           show a terraform plan on the graph before applying it
+  nimbus can ACTION RESOURCE      ask whether a principal may do something, and why
   nimbus version
-  nimbus help                    this text (also --help, -h)
+  nimbus help                     this text (also --help, -h)
 `)
 }
 

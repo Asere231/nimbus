@@ -324,8 +324,7 @@ takes the newest layout. Anything older is refused by name.
 The table is of the blob layouts. Queue, table and file service SAS, a
 directory SAS (`sr=d`), a user delegation SAS and a stored access policy (`si`)
 all decide too, each with a layout of its own checked against a real client's
-token. Still refused by name: `suoid`, because Nimbus evaluates no ACL, and `si`
-on a queue, because there is no Set Queue ACL here to have made the policy.
+token. Still refused by name: `suoid`, because Nimbus evaluates no ACL.
 
 ## Anonymous blob access
 

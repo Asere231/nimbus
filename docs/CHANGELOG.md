@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Four loose ends: queues, badges, help, README (2026-12-22)
+
+- **Added**: Update Message on a storage queue: a new visibility timeout, a
+  new text and a new pop receipt.
+- **Added**: Get and Set Queue ACL, and a queue SAS naming a stored policy.
+- **Added**: List Queues in pages, and with `include=metadata`.
+- **Added**: badges in the visualizer for Event Grid, Traffic Manager, API
+  Management, locks, management groups, diagnostic settings and storage
+  lifecycle policies.
+- **Fixed**: Set Queue Metadata changed nothing, so an
+  `azurerm_storage_queue` with `storage_account_name` never planned clean
+  after a metadata change. On a missing queue it made one.
+- **Fixed**: a message put with `messagettl=-1` was gone at once.
+- **Changed**: what Azure refuses on a queue is refused: a bad name, a
+  message over 64 KiB, times and counts outside the limits, and creating a
+  queue again with other metadata (409).
+- **Fixed**: `nimbus help` lists `gcp install-auth-plugin`.
+- **Fixed**: the README said a temporary AWS key that matches no role is the
+  account root. It has no permissions.
+
 ### A light documentation pass (2026-12-22)
 
 - **Changed**: documentation only. README, CLAUDE.md and the pages under

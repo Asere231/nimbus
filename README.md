@@ -242,9 +242,9 @@ Nimbus does not verify who a caller is, so identity is whatever the client claim
 which is the right trade for the question being asked: *would these
 permissions work?*, not *is this caller genuine?* The access key id is the
 claim. A session key from `sts:AssumeRole` maps back to its role, a key that
-is a role or user **name** maps to that entity, and anything else is the
-account root, which — as in real AWS — has no policies and can do anything.
-So turning the flag on breaks nothing that was working.
+is a role or user **name** maps to that entity, and a temporary key (`ASIA…`)
+that matches no role has no permissions at all. Any other key is the account
+root, which — as in real AWS — has no policies and can do anything. So turning the flag on breaks nothing that was working.
 
 ```
 Error: uploading S3 Object (reports/today.txt) to Bucket (nimbus-enforced):

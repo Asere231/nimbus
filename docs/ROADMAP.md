@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **165 entries under Shipped** (each saying what it
+three subsections: **166 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -566,6 +566,26 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **The rest of the queue service (2026-12-22).** Update Message answered
+  400, and a sweep of the other operations found worse beside it: every PUT
+  on a queue was read as Create Queue, so Set Queue Metadata and Set Queue
+  ACL answered 204, changed nothing, and made the queue if it was missing.
+  azurerm planned the same metadata change for ever, and az and the SDK
+  crashed reading an ACL. `messagettl=-1`, which means "never expires", made
+  a message that was gone at once. Now Update Message is served, with its
+  one-use pop receipts; metadata is replaced on both sides, the data plane
+  and ARM; a queue holds up to five stored access policies, and a queue
+  SAS's `si` is decided by them; creating a queue again with other metadata
+  is 409; List Queues pages and returns metadata; and names, sizes, counts
+  and times outside Microsoft's limits are refused. The rules are from
+  Microsoft's page for each operation, read that day. Measured with az
+  2.90.0, azure-storage-queue 12.16.0b1 and azurerm 4.81.0, across a
+  `--persist` restart.
+  - **Leaves out** Get Queue Service Stats: the SDK asks the real
+    `{account}-secondary.queue.core.windows.net`, so the request never
+    reaches Nimbus. ARM does not check a queue's name. The errors for a missing `popreceipt` or `visibilitytimeout`
+    are Nimbus's choice of code; Microsoft's page only says that both are
+    required.
 - **Point-in-time restore for block blobs (2026-12-22).** `restorePolicy`
   was refused by name. It can be turned on now, beside soft delete,
   versioning and the change feed, which it needs, and `POST
@@ -5568,8 +5588,9 @@ this file is worth re-measuring before it is believed, including ours.
   with no range puts nothing there, so every other path is unchanged.
 
   *`si` is refused by name on a queue, and was on a table until Set Table
-  ACL was served on 2026-12-20.* Nimbus served neither ACL when this was
-  built, and still has no Set Queue ACL, so a policy could never have been created for a token to name.
+  ACL was served on 2026-12-20, and Set Queue ACL on 2026-12-22.* Nimbus
+  served neither ACL when this was built, so a policy could never have been
+  created for a token to name.
   Refused rather than resolved to nothing, because a policy that resolved to
   nothing would silently supply no permissions and a token that deliberately
   omits `sp` because its policy carries it would read as granting nothing,
@@ -5590,10 +5611,10 @@ this file is worth re-measuring before it is believed, including ours.
   **Leaves out:** `sr=d`, still refused by name and now measured (built
   2026-12-16).
   The FILE service, which had no SAS because it had no operations to
-  authorize (both built 2026-12-19). **Update Message is
-  classified and Nimbus does not serve it**: `PUT /{queue}/messages/{id}`
-  answers 400, so the letters (`u` with `p` in addition) are asserted
-  against the classifier rather than through a request. It is classified
+  authorize (both built 2026-12-19). **Update Message was
+  classified and not served** (built 2026-12-22): `PUT /{queue}/messages/{id}`
+  answered 400, so the letters (`u` with `p` in addition) were asserted
+  against the classifier rather than through a request. It was classified
   anyway because the classifier fails closed, so an Update Message added
   later would otherwise be refused to everybody — the shape this project
   has now hit three times. A queue or table token used on the wrong queue or

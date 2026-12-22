@@ -177,15 +177,16 @@ An object the CLI adds to a bucket Terraform manages is removed by
 on real Cloud Storage.
 
 `auth/disable_credentials` sends every request unauthenticated, which
-Nimbus accepts: it never verifies a token, the same decision SigV4 and
-Azure's bearer tokens got. A local emulator rejecting a signature could
-only ever be reporting a clock skew.
+Nimbus accepts as the default, unrestricted caller. To be somebody in
+particular, activate a service-account key Nimbus issued
+(`gcloud auth activate-service-account --key-file`): its signature is
+verified, and the token it buys is looked up, expires and carries scopes. See
+`examples/terraform/gcp-oauth`.
 
 ## What does not work
 
-- **`gcloud auth login`** and anything that needs a real identity. There is
-  no OAuth flow here and nothing to log in to; `disable_credentials` is the
-  substitute.
+- **`gcloud auth login`**, which needs a browser and real Google.
+  `disable_credentials` or `activate-service-account` is the substitute.
 - **`gke-gcloud-auth-plugin` on its own.** It needs a Google credential, so
   the shim above (or `nimbus gcp kubeconfig`) is the way in.
 - **`gcloud run deploy`.** The Knative API is served read-only.

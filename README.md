@@ -6,7 +6,8 @@ Real tools talk to it unchanged: the Terraform `azurerm` provider and the Azure 
 
 ```
 terraform apply  ──HTTPS──▶  Nimbus Azure (ARM) :4701 ──┐
-terraform apply  ──HTTP───▶  Nimbus AWS        :4702 ──┴▶ store ──▶ event bus ──SSE──▶  visualizer :4700
+terraform apply  ──HTTP───▶  Nimbus AWS         :4702 ──┼▶ store ──▶ event bus ──SSE──▶  visualizer :4700
+terraform apply  ──HTTP───▶  Nimbus GCP         :4703 ──┘
 ```
 
 **Status (v0.29.0):** all three clouds, in one process — and **all three
@@ -35,11 +36,13 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what is and is not covered.
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and how to add a resource type |
 | [GCLOUD.md](docs/GCLOUD.md) | the `gcloud` command set |
 | [OFFLINE.md](docs/OFFLINE.md) | running with no internet at all |
+| [LIMITATIONS.md](docs/LIMITATIONS.md) | what cannot be done, and why |
+| [SHORTCOMINGS.md](docs/SHORTCOMINGS.md) | everything missing, counted in one place |
 | [ROADMAP.md](docs/ROADMAP.md) · [CHANGELOG.md](docs/CHANGELOG.md) | where it is going, and what changed |
 
 ## Quick start
 
-Needs Go 1.22+, and Docker for anything that really runs a container.
+Needs Go 1.24+, and Docker for anything that really runs a container.
 Works on macOS, Windows and Linux — see
 [platform notes](docs/INSTALL.md#platform-notes).
 
@@ -99,8 +102,9 @@ eval "$(./bin/nimbus env azure)"          # PowerShell: ./bin/nimbus.exe env azu
 | Accepted | Any other ARM type | Stored and returned with `provisioningState: Succeeded`; nothing runs behind it |
 | Actions | `listKeys`, `listClusterUserCredential`, `listCredentials`, `sharedKeys`, … | Answered for the types above; anything else returns `{}` and shows as "unimplemented" in the activity feed |
 
-Data planes: Blob, Queue and Table (Shared Key verified, real bytes), and Key
-Vault secrets (challenge auth, versions, soft delete).
+Data planes: Blob, Data Lake, Queue, Table and File storage (Shared Key and SAS
+verified, real bytes), and Key Vault secrets, keys and certificates (challenge
+auth, versions, soft delete).
 
 **ARM and Bicep templates deploy**: `az deployment group create --template-file
 main.bicep` expands the template and creates each resource through the normal
@@ -137,11 +141,12 @@ aws --endpoint-url http://localhost:4702 s3 cp README.md s3://demo/
 aws --endpoint-url http://localhost:4702 lambda invoke --function-name writer /dev/stdout
 ```
 
-Four examples: `aws-basic` applies 14 resources across STS, EC2, S3 and IAM;
+Among the examples, `aws-basic` applies 14 resources across STS, EC2, S3 and IAM;
 `aws-serverless` deploys a Python handler that writes to DynamoDB, with
 nothing but `AWS_ENDPOINT_URL` telling it where Nimbus is; `aws-eks` brings up
 a cluster `kubectl` can reach; and `aws-iam-enforced` proves a permission is
-genuinely refused and then granted. All plan clean and destroy.
+genuinely refused and then granted. `aws-instance`, `aws-irsa` and
+`aws-bucket-policy-enforced` are the others. All plan clean and destroy.
 
 ### A container that really runs, on Azure
 
@@ -170,6 +175,12 @@ az monitor log-analytics query \
   --workspace "$(terraform output -raw workspace_customer_id)" \
   --analytics-query "ContainerAppConsoleLogs_CL | where Log_s contains 'GET' | take 10"
 ```
+
+It answers a subset of KQL: `where`, `project`, `summarize` (`count`, `countif`,
+`dcount`, `min`, `max`), `order by`, `top`, `distinct`, `take`, `limit` and
+`count`. Anything else is **refused and named** rather than guessed at. The query
+command lives in az's `log-analytics` extension, which needs installing in a
+shell without `REQUESTS_CA_BUNDLE` set.
 
 ### An Azure Function that really executes
 
@@ -216,12 +227,6 @@ them through Application Insights, which Nimbus does not model. Python
 3.11 is the only runtime so far: each one is its own 1.5 GB image, and an
 unknown stack is refused by name rather than run on the nearest.
 
-`where`, `project`, `take`, `limit` and `count` work. Anything else is
-**refused and named** rather than guessed at — `summarize` answers "not
-supported by Nimbus, so this query is refused rather than answered with a
-guess". The query command lives in az's `log-analytics` extension, which
-needs installing in a shell without `REQUESTS_CA_BUNDLE` set.
-
 ### Permissions that are actually checked
 
 All three clouds, one engine. `internal/authz` holds the decision and the
@@ -233,7 +238,7 @@ assignments, GCP bindings.
 nimbus start --clouds azure,aws,gcp --enforce-iam
 ```
 
-Nimbus verifies no signatures, so identity is whatever the client claims —
+Nimbus does not verify who a caller is, so identity is whatever the client claims —
 which is the right trade for the question being asked: *would these
 permissions work?*, not *is this caller genuine?* The access key id is the
 claim. A session key from `sts:AssumeRole` maps back to its role, a key that
@@ -259,9 +264,10 @@ token's `oid`, which the token endpoint derives from the `client_id` a
 token was requested for — so a provider sets `client_id` to the principal's
 GUID. A role assignment made at a subscription or a resource group governs
 everything beneath it, which `examples/terraform/azure-rbac-enforced` is
-built to show. GCP's identity is simpler still: there is no OAuth and the
-`access_token` was never checked, and GCP writes policy members as
-`serviceAccount:…` — so the token can simply *be* the member string.
+built to show. GCP writes policy members as
+`serviceAccount:…`, so an `access_token` can simply *be* the member string.
+Or use OAuth: a service-account key Nimbus issued is exchanged for a real
+token, and a forged key is refused (`examples/terraform/gcp-oauth`).
 
 **And you can ask instead of finding out.** Select a resource in the
 visualizer and the inspector says which of that type's actions the
@@ -304,6 +310,7 @@ name becomes a hostname and there is nothing to trust.
 | Compute instances | Machines that **really boot**, with the image chosen from the GCE image name — `debian-cloud/debian-12` runs real Debian. Startup scripts from metadata, stop/start/reset, and GCE-shaped metadata including a nested recursive query |
 | GKE | Clusters and node pools as **real Kubernetes** (k3s in Docker), scaled by node count. `nimbus gcp kubeconfig CLUSTER` — or `gcloud container clusters get-credentials` after `nimbus gcp install-auth-plugin` — then `kubectl get nodes` |
 | Pub/Sub | Topics and subscriptions, publish, pull, acknowledge, ack deadlines with redelivery, and **push delivery** that really POSTs to a local endpoint |
+| Cloud Functions | Gen 2 functions **built from source and running**, deployed by Terraform or `gcloud functions deploy --gen2` |
 | Cloud Run | Services from any image the Docker daemon can pull, **running for real** with `PORT` set and every request proxied through. Revisions, a stable URL, and IAM recorded |
 
 ```bash
@@ -311,10 +318,11 @@ curl http://localhost:4703/compute/v1/projects/nimbus-local/global/networks
 curl "$(cd examples/terraform/gcp-run-pubsub && terraform output -raw service_url)"
 ```
 
-Three examples: `gcp-basic` applies seven resources across Compute, IAM and
+Among the examples, `gcp-basic` applies seven resources across Compute, IAM and
 Cloud Storage; `gcp-gke` brings up a cluster `kubectl` can reach; and
 `gcp-run-pubsub` wires a Pub/Sub topic to a Cloud Run service, so publishing a
-message invokes a container that really runs. All plan clean and destroy. For
+message invokes a container that really runs. `gcp-functions`, `gcp-instance`,
+`gcp-oauth` and `gcp-iam-enforced` are the others. All plan clean and destroy. For
 the `gcloud` CLI against the same server, see [docs/GCLOUD.md](docs/GCLOUD.md).
 
 ## All three at once
@@ -340,8 +348,8 @@ expect minutes and a few gigabytes of containers.
 | Object storage | Blob (+ Data Lake, File, Queue, Table) | S3 | Cloud Storage |
 | Managed Kubernetes | AKS | EKS | GKE |
 | Instances | Linux VMs | EC2 | Compute Engine |
-| Serverless compute | — | Lambda | Cloud Run |
-| Messaging | — | — | Pub/Sub |
+| Serverless compute | Functions, Container Apps | Lambda | Cloud Functions, Cloud Run |
+| Messaging | Event Grid, Queue storage | — | Pub/Sub |
 | NoSQL | Table storage | DynamoDB | — |
 | Secrets | Key Vault | — | — |
 | Registry | ACR | — | — |
@@ -430,8 +438,7 @@ works with the network off.
 - `?fixture` renders a sample stack with no server state, which is how the
   browser and layout checks are done.
 
-Not yet: GKE and the rest of GCP's compute, EC2 instances, and Azure
-deployments at subscription scope or above — see `docs/ROADMAP.md`.
+What is missing is counted, in one place: [docs/SHORTCOMINGS.md](docs/SHORTCOMINGS.md).
 
 ## Repo layout
 
@@ -439,15 +446,22 @@ deployments at subscription scope or above — see `docs/ROADMAP.md`.
 cmd/nimbus/            CLI: start (--clouds), cert, env, az register, plan-view
 internal/core/         cloud-agnostic engine: store, event bus, certs, persistence
 internal/azure/        ARM emulator: routing, identity/metadata, generic CRUD, per-type hooks
-internal/aws/          AWS emulator: SigV4 routing, EC2 Query/XML, S3 REST, IAM
+internal/aws/          AWS emulator: SigV4 routing, EC2 Query/XML, S3 REST, IAM, Lambda, DynamoDB, EKS
+internal/gcp/          GCP emulator: REST per service, OAuth, IAM
+internal/authz/        the permission engine; knows no cloud's policy language
+internal/engines/      what really runs: k3s, functions, services, jobs, instances, on Docker
 internal/azure/deployments/  ARM template expressions, copy loops, dependency ordering
 internal/ui/           visualizer API + SSE, the plan overlay, and the embedded web app (static/, ES modules, one type table per cloud)
 tools/specgen/         generates the spec-derived type table (separate Go module; the only thing that fetches anything)
 examples/terraform/    configs to apply against Nimbus
 examples/bicep/        an ARM/Bicep template to deploy with az
+examples/multicloud/   one apply, three clouds
+examples/apps/         an application on several services
 test/sdkcompat/        drives Nimbus with hashicorp/go-azure-sdk (separate Go module)
+test/storage-sdk/      the Azure storage SDKs for Python against Nimbus
+test/keyvault-sdk/     the Azure Key Vault SDKs for Python against Nimbus
 test/ui/               the visualizer's own unit tests, run by node (no npm, no package.json)
-docs/                  roadmap, offline setup
+docs/                  the handbook, limits, roadmap, changelog
 ```
 
 ## Tests

@@ -238,8 +238,7 @@ than letting `docker build` reach a registry.
 ### Azure Functions on an Apple Silicon Mac
 
 **It works, emulated.** Microsoft publishes the Functions host image for
-`linux/amd64` only — the one image Nimbus pulls without an arm64 build —
-so Nimbus falls back to `--platform linux/amd64` and the pull, the build
+`linux/amd64` only, as it does App Service's, so Nimbus falls back to `--platform linux/amd64` and the pull, the build
 and the run all succeed under emulation.
 
 Measured on macOS 27, Docker Desktop 4.98.0, image digest
@@ -426,10 +425,10 @@ keys are unaffected and still load, but a key that previously collided or
 failed to write may leave one orphan file from before. Clearing
 `~/.nimbus/data` is the simple answer.
 
-Note that a bucket directory written before the encoding existed loads
-normally — it is not reported as ignored — but a later write to that bucket
-goes to the encoded path, leaving a stale copy beside a current one. If reads
-of one bucket disagree with what you just wrote, that is the reason.
+A file written before the encoding existed loads normally, and since 0.29.0 it
+is renamed to its encoded name at start, or removed if a newer copy already has
+that name. Before that release a stale copy could win over what you had just
+written.
 
 ### GCP resource ids changed after a port change
 

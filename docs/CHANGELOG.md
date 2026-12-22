@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A light documentation pass (2026-12-22)
+
+- **Changed**: documentation only. README, CLAUDE.md and the pages under
+  `docs/` were read against the code, and what had expired was corrected or
+  dated. Wrong claims worth keeping are in the last section of
+  `docs/LIMITATIONS.md`.
+- `docs/SHORTCOMINGS.md` still counts 67. One finding was swapped: a note
+  already fixed went out, and a k3s restart fault seen in CI came in.
+
 ### The blob change feed, point-in-time restore, and az's Graph reads (2026-12-22)
 
 - **Added**: the blob change feed. `changeFeed.enabled` keeps a log of every

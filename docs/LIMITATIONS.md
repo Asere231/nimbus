@@ -37,8 +37,9 @@ the entry that expires is the genre this file is about.
 | Linux amd64, Windows amd64, Intel Mac | yes |
 | Apple Silicon (arm64) | yes, emulated |
 
-Microsoft still publishes the Functions host for **linux/amd64 only** —
-the one image Nimbus pulls without an arm64 build, where `rancher/k3s`,
+Microsoft still publishes the Functions host for **linux/amd64 only**.
+It and the App Service images below are the ones Nimbus pulls without an
+arm64 build, where `rancher/k3s`,
 `public.ecr.aws/lambda/*`, `nginx`, `debian`, `registry` and `python` all
 have one. Nimbus falls back to `--platform linux/amd64` so the pull and
 the build succeed.
@@ -268,9 +269,8 @@ symmetric. An **SSH server** is stdlib-only too, and it exists:
 `internal/sshd` (2026-12-04) uses `crypto/ecdh` for X25519,
 `crypto/ed25519` for the host key, `crypto/aes` with `crypto/cipher` for
 AES-CTR and AES-GCM, and `crypto/hmac` with `crypto/sha256` for the MAC,
-and OpenSSH 10.3 connects to it with its defaults. What the stdlib lacks
-at this module's Go floor is the post-quantum hybrids (`crypto/mlkem` is
-Go 1.24), so OpenSSH warns that the exchange is not post-quantum.
+and OpenSSH 10.3 connects to it with its defaults, the post-quantum key
+exchange included (`crypto/mlkem`).
 
 ### Nothing authenticates a caller's genuineness, by design
 
@@ -279,10 +279,11 @@ The credential IS the claim of identity on the control plane. So
 caller genuine", and a SigV4 signature is never verified — a local
 emulator rejecting one could only ever be reporting a clock skew.
 
-Four deliberate exceptions, where a signature really decides, because
-Nimbus itself issued the key: an Azure **SAS**, an AWS **projected
-service-account token** (IRSA), a **GCP service-account assertion**, and
-a **GCS signed URL**. The asymmetry is the rule: an emulator can honestly
+The deliberate exceptions, where a signature really decides, are the ones
+where Nimbus itself issued the key. Among them: Azure storage's **Shared
+Key** and **SAS**, a Log Analytics **Data Collector** upload, the deadline in
+an AWS **session token**, an AWS **projected service-account token** (IRSA),
+a **GCP service-account assertion**, and a **GCS signed URL**. The asymmetry is the rule: an emulator can honestly
 check what it issued and nothing else — which is why an **S3 presigned
 URL**'s signature is NOT checked, only its expiry. It is HMAC'd with a
 secret access key Nimbus holds no copy of, so there is nothing to
@@ -313,6 +314,8 @@ survived because nothing failed when it was false.
 | "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number, and both are enforced since 2026-12-19 |
 | "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
 | "Nimbus cannot implement an SSH server" | Every primitive is present; `internal/sshd` was built on them (2026-12-04) |
+| "Still unfixed: `operations/{op}/wait` gives `compute.wait.create`, and a bucket's `/iam` gives `storage.iam.list`" | Both were fixed on 2026-12-11, a day after the note was written, and CLAUDE.md said otherwise for five days |
+| "The stdlib lacks post-quantum key exchange at this module's Go floor, so OpenSSH warns" | True at Go 1.22. The floor moved to 1.24 on 2026-12-08 for exactly this, `mlkem768x25519-sha256` was built, and the warning is gone. This file went on saying otherwise for two weeks |
 
 Three shapes, all avoidable:
 

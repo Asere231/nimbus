@@ -27,9 +27,12 @@ internal/
     docker/           the container client (and a Fake for tests)
     k3s/              managed Kubernetes (AKS, EKS, GKE)
     funcs/            Lambda
-    run/              HTTP services (Cloud Run, Container Apps)
+    run/              HTTP services (Cloud Run, Cloud Functions, Container Apps,
+                      Azure Functions and web apps)
+    batch/            containers that end (Container Apps jobs)
     vm/               compute instances (EC2, GCE, Azure VMs)
   fsname/             turning an object name into a safe filename
+  sshd/ pkcs12/ avro/  an SSH server, a PFX encoder and an Avro writer, stdlib only
   ui/                 the visualizer, embedded with go:embed
 tools/specgen/        generates Azure's resource table from Microsoft's specs
 test/                 SDK harnesses and the visualizer's node tests
@@ -42,7 +45,7 @@ Two rules hold the whole thing together:
    harnesses that need real cloud SDKs live in their own module under
    `test/`.
 2. **An engine knows about no cloud.** `k3s` serves AKS, EKS and GKE
-   unchanged; `run` serves Cloud Run and Container Apps; `vm` serves EC2,
+   unchanged; `run` serves five products across Azure and GCP; `vm` serves EC2,
    GCE and Azure VMs. A cloud plugin supplies the resource id, a name prefix
    and its own bookkeeping. If you find yourself putting a cloud's
    vocabulary into an engine, it belongs in the plugin.
@@ -108,10 +111,11 @@ Two subtleties that bite:
 | `docker` | all of them | the container client, plus naming, labels, free ports, and a `Fake` for tests |
 | `k3s` | AKS, EKS, GKE | real Kubernetes in Docker; watches the cluster and mirrors pods into the store |
 | `funcs` | Lambda | AWS's own base images and the Runtime Interface Emulator they ship |
-| `run` | Cloud Run, Container Apps, Azure Functions | pull (or **build**), publish a port, wait for it to answer, proxy through |
+| `run` | Cloud Run, Cloud Functions, Container Apps, Azure Functions, Azure web apps | pull (or **build**), publish a port, wait for it to answer, proxy through |
+| `batch` | Container Apps jobs | run to an end, retry, time out, resume after a restart |
 | `vm` | EC2, GCE, Azure VMs | a container that boots, runs a boot script and stays up |
 
-The `run` engine serves three products because they ask for the same
+The `run` engine serves five products because they ask for the same
 thing: one long-lived container, listening on a port, every method and
 path proxied through, readiness by HTTP GET. Azure Functions added one
 capability to it and no vocabulary — a service may name a directory to
@@ -120,7 +124,8 @@ bind mount and loads a tree baked in with a `COPY`. What goes in the
 Dockerfile stays in the Azure plugin, since the base image and
 `/home/site/wwwroot` are Azure's words, not an engine's.
 
-Azure runs **two instances** of it, for container apps and function apps.
+Azure runs **two instances** of it, for container apps and for sites (function
+and web apps), and GCP two, for Cloud Run and Cloud Functions.
 Each carries its own `nimbus.role` label, which is not cosmetic: with a
 shared label the two adopted each other's containers on a restart, so
 requests to one answered "not running" while its container sat plainly
@@ -211,7 +216,7 @@ These were each learned by something breaking.
   "matches everything" turns a gap into a silently wrong answer found
   nowhere near its cause.
 - **A registry of mutable things hands out copies**, on the way in *and* on
-  the way out. `go test -race` has found five real races of exactly this
+  the way out. `go test -race` has found six real races of exactly this
   shape, and "on the way in" is the half that gets forgotten.
 
 ## Tests

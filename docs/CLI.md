@@ -214,9 +214,9 @@ carries on) -- so no prompt, no line editing, no `vim`. `ssh -t` is refused
 outright, because OpenSSH treats a refused PTY it insisted on as fatal. SFTP,
 `scp`, port, agent and X11 forwarding are refused by name. The port is kept
 across stop/start and restarts; the host key lives in
-`certs/ssh-host-ed25519-key.pem`, so `known_hosts` stays quiet. OpenSSH 10
-warns that the connection "is not using a post-quantum key exchange
-algorithm": true, and harmless for a loopback lab.
+`certs/ssh-host-ed25519-key.pem`, so `known_hosts` stays quiet. The key
+exchange is post-quantum (`mlkem768x25519-sha256`) with a client that offers
+it, so OpenSSH 10 has nothing to warn about.
 
 A command gets no TTY; an interactive shell does. The boot script's output
 is at `/var/log/nimbus-boot.log` on every cloud — EC2 calls it user data,

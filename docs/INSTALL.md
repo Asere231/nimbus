@@ -18,7 +18,7 @@ Google Cloud on your machine and never calls a real cloud endpoint.
 
 | What | Why | Needed for |
 |---|---|---|
-| **Go 1.22 or newer** | to build the binary | always |
+| **Go 1.24 or newer** | to build the binary | always |
 | **Docker** | anything that really runs a container | Kubernetes, Lambda, Azure Functions, Container Apps, Cloud Run, VMs, container registries |
 | **Terraform 1.5+** | the examples | the examples |
 | `az`, `aws`, `gcloud`, `kubectl` | optional, if you want to drive Nimbus with a cloud CLI | per-cloud |
@@ -45,6 +45,11 @@ docker pull nginx:alpine                                     # Container Apps, C
 docker pull debian:12                                        # VMs
 docker pull registry:2                                       # container registries
 ```
+
+An Azure web app that is code rather than a container runs in App Service's own
+image for its stack, `mcr.microsoft.com/appsvc/python`, `node` or `dotnetcore`.
+The exact tags are in `internal/azure/webapp_code.go`, and a .NET build also
+needs `mcr.microsoft.com/dotnet/sdk:8.0`.
 
 Only pull what you intend to use — the Functions host is about 1.5 GB and
 k3s is not small either. An apply whose image is missing will pull it
@@ -108,6 +113,8 @@ Notes that save time:
 | 4701 | Azure Resource Manager and its data planes | **https** |
 | 4702 | AWS | http |
 | 4703 | Google Cloud | http |
+| 4704 | the EKS OIDC issuer, and nothing else of AWS | **https** |
+| 4705 | the container registry's token realm, and nothing else of Azure | http |
 
 Open <http://localhost:4700> to watch resources appear as clients create
 them. Press Ctrl+C to stop.
@@ -135,13 +142,18 @@ nothing else on your machine is touched except the certificate you trusted.
 ```
 ~/.nimbus/
   certs/        the CA and the server certificate
+  packages/     yours: pip, npm and NuGet packages for offline web app builds
   data/         only with --persist
     state.json  every resource
     journal/    the event journal the visualizer replays
     s3/         S3 object bytes
     gcs/        Cloud Storage object bytes
-    storage/    Azure blob, queue and table contents
-    lambda/     unpacked function code
+    storage/    Azure blob, queue, table and file contents
+    keyvault/   secrets, keys and certificates, private keys included
+    dynamodb/   DynamoDB items; streams/ holds their change records
+    logs/       CloudWatch log events; loganalytics/ is Azure's
+    pubsub/     undelivered Pub/Sub messages
+    lambda/     unpacked function code; functions/ is Azure's and GCP's
 ```
 
 Override the location with `--home DIR` or the `NIMBUS_HOME` environment

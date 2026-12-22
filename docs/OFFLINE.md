@@ -42,3 +42,8 @@ docker pull nginx:alpine
 
 The registry tag is pinned in `internal/azure/server.go`
 (`DefaultRegistryImage`).
+
+Everything else that runs has an image of its own: Lambda, Azure Functions, web
+apps, instances, and whatever a container app or Cloud Run service names. The
+list is in
+[INSTALL.md](INSTALL.md#pull-the-base-images-while-you-are-online).

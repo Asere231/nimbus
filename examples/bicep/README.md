@@ -7,8 +7,8 @@ storage account whose name comes from `uniqueString()`.
 ./bin/nimbus start                                   # terminal 1
 
 # terminal 2, once per machine:
-export REQUESTS_CA_BUNDLE=~/.nimbus/certs/nimbus-ca.pem
 ./bin/nimbus az register --run
+export REQUESTS_CA_BUNDLE=~/.nimbus/certs/nimbus-ca-bundle.pem   # written by the line above
 az login --service-principal -u 00000000-0000-0000-0000-000000000002 -p nimbus \
   --tenant 00000000-0000-0000-0000-000000000001 --allow-no-subscriptions
 

@@ -423,12 +423,6 @@ the work and Azure simply was not using it, and
   only with "Key Vault Secrets User". All measured against aws 5.100.0,
   google 6.50.0 and azurerm 4.x.
 
-**Still unscheduled, and the gap to trust least:**
-
-- **Everything still unscheduled is listed under "Later".** Windows was
-  Milestone 18 and is done; see the Windows entry above and CLAUDE.md's
-  "Windows, actually run" for what is now proven there and what is not.
-
 ## Phase 6 — the clouds, as an enterprise would use them
 
 These seven were closed in prose and in `docs/CHANGELOG.md` and never got
@@ -741,8 +735,8 @@ this file is worth re-measuring before it is believed, including ours.
   Proven with azure-storage-blob 12.31.1, az 2.90.0 and azurerm 4.81.0, and
   after a `--persist` restart.
 
-  **Leaves out:** accounts with a hierarchical namespace (Intake); there the
-  setting is 400, and the dfs endpoint on a flat account with soft delete is
+  **Leaves out:** accounts with a hierarchical namespace (built 2026-12-20,
+  above; until then the setting was 400 there), and the dfs endpoint on a flat account with soft delete is
   409. How long a thing is kept is fixed when it is deleted; a changed number
   of days reaching nothing already deleted is Nimbus's reading.
 - **Container and file share soft delete (2026-12-19).** Deleting either was
@@ -765,7 +759,8 @@ this file is worth re-measuring before it is believed, including ours.
   Blobs. Proven with azure-storage-blob 12.31.1, az 2.90.0 and azurerm 4.81.0,
   and after a `--persist` restart.
 
-  **Leaves out:** the lifecycle rules that would use it. Measured and not
+  **Leaves out:** the lifecycle rules that would use it (closed 2026-12-20,
+  above). Measured and not
   built: a `managementPolicies` document is stored and nothing runs it, and
   neither client can create one, because `az storage account management-policy
   create` and `azurerm_storage_management_policy` refuse the 201 they are
@@ -798,8 +793,8 @@ this file is worth re-measuring before it is believed, including ours.
     of a Nimbus storage queue, as an event-driven job's does.
   - **A request to an app at zero waits for it to start** and is then
     answered: 0.7 to 0.9 seconds measured with nginx.
-  - **Any other rule** (tcp, cpu, memory, Service Bus, Kafka and the rest) is
-    stored, plans clean and is named in the activity feed and the system log.
+  - **Any other rule** (Service Bus, Kafka and the rest; tcp, cpu, memory and
+    azure-blob are evaluated since 2026-12-20, above) is stored, plans clean and is named in the activity feed and the system log.
     An app with one keeps at least one replica.
   - Fixed with it, each measured first: an app with no ingress was asked for an
     answer on port 8080 and read `Failed` after five minutes with its container
@@ -847,9 +842,9 @@ this file is worth re-measuring before it is believed, including ours.
   in no list, so `az storage container-rm list` showed only those ARM had made.
   It was stored under the account instead of its blob service. Those an older
   Nimbus stored are moved at the start: measured, the same data directory
-  listed `arm1` before and `arm1` and `dp1` after. **Leaves out:** queues and
-  tables made on the data plane are not in ARM at all, neither in a list nor by
-  name (SHORTCOMINGS, section 3).
+  listed `arm1` before and `arm1` and `dp1` after. **Left out**
+  here and closed later the same day, above: queues and tables made on the
+  data plane were not in ARM at all, neither in a list nor by name.
 - **Azure Files is served over REST (2026-12-19).** Every File service request
   answered 501 `FeatureNotYetImplemented`, so `azurerm_storage_share` with
   `storage_account_name`, `az storage share` and `az storage file`, and the SDK
@@ -891,8 +886,8 @@ this file is worth re-measuring before it is believed, including ours.
   Known limit; undelete, built later the same day; Create and Get
   Permission, and structured bodies, refused by name. A copy finishes at once,
   as a blob's does. The response-header overrides of a SAS (`rscc` to `rsct`)
-  are checked as part of the signature and change nothing in the answer, here
-  and for blobs. Choices of Nimbus's where no page decides: a share made with
+  were checked as part of the signature and changed nothing in the answer,
+  here and for blobs, until 2026-12-20 (above). Choices of Nimbus's where no page decides: a share made with
   no quota has 5120 GiB; a wrong lease id is 412; an operation the SAS tables
   leave out needs `r` to read and `w` to write; and the codes the comments mark.
 
@@ -933,8 +928,8 @@ this file is worth re-measuring before it is believed, including ours.
   ACLs: applied, planned clean, changed, planned clean, destroyed) and a
   restart.
 
-  **Leaves out:** file expiry, undelete and listing deleted paths, each
-  refused by name; `x-ms-lease-action` on an append and structured bodies,
+  **Leaves out:** file expiry, refused by name (undelete and listing
+  deleted paths were too, until 2026-12-20, above); `x-ms-lease-action` on an append and structured bodies,
   refused by name; `upn=true`, which changes nothing because Nimbus has no
   user names to show; the events BlobRenamed, DirectoryCreated,
   DirectoryRenamed and DirectoryDeleted (BlobCreated and BlobDeleted are
@@ -1056,7 +1051,8 @@ this file is worth re-measuring before it is believed, including ours.
     `UnsupportedXmlNode` on the data plane); leaving it off, as every client
     does by default, still passes. `?versionid=` and `comp=undelete` are 400
     too: a DELETE with a version id had deleted the live blob. Soft delete,
-    versioning and last-access tracking were built later the same day.
+    versioning and last-access tracking were built later the same day, and
+    the change feed and point-in-time restore on 2026-12-22 (above).
   - **Table `$filter`** is the whole documented grammar: six comparisons,
     `and`, `or`, `not`, brackets, every constant type, 15 comparisons at
     most, and 400 `InvalidInput` for anything else. Found beside it and
@@ -1093,8 +1089,11 @@ this file is worth re-measuring before it is believed, including ours.
   premium page blob that has snapshots is not refused; and a bearer token
   with NO SAS beside it is still not judged for expiry or sense on blob, queue
   and table -- an expired one and the word `junk` both read a blob. That last
-  one belongs with the storage `dataActions` item under Intake.
-  Also found and not built: **`azurerm_storage_table` cannot be created**.
+  one was closed later the same day ("Policies that were ignored now limit",
+  above), and a premium account holds only its own blob types since
+  2026-12-20.
+  Also found and not built: **`azurerm_storage_table` cannot be created**
+  (fixed 2026-12-20).
   Measured with azurerm 4.81.0: it refuses Nimbus's 201 (`table.go`; that
   line predates this entry), so the apply
   fails with `unexpected status 201 (201 Created) with EOF`. No example uses
@@ -1326,7 +1325,8 @@ this file is worth re-measuring before it is believed, including ours.
   delivered one of three published events; a regenerated key and
   publishing survived a `--persist` restart. Blob put/get/delete,
   snapshots and leases unchanged. **Leaves out**: Microsoft Entra
-  publishing; the Event Grid to CloudEvents field mapping is Nimbus's (the
+  publishing and domain subscriptions, both built later the same day
+  (above); the Event Grid to CloudEvents field mapping is Nimbus's (the
   system sources' one), as no page read gives one; three filter readings
   the page leaves open (NumberNotInRange on a missing key matches, an
   array key with arrays off is ignored, key segments match without regard
@@ -2235,9 +2235,10 @@ this file is worth re-measuring before it is believed, including ours.
   back and resolves to that account. The GCE metadata server mints one too,
   for code inside Nimbus. A member-shaped `access_token` still works
   exactly as before, which is what keeps every other example unchanged.
+  A token's OAuth scopes limit it since 2026-12-08: this entry used to say
+  they were recorded and never checked.
 
   Not implemented: `gcloud auth login` (needs a browser and real Google),
-  scope enforcement (recorded, never checked — see above),
   `generateAccessToken` impersonation, and workload identity federation.
   Google's older `/oauth2/v1/certs` document is not served either; the JWKS
   lives at `/oauth2/v3/certs`, and nothing in either measured client flow
@@ -2658,20 +2659,19 @@ this file is worth re-measuring before it is believed, including ours.
   including the cryptographic operations: sign, verify, encrypt, decrypt,
   wrapKey and unwrapKey for RSA, and sign/verify for EC, which cannot encrypt.
   No response carries private key material and a test walks every response
-  body to prove it. What is refused BY NAME rather than approximated: key
-  IMPORT (reading an arbitrary PKCS#12 file is genuinely not stdlib-only:
-  files from real tooling commonly use the legacy PKCS#12 KDF and RC2-40,
-  and the stdlib has neither — note this is the opposite direction from
-  WRITING one, where every primitive is present, so the two are not
-  symmetric; and a silent fallback would hand back a key that is not the
-  one supplied), HSM key types (a key made in
+  body to prove it. What is refused BY NAME rather than approximated: HSM
+  key types (a key made in
   software must not claim an HSM holds its private half), the P-256K curve
   (the standard library has no secp256k1),
   `storage` and `rng`, and any certificate issuer other than
   `Self` — DigiCert and GlobalSign need a network call. (Key rotation
   policies were on this list until 2026-12-03; see "Key Vault rotation
   policies" below; backup was on it until 2026-12-09 for keys and secrets and
-  2026-12-13 for certificates.)
+  2026-12-13 for certificates; key IMPORT until 2026-12-15, because az parses
+  the PEM itself and sends a plain JWK.) Reading an arbitrary PKCS#12 file is
+  still not done: files from real tooling commonly use the legacy PKCS#12 KDF
+  and RC2-40, and the stdlib has neither. That is the opposite direction from
+  WRITING one, where every primitive is present.
 - **A certificate's SECRET is a real PKCS#12**, base64-encoded with an empty
   password, which is what `application/x-pkcs12` means and what azurerm's
   policy asks for. `internal/pkcs12` is the encoder, written from the
@@ -2685,8 +2685,8 @@ this file is worth re-measuring before it is believed, including ours.
   is true of the PACKAGE and was wrong about the consequence — the same
   inference, "no package for it" read as "impossible", that this project
   keeps catching elsewhere. Note that the correction itself then named
-  `crypto/pbkdf2`, which arrived in **Go 1.24** while this module's floor is
-  `go 1.22` and CI has a job pinned to it, so PBKDF2 is hand-written. The
+  `crypto/pbkdf2`, which arrived in **Go 1.24** while this module's floor was
+  `go 1.22` (1.24 since 2026-12-08) and CI has a job pinned to it, so PBKDF2 is hand-written. The
   remaining gap is PKCS#12 IMPORT (see above): reading an arbitrary file
   from real tooling needs RC2-40 and the legacy KDF, which writing one does
   not.
@@ -2764,16 +2764,15 @@ this file is worth re-measuring before it is believed, including ours.
   page of real zeros is written and a sparse page is not, and the two are
   byte-identical. Snapshots, and with them the `prevsnapshot` page diff,
   were built on 2026-12-03 (see the entry below). Not modelled: page-blob
-  tiers; and the sequence number is reported but never used in a
-  condition, since `x-ms-if-sequence-number-*` is lease-adjacent and
-  nothing here exercises it.
+  tiers. The sequence number decides in the `x-ms-if-sequence-number-*`
+  conditions since 2026-12-15.
 - **A SAS is enforced in full** since Milestone 22 — signature, window,
   permissions, scope, `sip` and `spr` — and unconditionally, not behind
-  `--enforce-iam`. The **blob, queue and table** services each have a
-  measured service-SAS layout and are enforced; the **file** service has
-  none, because Nimbus serves no file operation to authorize. Every signed
-  resource is served: `sr=b` one blob, `sr=c` one container and `sr=d` one
-  directory. A service version older than `2015-04-05` is refused by name.
+  `--enforce-iam`. The **blob, queue, table and file** services each have a
+  measured service-SAS layout and are enforced, the file service since
+  2026-12-19, when it was first served. On blobs `sr=b` is one blob, `sr=c`
+  one container, `sr=d` one directory and `sr=bv` one version; `sr=bs`, one
+  snapshot, is refused by name. A service version older than `2015-04-05` is refused by name.
   An **account** SAS covers every service, its layout being
   service-independent.
 - The **visualizer re-renders on `requestAnimationFrame`**, which browsers
@@ -2810,7 +2809,7 @@ this file is worth re-measuring before it is believed, including ours.
   at all. Fixed in the same change (see CLAUDE.md). Leaves out: keys and
   certificates through `KeyClient`/`CertificateClient` (proven through
   azurerm and `az` only) apart from key rotation, which it now covers; key
-  import, and everything else under the Key Vault entries here.
+  import (served since 2026-12-15, not driven by this harness), and everything else under the Key Vault entries here.
 
 - **Key Vault rotation policies (2026-12-03).** `PUT`/`GET
   /keys/{name}/rotationpolicy` stores a policy and echoes it exactly:
@@ -2833,6 +2832,9 @@ this file is worth re-measuring before it is believed, including ours.
   numeric minimums (a 7-day floor, expiry at least 28 days) are not
   enforced; a key with no policy answers 404 where real Azure may report
   a default Notify policy -- not measured, and azurerm tolerates the 404.
+  Closed since: certificates renew by policy (2026-12-15), Notify fires
+  through Event Grid (2026-12-18) and the minimums are enforced
+  (2026-12-19). Secrets still do not rotate.
 
 - **A container app's main container runs its `command` and `args`
   (2026-12-05).** `provisionContainerApp` built the main service without
@@ -3133,7 +3135,8 @@ this file is worth re-measuring before it is believed, including ours.
   still not listed, so az still cannot resolve a version for them; type
   names are the table's lower-cased keys, which az compares
   case-insensitively; reservations are memory only, as the `run`
-  engine's are.
+  engine's are. The stream has been served since later the same day, and
+  the hooked types listed since then and 2026-12-06 (both below).
 - **`az resource show` resolves eight more hooked types (2026-12-06).**
   Measured with az 2.90.0 before: `az resource show --ids` without
   `--api-version` said "Resource type X not found." for user-assigned
@@ -3431,9 +3434,10 @@ this file is worth re-measuring before it is believed, including ours.
   `az keyvault key list` hides managed keys unless `--include-managed` is
   passed (azure-cli 2.90.0 `keyvault/custom.py` `list_keys`), so a
   certificate's key no longer appears in a plain listing, as in Azure.
-  Imported and rotated certificate keys do not arise: key import is
-  refused by name and a certificate's key cannot be rotated on its own,
-  and a rotated plain key stays `false`. A RESTORED one does arise since
+  Imported and rotated certificate keys do not arise: a key imported over
+  a certificate's name is refused (import itself was refused by name until
+  2026-12-15), a certificate's key cannot be rotated on its own, and a
+  rotated plain key stays `false`. A RESTORED one does arise since
   key backup was built on 2026-12-09, and it keeps whatever `managed` its
   versions carried, because the blob is the persistence form.
 - **A certificate's secret says `"managed": true` (2026-12-05).** No secret
@@ -3566,7 +3570,8 @@ this file is worth re-measuring before it is believed, including ours.
   201. Proven with az 2.90.0 (core, no extension) and a new SNAPSHOTS check
   in the storage SDK harness, clean and after a `--persist` restart; the
   harness fails at its first snapshot step on the previous binary. Leaves
-  out: asynchronous and cross-account copy, Copy Blob From URL, Put Blob /
+  out (all but Abort Copy, `sr=bs` and an asynchronous copy closed by
+  2026-12-19): asynchronous and cross-account copy, Copy Blob From URL, Put Blob /
   Put Block / Put Page / Append Block From URL (each refused by name), Abort
   Copy, `sr=bs` SAS (refused by name, as before), soft delete, versioning,
   tags, tiers, premium snapshot limits, and conditional (`If-*`) headers on
@@ -3614,7 +3619,8 @@ this file is worth re-measuring before it is believed, including ours.
   on lease, Snapshot Blob and snapshot reads, and Azure's 400 for a write
   that combines conditions outside the two pairs or names several ETags
   (Nimbus evaluates them all). An unreadable date is ignored, as RFC 9110
-  says, rather than refused.
+  says, rather than refused. Built on 2026-12-15: `x-ms-if-tags`, the source
+  conditions, the sequence-number conditions and Snapshot Blob's.
 - **EKS access entries decide who reaches a cluster and what they may do
   there (2026-12-03).** The token webhook used to answer `system:masters`
   for every token, so in-cluster authorization did not exist. Now each
@@ -4072,10 +4078,10 @@ this file is worth re-measuring before it is believed, including ours.
     is the VM's principal, an ARM read under Reader is 200, and a write is
     403 `AuthorizationFailed` naming that object id. Terraform with
     `iam_instance_profile` plans clean after the apply.
-  - **What it leaves out.** Expiry is not enforced -- Nimbus verifies no
-    signature, so a credential past its `Expiration` still works, as
-    `AssumeRole`'s do; a Nimbus-Azure principal with NO assignments is
-    unrestricted, as every Azure principal here is; no
+  - **What it leaves out.** Expiry was not enforced until 2026-12-15 ("An
+    expired credential stops working", below); this entry also said that an
+    Azure principal with NO assignments is unrestricted, which is wrong:
+    under `--enforce-iam` only the default identity is; no
     `AssociateIamInstanceProfile`; IMDSv2's token is not enforced; Azure's
     non-identity IMDS paths and the App Service identity endpoint are not
     served. The `--persist` restart gap recorded here was closed on
@@ -4120,7 +4126,8 @@ this file is worth re-measuring before it is believed, including ours.
     create. A trust policy changed after the container started is not
     seen until it restarts. `GetCallerIdentity` reports the role's ARN,
     not an `assumed-role/...` session ARN, as for any `AssumeRole` key.
-    Credential expiry is not enforced.
+    These credentials carry no deadline (a Known limit), though expiry is
+    enforced elsewhere since 2026-12-15.
 
 - **An instance answers real SSH, on all three clouds (2026-12-04).**
   `ssh -i key.pem user@127.0.0.1 -p PORT` with the unmodified OpenSSH
@@ -4535,7 +4542,8 @@ this file is worth re-measuring before it is believed, including ours.
   one; a `web` write
   cannot clear a field with an explicit null; private-registry
   credentials are not used to pull; and stop, start and restart on any
-  other kind of site still answer 200 and change nothing.
+  other kind of site still answer 200 and change nothing (code sites act
+  since 2026-12-12 and function apps since 2026-12-15).
 
 - **A scale-in drains the node first (2026-12-11).** The shared k3s
   engine's `ScaleAgents` removed an agent container and deleted its Node
@@ -5247,7 +5255,7 @@ this file is worth re-measuring before it is believed, including ours.
   after a restart.
 
   **Leaves out:** nothing of tables' persistence; `$batch` is still not
-  served (Intake). The sweep found no other gap -- every container, blob,
+  served (closed 2026-12-17). The sweep found no other gap -- every container, blob,
   lease, copy, snapshot and queue handler already saved, and the model
   methods on `Account`, `Container`, `Queue` and `Table` correctly do
   not, since their handlers do. The file service had no data plane to
@@ -5293,8 +5301,8 @@ this file is worth re-measuring before it is believed, including ours.
   swept every second beside the key rotation sweep.
 
   **Leaves out:** a certificate issued THROUGH a non-Self issuer, `storage`,
-  `rng`, secret rotation and `EmailContacts` delivery -- the first four under
-  Known limits, the last under Intake. BYOK, `oct`, any `*-HSM` type and
+  `rng`, secret rotation and `EmailContacts` delivery -- all under
+  Known limits now. BYOK, `oct`, any `*-HSM` type and
   `P-256K` are refused by name on import, as they are on create. A renewal is
   proven at a CHOSEN instant by its tests and not by a live client, and that
   is forced: no certificate a live client can create is due the moment it is
@@ -5488,7 +5496,8 @@ this file is worth re-measuring before it is believed, including ours.
   still create and delete a container and read and write its metadata,
   which Microsoft's list forbids. Microsoft's row for Lease Blob reads
   "Write (w) or Delete (d)" and Nimbus keeps `w`, a stated divergence
-  rather than a silent one.
+  rather than a silent one. Both residuals were closed later the same day, the
+  lease letters included (above).
 
 - **The queue and table service SAS.** Built 2026-12-15, the last of the
   five Azure residual jobs. Both were refused wholesale until then, and the
@@ -5558,9 +5567,9 @@ this file is worth re-measuring before it is believed, including ours.
   that has the token to the one place that has the entities, and a token
   with no range puts nothing there, so every other path is unchanged.
 
-  *`si` is refused by name on both services.* Nimbus serves no queue or
-  table ACL at all — there is no Set Queue ACL or Set Table ACL operation
-  here — so a policy could never have been created for a token to name.
+  *`si` is refused by name on a queue, and was on a table until Set Table
+  ACL was served on 2026-12-20.* Nimbus served neither ACL when this was
+  built, and still has no Set Queue ACL, so a policy could never have been created for a token to name.
   Refused rather than resolved to nothing, because a policy that resolved to
   nothing would silently supply no permissions and a token that deliberately
   omits `sp` because its policy carries it would read as granting nothing,
@@ -5578,7 +5587,8 @@ this file is worth re-measuring before it is believed, including ours.
   `f` letter for Find Blobs by Tags, and `x-ms-if-tags` still needing `t` in
   addition.
 
-  **Leaves out:** `sr=d`, still refused by name and now measured (Intake).
+  **Leaves out:** `sr=d`, still refused by name and now measured (built
+  2026-12-16).
   The FILE service, which had no SAS because it had no operations to
   authorize (both built 2026-12-19). **Update Message is
   classified and Nimbus does not serve it**: `PUT /{queue}/messages/{id}`
@@ -5837,9 +5847,9 @@ this file is worth re-measuring before it is believed, including ours.
   retrying here, so a bug in that retry stays hidden -- stated rather than
   discovered. `NOT` is absent from both grammars because it is absent from
   both of Microsoft's, and the RBAC data action
-  `Microsoft.Storage/.../blobs/filter/action` is recorded and not
-  enforced, for the standing reason that storage's Shared Key carries no
-  principal to judge.
+  `Microsoft.Storage/.../blobs/filter/action` decides for a bearer token
+  under `--enforce-iam` since 2026-12-19; Shared Key carries no principal
+  to judge.
 - **A config write cannot clear a field with an explicit NULL, and no
   client needs it to.** Measured on 2026-12-15, after the residual that
   named this was finally measured rather than carried. A null in a
@@ -6549,7 +6559,8 @@ is a finding until shown otherwise.
   (`k3s/cluster.go`) and whose process starts in that cgroup. **A second
   fault, which is certain**: `WaitForNodes` never looks at the container, so
   it waited the whole five minutes for one that was already dead, and named
-  the wrong problem. Neither is fixed.
+  the wrong problem. Neither is fixed; the second is finding 3 in
+  [SHORTCOMINGS.md](SHORTCOMINGS.md).
 
 - **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
   all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit

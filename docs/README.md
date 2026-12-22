@@ -85,7 +85,7 @@ three clouds can share one view.
 
 **An engine knows about no cloud.** Anything that really runs lives in
 `internal/engines`: `k3s` serves AKS, EKS and GKE unchanged, `run` serves
-Cloud Run, Container Apps and Azure Functions, `vm` serves EC2, GCE and
+Cloud Run, Cloud Functions, Container Apps, Azure Functions and web apps, `vm` serves EC2, GCE and
 Azure VMs, and `batch` runs Container Apps jobs, which end. A cloud plugin
 supplies a resource id and a name prefix.
 
@@ -106,8 +106,10 @@ cause. Nimbus answers an error that names the construct instead.
 | 4701 | Azure Resource Manager and its data planes | **https** |
 | 4702 | AWS | http |
 | 4703 | Google Cloud | http |
+| 4704 | the EKS OIDC issuer, and nothing else of AWS | **https** |
+| 4705 | the container registry's token realm, and nothing else of Azure | http |
 
-Azure is the only one over TLS, because Azure clients refuse anything else.
+Azure is the only cloud over TLS, because Azure clients refuse anything else.
 AWS and GCP need no certificate: S3 is addressed path-style and Cloud
 Storage by path, so no bucket ever becomes a hostname.
 

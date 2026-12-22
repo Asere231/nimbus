@@ -31,9 +31,8 @@ missed, and the reason is recorded beside it. Reading a refusal as an
 unfinished feature is the mistake this page exists to prevent — and so is
 the reverse, which this repository has made more often: a limitation
 written in the present tense that quietly stopped being true. Read a
-"cannot" here sceptically, including ours. One of the three findings in
-section 3 is a false claim of exactly that shape, found while measuring
-this page.
+"cannot" here sceptically, including ours. The documentation pass of
+2026-12-22 found dozens more of that shape.
 
 **How the 67 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
@@ -258,7 +257,12 @@ a page giving the number. None is invented, and none is a promise.
 ## 3. Reported and not fixed
 
 Three findings a session surfaced and deliberately left, open as of
-2026-12-19. Two are not defects in Nimbus at all and say so.
+2026-12-22. The second is not a defect in Nimbus at all and says so.
+
+One left on 2026-12-22: a "still unfixed" in CLAUDE.md that had been false for
+five days. It was corrected when this page was written, so it was never open
+here; it is among the wrong claims in LIMITATIONS.md now. Finding 3 took its
+place, so the count did not change.
 
 Two left on 2026-12-19: `newETag`, which adds one when the clock has not
 moved, and queues and tables made on Azure's data plane, which are in ARM
@@ -289,17 +293,13 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    were not run there; the layouts are covered on Windows by unit tests
    carrying real az-minted token fixtures, which pass. **Stated as
    verification gaps, not as behaviour.**
-3. **A "still unfixed" that had been false for five days.** CLAUDE.md's
-   GCE verb-permissions note ended "Still unfixed and recorded:
-   `operations/{op}/wait` gives `compute.wait.create` and Cloud Storage's
-   `b/{bucket}/iam` gives `storage.iam.list`". Both were fixed on
-   2026-12-11, one day after the note was written; the correction landed
-   in ROADMAP and nothing propagated it back. Found while measuring this
-   page, which is the only reason it surfaced — nothing reads prose. It
-   is **fixed in the same commit series as this page**, and listed here
-   because the genre is the point: a present-tense "still unfixed" is the
-   most perishable sentence a note can carry, and this file is made of
-   them.
+3. **A Kubernetes cluster whose container dies at start is waited on for five
+   minutes, and the nodes are blamed.** `WaitForNodes`
+   (`internal/engines/k3s/reattach.go`) never looks at the container, so an
+   AKS create ended with `only 0 of 1 nodes joined within 5m0s` for a k3s that
+   had exited after three seconds. Seen twice in CI, on 2026-12-16 and
+   2026-12-22, and passed on a rerun both times. Why k3s exits is suspected
+   and not proven: see ROADMAP under "Reading CI".
 
 ---
 
@@ -318,5 +318,5 @@ of Nimbus.
 LIMITATIONS.md's last section. Five were found false in a single audit,
 all the same shape: a limitation written in the present tense and then
 shipped, or an absent Go *package* read as an absent *capability*.
-Finding 3 above is another, and the reclassification of 2026-12-18 found
+The reclassification of 2026-12-18 found
 six more among the Known limits themselves.

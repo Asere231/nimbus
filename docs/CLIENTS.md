@@ -116,7 +116,7 @@ resolve to loopback with nothing installed — no hosts file, no DNS server:
 ```
 https://{account}.blob.storage.nimbus.localhost:4701/
 https://{vault}.vault.nimbus.localhost:4701/
-https://{app}.containerapps.nimbus.localhost:4701/
+https://{app}.{envlabel}.{region}.containerapps.nimbus.localhost:4701/
 ```
 
 The suffix carries the port, which real Azure's never does — binding 443
@@ -309,8 +309,10 @@ Fixed, so examples and documentation can name them.
 | AWS | credentials | anything |
 | GCP | project | `nimbus-local` |
 
-Nimbus **verifies no signature and no token**. It is an emulator on your
-machine with nothing to protect, and a local emulator rejecting a signature
-could only ever be reporting that your clock is wrong. Identity is still
-read from the credential, because `--enforce-iam` needs to know who you are
-claiming to be — see [IAM.md](IAM.md).
+Nimbus **checks only what it issued itself**. An AWS request signature is never
+verified, and an Azure token is not proof of who sent it. What Nimbus holds the
+key to is verified: a storage account's Shared Key and SAS, a GCP
+service-account key, a cluster's service-account token. A credential past its
+own expiry is refused everywhere. Identity is still read from the credential,
+because `--enforce-iam` needs to know who you are claiming to be — see
+[IAM.md](IAM.md).

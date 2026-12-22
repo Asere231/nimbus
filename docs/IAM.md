@@ -319,11 +319,13 @@ three different versions**:
 
 So Nimbus implements the ladder from `2015-04-05` and compares `sv`
 lexicographically — a service version is an ISO date, so an unknown newer one
-takes the newest layout. Anything older is refused by name, as is a user
-delegation SAS (`skoid`/`sktid`, signed with an OAuth-issued key), a stored
-access policy (`si`), `sr=d`, and a service SAS for queue, table or file —
-whose layouts are documented and which no client here has been measured
-against.
+takes the newest layout. Anything older is refused by name.
+
+The table is of the blob layouts. Queue, table and file service SAS, a
+directory SAS (`sr=d`), a user delegation SAS and a stored access policy (`si`)
+all decide too, each with a layout of its own checked against a real client's
+token. Still refused by name: `suoid`, because Nimbus evaluates no ACL, and `si`
+on a queue, because there is no Set Queue ACL here to have made the policy.
 
 ## Anonymous blob access
 
@@ -370,7 +372,7 @@ when Nimbus moves away from it:
 | | Table | What is in it |
 |---|---|---|
 | AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
-| Azure | `internal/azure/testdata/iam_checked.json` | 472 requests with their action; the 38 roles |
+| Azure | `internal/azure/testdata/iam_checked.json` | 478 requests with their action; the 38 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
 
 No test can notice a provider changing a page. Read the page again and change
@@ -412,8 +414,9 @@ grants. Those answers are Nimbus's own.
 - **S3 ACLs.** One that grants anything to anybody but the owner is 400
   `AccessControlListNotSupported`, as on an AWS bucket with the default
   ownership. Use a bucket policy.
-- **Key Vault access policies.** Stored, not read; roles decide on every
-  vault.
+- **A vault uses ONE of two models, as in Azure.** With
+  `enableRbacAuthorization` false, its access policies alone decide the data
+  plane and a role grants nothing there; with it true, roles alone do.
 - **Not every role is here.** The ones that are match their provider's page
   on everything Nimbus serves (above); their permissions on other services are
   left out. An unknown role refuses by name.

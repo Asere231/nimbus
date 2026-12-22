@@ -5,7 +5,10 @@ Azure's table comes from `internal/ui/static/types-azure.js`, which
 `TestEverySpecTypeHasABadge` keeps in step with the server, and the AWS and
 GCP tables come from their own equivalents.
 
-If a type is not here, Nimbus does not model it. That is not silent: an
+The Azure table holds the types the visualizer has a badge for. A few more have
+behaviour of their own and no badge, and are listed under it.
+
+If a type is in neither, Nimbus does not model it. That is not silent: an
 unknown Azure type still round-trips through the generic ARM path, an
 unknown AWS action answers `InvalidAction` naming the service, and the
 activity feed shows both in red — which is how you find out.
@@ -117,6 +120,20 @@ at each.
 | `microsoft.web/sites` | **runs** |
 | `microsoft.web/sites/slots` | spec |
 | `microsoft.web/staticsites` | spec |
+
+Behaviour of their own, and no badge in the visualizer:
+
+- **Event Grid** (`Microsoft.EventGrid`): topics, domains, domain topics, system
+  topics and their event subscriptions, which really deliver to a storage
+  queue, a webhook on a Nimbus hostname or an Azure Function. Namespaces are
+  refused by name.
+- `Microsoft.Network/trafficManagerProfiles` and their endpoints.
+- `Microsoft.ApiManagement/service`, with soft delete.
+- `Microsoft.Authorization/locks`, which refuse, and
+  `Microsoft.Management/managementGroups`.
+- `Microsoft.Insights/diagnosticSettings`, which fill a Log Analytics workspace.
+- `Microsoft.Storage/storageAccounts/managementPolicies`, whose rules run.
+
 ### Azure data planes
 
 Each is reached by **hostname**, which is why each needs its own
@@ -130,7 +147,7 @@ certificate SAN and, from inside a container, its own host alias.
 | Table | `{account}.table.storage.nimbus.localhost:4701` | as blob, but a **different signing scheme** |
 | File | `{account}.file.storage.nimbus.localhost:4701` | as blob; a bearer token also needs `x-ms-file-request-intent: backup`. Shares, directories and files over REST; there is no SMB or NFS server, so nothing can mount one |
 | Key Vault | `{vault}.vault.nimbus.localhost:4701` | Bearer, after a 401 challenge; **data actions ARE enforced** |
-| Container App | `{app}.containerapps.nimbus.localhost:4701` | none — proxied to your container |
+| Container App | `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:4701` | none — proxied to your container |
 | Function App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to the Functions host |
 | Web App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to your container, or to your code in App Service's image |
 | Kudu (deploy) | `{app}.scm.azurewebsites.nimbus.localhost:4701` | none |

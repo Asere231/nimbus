@@ -6536,6 +6536,21 @@ is a finding until shown otherwise.
   above left exactly one container and its log is the whole of the
   evidence. Nothing is dumped on a green run.
 
+  **SEEN AGAIN on 2026-12-22, and this time the log says why the node did not
+  join.** Run `51068020282`, a docs-only commit, the same job, `steps=12`.
+  The k3s server had EXITED three seconds after it started. Its first lines
+  are `failed to enable controller "cpu"` and the same for every other
+  controller, each `write /sys/fs/cgroup/cgroup.subtree_control: device or
+  resource busy`; its last is the kubelet's `cgroup ["kubepods"] has some
+  missing controllers: cpu, cpuset, hugetlb, memory, pids`. cgroup v2 answers
+  that write with "busy" while a process is still in the container's root
+  cgroup. **Suspected, not proven**: Nimbus's own `docker exec`, which reads
+  the certificates in a loop as soon as the container is up
+  (`k3s/cluster.go`) and whose process starts in that cgroup. **A second
+  fault, which is certain**: `WaitForNodes` never looks at the container, so
+  it waited the whole five minutes for one that was already dead, and named
+  the wrong problem. Neither is fixed.
+
 - **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
   all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit
   that could not have caused it: `terraform azure-aks (k3s)` failed with

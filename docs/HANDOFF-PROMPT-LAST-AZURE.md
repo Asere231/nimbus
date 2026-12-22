@@ -93,7 +93,12 @@ Nothing that was started is half done. Event Grid namespaces (the MQTT broker an
 The run was read on the pushed `headSha`, with each job's conclusion and step count.
 
 - **`87b69a0`**, run `51065653718`: success, 30 of 30 jobs, every one with 7 to 18 steps; none was cancelled or ran zero steps.
-- **This handoff's commit**: its run is read after the push and reported in the final message.
+- **`3646f51`**, this handoff's first commit, run `51068020282`: 28 of 30 jobs passed. `test (macos-latest)` was cancelled with 0 steps, the known no-runner case. `terraform azure-app` failed at 12 steps with `only 0 of 1 nodes joined within 5m0s`. Only those two jobs were rerun; the result is in the final message.
+- **The commit that adds this section**: its run is reported in the final message.
+
+## A finding from CI, not fixed
+
+`terraform azure-app` failed the same way once before, on 2026-12-16, when its log was not kept. This time it was. The k3s container exited three seconds after starting, because it could not enable any cgroup controller (`cgroup.subtree_control: device or resource busy`). Nimbus's own `docker exec`, which reads the certificates in a loop from the moment the container is up (`internal/engines/k3s/cluster.go`), is the suspect and is not proven. Separately and certainly, `WaitForNodes` does not notice that the container has exited, so it waits five minutes and blames the nodes. Both are in ROADMAP under "Reading CI". No commit of this job touches the k3s engine.
 
 ## Instruction for the next session
 

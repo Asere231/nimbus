@@ -675,7 +675,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 			writeError(w, ref.Status, ref.Code, "%s", ref.Message)
 			return ref.Note
 		}
-		if ref := s.checkARMAudience(r.Header.Get("Authorization")); ref != nil {
+		// The audience is per DESTINATION, so the Graph slice gets its own
+		// gate rather than ARM's. az asks for a Graph token whose audience
+		// is the metadata document's microsoftGraphResourceId, which ARM's
+		// list does not hold -- so before this split every Graph call was
+		// refused 401 before any path was looked at, which is the real
+		// reason `az keyvault create --enable-rbac-authorization false`
+		// failed. See graph.go.
+		if isGraphPath(r.URL.Path) {
+			if ref := s.checkGraphAudience(r.Header.Get("Authorization")); ref != nil {
+				graphError(w, ref.Status, ref.Code, "%s", ref.Message)
+				return ref.Note
+			}
+		} else if ref := s.checkARMAudience(r.Header.Get("Authorization")); ref != nil {
 			writeError(w, ref.Status, ref.Code, "%s", ref.Message)
 			return ref.Note
 		}
@@ -714,6 +726,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	case strings.HasSuffix(p, "/discovery/instance"):
 		s.handleInstanceDiscovery(w, r)
 		return "instance discovery"
+	case isGraphPath(p):
+		// The Microsoft Graph slice az needs to find a caller's object id.
+		return s.serveGraph(w, r)
 	case isOperationPath(p):
 		return s.handleOperation(w, r)
 	case p == "/" || p == "":

@@ -121,3 +121,11 @@ test("a job links to its environment, and its executions are not drawn", () => {
   assert.equal(PASSTHROUGH.test(CONTAINER_JOB), false);
   assert.equal(PASSTHROUGH.test(CONTAINER_JOB + "/executions"), true);
 });
+
+// What an API Management service makes for itself is not four more boxes.
+test("an API Management service is one card", () => {
+  const apim = "microsoft.apimanagement/service";
+  assert.equal(PASSTHROUGH.test(apim), false);
+  assert.equal(PASSTHROUGH.test(apim + "/portalsettings"), true);
+  assert.equal(PASSTHROUGH.test(apim + "/tenant"), true);
+});

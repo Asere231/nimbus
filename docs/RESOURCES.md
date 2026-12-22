@@ -2,11 +2,8 @@
 
 A complete list, generated from the source rather than written by hand:
 Azure's table comes from `internal/ui/static/types-azure.js`, which
-`TestEverySpecTypeHasABadge` keeps in step with the server, and the AWS and
-GCP tables come from their own equivalents.
-
-The Azure table holds the types the visualizer has a badge for. A few more have
-behaviour of their own and no badge, and are listed under it.
+`TestEverySpecTypeHasABadge` and `TestEveryHookedTypeHasABadge` keep in step
+with the server, and the AWS and GCP tables come from their own equivalents.
 
 If a type is in neither, Nimbus does not model it. That is not silent: an
 unknown Azure type still round-trips through the generic ARM path, an
@@ -42,9 +39,11 @@ at each.
 
 | Type | |
 |---|---|
+| `microsoft.apimanagement/service` | hook |
 | `microsoft.app/containerapps` | **runs** |
 | `microsoft.app/jobs` | **runs** |
 | `microsoft.app/managedenvironments` | hook |
+| `microsoft.authorization/locks` | hook |
 | `microsoft.authorization/policyassignments` | spec |
 | `microsoft.authorization/policydefinitions` | spec |
 | `microsoft.authorization/roleassignments` | hook |
@@ -66,15 +65,28 @@ at each.
 | `microsoft.dbformysql/flexibleservers` | spec |
 | `microsoft.dbforpostgresql/flexibleservers` | spec |
 | `microsoft.documentdb/databaseaccounts` | spec |
+| `microsoft.eventgrid/domains` | hook |
+| `microsoft.eventgrid/domains/eventsubscriptions` | hook |
+| `microsoft.eventgrid/domains/topics` | hook |
+| `microsoft.eventgrid/domains/topics/eventsubscriptions` | hook |
+| `microsoft.eventgrid/eventsubscriptions` | hook |
+| `microsoft.eventgrid/partnernamespaces` | hook |
+| `microsoft.eventgrid/partnerregistrations` | hook |
+| `microsoft.eventgrid/systemtopics` | hook |
+| `microsoft.eventgrid/systemtopics/eventsubscriptions` | hook |
+| `microsoft.eventgrid/topics` | hook |
+| `microsoft.eventgrid/topics/eventsubscriptions` | hook |
 | `microsoft.eventhub/namespaces` | spec |
 | `microsoft.eventhub/namespaces/eventhubs` | spec |
 | `microsoft.insights/actiongroups` | spec |
 | `microsoft.insights/autoscalesettings` | spec |
 | `microsoft.insights/components` | spec |
+| `microsoft.insights/diagnosticsettings` | hook |
 | `microsoft.insights/metricalerts` | spec |
 | `microsoft.keyvault/vaults` | **runs** |
 | `microsoft.logic/workflows` | spec |
 | `microsoft.managedidentity/userassignedidentities` | hook |
+| `microsoft.management/managementgroups` | hook |
 | `microsoft.network/applicationgateways` | spec |
 | `microsoft.network/applicationsecuritygroups` | spec |
 | `microsoft.network/azurefirewalls` | spec |
@@ -93,6 +105,10 @@ at each.
 | `microsoft.network/publicipaddresses` | spec |
 | `microsoft.network/routetables` | spec |
 | `microsoft.network/routetables/routes` | spec |
+| `microsoft.network/trafficmanagerprofiles` | hook |
+| `microsoft.network/trafficmanagerprofiles/azureendpoints` | hook |
+| `microsoft.network/trafficmanagerprofiles/externalendpoints` | hook |
+| `microsoft.network/trafficmanagerprofiles/nestedendpoints` | hook |
 | `microsoft.network/virtualnetworkgateways` | spec |
 | `microsoft.network/virtualnetworks` | hook |
 | `microsoft.network/virtualnetworks/subnets` | hook |
@@ -112,6 +128,7 @@ at each.
 | `microsoft.storage/storageaccounts/blobservices/containers` | **runs** |
 | `microsoft.storage/storageaccounts/fileservices` | spec |
 | `microsoft.storage/storageaccounts/fileservices/shares` | **runs** |
+| `microsoft.storage/storageaccounts/managementpolicies` | hook |
 | `microsoft.storage/storageaccounts/queueservices` | spec |
 | `microsoft.storage/storageaccounts/queueservices/queues` | **runs** |
 | `microsoft.storage/storageaccounts/tableservices` | spec |
@@ -121,18 +138,11 @@ at each.
 | `microsoft.web/sites/slots` | spec |
 | `microsoft.web/staticsites` | spec |
 
-Behaviour of their own, and no badge in the visualizer:
-
-- **Event Grid** (`Microsoft.EventGrid`): topics, domains, domain topics, system
-  topics and their event subscriptions, which really deliver to a storage
-  queue, a webhook on a Nimbus hostname or an Azure Function. Namespaces are
-  refused by name.
-- `Microsoft.Network/trafficManagerProfiles` and their endpoints.
-- `Microsoft.ApiManagement/service`, with soft delete.
-- `Microsoft.Authorization/locks`, which refuse, and
-  `Microsoft.Management/managementGroups`.
-- `Microsoft.Insights/diagnosticSettings`, which fill a Log Analytics workspace.
-- `Microsoft.Storage/storageAccounts/managementPolicies`, whose rules run.
+Event Grid's subscriptions really deliver, to a storage queue, a webhook on a
+Nimbus hostname or an Azure Function; Event Grid **namespaces** are refused by
+name. A lock really refuses, a diagnostic setting fills a Log Analytics
+workspace, a storage lifecycle policy's rules run, and an API Management
+service is soft-deleted. Traffic Manager and API Management route no traffic.
 
 ### Azure data planes
 

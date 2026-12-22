@@ -368,6 +368,42 @@ func TestEverySpecTypeHasABadge(t *testing.T) {
 	}
 }
 
+// The same for the types with behaviour of their own. Until 2026-12-22 nothing
+// asked, and twenty of them, Event Grid and Traffic Manager among them, were
+// drawn as grey cards with an abbreviation of their path.
+func TestEveryHookedTypeHasABadge(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "ui", "static", "types-azure.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbadged := map[string]string{
+		strings.ToLower(typeEventGridNamespace): "refused, so there is never one to draw",
+		strings.ToLower(typeSiteConfig):         "settings of a site, kept in the site",
+		strings.ToLower(typeSiteExtension):      "a deploy to a site, kept in the site or refused",
+	}
+	for typ := range unservedSubscriptionParents {
+		unbadged[strings.ToLower(typ)] = "refused, so there is never one to draw"
+	}
+	s, _ := newTestServerWithGroup(t)
+	types := []string{ // stored with a behaviour that is not a hook
+		strings.ToLower(typeDiagnosticSettings), strings.ToLower(typeEventGridSystemTopic),
+	}
+	for typ := range s.hooks {
+		types = append(types, typ)
+	}
+	if len(types) < 40 {
+		t.Fatalf("only %d types; this test is not looking where it thinks", len(types))
+	}
+	for _, typ := range types {
+		badged := strings.Contains(string(raw), "\n  \""+typ+"\": [")
+		if why := unbadged[typ]; why == "" && !badged {
+			t.Errorf("%s has a hook and no badge in internal/ui/static/types-azure.js (TYPES)", typ)
+		} else if why != "" && badged {
+			t.Errorf("%s has a badge, and this test says it needs none: %s", typ, why)
+		}
+	}
+}
+
 // A fresh Nimbus must already know about its subscription. Nothing had asked
 // for one before, so the store was empty, `az login` saw no subscriptions and
 // fell back to a tenant-level account -- after which az uses the TENANT id as

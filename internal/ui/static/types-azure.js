@@ -89,6 +89,26 @@ export const TYPES = {
   "microsoft.logic/workflows": ["FLOW", "#ffa657", "Logic app"],
   "microsoft.authorization/policydefinitions": ["POL", "#8b949e", "Policy definition"],
   "microsoft.authorization/policyassignments": ["PASG", "#8b949e", "Policy assignment"],
+  "microsoft.eventgrid/topics": ["EGT", "#a371f7", "Event Grid topic"],
+  "microsoft.eventgrid/topics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.eventgrid/domains": ["EGD", "#a371f7", "Event Grid domain"],
+  "microsoft.eventgrid/domains/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.eventgrid/domains/topics": ["EGDT", "#b392f0", "Event Grid domain topic"],
+  "microsoft.eventgrid/domains/topics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.eventgrid/systemtopics": ["EGSYS", "#a371f7", "Event Grid system topic"],
+  "microsoft.eventgrid/systemtopics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.eventgrid/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.eventgrid/partnernamespaces": ["EGPN", "#a371f7", "Event Grid partner namespace"],
+  "microsoft.eventgrid/partnerregistrations": ["EGPR", "#8b949e", "Event Grid partner registration"],
+  "microsoft.network/trafficmanagerprofiles": ["TM", "#39c5cf", "Traffic Manager profile"],
+  "microsoft.network/trafficmanagerprofiles/azureendpoints": ["TMEP", "#56d4bc", "Traffic Manager endpoint"],
+  "microsoft.network/trafficmanagerprofiles/externalendpoints": ["TMEP", "#56d4bc", "External endpoint"],
+  "microsoft.network/trafficmanagerprofiles/nestedendpoints": ["TMEP", "#56d4bc", "Nested endpoint"],
+  "microsoft.apimanagement/service": ["APIM", "#ffa657", "API Management"],
+  "microsoft.authorization/locks": ["LOCK", "#f85149", "Management lock"],
+  "microsoft.management/managementgroups": ["MG", "#a371f7", "Management group"],
+  "microsoft.insights/diagnosticsettings": ["DIAG", "#8b949e", "Diagnostic setting"],
+  "microsoft.storage/storageaccounts/managementpolicies": ["LIFE", "#8b949e", "Storage lifecycle policy"],
 };
 
 
@@ -103,8 +123,10 @@ export const ORDER = ["subscriptions", "resourcegroups", "virtualnetworks", "sub
 // They are skipped and their children lifted to the grandparent, so a
 // container appears directly under its account, which is how people think
 // about it. A job's executions are its history, up to a hundred of them, and
-// are read with `az containerapp job execution list`.
-export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$/;
+// are read with `az containerapp job execution list`. An API Management
+// service's portal settings and tenant access are three and one more, made
+// by the service and not by whoever created it.
+export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$|^microsoft\.apimanagement\/service\/(portalsettings|tenant)$/;
 
 // The type at the top of the tree, which the toolbar's toggle hides.
 export const ROOT_TYPE = "microsoft.resources/subscriptions";

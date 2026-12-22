@@ -2,6 +2,7 @@ package azure
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,13 +16,10 @@ import (
 // and the data plane asks for it on every request.
 
 // registerBlobServiceHooks judges blobServices/default, whose settings switch
-// account-wide features on. One that Nimbus does not have is refused when
-// turned ON and accepted off, which is what azurerm sends for a
-// blob_properties block that names none: until 2026-12-19 each was stored and
-// echoed back, so the apply succeeded, the plan was clean and the deleted
-// blob was gone.
-//
-// The status and code of those refusals are Nimbus's: real Azure accepts them.
+// account-wide features on. Until 2026-12-19 those Nimbus did not have were
+// stored and echoed back, so the apply succeeded, the plan was clean and the
+// deleted blob was gone. All of them are served since 2026-12-22, so what is
+// refused is what Microsoft refuses; the codes are Nimbus's.
 func registerBlobServiceHooks(s *Server) {
 	s.registerHook(typeStorageAccount+"/blobServices", Hook{
 		Backing: "real",
@@ -37,15 +35,6 @@ func registerBlobServiceHooks(s *Server) {
 		},
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
 			props, _ := body["properties"].(map[string]any)
-			for _, f := range []struct{ setting, flag, what string }{
-				{"restorePolicy", "enabled", "point-in-time restore"},
-			} {
-				if settingOn(props[f.setting], f.flag) {
-					return &armError{400, "FeatureNotImplementedByNimbus",
-						"properties." + f.setting + " turns on " + f.what + ", which Nimbus does not implement, " +
-							"so it is refused rather than accepted and ignored. Leave it off to use this account in Nimbus."}
-				}
-			}
 			if p, ok := props["lastAccessTimeTrackingPolicy"].(map[string]any); ok && settingOn(p, "enable") {
 				// The three are read-only in the API, and it answers them.
 				p["name"], p["trackingGranularityInDays"], p["blobType"] = "AccessTimeTracking", 1, []any{"blockBlob"}
@@ -63,10 +52,14 @@ func registerBlobServiceHooks(s *Server) {
 			if err := s.changeFeedAllowed(props, accountFromContainerID(t.ID)); err != nil {
 				return err
 			}
-			if !settingOn(props["deleteRetentionPolicy"], "enabled") {
-				return nil
+			if err := retentionDays(props, "deleteRetentionPolicy"); err != nil {
+				return err
 			}
-			return retentionDays(props, "deleteRetentionPolicy")
+			if err := restorePolicyAllowed(props, s.storageAccountSettings(accountFromContainerID(t.ID))); err != nil {
+				return err
+			}
+			stampRestorePolicy(props, existing, time.Now())
+			return nil
 		},
 	})
 }
@@ -214,7 +207,8 @@ func (s *Server) blobServiceSettings(accountID string, out *storage.AccountSetti
 }
 
 // setBlobRetention is the data plane's side of the same setting.
-func (s *Server) setBlobRetention(account string, days int, permanent bool) string {
+func (s *Server) setBlobRetention(account string, days int, permanent bool) (why string) {
+	set := s.storageAccountSettings(account)
 	for _, res := range s.store.List(func(r *core.Resource) bool { return eq(r.Type, typeStorageAccount) && eq(r.Name, account) }) {
 		_ = s.store.Update(res.ID+"/blobServices/default", func(body map[string]any) error {
 			props, _ := body["properties"].(map[string]any)
@@ -230,10 +224,14 @@ func (s *Server) setBlobRetention(account string, days int, permanent bool) stri
 				}
 			}
 			props["deleteRetentionPolicy"] = p
+			if err := restorePolicyAllowed(props, set); err != nil {
+				why = err.Message
+				return errors.New(why) // and nothing is written
+			}
 			return nil
 		})
 	}
-	return ""
+	return why
 }
 
 // changeFeedAllowed judges changeFeed. Microsoft's change feed page (read

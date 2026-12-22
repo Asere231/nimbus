@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
@@ -416,6 +417,13 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 			var body map[string]any
 			if json.Unmarshal(res.Body, &body) == nil {
 				writeJSON(w, 200, expandManagementGroupChildren(body))
+				return ""
+			}
+		}
+		if eq(t.Type, typeStorageAccount) {
+			var body map[string]any
+			if json.Unmarshal(res.Body, &body) == nil && s.withRestoreStatus(r, body, res.Name) {
+				writeJSON(w, 200, body)
 				return ""
 			}
 		}
@@ -979,6 +987,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 	}
 	if out, ok := s.clusterAction(t, body); ok {
 		writeJSON(w, 200, out)
+		return ""
+	}
+	if s.restoreBlobRanges(w, t, body, time.Now()) {
 		return ""
 	}
 	if out, ok := s.storageAccountAction(t, body); ok {

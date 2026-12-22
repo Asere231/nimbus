@@ -55,6 +55,8 @@ type accountFile struct {
 	// verifies after it. Absent in a directory written before it existed;
 	// load gives such an account one and saves it at once.
 	DelegationSecret []byte `json:"delegationSecret,omitempty"`
+	// LastRestore is the last point-in-time restore.
+	LastRestore *RestoreStatus `json:"lastRestore,omitempty"`
 }
 
 type persistedContainer struct {
@@ -117,6 +119,10 @@ type persistedBlob struct {
 	// Version is a blob's version id, and Prior is set on a previous version.
 	Version string `json:"versionId,omitempty"`
 	Prior   bool   `json:"previousVersion,omitempty"`
+	// Ended is when a previous version stopped being current, and TierMoves
+	// each change of the tier: what a point-in-time restore reads.
+	Ended     *time.Time `json:"ended,omitempty"`
+	TierMoves []tierMove `json:"tierMoves,omitempty"`
 	// Deleted is set on what is soft-deleted: a blob, a snapshot or a version.
 	Deleted *deletion `json:"deleted,omitempty"`
 	// Copy* are the outcome of the Copy Blob that wrote the blob, omitted
@@ -189,7 +195,7 @@ func (s *Store) write(a *Account, content bool) {
 	}
 
 	f := accountFile{Name: a.Name, Keys: a.Keys, Created: a.Created, Props: map[string][]byte{},
-		DelegationSecret: a.secret()}
+		DelegationSecret: a.secret(), LastRestore: a.lastRestore.Load()}
 	for svc, raw := range a.ServiceProps {
 		f.Props[string(svc)] = raw
 	}
@@ -255,6 +261,10 @@ func (s *Store) write(a *Account, content bool) {
 				Tags: b.Tags, Tier: b.AccessTier,
 				Dir: b.dir, DFS: b.dfs, Posix: b.posix,
 				Encoding: b.Encoding, Language: b.Language, Disposition: b.Disposition,
+			}
+			pb.TierMoves = b.tierMoves
+			if !b.ended.IsZero() {
+				pb.Ended = &b.ended
 			}
 			if b.accessed != nil && b.accessed.Load() != 0 {
 				at := time.Unix(0, b.accessed.Load()).UTC()
@@ -343,6 +353,7 @@ func (s *Store) load() error {
 			tables: map[string]*Table{}, shares: map[string]*Share{}, ServiceProps: map[Service][]byte{},
 			delegationSecret: f.DelegationSecret,
 		}
+		a.lastRestore.Store(f.LastRestore)
 		if len(a.delegationSecret) == 0 {
 			// Written before delegation keys existed. Give it a secret and
 			// SAVE it below, or every restart would mint a new one and every
@@ -418,6 +429,10 @@ func (s *Store) load() error {
 				}
 			}
 			b.Created, b.Deleted = b.Modified, pb.Deleted
+			b.tierMoves = pb.TierMoves
+			if pb.Ended != nil {
+				b.ended = *pb.Ended
+			}
 			if pb.Created != nil {
 				b.Created = *pb.Created
 			}

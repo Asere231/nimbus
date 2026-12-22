@@ -90,6 +90,8 @@ type Handler struct {
 	// feedMu makes an append to a change feed one step: two at once would
 	// read the same chunk and the second would drop the first one's record.
 	feedMu sync.Mutex
+	// restoreMu lets one point-in-time restore run at a time (restore.go).
+	restoreMu sync.Mutex
 	// Authorize, if set, is the Azure server's RBAC evaluator: it decides
 	// who may mint a user delegation key and what a user delegation SAS's
 	// principal may do. The server sets it to allow everything unless

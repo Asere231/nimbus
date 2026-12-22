@@ -36,6 +36,7 @@ import (
 func (c *Container) archive(b *Blob) {
 	v := *b
 	v.Lease, v.blocks, v.accessed, v.prior = nil, nil, nil, true
+	v.ended = c.keep().now().UTC()
 	if v.Version == "" {
 		v.verAt = v.Created.UTC().Truncate(snapshotTick)
 		for c.versionAt(v.Name, v.verAt) != nil {
@@ -86,6 +87,15 @@ func (c *Container) stamp(b *Blob) {
 		at = list[len(list)-1].verAt.Add(snapshotTick)
 	}
 	b.verAt, b.Version = at, at.Format(snapshotLayout)
+	// What it replaces ended when it began. After a delete there is nothing
+	// to replace, and the last version keeps the time of the delete.
+	if old := c.blobs[b.Name]; old != nil && !old.uncommitted {
+		if list := c.versions[b.Name]; len(list) > 0 {
+			last := *list[len(list)-1]
+			last.ended = at
+			c.setVersions(b.Name, append(append([]*Blob(nil), list[:len(list)-1]...), &last))
+		}
+	}
 }
 
 // versioned says whether replacing b keeps it as a previous version. One that

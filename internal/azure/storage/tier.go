@@ -3,6 +3,7 @@ package storage
 import (
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Set Blob Tier.
@@ -104,5 +105,12 @@ func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, a *Account
 func (c *Container) setTier(b *Blob, tier string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	b.AccessTier = tier
+	b.moveTier(tier, c.keep().now())
+}
+
+func (b *Blob) moveTier(tier string, now time.Time) {
+	if tier != b.AccessTier {
+		b.tierMoves = append(b.tierMoves[:len(b.tierMoves):len(b.tierMoves)], tierMove{now.UTC(), b.AccessTier})
+		b.AccessTier = tier
+	}
 }

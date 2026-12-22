@@ -375,5 +375,5 @@ func (h *Handler) blobUpdated(api string, a *Account, c *Container, b *Blob, bef
 			ev.Updated[name] = [2]string{was, now}
 		}
 	}
-	h.recordChange(ev, time.Now())
+	h.recordChange(ev, h.clock())
 }

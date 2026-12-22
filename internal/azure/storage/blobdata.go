@@ -82,6 +82,10 @@ type Blob struct {
 	Version string
 	verAt   time.Time
 	prior   bool
+	// ended is when a previous version stopped being the current one, and
+	// tierMoves every change of the tier. See restore.go.
+	ended     time.Time
+	tierMoves []tierMove
 	// Deleted is set while this is soft-deleted. See softdelete.go.
 	Deleted *deletion
 	// The outcome of the Copy Blob that wrote this blob, if one did --

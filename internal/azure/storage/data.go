@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,6 +37,8 @@ type Account struct {
 	// purpose: regenerating an account key must not invalidate delegation
 	// keys already issued. See delegation.go.
 	delegationSecret []byte
+	// lastRestore is the last point-in-time restore. See restore.go.
+	lastRestore atomic.Pointer[RestoreStatus]
 }
 
 // Store holds every emulated storage account. It is the data-plane counterpart

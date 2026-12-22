@@ -233,7 +233,7 @@ func (h *Handler) snapshotBlob(w http.ResponseWriter, r *http.Request, a *Accoun
 	}
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
-	h.recordChange(blobEventOf("BlobSnapshotCreated", "SnapshotBlob", a, c, s), time.Now())
+	h.recordChange(blobEventOf("BlobSnapshotCreated", "SnapshotBlob", a, c, s), h.clock())
 	w.Header().Set("x-ms-snapshot", s.Snapshot)
 	if b := c.Blob(name); b != nil && b.Version != "" {
 		w.Header().Set(versionHeader, b.Version)

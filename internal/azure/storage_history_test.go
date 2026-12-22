@@ -7,11 +7,10 @@ import (
 	"testing"
 )
 
-// A setting of blobServices/default that switches on something Nimbus does not
-// do is refused. changeFeed was one until 2026-12-22 (changefeed_test.go). Measured 2026-12-19 before this, over ARM and with azurerm 4.81.0: every
-// one answered 200 and was echoed back, the next plan was clean, and nothing
-// was kept, tracked or restorable.
-func TestTurningOnABlobFeatureNimbusDoesNotHaveIsRefused(t *testing.T) {
+// restorePolicy on its own is refused, as real Azure refuses it, and changes
+// nothing (storage_restore_test.go has what it needs). Until 2026-12-19 it was
+// stored and echoed back, and nothing was restorable.
+func TestARefusedBlobServiceSettingChangesNothing(t *testing.T) {
 	srv, _, acct := storageAccessServer(t, "")
 	id := acct + "/blobServices/default"
 	props := func() map[string]any {

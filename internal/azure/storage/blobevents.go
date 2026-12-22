@@ -1,7 +1,5 @@
 package storage
 
-import "time"
-
 // BlobEvent is one change Event Grid reports about a blob. The storage
 // package knows when a blob is created, deleted or re-tiered; who hears
 // about it -- which subscriptions, which queues -- is the Azure server's
@@ -44,7 +42,7 @@ func (h *Handler) blobEvent(typ, api string, a *Account, c *Container, b *Blob) 
 	// two consumers of one change, one delivering and one keeping, so an early
 	// return on OnBlobEvent would make the feed depend on a subscription
 	// nobody has to have. See changefeed.go.
-	h.recordChange(ev, time.Now())
+	h.recordChange(ev, h.clock())
 	if h.OnBlobEvent != nil {
 		h.OnBlobEvent(ev)
 	}
@@ -66,7 +64,7 @@ func (h *Handler) blobEventTier(a *Account, c *Container, b *Blob, previous stri
 		Blob: b.Name, ContentType: b.ContentType, ContentLength: len(b.Content),
 		BlobType: b.BlobType, ETag: b.ETag, AccessTier: b.AccessTier, PreviousTier: previous,
 	}
-	h.recordChange(ev, time.Now())
+	h.recordChange(ev, h.clock())
 	if h.OnBlobEvent != nil {
 		h.OnBlobEvent(ev)
 	}

@@ -45,13 +45,13 @@ func TestEveryQueueChangeIsSaved(t *testing.T) {
 		if err := s.Persist(dir); err != nil {
 			t.Fatal(err)
 		}
-		return s.Account("st").Queue("q")
+		return s.Account("st").Queue("que")
 	}
 	put := func(text string) {
-		call("POST", "/q/messages", "<QueueMessage><MessageText>"+text+"</MessageText></QueueMessage>", 201)
+		call("POST", "/que/messages", "<QueueMessage><MessageText>"+text+"</MessageText></QueueMessage>", 201)
 	}
 
-	call(http.MethodPut, "/q", "", 201)
+	call(http.MethodPut, "/que", "", 201)
 	if restarted() == nil {
 		t.Fatal("the queue was not saved")
 	}
@@ -59,20 +59,36 @@ func TestEveryQueueChangeIsSaved(t *testing.T) {
 	if q := restarted(); q.Len() != 1 || q.messages[0].Text != "one" {
 		t.Error("a message was not saved")
 	}
-	m := call("GET", "/q/messages?visibilitytimeout=300", "", 200).Messages[0]
+	m := call("GET", "/que/messages?visibilitytimeout=300", "", 200).Messages[0]
 	if q := restarted(); len(q.Get(1, 0, true)) != 0 || q.messages[0].DequeueCount != 1 || q.messages[0].PopReceipt != m.PopReceipt {
 		t.Error("a message taken before a restart is there for the next reader after it")
 	}
-	call("DELETE", "/q/messages/"+m.MessageID+"?popreceipt="+url.QueryEscape(m.PopReceipt), "", 204)
+	call("PUT", "/que/messages/"+m.MessageID+"?visibilitytimeout=600&popreceipt="+url.QueryEscape(m.PopReceipt),
+		"<QueueMessage><MessageText>uno</MessageText></QueueMessage>", 204)
+	if q := restarted(); q.messages[0].Text != "uno" || q.messages[0].PopReceipt == m.PopReceipt {
+		t.Error("an updated message was not saved")
+	}
+	m.PopReceipt = a.Queue("que").messages[0].PopReceipt
+	call("DELETE", "/que/messages/"+m.MessageID+"?popreceipt="+url.QueryEscape(m.PopReceipt), "", 204)
 	if restarted().Len() != 0 {
 		t.Error("a deleted message came back")
 	}
 	put("two")
-	call("DELETE", "/q/messages", "", 204)
+	call("DELETE", "/que/messages", "", 204)
 	if restarted().Len() != 0 {
 		t.Error("a cleared message came back")
 	}
-	call("DELETE", "/q", "", 204)
+	call("PUT", "/que?comp=acl", readersACL, 204)
+	if p := restarted().Policies(); len(p) != 1 || p[0].ID != "readers" {
+		t.Error("a queue's ACL was not saved")
+	}
+	meta := httptest.NewRequest("PUT", "/que?comp=metadata", nil)
+	meta.Header.Set("x-ms-meta-k", "v")
+	h.serveQueue(httptest.NewRecorder(), meta, a)
+	if restarted().Meta()["k"] != "v" {
+		t.Error("a queue's metadata was not saved")
+	}
+	call("DELETE", "/que", "", 204)
 	if restarted() != nil {
 		t.Error("a deleted queue came back")
 	}

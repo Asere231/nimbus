@@ -2,8 +2,10 @@ package storage
 
 import (
 	"encoding/xml"
-	"io"
+	"maps"
 	"net/http"
+	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +37,9 @@ type Queue struct {
 
 	mu       sync.Mutex
 	messages []*QueueMessage
+	// policies are the queue's stored access policies, which Set Queue ACL
+	// writes and a queue SAS names with si.
+	policies []AccessPolicy
 }
 
 // --- queue operations on an account ----------------------------------------
@@ -47,7 +52,7 @@ func (a *Account) queueMap() map[string]*Queue {
 }
 
 // CreateQueue adds a queue. ok is false if one of that name already exists,
-// which Azure answers 204 rather than treating as an error.
+// which is an error only when its metadata differs (see createQueue).
 func (a *Account) CreateQueue(name string, meta map[string]string) (*Queue, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -104,10 +109,33 @@ func (q *Queue) SetMetadata(m map[string]string) {
 	q.Metadata = m
 }
 
+// Policies is a copy of the stored access policies.
+func (q *Queue) Policies() []AccessPolicy {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return append([]AccessPolicy(nil), q.policies...)
+}
+
+func (q *Queue) setPolicies(p []AccessPolicy) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.policies = append([]AccessPolicy(nil), p...)
+}
+
+func (q *Queue) policy(id string) (AccessPolicy, bool) {
+	for _, p := range q.Policies() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return AccessPolicy{}, false
+}
+
 // --- message operations ----------------------------------------------------
 
-// Put appends a message.
-func (q *Queue) Put(text string, ttl, delay time.Duration) *QueueMessage {
+// Put appends a message, and returns a copy of it: the next reader of the
+// queue changes the one it holds.
+func (q *Queue) Put(text string, ttl, delay time.Duration) QueueMessage {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := time.Now().UTC()
@@ -116,19 +144,22 @@ func (q *Queue) Put(text string, ttl, delay time.Duration) *QueueMessage {
 		Expires: now.Add(ttl), Visible: now.Add(delay),
 		PopReceipt: newRequestID(),
 	}
+	if ttl == Forever {
+		m.Expires = endOfTime
+	}
 	q.messages = append(q.messages, m)
-	return m
+	return *m
 }
 
 // Get takes up to n visible messages off the queue and hides them for the
-// visibility timeout, handing back a fresh pop receipt for each.
-func (q *Queue) Get(n int, visibility time.Duration, peek bool) []*QueueMessage {
+// visibility timeout, handing back copies with a fresh pop receipt for each.
+func (q *Queue) Get(n int, visibility time.Duration, peek bool) []QueueMessage {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.expireLocked()
 
 	now := time.Now().UTC()
-	out := []*QueueMessage{}
+	out := []QueueMessage{}
 	for _, m := range q.messages {
 		if len(out) >= n {
 			break
@@ -142,7 +173,7 @@ func (q *Queue) Get(n int, visibility time.Duration, peek bool) []*QueueMessage 
 			m.Visible = now.Add(visibility)
 			m.PopReceipt = newRequestID()
 		}
-		out = append(out, m)
+		out = append(out, *m)
 	}
 	return out
 }
@@ -200,7 +231,7 @@ func (h *Handler) serveQueue(w http.ResponseWriter, r *http.Request, a *Account)
 
 	switch {
 	case name == "" && comp == "list":
-		return h.listQueues(w, a, q.Get("prefix"))
+		return h.listQueues(w, a, q)
 	case name == "":
 		WriteError(w, 400, "InvalidUri", "The request URI is not valid.")
 		return "queue: unrecognised account-level request"
@@ -215,45 +246,54 @@ type queueList struct {
 	XMLName  xml.Name    `xml:"EnumerationResults"`
 	Endpoint string      `xml:"ServiceEndpoint,attr"`
 	Prefix   string      `xml:"Prefix,omitempty"`
+	Marker   string      `xml:"Marker,omitempty"`
+	Max      int         `xml:"MaxResults,omitempty"`
 	Queues   []queueItem `xml:"Queues>Queue"`
 	Next     string      `xml:"NextMarker"`
 }
 
 type queueItem struct {
-	Name string `xml:"Name"`
+	Name     string       `xml:"Name"`
+	Metadata *metadataXML `xml:"Metadata,omitempty"`
 }
 
-func (h *Handler) listQueues(w http.ResponseWriter, a *Account, prefix string) string {
-	out := queueList{Endpoint: "https://" + a.Name + ".queue/", Prefix: prefix}
-	for _, q := range a.Queues() {
-		if strings.HasPrefix(q.Name, prefix) {
-			out.Queues = append(out.Queues, queueItem{Name: q.Name})
+// listQueues answers one page. The marker is the name of the queue the next
+// page starts with, as Microsoft's own sample response shows it.
+func (h *Handler) listQueues(w http.ResponseWriter, a *Account, q url.Values) string {
+	size, ok := listMax(w, q.Get("maxresults"))
+	if !ok {
+		return ""
+	}
+	out := queueList{Endpoint: "https://" + a.Name + ".queue/", Prefix: q.Get("prefix"), Marker: q.Get("marker")}
+	if q.Get("maxresults") != "" {
+		out.Max = size
+	}
+	withMeta := includes(q["include"], "metadata")
+	for _, queue := range a.Queues() {
+		if !strings.HasPrefix(queue.Name, out.Prefix) || queue.Name < out.Marker {
+			continue
 		}
+		if len(out.Queues) == size {
+			out.Next = queue.Name
+			break
+		}
+		item := queueItem{Name: queue.Name}
+		if meta := queue.Meta(); withMeta && len(meta) > 0 {
+			item.Metadata = &metadataXML{meta}
+		}
+		out.Queues = append(out.Queues, item)
 	}
 	writeXML(w, 200, out)
 	return ""
 }
 
 func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, name, comp string) string {
-	switch r.Method {
-	case http.MethodPut:
-		_, created := a.CreateQueue(name, metadataFrom(r.Header))
-		h.store.SaveQueues(a)
-		if created {
-			h.named(a, "queue", name, "create")
-		}
-		setCommonHeaders(w)
-		if created {
-			w.WriteHeader(201)
-		} else {
-			// Creating a queue that already exists is a no-op, not an error.
-			w.WriteHeader(204)
-		}
-		return ""
-
-	case http.MethodDelete:
+	if r.Method == http.MethodPut && comp == "" {
+		return h.createQueue(w, r, a, name)
+	}
+	if r.Method == http.MethodDelete {
 		if !a.DeleteQueue(name) {
-			WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
+			queueNotFound(w)
 			return ""
 		}
 		h.store.SaveQueues(a)
@@ -261,140 +301,91 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, a *Account, na
 		setCommonHeaders(w)
 		w.WriteHeader(204)
 		return ""
+	}
 
-	case http.MethodGet, http.MethodHead:
-		q := a.Queue(name)
-		if q == nil {
-			WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
-			return ""
+	// Everything else is about a queue that is there. Until 2026-12-22 every
+	// PUT was read as Create Queue, so Set Queue Metadata and Set Queue ACL
+	// answered 204, changed nothing, and made the queue if it was missing.
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	put := r.Method == http.MethodPut
+	if !read && !(put && (comp == "metadata" || comp == "acl")) {
+		WriteError(w, 400, "InvalidUri", "Unsupported queue operation.")
+		return "queue: unsupported op " + r.Method + " comp=" + comp
+	}
+	q := a.Queue(name)
+	if q == nil {
+		queueNotFound(w)
+		return ""
+	}
+	switch {
+	case comp == "acl" && read:
+		writeXML(w, 200, policiesXML(q.Policies()))
+		return ""
+	case comp == "acl":
+		pols, why := readPolicies(w, r, "queue")
+		if why != "" {
+			return "queue: set queue acl refused: " + why
 		}
+		q.setPolicies(pols)
+		h.store.SaveQueues(a)
+	case put:
+		q.SetMetadata(metadataFrom(r.Header))
+		h.store.SaveQueues(a)
+		h.named(a, "queue", name, "metadata")
+	default:
 		setMetadata(w, q.Meta())
 		w.Header().Set("x-ms-approximate-messages-count", strconv.Itoa(q.Len()))
 		setCommonHeaders(w)
 		w.WriteHeader(200)
 		return ""
 	}
-	WriteError(w, 400, "InvalidUri", "Unsupported queue operation.")
-	return "queue: unsupported op " + r.Method + " comp=" + comp
+	setCommonHeaders(w)
+	w.WriteHeader(204)
+	return ""
 }
 
-// QueueMessagesList is the wire shape for both put and get responses.
-type queueMessagesList struct {
-	XMLName  xml.Name           `xml:"QueueMessagesList"`
-	Messages []queueMessageItem `xml:"QueueMessage"`
-}
+// queueName is Microsoft's rule: lower-case letters, digits and single
+// dashes, with a letter or a digit at each end. The length, 3 to 63, is
+// checked beside it.
+var queueName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-type queueMessageItem struct {
-	MessageID       string `xml:"MessageId"`
-	InsertionTime   string `xml:"InsertionTime"`
-	ExpirationTime  string `xml:"ExpirationTime"`
-	PopReceipt      string `xml:"PopReceipt,omitempty"`
-	TimeNextVisible string `xml:"TimeNextVisible,omitempty"`
-	DequeueCount    int    `xml:"DequeueCount,omitempty"`
-	MessageText     string `xml:"MessageText,omitempty"`
-}
-
-type putMessageRequest struct {
-	XMLName     xml.Name `xml:"QueueMessage"`
-	MessageText string   `xml:"MessageText"`
-}
-
-func (h *Handler) messageOp(w http.ResponseWriter, r *http.Request, a *Account, queueName, rest string) string {
-	q := a.Queue(queueName)
-	if q == nil {
-		WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
-		return ""
+func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, a *Account, name string) string {
+	if len(name) < 3 || len(name) > 63 || !queueName.MatchString(name) {
+		WriteError(w, 400, "OutOfRangeInput", "One of the request inputs is out of range.")
+		return "queue: bad name " + strconv.Quote(name)
 	}
-	// rest is "messages" or "messages/{messageid}".
-	head, messageID := splitBlobPath(rest)
-	if !strings.EqualFold(head, "messages") {
-		WriteError(w, 400, "InvalidUri", "The request URI is not valid.")
-		return "queue: unexpected path segment " + head
-	}
-	query := r.URL.Query()
-
-	switch r.Method {
-	case http.MethodPost:
-		var req putMessageRequest
-		if err := xml.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-			WriteError(w, 400, "InvalidXmlDocument", "The message could not be parsed.")
-			return ""
-		}
-		ttl := durationParam(query, "messagettl", 7*24*time.Hour)
-		delay := durationParam(query, "visibilitytimeout", 0)
-		m := q.Put(req.MessageText, ttl, delay)
+	meta := metadataFrom(r.Header)
+	q, created := a.CreateQueue(name, meta)
+	status := http.StatusNoContent
+	switch {
+	case created:
 		h.store.SaveQueues(a)
-		writeXML(w, 201, queueMessagesList{Messages: []queueMessageItem{{
-			MessageID:       m.ID,
-			InsertionTime:   httpTime(m.Inserted),
-			ExpirationTime:  httpTime(m.Expires),
-			PopReceipt:      m.PopReceipt,
-			TimeNextVisible: httpTime(m.Visible),
-		}}})
-		return ""
-
-	case http.MethodGet:
-		n := 1
-		if v, err := strconv.Atoi(query.Get("numofmessages")); err == nil && v > 0 {
-			n = v
-		}
-		peek := strings.EqualFold(query.Get("peekonly"), "true")
-		vis := durationParam(query, "visibilitytimeout", 30*time.Second)
-		out := queueMessagesList{}
-		got := q.Get(n, vis, peek)
-		if len(got) > 0 && !peek { // hidden now, and dequeued once more
-			h.store.SaveQueues(a)
-		}
-		for _, m := range got {
-			item := queueMessageItem{
-				MessageID:      m.ID,
-				InsertionTime:  httpTime(m.Inserted),
-				ExpirationTime: httpTime(m.Expires),
-				DequeueCount:   m.DequeueCount,
-				MessageText:    m.Text,
-			}
-			if !peek {
-				item.PopReceipt = m.PopReceipt
-				item.TimeNextVisible = httpTime(m.Visible)
-			}
-			out.Messages = append(out.Messages, item)
-		}
-		writeXML(w, 200, out)
-		return ""
-
-	case http.MethodDelete:
-		if messageID == "" {
-			q.Clear()
-			h.store.SaveQueues(a)
-			setCommonHeaders(w)
-			w.WriteHeader(204)
-			return ""
-		}
-		if !q.Delete(messageID, query.Get("popreceipt")) {
-			WriteError(w, 404, "MessageNotFound",
-				"The specified message does not exist, or the pop receipt is from an earlier dequeue.")
-			return ""
-		}
-		h.store.SaveQueues(a)
-		setCommonHeaders(w)
-		w.WriteHeader(204)
+		h.named(a, "queue", name, "create")
+		status = http.StatusCreated
+	case !sameMetadata(q.Meta(), meta):
+		// "If the existing metadata doesn't match the metadata provided with
+		// the Create Queue request, the operation fails."
+		WriteError(w, 409, "QueueAlreadyExists", "The specified queue already exists.")
 		return ""
 	}
-	WriteError(w, 400, "InvalidUri", "Unsupported message operation.")
-	return "queue: unsupported message op " + r.Method
+	setCommonHeaders(w)
+	w.WriteHeader(status)
+	return ""
 }
 
-func durationParam(q map[string][]string, name string, def time.Duration) time.Duration {
-	v := ""
-	if vals := q[name]; len(vals) > 0 {
-		v = vals[0]
+// sameMetadata ignores the case of the names, which a header does not carry
+// and ARM keeps.
+func sameMetadata(a, b map[string]string) bool {
+	lower := func(m map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range m {
+			out[strings.ToLower(k)] = v
+		}
+		return out
 	}
-	if v == "" {
-		return def
-	}
-	secs, err := strconv.Atoi(v)
-	if err != nil {
-		return def
-	}
-	return time.Duration(secs) * time.Second
+	return maps.Equal(lower(a), lower(b))
+}
+
+func queueNotFound(w http.ResponseWriter) {
+	WriteError(w, 404, "QueueNotFound", "The specified queue does not exist.")
 }

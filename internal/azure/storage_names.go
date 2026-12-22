@@ -81,7 +81,7 @@ func armMetadata(body map[string]any) map[string]string {
 }
 
 // mirrorDataPlaneName brings ARM's copy of a queue or a table in line with the
-// data plane, which has just made or deleted it.
+// data plane, which has just made it, deleted it or changed its metadata.
 func (s *Server) mirrorDataPlaneName(account, kind, name, action string) {
 	accounts := s.store.List(func(r *core.Resource) bool {
 		return eq(r.Type, typeStorageAccount) && eq(r.Name, account)
@@ -99,6 +99,20 @@ func (s *Server) mirrorDataPlaneName(account, kind, name, action string) {
 	if action == "delete" {
 		_, _ = s.store.Delete(id)
 		return
+	}
+	if action == "metadata" {
+		if a := s.storage.Store().Account(account); a != nil && a.Queue(name) != nil {
+			meta := a.Queue(name).Meta()
+			_ = s.store.Update(id, func(body map[string]any) error {
+				props, _ := body["properties"].(map[string]any)
+				if props == nil {
+					props = map[string]any{}
+					body["properties"] = props
+				}
+				props["metadata"] = meta
+				return nil
+			})
+		}
 	}
 	if s.store.Exists(id) {
 		return

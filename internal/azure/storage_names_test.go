@@ -98,10 +98,19 @@ func TestAQueuesMetadataIsTheSameOnBothSides(t *testing.T) {
 	if got := s.storage.Store().Account("stshares").Queue("a").Meta()["k"]; got != "v" {
 		t.Errorf("ARM's metadata reached the queue as %q", got)
 	}
-	signedStorage(t, srv, s, "stshares", storage.ServiceQueue, "PUT", "/b", "", map[string]string{"x-ms-meta-k": "w"})
-	_, out := do(t, srv, "GET", q+"b", nil)
+	signedStorage(t, srv, s, "stshares", storage.ServiceQueue, "PUT", "/dpq", "", map[string]string{"x-ms-meta-k": "w"})
+	_, out := do(t, srv, "GET", q+"dpq", nil)
 	if meta, _ := out["properties"].(map[string]any)["metadata"].(map[string]any); meta["k"] != "w" {
 		t.Errorf("the queue's metadata in ARM: %v", out)
+	}
+	// Set Queue Metadata reaches it too, and clears it.
+	for _, headers := range []map[string]string{{"x-ms-meta-j": "x"}, nil} {
+		signedStorage(t, srv, s, "stshares", storage.ServiceQueue, "PUT", "/dpq?comp=metadata", "", headers)
+		_, out = do(t, srv, "GET", q+"dpq", nil)
+		meta, _ := out["properties"].(map[string]any)["metadata"].(map[string]any)
+		if len(meta) != len(headers) || headers != nil && meta["j"] != "x" {
+			t.Errorf("after Set Queue Metadata %v ARM has %v", headers, meta)
+		}
 	}
 }
 

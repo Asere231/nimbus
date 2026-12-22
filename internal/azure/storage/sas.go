@@ -403,23 +403,6 @@ func parseSAS(q url.Values, svc Service) (*sasToken, sasKind, *accessRefusal) {
 		// refusal was, which is the evidence the order was never
 		// intended, and it is why the bug survived: anyone reading the
 		// branch was told the case could not arise.
-		if t.identifier != "" && svc == ServiceQueue {
-			// `si` names a stored access policy, and Nimbus serves no
-			// queue ACL -- there is no Set Queue ACL operation here (a
-			// table's has been served since 2026-12-20, and a table's si is
-			// resolved as a container's is), so a policy could never have
-			// been created for a token to name. Refused BY NAME rather
-			// than resolved to nothing: a policy that resolved to
-			// nothing would silently supply no permissions, and a token
-			// that deliberately omits sp because its policy carries it
-			// would then be read as granting nothing at all, which is a
-			// refusal whose reason points nowhere.
-			return nil, 0, authFailed("This SAS names a stored access policy (si=" +
-				strconv.Quote(t.identifier) + "), and Nimbus serves no stored access policy for " +
-				"the " + serviceLabel(svc) + " service -- there is no " +
-				aclOperationName(svc) + " operation here for one to have been " +
-				"created by. Put the permissions, start and expiry in the token itself.")
-		}
 		return t, sasService, nil
 	}
 	return nil, 0, authFailed("SAS token has neither a signed resource (sr) nor account fields (ss/srt).")
@@ -569,17 +552,4 @@ func clientIP(r *http.Request) string {
 		host = host[:i]
 	}
 	return strings.Trim(host, "[]")
-}
-
-// aclOperationName is the Set ACL operation a service would have, named in
-// the refusal so somebody can search for it rather than guess.
-func aclOperationName(svc Service) string {
-	switch svc {
-	case ServiceQueue:
-		return "Set Queue ACL"
-	case ServiceTable:
-		return "Set Table ACL"
-	default:
-		return "Set Container ACL"
-	}
 }

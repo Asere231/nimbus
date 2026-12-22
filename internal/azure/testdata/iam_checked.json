@@ -3,7 +3,7 @@
   "read": "2026-12-12",
   "rolesSource": "github.com/MicrosoftDocs/azure-docs articles/role-based-access-control/built-in-roles/{page}, commit 56b41e87bb4933717c07e1a4851a323058fce56c (2026-11-26)",
   "actionsSource": "the same commit, articles/role-based-access-control/permissions/*.md: 13,979 actions",
-  "storageSource": "learn.microsoft.com/rest/api/storageservices/authorize-with-azure-active-directory, \"Permissions for calling data operations\", read 2026-12-19",
+  "storageSource": "learn.microsoft.com/rest/api/storageservices/authorize-with-azure-active-directory, \"Permissions for calling data operations\", read 2026-12-19; a queue's two ACL actions from the get-queue-acl and set-queue-acl pages, read 2026-12-22",
   "roles": [
     {
       "role": "AcrPull",
@@ -2706,6 +2706,16 @@
       "plane": "storage",
       "request": "PUT blob /c/b x-ms-tags",
       "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write and Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/write"
+    },
+    {
+      "plane": "storage",
+      "request": "GET queue /q?comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/getAcl/action"
+    },
+    {
+      "plane": "storage",
+      "request": "PUT queue /q?comp=acl",
+      "action": "Microsoft.Storage/storageAccounts/queueServices/queues/setAcl/action"
     },
     {
       "plane": "storage",

@@ -45,8 +45,8 @@ func TestQueueVisibilityAndRedelivery(t *testing.T) {
 	// A stale receipt must NOT delete: the message may have been redelivered
 	// to another consumer in the meantime.
 	stale := got[1].PopReceipt
-	q.Get(0, 0, false)                                  // no-op, keeps state
-	got[1].Visible = time.Now().UTC().Add(-time.Second) // make it visible again
+	q.Get(0, 0, false)                                         // no-op, keeps state
+	q.messages[0].Visible = time.Now().UTC().Add(-time.Second) // make it visible again
 	redelivered := q.Get(10, time.Minute, false)
 	if len(redelivered) != 1 {
 		t.Fatalf("message was not redelivered after its visibility lapsed: %d", len(redelivered))

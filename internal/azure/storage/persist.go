@@ -163,6 +163,8 @@ type persistedQueue struct {
 	Name     string            `json:"name"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 	Messages []*QueueMessage   `json:"messages,omitempty"`
+	// Policies are the queue's stored access policies.
+	Policies []AccessPolicy `json:"policies,omitempty"`
 }
 
 type persistedTable struct {
@@ -293,7 +295,7 @@ func (s *Store) write(a *Account, content bool) {
 		}
 		meta := q.Metadata
 		q.mu.Unlock()
-		f.Queues = append(f.Queues, persistedQueue{Name: q.Name, Metadata: meta, Messages: msgs})
+		f.Queues = append(f.Queues, persistedQueue{Name: q.Name, Metadata: meta, Messages: msgs, Policies: q.Policies()})
 	}
 	for _, t := range a.Tables() {
 		t.mu.RLock()
@@ -479,7 +481,7 @@ func (s *Store) load() error {
 		}
 		for _, pq := range f.Queues {
 			a.queues[strings.ToLower(pq.Name)] = &Queue{
-				Name: pq.Name, Metadata: pq.Metadata, messages: pq.Messages,
+				Name: pq.Name, Metadata: pq.Metadata, messages: pq.Messages, policies: pq.Policies,
 			}
 		}
 		for _, pt := range f.Tables {

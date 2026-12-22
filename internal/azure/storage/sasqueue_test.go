@@ -136,44 +136,6 @@ func TestTheQueuePermissionLetters(t *testing.T) {
 	}
 }
 
-// Update Message needs Process as well -- Microsoft's own note on the
-// Update row: "Use the Process permission with Update so that you can
-// first get the message that you want to update." The update carries the
-// pop receipt that only a GET hands out, so a client cannot update a
-// message it was never allowed to receive.
-//
-// NIMBUS DOES NOT SERVE UPDATE MESSAGE. Measured on 2026-12-15 while
-// writing this test: `PUT /{queue}/messages/{id}` answers 400
-// "Unsupported message operation", because messageOp handles POST, GET and
-// DELETE only. So the letters are asserted against the CLASSIFIER rather
-// than driven through Serve, which would assert the 400 and nothing about
-// the permission.
-//
-// It is classified anyway rather than left out: the letters are sourced,
-// and the classifier FAILS CLOSED, so an Update Message added later would
-// otherwise be refused to everybody with a SAS -- the shape this project
-// has now hit three times, most recently when Set Blob Tier and the two
-// tags operations became real.
-func TestUpdateMessageIsClassifiedEvenThoughNimbusDoesNotServeIt(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPut, "/q1/messages/abc?popreceipt=x", nil)
-	op, known := queueSASOperation(req, "q1", "messages/abc")
-	if !known {
-		t.Fatal("Update Message is not classified, so a SAS could not reach it at all")
-	}
-	if op.perms != "u" || op.also != 'p' {
-		t.Errorf("= perms %q also %q, want u with p in addition", op.perms, string(op.also))
-	}
-
-	// And the path really is unserved, so nothing above claims otherwise.
-	h, a := queueFixture(t)
-	sas := sasQueryFor(t, a, &sasToken{perms: "up", expiry: sasFar}, ServiceQueue, "q1")
-	rec := queueCall(t, h, http.MethodPut, "/q1/messages/abc", "popreceipt=x", "", sas)
-	if rec.Code != 400 {
-		t.Errorf("Update Message answered %d; if it is served now, drive this test through "+
-			"Serve instead: %s", rec.Code, rec.Body)
-	}
-}
-
 // What a service SAS CANNOT do, from Microsoft's own list: "A service SAS
 // can't grant access to certain operations: Containers, queues, and
 // tables can't be created, deleted, or listed. ... Queues can't be
@@ -225,38 +187,6 @@ func TestAQueueSASDoesNotReachAnotherQueue(t *testing.T) {
 	rec := queueCall(t, h, http.MethodGet, "/q2", "comp=metadata", "", sas)
 	if rec.Code != 403 {
 		t.Fatalf("a q1 token read q2: %d %s", rec.Code, rec.Body)
-	}
-}
-
-// `si` names a stored access policy, and Nimbus serves no queue ACL at
-// all -- there is no Set Queue ACL operation here, so a policy could
-// never have been created for the token to name. Refused BY NAME rather
-// than resolved to nothing, because a policy that resolves to nothing
-// would silently drop the permissions the token deliberately left out.
-func TestAStoredPolicyOnAQueueIsRefusedByName(t *testing.T) {
-	h, a := queueFixture(t)
-	// WITH a permission, so the refusal cannot be about a missing one.
-	// The first version of this test set only si and expiry, and passed
-	// with the guard removed -- the token had no sp, so checkPermission
-	// refused it for an entirely different reason. Found by injection.
-	tok := &sasToken{perms: "r", identifier: "readers", expiry: sasFar}
-	sas := sasQueryFor(t, a, tok, ServiceQueue, "q1")
-	rec := queueCall(t, h, http.MethodGet, "/q1", "comp=metadata", "", sas)
-	if rec.Code != 403 {
-		t.Fatalf("= %d, want 403: %s", rec.Code, rec.Body)
-	}
-	if !strings.Contains(rec.Body.String(), "stored access policy") {
-		t.Errorf("the refusal does not name the stored policy: %s", rec.Body)
-	}
-	if !strings.Contains(rec.Body.String(), "Set Queue ACL") {
-		t.Errorf("the refusal does not name the operation that would have created one: %s", rec.Body)
-	}
-
-	// The control: the same token WITHOUT si is accepted, so the refusal
-	// above is about the policy and not about anything else in the token.
-	plain := sasQueryFor(t, a, &sasToken{perms: "r", expiry: sasFar}, ServiceQueue, "q1")
-	if rec := queueCall(t, h, http.MethodGet, "/q1", "comp=metadata", "", plain); rec.Code != 200 {
-		t.Fatalf("the control was refused too, so the test says nothing: %d %s", rec.Code, rec.Body)
 	}
 }
 

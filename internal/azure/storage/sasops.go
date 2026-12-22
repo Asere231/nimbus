@@ -89,12 +89,19 @@ func queueSASOperation(r *http.Request, queue, rest string) (sasOp, bool) {
 	// The queue itself.
 	if rest == "" {
 		switch {
+		// Get and Set Queue ACL. Both pages name Entra ID and Shared Key
+		// only, and create-account-sas has no row for either, so no SAS
+		// reaches them, as none reaches a table's.
+		case comp == "acl" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			return sasForbidden("getting a queue ACL", "r", 'c'), true
+		case comp == "acl" && r.Method == http.MethodPut:
+			return sasForbidden("setting a queue ACL", "w", 'c'), true
 		// "Set Queue Metadata | Queue (q) | Container (c) | Write (w)",
 		// "Create Queue | ... | Create(c) or Write (w)",
 		// "Delete Queue | ... | Delete (d)".
 		case r.Method == http.MethodPut && comp == "metadata":
 			return sasForbidden("writing queue metadata", "w", 'c'), true
-		case r.Method == http.MethodPut:
+		case r.Method == http.MethodPut && comp == "":
 			return sasForbidden("creating a queue", "cw", 'c'), true
 		case r.Method == http.MethodDelete:
 			return sasForbidden("deleting a queue", "d", 'c'), true

@@ -210,6 +210,8 @@ var queueNeeds = map[string]need{
 	"setting queue service properties": one(actStorage + "queueServices/write"),
 	"listing queues":                   one(actQueues + "/read"),
 	"writing queue metadata":           one(actQueues + "/write"),
+	"getting a queue ACL":              one(actQueues + "/getAcl/action"),
+	"setting a queue ACL":              one(actQueues + "/setAcl/action"),
 	"creating a queue":                 one(actQueues + "/write"),
 	"deleting a queue":                 one(actQueues + "/delete"),
 	"read queue metadata":              one(actQueues + "/read"),

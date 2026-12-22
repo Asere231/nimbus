@@ -266,10 +266,10 @@ func TestWhatOnlyAnAccountSASMayDo(t *testing.T) {
 		svc                                       Service
 		perms, resTypes                           string
 	}{
-		{name: "create a queue", svc: ServiceQueue, method: "PUT", path: "/q3",
-			resource: "q3", perms: "c", resTypes: "c"},
-		{name: "create a queue with write alone", svc: ServiceQueue, method: "PUT", path: "/q4",
-			resource: "q4", perms: "w", resTypes: "c"},
+		{name: "create a queue", svc: ServiceQueue, method: "PUT", path: "/que3",
+			resource: "que3", perms: "c", resTypes: "c"},
+		{name: "create a queue with write alone", svc: ServiceQueue, method: "PUT", path: "/que4",
+			resource: "que4", perms: "w", resTypes: "c"},
 		{name: "delete a queue", svc: ServiceQueue, method: "DELETE", path: "/q1",
 			resource: "q1", perms: "d", resTypes: "c"},
 		{name: "set queue metadata", svc: ServiceQueue, method: "PUT", path: "/q1",

@@ -232,13 +232,14 @@ func TestHubsSurviveARestart(t *testing.T) {
 		az := New(Config{PublicURL: "https://localhost:4701", DataDir: dir}, store, bus)
 		srv := httptest.NewServer(az)
 		testServers[srv] = az
-		t.Cleanup(func() { delete(testServers, srv); srv.Close() })
+		t.Cleanup(func() { az.closeMessaging(); delete(testServers, srv); srv.Close() })
 		return az, srv
 	}
-	_, srv := open()
+	was, srv := open()
 	f := busFixtureOn(t, srv, "Microsoft.EventHub")
 	f.put(t, "/eventhubs/h1", map[string]any{"partitionCount": 1})
 	_ = sender(t, f.root(t), "h1").Send(busMessage("a"))
+	was.closeMessaging() // Windows will not delete a file that is still open
 	az, srv2 := open()
 	f = &busFixture{srv: srv2, az: az, rg: f.rg, ns: f.ns}
 	if got := bodies(receiver(t, f.root(t), "h1/ConsumerGroups/$Default/Partitions/0", amqptest.Options{}).Receive(1, 5*time.Second)); got != "a" {

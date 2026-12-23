@@ -407,6 +407,15 @@ func (b *Broker) RemoveUnder(id string) {
 	}
 }
 
+// Close lets go of the files. What is in them stays.
+func (b *Broker) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, q := range b.m {
+		q.log.Close()
+	}
+}
+
 // Changed has whoever waits on an entity, or on its dead letters, read its
 // settings again.
 func (b *Broker) Changed(id string) {

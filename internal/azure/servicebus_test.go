@@ -598,10 +598,10 @@ func TestMessagesSurviveARestart(t *testing.T) {
 		az := New(Config{PublicURL: "https://localhost:4701", DataDir: dir}, store, bus)
 		srv := httptest.NewServer(az)
 		testServers[srv] = az
-		t.Cleanup(func() { delete(testServers, srv); srv.Close() })
+		t.Cleanup(func() { az.closeMessaging(); delete(testServers, srv); srv.Close() })
 		return az, srv
 	}
-	_, srv := open()
+	was, srv := open()
 	f := busFixtureOn(t, srv, "Microsoft.ServiceBus")
 	f.put(t, "/queues/q1", nil)
 	f.put(t, "/topics/t1", nil)
@@ -610,6 +610,7 @@ func TestMessagesSurviveARestart(t *testing.T) {
 	_ = sender(t, c, "q1").Send(busMessage("a"))
 	_ = sender(t, c, "t1").Send(busMessage("b"))
 	keys := f.keys(t, "/authorizationRules/"+rootManageRule)
+	was.closeMessaging() // Windows will not delete a file that is still open
 	az, srv2 := open()
 	f = &busFixture{srv: srv2, az: az, rg: f.rg, ns: f.ns}
 	if f.keys(t, "/authorizationRules/"+rootManageRule)["primaryKey"] != keys["primaryKey"] {

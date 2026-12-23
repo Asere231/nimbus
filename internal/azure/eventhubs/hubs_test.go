@@ -21,10 +21,19 @@ type fixture struct {
 	at  time.Time
 }
 
+// running is the last one to use a directory. The next stands for a restart,
+// so the first lets go of its files, which Windows will not delete while open.
+var running = map[string]*Hubs{}
+
 func newFixture(t *testing.T, dir string) *fixture {
+	if old := running[dir]; dir != "" && old != nil {
+		old.Close()
+	}
 	f := &fixture{t: t, set: Settings{Partitions: 2, Retention: time.Hour}, at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	f.Hubs = New(dir, func(string) (Settings, bool) { return f.set, f.set.Partitions > 0 })
 	f.now = func() time.Time { return f.at }
+	running[dir] = f.Hubs
+	t.Cleanup(f.Hubs.Close)
 	return f
 }
 

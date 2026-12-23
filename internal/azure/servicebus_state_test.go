@@ -306,7 +306,7 @@ func TestWhatADeletedEntityHeldDoesNotComeBack(t *testing.T) {
 		az := New(Config{PublicURL: "https://localhost:4701", DataDir: dir}, store, bus)
 		srv := httptest.NewServer(az)
 		testServers[srv] = az
-		t.Cleanup(func() { delete(testServers, srv); srv.Close() })
+		t.Cleanup(func() { az.closeMessaging(); delete(testServers, srv); srv.Close() })
 		return az, srv
 	}
 	az, srv := open()
@@ -354,6 +354,7 @@ func TestWhatADeletedEntityHeldDoesNotComeBack(t *testing.T) {
 
 	az.store.Delete(grid + "x")
 
+	az.closeMessaging() // Windows will not delete a file that is still open
 	az, srv = open()
 	for f, want := range map[string]bool{broker(grid): true, broker(grid + "x"): false, filepath.Join(dir, "mqtt", "notes.log"): true} {
 		if _, err := os.Stat(f); (err == nil) != want {

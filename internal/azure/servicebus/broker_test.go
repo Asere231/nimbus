@@ -15,9 +15,17 @@ type clock struct{ t time.Time }
 
 func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 
+// running is the last one to use a directory. The next stands for a restart,
+// so the first lets go of its files, which Windows will not delete while open.
+var running = map[string]*Broker{}
+
 func newBroker(dir string, set *Settings, c *clock) *Broker {
+	if old := running[dir]; dir != "" && old != nil {
+		old.Close()
+	}
 	b := New(dir, func(id string) (Settings, bool) { return *set, strings.EqualFold(id, "/x/queues/q") })
 	b.now = func() time.Time { return c.t }
+	running[dir] = b
 	return b
 }
 
@@ -262,6 +270,7 @@ func TestAnEntityFullRefuses(t *testing.T) {
 
 func TestEverythingSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(func() { running[dir].Close() })
 	c := &clock{time.Now()}
 	set := base()
 	set.DuplicateWindow = time.Hour
@@ -304,6 +313,7 @@ func TestEverythingSurvivesARestart(t *testing.T) {
 
 func TestTheJournalIsRewrittenAndLosesNothing(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(func() { running[dir].Close() })
 	c := &clock{time.Now()}
 	set := base()
 	set.Sessions = true

@@ -185,6 +185,8 @@ func (s *Server) closeMessaging() {
 	}
 	s.amqpLn.close()
 	s.mqttLn.close()
+	s.busBroker.Close()
+	s.hubs.Close()
 }
 
 // serveMessagingHost is a request to {namespace}.servicebus...

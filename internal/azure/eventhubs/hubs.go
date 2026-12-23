@@ -95,6 +95,15 @@ func New(dir string, settings func(id string) (Settings, bool)) *Hubs {
 	return h
 }
 
+// Close lets go of the files. What is in them stays.
+func (hs *Hubs) Close() {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	for _, h := range hs.m {
+		h.log.Close()
+	}
+}
+
 func (h *hub) part(i int) *partition {
 	for len(h.parts) <= i {
 		h.parts = append(h.parts, &partition{readers: map[string]map[*Reader]bool{}})

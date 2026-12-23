@@ -21,9 +21,10 @@ import (
 type brokerDestination struct{ typ, what string }
 
 var brokerDestinations = map[string]brokerDestination{
-	"servicebusqueue": {typeSBQueue, "a Service Bus queue"},
-	"servicebustopic": {typeSBTopic, "a Service Bus topic"},
-	"eventhub":        {typeHub, "an event hub"},
+	"servicebusqueue":  {typeSBQueue, "a Service Bus queue"},
+	"servicebustopic":  {typeSBTopic, "a Service Bus topic"},
+	"eventhub":         {typeHub, "an event hub"},
+	"hybridconnection": {typeHybrid, "a Relay hybrid connection"},
 }
 
 func (s *Server) checkBrokerDestination(d egDestination) *armError {
@@ -40,14 +41,14 @@ func (s *Server) checkBrokerDestination(d egDestination) *armError {
 		m, _ := raw.(map[string]any)
 		name := strings.ToLower(str(m["name"]))
 		has[name] = true
-		if want.typ == typeHub {
-			continue // where only PartitionKey means anything
+		if want.typ == typeHub || want.typ == typeHybrid {
+			continue // where neither name means anything
 		}
 		if name == "messageid" && eq(str(m["type"]), "Static") {
 			return badSubscription("MessageId can only be a Dynamic delivery property: every message needs its own.")
 		}
 	}
-	if want.typ != typeHub && has["messageid"] && has["sessionid"] {
+	if want.typ != typeHub && want.typ != typeHybrid && has["messageid"] && has["sessionid"] {
 		return badSubscription("Only one of the delivery properties SessionId and MessageId can be set.")
 	}
 	return nil

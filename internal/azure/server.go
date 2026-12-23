@@ -19,6 +19,7 @@ import (
 
 	"github.com/Asere231/nimbus/internal/azure/eventhubs"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/relay"
 	"github.com/Asere231/nimbus/internal/azure/servicebus"
 	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
@@ -215,6 +216,7 @@ type Server struct {
 	tcp       tcpIngresses
 	busBroker *servicebus.Broker // Service Bus's messages (servicebus.go)
 	hubs      *eventhubs.Hubs    // Event Hubs' events (eventhubs.go)
+	relay     *relay.Relay       // Relay's listeners (relay.go)
 	amqpLn    tlsPort
 	tlsCfg    *tls.Config // for the ports that are not HTTP (SetTLS)
 	systemLog systemLog

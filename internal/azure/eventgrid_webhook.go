@@ -195,6 +195,12 @@ func (s *Server) cloudEventsHandshake(raw string) string {
 // notification posts events the way Event Grid does: an array for
 // EventGridSchema, one event for CloudEvents.
 func (s *Server) notification(rawURL string, sub egSubscription, p *egPending) localReply {
+	h, body := sub.httpEvent(p)
+	return s.localCall(http.MethodPost, rawURL, h, body)
+}
+
+// httpEvent is one event as the HTTP request that carries it.
+func (sub egSubscription) httpEvent(p *egPending) (http.Header, []byte) {
 	schema, event := sub.schema, p.Event
 	h := http.Header{}
 	for _, c := range sub.headersFor(event) {
@@ -213,7 +219,7 @@ func (s *Server) notification(rawURL string, sub egSubscription, p *egPending) l
 		body = event
 		h.Set("Content-Type", "application/cloudevents+json; charset=utf-8")
 	}
-	return s.localCall(http.MethodPost, rawURL, h, body)
+	return h, body
 }
 
 func (s *Server) toWebhook(sub egSubscription, p *egPending) egOutcome {

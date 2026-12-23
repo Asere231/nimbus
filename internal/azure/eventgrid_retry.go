@@ -258,6 +258,8 @@ func (s *Server) attempt(sub egSubscription, p *egPending) egOutcome {
 		return s.toServiceBus(sub, p)
 	case "eventhub":
 		return s.toEventHub(sub, p)
+	case "hybridconnection":
+		return s.toHybridConnection(sub, p)
 	case "monitoralert":
 		return s.toMonitorAlert(sub, p)
 	case "namespacetopic":

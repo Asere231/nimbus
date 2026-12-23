@@ -60,8 +60,8 @@ func hasToken(h http.Header, name, want string) bool {
 
 // Accept upgrades a request. protocols are the subprotocols served, the first
 // of them that the client offers being the one agreed; with none given the
-// client's first offer is agreed, which is what a relay does. After an error
-// nothing has been answered.
+// client's first offer is agreed, and with "" none is. After an error nothing
+// has been answered.
 func Accept(w http.ResponseWriter, r *http.Request, protocols ...string) (*Conn, error) {
 	key := r.Header.Get("Sec-WebSocket-Key")
 	if !Is(r) || key == "" || r.Header.Get("Sec-WebSocket-Version") != "13" {
@@ -80,7 +80,7 @@ func Accept(w http.ResponseWriter, r *http.Request, protocols ...string) (*Conn,
 			}
 		}
 	}
-	if agreed == "" && len(protocols) > 0 {
+	if agreed == "" && len(protocols) > 0 && protocols[0] != "" {
 		return nil, fmt.Errorf("the WebSocket subprotocol must be one of %s", strings.Join(protocols, ", "))
 	}
 	nc, rw, err := http.NewResponseController(w).Hijack()

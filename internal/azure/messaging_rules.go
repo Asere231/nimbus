@@ -33,7 +33,7 @@ const rootManageRule = "RootManageSharedAccessKey"
 var messagingEntityTypes = map[string][]string{
 	strings.ToLower(typeServiceBus): {"queues", "topics"},
 	strings.ToLower(typeEventHubs):  {"eventhubs"},
-	strings.ToLower(typeRelay):      {"hybridConnections", "wcfRelays"},
+	strings.ToLower(typeRelay):      {"hybridConnections"},
 }
 
 func (s *Server) registerMessagingRules(ns string) {

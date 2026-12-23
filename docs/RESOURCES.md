@@ -123,6 +123,11 @@ at each.
 | `microsoft.network/virtualnetworks/subnets` | hook |
 | `microsoft.network/virtualnetworks/virtualnetworkpeerings` | spec |
 | `microsoft.operationalinsights/workspaces` | hook |
+| `microsoft.relay/namespaces` | hook |
+| `microsoft.relay/namespaces/authorizationrules` | hook |
+| `microsoft.relay/namespaces/hybridconnections` | hook |
+| `microsoft.relay/namespaces/hybridconnections/authorizationrules` | hook |
+| `microsoft.relay/namespaces/networkrulesets` | hook |
 | `microsoft.resources/deployments` | hook |
 | `microsoft.resources/resourcegroups` | hook |
 | `microsoft.resources/subscriptions` | spec |

@@ -321,19 +321,20 @@ type destinationSet []string
 // a domain; namespaceDestinations those of a namespace topic's push
 // subscription (namespace-topics-event-handlers.md).
 var (
-	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert", "ServiceBusQueue", "ServiceBusTopic", "EventHub"}
+	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert", "ServiceBusQueue", "ServiceBusTopic", "EventHub", "HybridConnection"}
 	namespaceDestinations = destinationSet{"WebHook", "EventHub"}
 )
 
 var destinationNames = map[string]string{
-	"StorageQueue":    "a storage queue",
-	"WebHook":         "a webhook on a Nimbus hostname",
-	"AzureFunction":   "an Azure Function",
-	"NamespaceTopic":  "an Event Grid namespace topic",
-	"MonitorAlert":    "an Azure Monitor alert",
-	"ServiceBusQueue": "a Service Bus queue",
-	"ServiceBusTopic": "a Service Bus topic",
-	"EventHub":        "an event hub",
+	"StorageQueue":     "a storage queue",
+	"WebHook":          "a webhook on a Nimbus hostname",
+	"AzureFunction":    "an Azure Function",
+	"NamespaceTopic":   "an Event Grid namespace topic",
+	"MonitorAlert":     "an Azure Monitor alert",
+	"ServiceBusQueue":  "a Service Bus queue",
+	"ServiceBusTopic":  "a Service Bus topic",
+	"EventHub":         "an event hub",
+	"HybridConnection": "a Relay hybrid connection",
 }
 
 func (d destinationSet) describe() string {
@@ -361,10 +362,11 @@ func (d destinationSet) has(endpointType string) bool {
 var identityActions = map[string][]string{
 	"queue": {"Microsoft.Storage/storageAccounts/queueServices/queues/messages/add/action",
 		"Microsoft.Storage/storageAccounts/queueServices/queues/messages/write"},
-	"namespacetopic":  {eventGridSendAction},
-	"servicebusqueue": {sbSend.action},
-	"servicebustopic": {sbSend.action},
-	"eventhub":        {ehSend.action},
+	"namespacetopic":   {eventGridSendAction},
+	"servicebusqueue":  {sbSend.action},
+	"servicebustopic":  {sbSend.action},
+	"eventhub":         {ehSend.action},
+	"hybridconnection": {relaySend.action},
 }
 
 var blobWriteActions = []string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",

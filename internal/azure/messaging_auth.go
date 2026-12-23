@@ -161,6 +161,9 @@ func (s *Server) serveMessagingHost(w http.ResponseWriter, r *http.Request) stri
 		_ = amqp.Serve(r.Context(), c.Stream(), hostOnly(r.Host), busHandler{s})
 		return "AMQP over a WebSocket to " + ns.Name
 	}
+	if eq(ns.Type, typeRelay) {
+		return s.serveRelay(w, r, ns)
+	}
 	return topicError(w, 501, "NotImplemented",
 		"Nimbus serves %s over AMQP 1.0, on port %d and at /$servicebus/websocket; its HTTP operations are not implemented.", ns.Name, s.amqpPort())
 }
@@ -275,8 +278,11 @@ func (s *Server) readToken(ns *core.Resource, audience, token string, now time.T
 		return s.checkSharedAccess(ns, token, now)
 	}
 	auds := []string{serviceBusAud}
-	if eq(ns.Type, typeEventHubs) {
+	switch {
+	case eq(ns.Type, typeEventHubs):
 		auds = []string{eventHubsAud, serviceBusAud}
+	case eq(ns.Type, typeRelay):
+		auds = []string{relayAud}
 	}
 	header := "Bearer " + token
 	if why := entraTokenRefusal(header, now, ns.Name, auds...); why != "" {

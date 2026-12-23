@@ -374,8 +374,11 @@ func (s *Server) busSettings(id string) (servicebus.Settings, bool) {
 func (s *Server) forgetBusQueues(id string) { s.busBroker.RemoveUnder(id) }
 
 // withMessageCounts fills in what a queue, a subscription or a topic holds
-// now.
+// now, and how many listeners a hybrid connection has.
 func (s *Server) withMessageCounts(res *core.Resource) json.RawMessage {
+	if eq(res.Type, typeHybrid) {
+		return s.withListenerCount(res)
+	}
 	queue, topic := eq(res.Type, typeSBQueue) || eq(res.Type, typeSBSubscription), eq(res.Type, typeSBTopic)
 	if !queue && !topic {
 		return res.Body

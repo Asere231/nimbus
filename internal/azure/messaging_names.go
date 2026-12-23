@@ -123,6 +123,9 @@ var refusedMessagingChildren = map[string]string{
 	typeEventHubs + "/privateEndpointConnections":  "Nimbus has no private endpoints",
 	typeEventHubs + "/disasterRecoveryConfigs":     "Nimbus has one region, so nothing could fail over",
 	typeEventHubs + "/applicationGroups":           "Nimbus does not limit how fast a client sends",
+	typeRelay + "/wcfRelays":                       "a WCF relay speaks net.tcp to .NET Framework clients; use a hybrid connection",
+	typeRelay + "/privateEndpointConnections":      "Nimbus has no private endpoints",
+	typeRelay + "/disasterRecoveryConfigs":         "Nimbus has one region, so nothing could fail over",
 	typeEventHubs + "/schemagroups":                "Nimbus has no schema registry",
 }
 

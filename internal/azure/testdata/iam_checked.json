@@ -3786,6 +3786,131 @@
       "plane": "arm",
       "request": "POST /subscriptions/s/providers/Microsoft.EventHub/checkNameAvailability",
       "action": "Microsoft.EventHub/checkNameAvailability/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n",
+      "action": "Microsoft.Relay/namespaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n",
+      "action": "Microsoft.Relay/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n",
+      "action": "Microsoft.Relay/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n",
+      "action": "Microsoft.Relay/namespaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.Relay/namespaces/networkrulesets/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.Relay/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.Relay/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.Relay/namespaces/networkrulesets/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r/listkeys",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.Relay/namespaces/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r/listkeys",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.Relay/namespaces/n/hybridConnections/h/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.Relay/namespaces/HybridConnections/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.Relay/checkNameAvailability",
+      "action": "Microsoft.Relay/checkNameAvailability/action"
     }
   ]
 }

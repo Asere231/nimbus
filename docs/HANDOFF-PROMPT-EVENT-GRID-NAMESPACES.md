@@ -13,11 +13,11 @@ Written 2026-12-23 on the Mac. It assumes you have no context from earlier sessi
   - `2cea114`: Relay
   - `37c36a9`: the MQTT broker
   - `2aeca5e`: what the code review found
-  - `5cf6e13`, `7f780a6`: three tests that failed under load for reasons of their own
+  - `5cf6e13`, `7f780a6`: two tests that failed under load for reasons of their own, and a third that counted the same way
   - `e15e107`: a Relay fault found by the last race run, and three long files split
   - `9741e45`: documentation
-  - A commit after it, for the Windows failure under "CI" below. Its hash is in the final report.
-  - This handoff's own commit. Its hash is in the final report.
+  - `6954d79`: the Windows failure under "CI" below
+  - `d73893d`: this handoff, corrected once in the commit after it
 
 ## What the job was
 
@@ -85,19 +85,19 @@ Proving those fixes live found one more: azure-servicebus detaches links after e
 
 ## Tests and proof
 
-- **Checks on the final code:** `gofmt` and `go vet` clean, every Go package passed, 818 tests passed in `internal/azure` with and without `-race`, all 124 UI tests passed, and the real-Docker engine tests passed. The Docker tests ran before the last Relay and test fixes, which do not touch the engines; everything else ran after them.
+- **Checks on the final code:** `gofmt` and `go vet` clean, every Go package passed, 818 tests passed in `internal/azure` with and without `-race`, all 124 UI tests passed, and the real-Docker engine tests passed. After the last fixes, `internal/azure` was run whole under `-race`, with the packages those fixes touch and the ones that read the docs. The UI tests, the Docker tests and the other packages were not run again on the Mac; CI ran them on `d73893d`.
 - **Teeth:** injections were run for each part on a small copy of the tree, with `-count=1`, each confirmed in effect. For the review fixes, five of 68 broke no test at first. The tests or the injections were corrected, and all of them break a test now.
 - **Live:** each part with the clients in the table, across a `--persist` restart, and under `--enforce-iam`. Four Terraform stacks planned clean after the restart. The controls (blob put, get and delete, snapshots, leases) were unchanged, and the AKS example applied. Those runs came before the review fixes. After the fixes, Service Bus and Event Hubs were driven again, and Relay's delete.
 
 ## Disk
 
-**6.8 Gi** free at the start, 4.5 Gi at the lowest, and **9.8 Gi** at the end. `go clean -cache` was used several times. `docker volume prune -f` and `docker system prune -f` reclaimed 0 B. Docker holds 11.7 GB of images and 8.5 GB of build cache, kept. No container and no volume is left, and this job's scratch files are gone. Trash was not emptied; that is Bryan's. The disk rule is in `CLAUDE.md` now, under "Disk space: check it, every session".
+**6.8 Gi** free at the start, 4.5 Gi at the lowest, and **8.1 Gi** at the end. `go clean -cache` was used several times. `docker volume prune -f` and `docker system prune -f` reclaimed 0 B. Docker holds 11.7 GB of images and 8.5 GB of build cache, kept. No container and no volume is left, and this job's scratch files are gone. Trash was not emptied; that is Bryan's. The disk rule is in `CLAUDE.md` now, under "Disk space: check it, every session".
 
 ## CI
 
-The run on `9741e45` (`51391330508`) failed on Windows, in five tests of the new code. Each stands for a restart by making a second broker on the first one's directory, while the first still holds its files, and Windows deletes no open file. A real restart has one process, so Nimbus itself was not affected. The brokers have a `Close` now, used at shutdown and in those tests. The cause was reproduced on the Mac by giving the journal Windows' rule: the tests failed the same way before the change and passed after it.
+The run on `9741e45` (`51391330508`) failed on Windows, in five tests of the new code. Each stands for a restart by making a second broker on the first one's directory, while the first still holds its files, and Windows deletes no open file. A real restart has one process, so Nimbus itself was not affected. The brokers have a `Close` now, used at shutdown and in those tests. The cause was reproduced on the Mac by giving the journal Windows' rule: three of the five failed there before the change, and all five passed after it. The other two failed only where Windows would not delete a file outside the journal's own code. All five pass on Windows in the next run.
 
-The run on the last pushed commit is reported in the final message, read by their `headSha`, with each job's conclusion.
+The run on `d73893d` (`51392447983`): 29 of 30 jobs passed, Windows among them. `test (macos-latest)` was cancelled with `steps=0` in both runs, which is the runner shortage that ROADMAP's "Reading CI" describes. The final message reports its rerun, and the run on the last commit.
 
 ## What remains
 

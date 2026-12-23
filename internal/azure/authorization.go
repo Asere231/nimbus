@@ -62,6 +62,10 @@ var firstRoles = []builtInRole{
 		"Lets you manage user access to Azure resources.",
 		[]string{"*/read", "Microsoft.Authorization/*", "Microsoft.Support/*"},
 		nil},
+	{"f58310d9-a9f6-439a-9e8d-f62e7b41a168", "Role Based Access Control Administrator",
+		"Manage access to Azure resources by assigning roles using Azure RBAC. This role does not allow you to manage access using other ways, such as Azure Policy.",
+		[]string{"Microsoft.Authorization/roleAssignments/write", "Microsoft.Authorization/roleAssignments/delete", "*/read", "Microsoft.Support/*"},
+		nil},
 
 	{"00482a5a-887f-4fb3-b363-3b7fe8e74483", "Key Vault Administrator",
 		"Perform all data plane operations on a key vault and all objects in it, including certificates, keys, and secrets. Cannot manage key vault resources or manage role assignments. Only works for key vaults that use the 'Azure role-based access control' permission model.",
@@ -623,7 +627,10 @@ func registerAuthorizationHooks(s *Server) {
 			// The scope is implied by the path: a role assignment is an
 			// extension resource, so its parent IS what it grants access to.
 			props["scope"] = t.ParentID
-			setDefault(props, "principalType", "ServicePrincipal")
+			if aerr := checkCondition(props); aerr != nil {
+				return aerr
+			}
+			setDefault(props, "principalType", defaultPrincipalType)
 
 			// createdOn is identity, not state: it must survive updates or
 			// every refresh reports a change.

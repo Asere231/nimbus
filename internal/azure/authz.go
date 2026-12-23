@@ -504,7 +504,7 @@ func (s *Server) authorize(r *http.Request) (*armError, string) {
 		Principal: p,
 		Action:    action,
 		Resource:  scope,
-	}, s.rulesFor(p.ID))
+	}, withFacts(s.rulesFor(p.ID), s.armFacts(r, t)))
 	if d.Allowed {
 		return nil, ""
 	}

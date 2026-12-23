@@ -557,6 +557,20 @@
       "notDataActions": []
     },
     {
+      "role": "Role Based Access Control Administrator",
+      "guid": "f58310d9-a9f6-439a-9e8d-f62e7b41a168",
+      "page": "privileged.md",
+      "actions": [
+        "Microsoft.Authorization/roleAssignments/write",
+        "Microsoft.Authorization/roleAssignments/delete",
+        "*/read",
+        "Microsoft.Support/*"
+      ],
+      "notActions": [],
+      "dataActions": [],
+      "notDataActions": []
+    },
+    {
       "role": "User Access Administrator",
       "guid": "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",
       "page": "privileged.md",

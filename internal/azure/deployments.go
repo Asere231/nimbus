@@ -347,7 +347,12 @@ func (s *Server) authorizeTemplate(t target, plan *deployments.Plan) *armError {
 		return nil
 	}
 	for _, r := range plan.Resources {
-		req, err := http.NewRequest(http.MethodPut, s.cfg.PublicURL+r.ID, nil)
+		// With its body, which a condition on who may assign what reads.
+		body, err := json.Marshal(r.Body)
+		if err != nil {
+			return &armError{400, "InvalidTemplate", err.Error()}
+		}
+		req, err := http.NewRequest(http.MethodPut, s.cfg.PublicURL+r.ID, bytes.NewReader(body))
 		if err != nil {
 			return &armError{400, "InvalidTemplate", err.Error()}
 		}

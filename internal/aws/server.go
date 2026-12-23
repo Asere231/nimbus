@@ -144,6 +144,13 @@ type Server struct {
 	// uploads holds multipart uploads in flight. Beside the object store
 	// rather than in it: an upload is not an object until it completes.
 	uploads *multipartStore
+	// access holds the server access log lines not delivered yet; sequencer
+	// numbers S3's events; replicating is held from an object's write to the
+	// end of its copying, so that two of one key arrive in order.
+	access      accessLog
+	sequencerMu sync.Mutex
+	sequencer   int64
+	replicating sync.Mutex
 	// items holds DynamoDB's rows, beside the tables themselves in the
 	// store -- a table is a resource, its items are data.
 	items *itemStore
@@ -342,6 +349,7 @@ func (s *Server) Start() func() {
 	// Stream records, on the same shape and cadence.
 	go s.startStreamFlusher(ctx)
 	go s.startQueueFlusher(ctx)
+	go s.deliverAccessLogsUntil(ctx.Done())
 	return func() { s.endLife(); cancel() }
 }
 
@@ -522,6 +530,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// it. That early return is the trap `funcs.Engine.Stop` and
 	// `run.Engine.Stop` both fell into -- a check below it never runs in
 	// the one mode it was written for.
+	s.deliverAccessLogs(time.Now())
 	s.logs.flush()
 	s.streams.flush()
 	s.endLife()
@@ -641,6 +650,15 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		// Before anything can refuse: a browser hides a refusal without them.
 		name, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		s.crossOrigin(w, r, name)
+	}
+	if service == "s3" {
+		id := s3RequestID()
+		w.Header().Set("x-amz-request-id", id)
+		w.Header().Set("x-amz-id-2", s3HostID(id))
+		name, key, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		var done func()
+		w, done = s.logged(w, r, name, key, "REST")
+		defer done()
 	}
 
 	// A presigned URL's deadline, checked before anything else looks at

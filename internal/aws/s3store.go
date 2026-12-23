@@ -77,6 +77,13 @@ type objectInfo struct {
 	// undeletes it. This is the piece that makes versioning a history
 	// rather than a label.
 	DeleteMarker bool `json:"deleteMarker,omitempty"`
+
+	// ACL is who was granted what, nil for the default (s3_acl.go); Lock what
+	// keeps the version (s3_lock.go); Replication how copying it went, or that
+	// it is itself a copy (s3_replication.go).
+	ACL         []aclGrant  `json:"acl,omitempty"`
+	Lock        *objectLock `json:"lock,omitempty"`
+	Replication string      `json:"replication,omitempty"`
 }
 
 // objectStore holds every bucket's objects, each as a HISTORY.
@@ -292,6 +299,25 @@ func (s *objectStore) addVersion(bucket, key string, data []byte, info objectInf
 	return info
 }
 
+// putReplica stores a copy of a version of another bucket's object, under the
+// id it has there.
+func (s *objectStore) putReplica(bucket, key string, data []byte, info objectInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mem[bucket] == nil {
+		s.mem[bucket] = map[string][]storedObject{}
+	}
+	vs := s.mem[bucket][key]
+	for _, o := range vs {
+		if o.info.VersionID == info.VersionID {
+			return // it has this one
+		}
+	}
+	vs = append(vs, storedObject{info: info, data: data})
+	s.mem[bucket][key] = vs
+	s.writeKey(bucket, key, vs)
+}
+
 // update changes what is recorded about one version, and not its bytes. It
 // reports false when the version is gone.
 func (s *objectStore) update(bucket, key, versionID string, change func(*objectInfo)) bool {
@@ -313,7 +339,9 @@ func (s *objectStore) update(bucket, key, versionID string, change func(*objectI
 //
 // versioning is the bucket's: "" removes the object, anything else lays a
 // delete MARKER over the history, unless the delete names a version.
-func (s *objectStore) remove(bucket, key, versionID, versioning string, cond precondition) (objectInfo, bool, *apiError) {
+//
+// keep, which may be nil, is asked about a version named, and may refuse.
+func (s *objectStore) remove(bucket, key, versionID, versioning string, cond precondition, keep func(objectInfo) *apiError) (objectInfo, bool, *apiError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if aerr := s.check(bucket, key, cond); aerr != nil {
@@ -322,6 +350,13 @@ func (s *objectStore) remove(bucket, key, versionID, versioning string, cond pre
 	vs := s.mem[bucket][key]
 	switch {
 	case versionID != "":
+		for _, o := range vs {
+			if o.info.VersionID == versionID && keep != nil {
+				if aerr := keep(o.info); aerr != nil {
+					return objectInfo{}, false, aerr
+				}
+			}
+		}
 		info, ok := s.dropVersion(bucket, key, versionID)
 		return info, ok, nil
 	case len(vs) == 0:

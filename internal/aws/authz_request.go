@@ -113,6 +113,9 @@ func (s *Server) authorize(r *http.Request, service string) (*apiError, string) 
 	}
 
 	base := s.conditionContext(r, c.Principal)
+	if service == "s3" {
+		s3ConditionContext(base, r)
+	}
 	// Each resource has its own tags, so each question has its own context.
 	ctx := func(resource string) map[string]string {
 		if tgt.Tagging == nil {
@@ -385,8 +388,8 @@ func (s *Server) ExplainOne(principal, action, resource string) authz.Check {
 // say a thing the server will not do. A fresh slice rather than
 // appending to the caller's: `documentsFor` builds its own, so sharing
 // the backing array would be harmless today and a lost update later.
-func (s *Server) rulesDocs(c caller, resource string) []policyDocument {
-	attached := s.resourcePolicies(resource, c.Principal)
+func (s *Server) rulesDocs(c caller, resource, versionID string) []policyDocument {
+	attached := s.resourcePolicies(resource, versionID, c.Principal)
 	if len(attached) == 0 {
 		return c.docs
 	}
@@ -524,12 +527,15 @@ func (s *Server) conditionContext(r *http.Request, p authz.Principal) map[string
 // which is the whole reason /api/authz is backed by this code rather than a
 // second implementation in JavaScript.
 func (s *Server) explainContext(p authz.Principal) map[string]string {
-	stand := &http.Request{
+	return s.conditionContext(standInRequest(), p)
+}
+
+func standInRequest() *http.Request {
+	return &http.Request{
 		Method:     http.MethodGet,
 		URL:        &url.URL{Path: "/"},
 		RemoteAddr: "127.0.0.1:0",
 		Header:     http.Header{},
 		// TLS stays nil, which is the truth: AWS here is plain HTTP.
 	}
-	return s.conditionContext(stand, p)
 }

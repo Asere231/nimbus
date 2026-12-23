@@ -103,7 +103,7 @@ func TestAnObjectsHistorySurvivesARestart(t *testing.T) {
 	before := newObjectStore(dir)
 	first := before.put("bucket", "a.txt", []byte("one"), objectInfo{ContentType: "text/plain"}, true)
 	second := before.put("bucket", "a.txt", []byte("two"), objectInfo{ContentType: "text/plain"}, true)
-	marker, _, _ := before.remove("bucket", "a.txt", "", "Enabled", nil)
+	marker, _, _ := before.remove("bucket", "a.txt", "", "Enabled", nil, nil)
 	// An object with one version, to prove the ordinary case still writes
 	// to the plain path and loads from it.
 	before.put("bucket", "b.txt", []byte("only"), objectInfo{ContentType: "text/plain"}, true)

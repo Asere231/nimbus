@@ -221,12 +221,12 @@ func TestAnUnknownWriteIsRefusedAndChangesNothing(t *testing.T) {
 	makeBucket(t, s, "empty")
 	s3Put(t, s, "/b/k", "keep me")
 	for _, c := range []string{
-		"PUT legal-hold", "PUT retention", "PUT renameObject", "PUT encryption", "PUT annotation=a",
+		"PUT renameObject", "PUT encryption", "PUT annotation=a",
 		"PUT website", "PUT nobody-knows-this", "PUT versionId=null", "PUT uploadId=x", "PUT partNumber=1",
 		"DELETE acl", "DELETE annotation=a", "DELETE nobody-knows-this", "DELETE uploads", "DELETE retention",
 		"DELETE versionId=", "DELETE tagging&versionId=", "PUT tagging&acl", "DELETE tagging&uploadId=x",
 		"POST restore", "POST select&select-type=2",
-		"GET legal-hold", "GET retention", "GET torrent", "GET annotation=a", "HEAD legal-hold",
+		"GET torrent", "GET annotation=a", "HEAD legal-hold",
 	} {
 		method, param, _ := strings.Cut(c, " ")
 		rec := s3req(t, s, method, "/b/k?"+param, "<x/>")
@@ -241,7 +241,7 @@ func TestAnUnknownWriteIsRefusedAndChangesNothing(t *testing.T) {
 		}
 	}
 	// Named, so a person can tell which part was not served.
-	wantS3(t, s3req(t, s, http.MethodPut, "/b/k?retention", "<x/>"), "retention", 400, "?retention")
+	wantS3(t, s3req(t, s, http.MethodPut, "/b/k?renameObject", "<x/>"), "renameObject", 400, "?renameObject")
 	// Appending is for a kind of bucket Nimbus has not got; taken for an
 	// upload it replaced the object.
 	for _, h := range []string{"x-amz-write-offset-bytes", "x-amz-object-lock-mode", "x-amz-grant-read"} {
@@ -355,7 +355,8 @@ func TestTagsBelongToAVersion(t *testing.T) {
 	wantS3(t, s3req(t, s, http.MethodGet, "/v/k?tagging&versionId=none", ""), "no such version", 404, "NoSuchVersion")
 }
 
-// Every way to ask for an ACL, and what may be asked for.
+// Every way to ask for an ACL of a bucket that has none, which is a new
+// bucket's setting, and what may be asked for all the same.
 func TestAnACLThatGrantsAnythingIsRefused(t *testing.T) {
 	s := newTestServer(t)
 	makeBucket(t, s, "b")
@@ -387,6 +388,10 @@ func TestAnACLThatGrantsAnythingIsRefused(t *testing.T) {
 			{"x-amz-acl", "aws-exec-read"}, {"x-amz-acl", "bucket-owner-read"}, {"x-amz-acl", "log-delivery-write"}, {"x-amz-acl", "nonsense"},
 			{"x-amz-grant-read", "uri=x"}, {"x-amz-grant-full-control", "id=1"}} {
 			rec := s3req(t, s, c[0], c[1], c[2], append([]string{h[0], h[1]}, c[3:]...)...)
+			if what == "a new bucket" || what == "the bucket's own" { // S3 has a code of its own for this one
+				wantS3(t, rec, what, 400, "InvalidBucketAclWithObjectOwnership")
+				continue
+			}
 			wantS3(t, rec, what+" with "+h[0]+" "+h[1], 400, "AccessControlListNotSupported")
 			wantS3(t, rec, what, 400, h[0])
 		}

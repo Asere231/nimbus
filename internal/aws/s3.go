@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -57,6 +58,8 @@ type bucket struct {
 	MFADelete string `json:"mfaDelete,omitempty"`
 	// Documents are the parts kept as they were sent. See s3_config.go.
 	Documents map[string]string `json:"documents,omitempty"`
+	ACL       []aclGrant        `json:"acl,omitempty"`
+	Lock      *bucketLock       `json:"lock,omitempty"`
 
 	// Public and PublicReason are DERIVED in saveBucket by asking the
 	// authorization evaluator what an anonymous caller may do here, and
@@ -307,9 +310,6 @@ func (s *Server) serveBucket(w http.ResponseWriter, r *http.Request, name string
 // --- the bucket itself ----------------------------------------------------
 
 func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name string) *apiError {
-	if aerr := refusedACL(r.Header); aerr != nil {
-		return aerr
-	}
 	ownership := r.Header.Get("x-amz-object-ownership")
 	if ownership != "" && !objectOwnerships[ownership] {
 		return errorf(400, "InvalidArgument", "Invalid x-amz-object-ownership header: %s", ownership)
@@ -326,6 +326,19 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name strin
 		}
 		region = orDefault(doc.LocationConstraint, region)
 	}
+	b := &bucket{
+		Name:         name,
+		ARN:          bucketARN(name),
+		Region:       region,
+		Ownership:    ownership,
+		CreationDate: time.Now().UTC(),
+	}
+	if b.ACL, aerr = s.requestedACL(b, r.Header, nil, true); aerr != nil {
+		if aerr.Code == "AccessControlListNotSupported" {
+			return ownerEnforced()
+		}
+		return aerr
+	}
 	if existing, _ := s.store.Get(bucketARN(name)); existing != nil {
 		// A bucket you already own is not an error for the owner in most
 		// regions, and the provider relies on that when it retries.
@@ -333,12 +346,8 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name strin
 		w.WriteHeader(200)
 		return nil
 	}
-	b := &bucket{
-		Name:         name,
-		ARN:          bucketARN(name),
-		Region:       region,
-		Ownership:    ownership,
-		CreationDate: time.Now().UTC(),
+	if strings.EqualFold(r.Header.Get("x-amz-bucket-object-lock-enabled"), "true") {
+		b.Lock, b.Versioning = &bucketLock{}, "Enabled"
 	}
 	if aerr := s.saveBucket(b); aerr != nil {
 		return aerr
@@ -464,7 +473,10 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		if b.Policy == "" {
 			return notSet(sub, b.Name)
 		}
-		public, _ := s.isPublicBucket(b)
+		// The policy's own doing, whatever the ACL says.
+		policyOnly := *b
+		policyOnly.ACL = nil
+		public, _ := s.isPublicBucket(&policyOnly)
 		writeXML(w, 200, struct {
 			XMLName  xml.Name `xml:"PolicyStatus"`
 			Xmlns    string   `xml:"xmlns,attr"`
@@ -577,8 +589,11 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 
 	case "acl":
 		// Always answers: a bucket always has an owner and a grant.
-		writeXML(w, 200, s.ownerACL())
+		s.writeACL(w, b, b.ACL)
 		return nil
+
+	case "object-lock":
+		return writeBucketLock(w, b)
 
 	case "requestPayment":
 		if doc := b.document(sub); doc != "" {
@@ -604,13 +619,18 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		return nil
 
 	case "logging":
-		writeXML(w, 200, struct {
-			XMLName xml.Name `xml:"BucketLoggingStatus"`
-			Xmlns   string   `xml:"xmlns,attr"`
-		}{Xmlns: s3Namespace})
+		if doc := b.document(sub); doc != "" {
+			writeDocument(w, doc)
+			return nil
+		}
+		writeXML(w, 200, bucketLoggingXML{Xmlns: s3Namespace})
 		return nil
 
 	case "notification":
+		if doc := b.document(sub); doc != "" {
+			writeDocument(w, doc)
+			return nil
+		}
 		writeXML(w, 200, struct {
 			XMLName xml.Name `xml:"NotificationConfiguration"`
 			Xmlns   string   `xml:"xmlns,attr"`
@@ -655,7 +675,19 @@ func notSet(sub, bucket string) *apiError {
 }
 
 func (s *Server) putBucketConfig(w http.ResponseWriter, r *http.Request, b *bucket, sub string) *apiError {
+	if sub == "notification" {
+		return s.putNotification(w, r, b)
+	}
 	body, aerr := readS3Body(r, 1<<20)
+	if aerr != nil {
+		return aerr
+	}
+	switch sub {
+	case "replication":
+		body, aerr = s.checkReplication(b, body)
+	case "logging":
+		aerr = s.checkLogging(b, body)
+	}
 	if aerr != nil {
 		return aerr
 	}
@@ -684,6 +716,12 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 		case doc.MFADelete != "" && doc.MFADelete != "Disabled":
 			return malformedXML(fmt.Errorf("MfaDelete is %q; it must be Enabled or Disabled", doc.MFADelete))
 		}
+		if doc.Status == "Suspended" && b.Lock != nil {
+			return errorf(409, "InvalidBucketState", "An Object Lock configuration is present on this bucket, so the versioning state cannot be changed.")
+		}
+		if doc.Status == "Suspended" && b.document("replication") != "" {
+			return errorf(409, "InvalidBucketState", "A replication configuration is present on this bucket, so the versioning state cannot be changed.")
+		}
 		b.Versioning, b.MFADelete = doc.Status, doc.MFADelete
 	case "tagging":
 		var doc taggingXML
@@ -705,7 +743,7 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 		if b.PublicAccess != nil && b.PublicAccess.BlockPublicPolicy {
 			// Judged without RestrictPublicBuckets, which would hide it.
 			next := *b
-			next.Policy, next.PublicAccess = string(body), nil
+			next.Policy, next.PublicAccess, next.ACL = string(body), nil, nil
 			if public, _ := s.isPublicBucket(&next); public {
 				return errorf(403, "AccessDenied", "Access Denied because public policies are blocked by the BlockPublicPolicy block public access setting.")
 			}
@@ -774,9 +812,27 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 		if len(doc.Rules) != 1 || !objectOwnerships[doc.Rules[0].ObjectOwnership] {
 			return malformedXML(fmt.Errorf("OwnershipControls takes one Rule, with an ObjectOwnership of BucketOwnerEnforced, BucketOwnerPreferred or ObjectWriter"))
 		}
-		b.Ownership = doc.Rules[0].ObjectOwnership
+		next := *b
+		next.Ownership = doc.Rules[0].ObjectOwnership
+		if next.enforced() && len(b.ACL) > 0 && !slices.Equal(b.ACL, []aclGrant{s.ownerGrant()}) {
+			return ownerEnforced()
+		}
+		b.Ownership = next.Ownership
 	case "acl":
-		return s.checkACL(r.Header, body)
+		acl, aerr := s.requestedACL(b, r.Header, body, true)
+		if aerr != nil {
+			return aerr
+		}
+		b.ACL = acl
+	case "object-lock":
+		return applyBucketLock(b, body)
+	case "replication", "logging":
+		// Checked in putBucketConfig, against buckets this cannot look at: the
+		// store's lock is held here. What could have changed since is asked again.
+		if sub == "replication" && b.Versioning != "Enabled" {
+			return errorf(400, "InvalidRequest", "Versioning must be 'Enabled' on the bucket to apply a replication configuration")
+		}
+		b.keep(sub, body)
 	case "cors", "website", "accelerate", "requestPayment":
 		if aerr := checkDocument(b, sub, body); aerr != nil {
 			return aerr
@@ -797,6 +853,10 @@ func (s *Server) writeBucketConfig(w http.ResponseWriter, status int, name strin
 	}
 	w.WriteHeader(status)
 	return nil
+}
+
+func ownerEnforced() *apiError {
+	return errorf(400, "InvalidBucketAclWithObjectOwnership", "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting")
 }
 
 var objectOwnerships = map[string]bool{"BucketOwnerEnforced": true, "BucketOwnerPreferred": true, "ObjectWriter": true}
@@ -823,7 +883,7 @@ func (s *Server) deleteBucketConfig(w http.ResponseWriter, b *bucket, sub string
 			b.Ownership = ""
 		case "lifecycle":
 			b.Lifecycle, b.LifecycleRaw = nil, ""
-		case "cors", "website":
+		case "cors", "website", "replication":
 			delete(b.Documents, sub)
 		default:
 			return errorf(405, "MethodNotAllowed", "DELETE on ?%s", sub)

@@ -164,17 +164,17 @@ type initiateMultipartUploadResult struct {
 	UploadID string   `xml:"UploadId"`
 }
 
-func (s *Server) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) *apiError {
+func (s *Server) createMultipartUpload(w http.ResponseWriter, r *http.Request, b *bucket, key string) *apiError {
 	if aerr := refusedHeader(r); aerr != nil {
 		return aerr
 	}
-	info, aerr := uploadedInfo(r)
+	info, aerr := s.uploadedInfo(r, b)
 	if aerr != nil {
 		return aerr
 	}
-	up := s.uploads.create(bucket, key, info)
+	up := s.uploads.create(b.Name, key, info)
 	writeXML(w, 200, initiateMultipartUploadResult{
-		Xmlns: s3Namespace, Bucket: bucket, Key: key, UploadID: up.id,
+		Xmlns: s3Namespace, Bucket: b.Name, Key: key, UploadID: up.id,
 	})
 	return nil
 }
@@ -199,6 +199,7 @@ func (s *Server) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key,
 	if aerr != nil {
 		return aerr
 	}
+	s.raisePart(w, r, up, "MultipartUpload:PartUploaded", number, len(data), etag)
 	// The client keeps this and sends it back in CompleteMultipartUpload.
 	w.Header().Set("ETag", etag)
 	w.WriteHeader(200)
@@ -310,7 +311,9 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 	info.ETag = etag
 	// A completed multipart upload is a new VERSION like any other write,
 	// so the bucket decides whether it replaces what was there.
-	stored, aerr := s.objects.write(bucket, key, data, info, b.versioned(), cond)
+	cause := s.causeOf(w, r, "ObjectCreated:CompleteMultipartUpload")
+	cause.upload = &uploadEventData{UploadID: uploadID}
+	stored, aerr := s.writeObject(b, key, data, info, cond, cause)
 	if aerr != nil {
 		return aerr // the upload stays, to be completed again or aborted
 	}
@@ -325,13 +328,29 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 	return nil
 }
 
-func (s *Server) abortMultipartUpload(w http.ResponseWriter, bucket, key, uploadID string) *apiError {
-	if up := s.uploads.get(uploadID, bucket, key); up == nil {
+func (s *Server) abortMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) *apiError {
+	up := s.uploads.get(uploadID, bucket, key)
+	if up == nil {
 		return noSuchUpload(uploadID, bucket, key)
 	}
 	s.uploads.remove(uploadID)
+	s.raisePart(w, r, up, "MultipartUpload:Aborted", 0, -1, "")
 	w.WriteHeader(204)
 	return nil
+}
+
+// raisePart is the event for one step of an upload. A size under 0 is none.
+func (s *Server) raisePart(w http.ResponseWriter, r *http.Request, up *multipartUpload, event string, number, size int, etag string) {
+	b, aerr := s.loadBucket(up.bucket)
+	if aerr != nil || b.document("notification") == "" {
+		return
+	}
+	cause := s.causeOf(w, r, event)
+	cause.upload = &uploadEventData{UploadID: up.id, PartNumber: number, PartETag: strings.Trim(etag, `"`)}
+	if size >= 0 {
+		cause.upload.PartSize = &size
+	}
+	s.raise(b, objectInfo{Key: up.key}, cause)
 }
 
 type listPartsResult struct {

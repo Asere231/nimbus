@@ -37,6 +37,10 @@ const (
 	opGetACL          s3Op = "GetObjectAcl"
 	opPutACL          s3Op = "PutObjectAcl"
 	opGetAttributes   s3Op = "GetObjectAttributes"
+	opGetRetention    s3Op = "GetObjectRetention"
+	opPutRetention    s3Op = "PutObjectRetention"
+	opGetLegalHold    s3Op = "GetObjectLegalHold"
+	opPutLegalHold    s3Op = "PutObjectLegalHold"
 )
 
 // s3ObjectOps is every operation served on an object, by method and then by
@@ -60,6 +64,10 @@ var s3ObjectOps = []struct {
 	{http.MethodGet, []string{"acl"}, opGetACL, "", []string{"versionId"}},
 	{http.MethodPut, []string{"acl"}, opPutACL, "", []string{"versionId"}},
 	{http.MethodGet, []string{"attributes"}, opGetAttributes, "", []string{"versionId"}},
+	{http.MethodGet, []string{"retention"}, opGetRetention, "", []string{"versionId"}},
+	{http.MethodPut, []string{"retention"}, opPutRetention, "", []string{"versionId"}},
+	{http.MethodGet, []string{"legal-hold"}, opGetLegalHold, "", []string{"versionId"}},
+	{http.MethodPut, []string{"legal-hold"}, opPutLegalHold, "", []string{"versionId"}},
 	{http.MethodPut, nil, opPutObject, opCopyObject, nil},
 	{http.MethodDelete, nil, opDeleteObject, "", []string{"versionId"}},
 	{http.MethodGet, nil, opGetObject, "", nil},
@@ -158,9 +166,6 @@ func paramNames(q url.Values) []string {
 // and that would lose or expose data if it were ignored.
 func refusedHeader(r *http.Request) *apiError {
 	h := r.Header
-	if aerr := refusedACL(h); aerr != nil {
-		return aerr
-	}
 	switch {
 	case h.Get("x-amz-write-offset-bytes") != "":
 		// Appending. Taken for an upload, it would replace the object.
@@ -169,10 +174,6 @@ func refusedHeader(r *http.Request) *apiError {
 	case h.Get("x-amz-server-side-encryption-customer-algorithm") != "":
 		return errorf(501, "NotImplemented", "Nimbus encrypts nothing, so a customer's own key is refused: "+
 			"the object could be read without it")
-	case h.Get("x-amz-object-lock-mode") != "", h.Get("x-amz-object-lock-retain-until-date") != "",
-		h.Get("x-amz-object-lock-legal-hold") != "":
-		return errorf(400, "InvalidRequest",
-			"Bucket is missing Object Lock Configuration (Nimbus does not lock objects)")
 	}
 	for name := range h {
 		lower := strings.ToLower(name)

@@ -39,7 +39,7 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, bucketName,
 	case opDeleteObject:
 		return s.deleteObject(w, r, b, key)
 	case opCreateMultipart:
-		return s.createMultipartUpload(w, r, bucketName, key)
+		return s.createMultipartUpload(w, r, b, key)
 	case opUploadPart:
 		return s.uploadPart(w, r, bucketName, key, uploadID)
 	case opUploadPartCopy:
@@ -47,7 +47,7 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, bucketName,
 	case opCompleteUpload:
 		return s.completeMultipartUpload(w, r, b, key, uploadID)
 	case opAbortUpload:
-		return s.abortMultipartUpload(w, bucketName, key, uploadID)
+		return s.abortMultipartUpload(w, r, bucketName, key, uploadID)
 	case opListParts:
 		return s.listParts(w, bucketName, key, uploadID)
 	}
@@ -97,7 +97,7 @@ func (s *Server) deleteObject(w http.ResponseWriter, r *http.Request, b *bucket,
 		return aerr
 	}
 	id := r.URL.Query().Get("versionId")
-	info, done, aerr := s.objects.remove(b.Name, key, id, b.Versioning, deleteCondition(r.Header.Get("If-Match")))
+	info, done, aerr := s.removeObject(b, key, id, deleteCondition(r.Header.Get("If-Match")), s.bypass(r, b, key), s.causeOf(w, r, ""))
 	if aerr != nil {
 		return aerr
 	}
@@ -119,7 +119,7 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 	if aerr != nil {
 		return aerr
 	}
-	info, aerr := uploadedInfo(r)
+	info, aerr := s.uploadedInfo(r, b)
 	if aerr != nil {
 		return aerr
 	}
@@ -130,7 +130,10 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 	if aerr != nil {
 		return aerr
 	}
-	stored, aerr := s.objects.write(b.Name, key, data, info, b.versioned(), cond)
+	if aerr := checksummed(b, info.Lock, r.Header); aerr != nil {
+		return aerr
+	}
+	stored, aerr := s.writeObject(b, key, data, info, cond, s.causeOf(w, r, "ObjectCreated:Put"))
 	if aerr != nil {
 		return aerr
 	}
@@ -175,6 +178,10 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 	if storageClass(info) == "STANDARD" {
 		w.Header().Del("x-amz-storage-class") // S3 names every class but this
 	}
+	if info.Replication != "" {
+		w.Header().Set("x-amz-replication-status", info.Replication)
+	}
+	s.lockHeaders(w, r, b, info)
 	if n := len(info.Tags); n > 0 {
 		w.Header().Set("x-amz-tagging-count", strconv.Itoa(n))
 	}
@@ -545,13 +552,14 @@ func (s *Server) deleteObjects(w http.ResponseWriter, r *http.Request, b *bucket
 		return errorf(400, "MalformedXML", "parsing the request: %v", err)
 	}
 	doc := deleteObjectsResult{Xmlns: s3Namespace}
+	cause := s.causeOf(w, r, "")
 	for _, o := range req.Objects {
 		entry := deleted{Key: o.Key, VersionID: o.VersionID}
 		info, done, aerr := objectInfo{}, false, (*apiError)(nil)
 		if o.LastModified != "" || o.Size != "" {
 			aerr = errorf(400, "NotImplemented", "LastModifiedTime and Size are conditions for a directory bucket, which Nimbus does not have")
 		} else {
-			info, done, aerr = s.objects.remove(b.Name, o.Key, o.VersionID, b.Versioning, deleteCondition(o.ETag))
+			info, done, aerr = s.removeObject(b, o.Key, o.VersionID, deleteCondition(o.ETag), s.bypass(r, b, o.Key), cause)
 		}
 		if aerr != nil {
 			doc.Errors = append(doc.Errors, failed{o.Key, o.VersionID, aerr.Code, aerr.Message})

@@ -29,7 +29,7 @@ import (
 // resourcePolicies returns the documents attached to whatever a request
 // acts on: an S3 bucket's policy and public-access block, or a Lambda
 // function's own policy.
-func (s *Server) resourcePolicies(resource string, p authz.Principal) []policyDocument {
+func (s *Server) resourcePolicies(resource, versionID string, p authz.Principal) []policyDocument {
 	if name := bucketOfARN(resource); name != "" {
 		b, aerr := s.loadBucket(name)
 		if aerr != nil {
@@ -38,7 +38,7 @@ func (s *Server) resourcePolicies(resource string, p authz.Principal) []policyDo
 			// moment. Nothing to add.
 			return nil
 		}
-		return bucketPolicyDocs(b, p)
+		return s.s3PolicyDocs(b, resource, versionID, p)
 	}
 	if name := functionOfARN(resource); name != "" {
 		return s.functionPolicyDocs(name)
@@ -130,7 +130,7 @@ func bucketPolicyDocs(b *bucket, p authz.Principal) []policyDocument {
 //
 // (`BlockPublicPolicy` is about the WRITE: it rejects a policy that would
 // make a bucket public. `BlockPublicAcls` and `IgnorePublicAcls` are
-// about ACLs, which Nimbus stores and does not evaluate.)
+// about ACLs, and decide in s3_acl.go.)
 func publicAccessDocument(b *bucket, p authz.Principal) (policyDocument, bool) {
 	if p.Kind != "anonymous" || b.PublicAccess == nil || !b.PublicAccess.RestrictPublicBuckets {
 		return policyDocument{}, false
@@ -166,11 +166,11 @@ func bucketOfARN(arn string) string {
 // argument that keeps /api/authz backed by this code instead of a second
 // implementation in JavaScript.
 func (s *Server) isPublicBucket(b *bucket) (bool, string) {
-	if b.Policy == "" {
+	if b.Policy == "" && len(b.ACL) == 0 {
 		return false, ""
 	}
 	anon := authz.Principal{ID: anonymousPrincipalID, Name: "anonymous", Kind: "anonymous"}
-	docs := bucketPolicyDocs(b, anon)
+	docs := s.s3PolicyDocs(b, b.ARN, "", anon)
 
 	// The actions worth asking about: a bucket is "public" in the sense
 	// people mean when an anonymous caller can read its contents or list

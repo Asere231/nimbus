@@ -262,8 +262,12 @@ func (s *Server) sweepLifecycle(now time.Time) int {
 			if !lifecycleHasExpired(rule, info, current, now) {
 				continue
 			}
-			if _, ok := s.objects.deleteVersion(b.Name, info.Key, info.VersionID); ok {
+			// A locked version stays, whatever a rule says.
+			if _, ok, aerr := s.objects.remove(b.Name, info.Key, info.VersionID, "", nil, func(i objectInfo) *apiError {
+				return locked(i, false, now)
+			}); ok && aerr == nil {
 				removed++
+				s.raise(&b, info, s.s3InternalCause("LifecycleExpiration:Delete", "lifecycle.s3.amazonaws.com"))
 			}
 		}
 	}

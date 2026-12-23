@@ -35,7 +35,7 @@ func hasOwnHeader(h map[string]string) bool {
 
 // uploadedInfo is everything a PUT, a copy or the start of a multipart upload
 // says about the object, except its bytes.
-func uploadedInfo(r *http.Request) (objectInfo, *apiError) {
+func (s *Server) uploadedInfo(r *http.Request, b *bucket) (objectInfo, *apiError) {
 	info := objectInfo{ContentType: r.Header.Get("Content-Type"), Metadata: objectMetadataOf(r),
 		Headers: map[string]string{}}
 	if info.ContentType == "" {
@@ -64,7 +64,12 @@ func uploadedInfo(r *http.Request) (objectInfo, *apiError) {
 			return info, aerr
 		}
 	}
-	return info, nil
+	var aerr *apiError
+	if info.ACL, aerr = s.requestedACL(b, r.Header, nil, false); aerr != nil {
+		return info, aerr
+	}
+	info.Lock, aerr = uploadLock(b, r.Header)
+	return info, aerr
 }
 
 // withoutChunkedEncoding drops aws-chunked, which is how the body travelled
@@ -126,9 +131,9 @@ func (s *Server) serveObjectSubResource(w http.ResponseWriter, r *http.Request, 
 		return errorf(405, "MethodNotAllowed", "The specified method is not allowed against this resource.")
 	}
 
-	change := func(status int, edit func(*objectInfo)) *apiError {
-		if !s.objects.update(b.Name, key, info.VersionID, edit) {
-			return noSuchKey(b.Name, key) // deleted since it was read
+	change := func(status int, event string, edit func(*objectInfo) *apiError) *apiError {
+		if aerr := s.changeObject(b, info, edit, s.causeOf(w, r, event)); aerr != nil {
+			return aerr
 		}
 		writeVersionID(w, b, info.VersionID)
 		w.WriteHeader(status)
@@ -157,14 +162,14 @@ func (s *Server) serveObjectSubResource(w http.ResponseWriter, r *http.Request, 
 		if aerr := checkTags(tags, 10); aerr != nil {
 			return aerr
 		}
-		return change(200, func(i *objectInfo) { i.Tags = tags })
+		return change(200, "ObjectTagging:Put", func(i *objectInfo) *apiError { i.Tags = tags; return nil })
 
 	case opDeleteTagging:
-		return change(204, func(i *objectInfo) { i.Tags = nil })
+		return change(204, "ObjectTagging:Delete", func(i *objectInfo) *apiError { i.Tags = nil; return nil })
 
 	case opGetACL:
 		writeVersionID(w, b, info.VersionID)
-		writeXML(w, 200, s.ownerACL())
+		s.writeACL(w, b, info.ACL)
 		return nil
 
 	case opPutACL:
@@ -172,10 +177,60 @@ func (s *Server) serveObjectSubResource(w http.ResponseWriter, r *http.Request, 
 		if aerr != nil {
 			return aerr
 		}
-		if aerr := s.checkACL(r.Header, body); aerr != nil {
+		acl, aerr := s.requestedACL(b, r.Header, body, false)
+		if aerr != nil {
 			return aerr
 		}
-		return change(200, func(*objectInfo) {})
+		return change(200, "ObjectAcl:Put", func(i *objectInfo) *apiError { i.ACL = acl; return nil })
+
+	case opGetRetention, opGetLegalHold, opPutRetention, opPutLegalHold:
+		if b.Lock == nil {
+			return missingLock(b.Name)
+		}
+	}
+	switch op {
+	case opGetRetention:
+		if info.Lock == nil || info.Lock.Mode == "" {
+			return noObjectLock()
+		}
+		writeXML(w, 200, retentionXML{Xmlns: s3Namespace, Mode: info.Lock.Mode, Until: info.Lock.Until.Format("2006-01-02T15:04:05.000Z")})
+		return nil
+
+	case opGetLegalHold:
+		if info.Lock == nil || info.Lock.Hold == "" {
+			return noObjectLock()
+		}
+		writeXML(w, 200, legalHoldXML{Xmlns: s3Namespace, Status: info.Lock.Hold})
+		return nil
+
+	case opPutRetention:
+		body, aerr := readS3Body(r, 1<<20)
+		if aerr != nil {
+			return aerr
+		}
+		edit, aerr := retentionChange(body, s.bypass(r, b, key))
+		if aerr != nil {
+			return aerr
+		}
+		return change(200, "ObjectRetention:Put", edit)
+
+	case opPutLegalHold:
+		var doc legalHoldXML
+		if aerr := readSmallXML(r, &doc); aerr != nil {
+			return aerr
+		}
+		if doc.Status != "ON" && doc.Status != "OFF" {
+			return malformedXML(fmt.Errorf("the legal hold's Status is %q; it must be ON or OFF", doc.Status))
+		}
+		return change(200, "", func(i *objectInfo) *apiError {
+			lock := objectLock{}
+			if i.Lock != nil {
+				lock = *i.Lock
+			}
+			lock.Hold = doc.Status
+			i.Lock = &lock
+			return nil
+		})
 
 	case opGetAttributes:
 		return getAttributes(w, r, b, info)
@@ -197,104 +252,6 @@ func readSmallXML(r *http.Request, into any) *apiError {
 
 func malformedXML(err error) *apiError {
 	return errorf(400, "MalformedXML", "The XML you provided was not well-formed or did not validate against our published schema: %v", err)
-}
-
-// --- ACLs, which are refused ------------------------------------------------
-//
-// Nimbus decides who may do what from policies and does not evaluate an ACL.
-// Until 2026-12-19 it stored one all the same: an upload as public-read
-// answered 200 and read back as public, while an anonymous GET of it got 403.
-//
-// Refusing is also what AWS does by default. Its Object Ownership page (read
-// that day): a bucket starts as "Bucket owner enforced", which disables ACLs,
-// and then it "accepts only PUT requests that do not specify an ACL or PUT
-// requests with bucket owner full control ACLs"; any other answers 400,
-// AccessControlListNotSupported. `private` passes here as well, which grants
-// the same thing while there is one account, and which clients send by
-// default. A bucket whose ownership controls switch ACLs on is refused too:
-// that setting is stored and the ACLs it allows are not evaluated.
-
-// refusedACL is the refusal of a request whose headers ask for an ACL that
-// grants anything to anybody but the owner.
-func refusedACL(h http.Header) *apiError {
-	for _, acl := range h.Values("x-amz-acl") {
-		if acl != "" && acl != "private" && acl != "bucket-owner-full-control" {
-			return noACL("x-amz-acl: " + acl)
-		}
-	}
-	for name := range h {
-		if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-amz-grant-") {
-			return noACL("the header " + lower)
-		}
-	}
-	return nil
-}
-
-func noACL(what string) *apiError {
-	return errorf(400, "AccessControlListNotSupported",
-		"The bucket does not allow ACLs. Nimbus does not evaluate them, so %s is refused rather than "+
-			"stored, and nothing was changed: grant access with a bucket policy", what)
-}
-
-// checkACL is refusedACL for a PUT ?acl, on a bucket or an object, which may
-// say it in a document instead. The owner's full control is the one thing
-// such a document may grant.
-func (s *Server) checkACL(h http.Header, body []byte) *apiError {
-	if aerr := refusedACL(h); aerr != nil || h.Get("x-amz-acl") != "" {
-		return aerr
-	}
-	var doc struct {
-		Grants []struct {
-			ID         string `xml:"Grantee>ID"`
-			URI        string `xml:"Grantee>URI"`
-			Email      string `xml:"Grantee>EmailAddress"`
-			Permission string `xml:"Permission"`
-		} `xml:"AccessControlList>Grant"`
-	}
-	if err := xml.Unmarshal(body, &doc); err != nil {
-		return malformedXML(err)
-	}
-	owner := false
-	for _, g := range doc.Grants {
-		if g.ID != s.s3OwnerID() || g.URI != "" || g.Email != "" {
-			return noACL(fmt.Sprintf("a grant of %s to %s", g.Permission, g.URI+g.ID+g.Email))
-		}
-		owner = owner || g.Permission == "FULL_CONTROL"
-	}
-	if !owner {
-		return noACL("an ACL without the owner's FULL_CONTROL")
-	}
-	return nil
-}
-
-func (s *Server) s3OwnerID() string { return stableID(s.cfg.AccountID, 64) }
-
-type aclXML struct {
-	XMLName xml.Name `xml:"AccessControlPolicy"`
-	Xmlns   string   `xml:"xmlns,attr"`
-	Owner   struct {
-		ID          string `xml:"ID"`
-		DisplayName string `xml:"DisplayName"`
-	} `xml:"Owner"`
-	Grant struct {
-		Grantee struct {
-			XSI         string `xml:"xmlns:xsi,attr"`
-			Type        string `xml:"xsi:type,attr"`
-			ID          string `xml:"ID"`
-			DisplayName string `xml:"DisplayName"`
-		} `xml:"Grantee"`
-		Permission string `xml:"Permission"`
-	} `xml:"AccessControlList>Grant"`
-}
-
-// ownerACL is the one ACL there is: the owner's full control.
-func (s *Server) ownerACL() aclXML {
-	doc := aclXML{Xmlns: s3Namespace}
-	doc.Owner.ID, doc.Owner.DisplayName = s.s3OwnerID(), "nimbus"
-	g := &doc.Grant
-	g.Grantee.XSI, g.Grantee.Type = "http://www.w3.org/2001/XMLSchema-instance", "CanonicalUser"
-	g.Grantee.ID, g.Grantee.DisplayName, g.Permission = doc.Owner.ID, "nimbus", "FULL_CONTROL"
-	return doc
 }
 
 // --- attributes -------------------------------------------------------------

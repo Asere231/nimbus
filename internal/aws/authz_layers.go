@@ -36,7 +36,7 @@ import (
 func (s *Server) decide(c caller, action, resource string, ctx map[string]string) authz.Decision {
 	ctx = s.withTags(c, resource, ctx)
 	req := authz.Request{Principal: c.Principal, Action: action, Resource: resource, Context: ctx}
-	d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, resource)))
+	d := authz.Evaluate(req, s.policies.rules(s.rulesDocs(c, resource, ctx[versionIDKey])))
 	if !d.Allowed || len(c.limits) == 0 {
 		return d
 	}
@@ -70,7 +70,7 @@ type limit struct {
 // by naming this caller in a way a limit's implicit deny does not reach.
 func (s *Server) grantedDirectly(c caller, req authz.Request) bool {
 	var direct []authz.Rule
-	for _, rule := range s.policies.rules(s.resourcePolicies(req.Resource, c.Principal)) {
+	for _, rule := range s.policies.rules(s.resourcePolicies(req.Resource, "", c.Principal)) {
 		st, ok := rule.(*iamStatement)
 		if !ok || st.principals == nil || st.effect != authz.Allow {
 			continue

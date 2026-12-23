@@ -86,7 +86,19 @@ func s3BucketTarget(r *http.Request, name string) (target, bool) {
 	if sub == "" {
 		switch r.Method {
 		case http.MethodPut:
-			return target{Action: "s3:CreateBucket", Resource: arn}, true
+			// What the create sets beside the bucket needs its own permission
+			// (API_CreateBucket.html, read 2026-12-23).
+			t := target{Action: "s3:CreateBucket", Resource: arn}
+			if asksForACL(r.Header) {
+				t.Also = append(t.Also, permission{"s3:PutBucketAcl", arn})
+			}
+			if strings.EqualFold(r.Header.Get("x-amz-bucket-object-lock-enabled"), "true") {
+				t.Also = append(t.Also, permission{"s3:PutBucketObjectLockConfiguration", arn}, permission{"s3:PutBucketVersioning", arn})
+			}
+			if r.Header.Get("x-amz-object-ownership") != "" {
+				t.Also = append(t.Also, permission{"s3:PutBucketOwnershipControls", arn})
+			}
+			return t, true
 		case http.MethodDelete:
 			return target{Action: "s3:DeleteBucket", Resource: arn}, true
 		case http.MethodGet, http.MethodHead:
@@ -158,6 +170,8 @@ var s3ObjectActions = map[s3Op]string{
 	opDeleteTagging: "s3:DeleteObject%sTagging",
 	opGetACL:        "s3:GetObject%sAcl", opPutACL: "s3:PutObject%sAcl",
 	opGetAttributes: "s3:GetObject%sAttributes",
+	opGetRetention:  "s3:GetObjectRetention", opPutRetention: "s3:PutObjectRetention",
+	opGetLegalHold: "s3:GetObjectLegalHold", opPutLegalHold: "s3:PutObjectLegalHold",
 }
 
 func s3ObjectTarget(r *http.Request, name, key string) (target, bool) {
@@ -195,8 +209,14 @@ func s3ObjectTarget(r *http.Request, name, key string) (target, bool) {
 	}
 	switch op {
 	case opPutObject, opCopyObject, opCreateMultipart:
-		if r.Header.Get("x-amz-acl") != "" {
+		if asksForACL(r.Header) {
 			also("s3:PutObjectAcl", arn)
+		}
+		if r.Header.Get("x-amz-object-lock-mode") != "" || r.Header.Get("x-amz-object-lock-retain-until-date") != "" {
+			also("s3:PutObjectRetention", arn)
+		}
+		if r.Header.Get("x-amz-object-lock-legal-hold") != "" {
+			also("s3:PutObjectLegalHold", arn)
 		}
 		if r.Header.Get("x-amz-tagging") != "" {
 			also("s3:PutObjectTagging", arn)
@@ -209,6 +229,15 @@ func s3ObjectTarget(r *http.Request, name, key string) (target, bool) {
 		}
 	}
 	return t, true
+}
+
+func asksForACL(h http.Header) bool {
+	for name := range grantHeaders {
+		if h.Get(name) != "" {
+			return true
+		}
+	}
+	return h.Get("x-amz-acl") != ""
 }
 
 func s3Verb(method string) (string, bool) {

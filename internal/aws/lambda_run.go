@@ -234,7 +234,10 @@ func (s *Server) deliver(fn *lambdaFunction, target, key string, document []byte
 		if !may("s3:PutObject", target+"/"+key) {
 			return
 		}
-		s.objects.put(b.Name, key, document, objectInfo{ContentType: "application/json"}, b.versioned())
+		if _, aerr := s.writeObject(b, key, document, objectInfo{ContentType: "application/json"}, nil, s.s3InternalCause("ObjectCreated:Put", "lambda.amazonaws.com")); aerr != nil {
+			note(aerr.Status, ": "+aerr.Message)
+			return
+		}
 	}
 	note(200, "")
 }

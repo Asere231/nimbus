@@ -91,7 +91,7 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, b *bucket, k
 	// What the copy carries. The storage class, the encryption and the
 	// website redirect are never copied: those are the copy's
 	// own, from this request or the default.
-	sent, aerr := uploadedInfo(r)
+	sent, aerr := s.uploadedInfo(r, b)
 	if aerr != nil {
 		return aerr
 	}
@@ -133,7 +133,7 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, b *bucket, k
 			"location or encryption attributes.")
 	}
 
-	stored, aerr := s.objects.write(b.Name, key, data, info, b.versioned(), cond)
+	stored, aerr := s.writeObject(b, key, data, info, cond, s.causeOf(w, r, "ObjectCreated:Copy"))
 	if aerr != nil {
 		return aerr
 	}
@@ -199,6 +199,7 @@ func (s *Server) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket, 
 	if aerr != nil {
 		return aerr
 	}
+	s.raisePart(w, r, up, "MultipartUpload:PartCopied", number, len(data), etag)
 	src, _ := parseCopySource(r)
 	s.writeSourceVersion(w, src, source)
 	writeXML(w, 200, struct {

@@ -144,6 +144,8 @@ func (s *Server) serveWebsite(w http.ResponseWriter, r *http.Request, name strin
 		return fail(websiteFault{500, "InternalError", aerr.Message, ""})
 	}
 	s.crossOrigin(w, r, name)
+	w, done := s.logged(w, r, name, strings.TrimPrefix(r.URL.Path, "/"), "WEBSITE")
+	defer done()
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	if site.All != nil {
 		http.Redirect(w, r, orDefault(site.All.Protocol, "http")+"://"+site.All.HostName+"/"+path, http.StatusMovedPermanently)

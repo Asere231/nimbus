@@ -268,7 +268,7 @@ func TestAnUnanswerableKeyStillRefusesAndNamesItself(t *testing.T) {
 		"aws:TagKeys", // it has several values, so it needs a set operator
 		"aws:RequestTag/",
 		"s3:ExistingObjectTag/team",
-		"s3:x-amz-acl",
+		"s3:prefix",
 	} {
 		d := decide(t, condDoc("StringEquals", key, "whatever"), userRequest())
 		if d.Allowed {
@@ -371,7 +371,9 @@ func TestTheRequestContextCarriesEveryAnswerableKey(t *testing.T) {
 	}
 
 	for key := range supportedConditionKeys {
-		if strings.HasPrefix(key, "aws:source") && key != "aws:sourceip" {
+		// An S3 request's own are only there when it says them:
+		// TestTheS3ConditionKeysAreSupplied.
+		if strings.HasPrefix(key, "aws:source") && key != "aws:sourceip" || strings.HasPrefix(key, "s3:") {
 			continue
 		}
 		if _, ok := lookupKey(userCtx, key); !ok {
@@ -589,7 +591,7 @@ func TestTheDocumentedConditionCountsAreRight(t *testing.T) {
 	words := map[string]int{
 		"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
 		"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-		"eleven": 11, "twelve": 12, "twenty-four": 24, "twenty-five": 25,
+		"eleven": 11, "twelve": 12, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25,
 		"twenty-six": 26, "twenty-seven": 27, "twenty-eight": 28,
 	}
 	m := regexp.MustCompile(`(?i)\*\*([a-z-]+) condition keys and ([a-z-]+) operators are`).

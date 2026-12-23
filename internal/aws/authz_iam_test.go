@@ -135,7 +135,7 @@ func TestAnUnsupportedConditionRefusesAndNamesItself(t *testing.T) {
 		   "Condition":{"NumericLessThan":{"aws:MultiFactorAuthAge":"300"}}}]}`,
 			"aws:MultiFactorAuthAge"},
 		{`{"Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*",
-		   "Condition":{"StringEquals":{"s3:x-amz-acl":"private"}}}]}`, "s3:x-amz-acl"},
+		   "Condition":{"StringEquals":{"s3:prefix":"private"}}}]}`, "s3:prefix"},
 	}
 	for _, c := range cases {
 		d := decide(t, c.doc, getObject())

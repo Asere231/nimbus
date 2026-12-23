@@ -461,6 +461,18 @@ var supportedConditionKeys = map[string]bool{
 	// is what a queue's or a function's policy uses them to tell apart.
 	"aws:sourcearn":     true,
 	"aws:sourceaccount": true,
+	// What an S3 request says about itself. See s3ConditionContext.
+	"s3:x-amz-acl":                            true,
+	"s3:x-amz-grant-read":                     true,
+	"s3:x-amz-grant-write":                    true,
+	"s3:x-amz-grant-read-acp":                 true,
+	"s3:x-amz-grant-write-acp":                true,
+	"s3:x-amz-grant-full-control":             true,
+	"s3:versionid":                            true,
+	"s3:object-lock-mode":                     true,
+	"s3:object-lock-retain-until-date":        true,
+	"s3:object-lock-legal-hold":               true,
+	"s3:object-lock-remaining-retention-days": true,
 }
 
 // supportedConditionOps are the operators implemented below.

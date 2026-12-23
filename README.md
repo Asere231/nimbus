@@ -349,7 +349,7 @@ expect minutes and a few gigabytes of containers.
 | Managed Kubernetes | AKS | EKS | GKE |
 | Instances | Linux VMs | EC2 | Compute Engine |
 | Serverless compute | Functions, Container Apps | Lambda | Cloud Functions, Cloud Run |
-| Messaging | Event Grid, Queue storage | — | Pub/Sub |
+| Messaging | Service Bus, Event Hubs, Event Grid (with MQTT), Relay, Queue storage | — | Pub/Sub |
 | NoSQL | Table storage | DynamoDB | — |
 | Secrets | Key Vault | — | — |
 | Registry | ACR | — | — |

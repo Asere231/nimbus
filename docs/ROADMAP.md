@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **166 entries under Shipped** (each saying what it
+three subsections: **174 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -566,6 +566,127 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **What a code review of the messaging work found (2026-12-23).** The whole
+  diff was read once more before the push, and sixteen faults in it were fixed
+  test-first. Three let a client end Nimbus or use up its memory: a WebSocket
+  length that wrapped a 64-bit sum, an AMQP array of any but five types, and
+  arrays whose elements take no bytes. The others: a `$management` link kept
+  its rights after its token ended; deleting the last namespace could close
+  the port of the next one; whole numbers past 2^53 in an event lost digits,
+  which custom topics had done since 2026-12-18; a topic answered "accepted"
+  for a message a full subscription never got; one message without a
+  SessionId cost a subscription its whole batch; disabling an entity did not
+  reach clients already attached; a rule on an unknown `sys.` property
+  matched nothing; a receiver that had lost a session could still change it;
+  a write cut short by a full disk took the next one with it; a stop during a
+  delete could give a queue's messages to the next queue of its name; a
+  registry made while an AKS scale failed was never mirrored; `LIKE` with
+  several wildcards could take exponential time; and a misspelled
+  `defaultAction` left a namespace open. Two more were found while
+  proving them: azure-servicebus 7.15.0 detaches links after it has ended their
+  session, and Nimbus closed the connection for it; and deleting a hybrid
+  connection could tell one end of a joined WebSocket of an ordinary close
+  (1000) instead of the delete (1001).
+- **Event Grid's MQTT broker (2026-12-23).** A namespace whose
+  `topicSpacesConfiguration.state` is `Enabled` serves MQTT 3.1.1 and 5.0 at
+  `{namespace}.{region}-1.ts.eventgrid.nimbus.localhost`, over TLS on port
+  8883 (`--azure-mqtt-port`) and in a WebSocket at `/mqtt` on Nimbus's Azure
+  port. `internal/mqtt` is the protocol and the broker, standard library only
+  and with no Azure in it. Clients, client groups, topic spaces, permission
+  bindings and CA certificates decide who may connect and what each may use; a
+  client proves itself with a certificate or a Microsoft Entra token. Sessions
+  that outlive their connection, retained messages and queued ones survive a
+  `--persist` restart. Messages are routed to a custom topic or a namespace
+  topic as CloudEvents with enrichments, the broker's own life-cycle events
+  are a source, and a message can be published, and retained ones read, over
+  HTTP. Measured with az 2.90.0, paho-mqtt 2.2.0, mqtt.js and azurerm 4.81.0.
+  - **Leaves out**, each refused by name: custom domains (Azure proves one
+    with a public DNS record), webhook authentication and custom JSON web
+    tokens. Quality of service 2 is not served, as in Azure. A will that is
+    waiting out its delay when Nimbus stops is lost. Reading a retained
+    message over HTTP asks for the subscribe action, which is Nimbus's
+    choice: the page names none.
+- **Relay hybrid connections (2026-12-23).** A listener keeps a control
+  channel open at `wss://{namespace}.servicebus.nimbus.localhost:4701/$hc/{path}`
+  and Nimbus joins it to a sender's WebSocket, or hands it a sender's HTTP
+  request, on the channel when it is small and on a connection of its own when
+  it is over 64 KB. Shared access signatures, Entra tokens and the Relay roles
+  decide. Before this azurerm could not create a Relay namespace. A hybrid
+  connection is an Event Grid destination. Measured with hyco-ws, hyco-https,
+  az 2.90.0 and azurerm 4.81.0.
+  - **Leaves out** WCF relays, refused by name: they speak net.tcp to .NET
+    Framework. An answer is passed on whole and not as it arrives,
+    permessage-deflate is not agreed to, and the status for a sender with no
+    listener (502) and for a 26th listener (403) are Nimbus's choices, since
+    Microsoft's pages disagree or are silent.
+- **Event Hubs over AMQP (2026-12-23).** A hub keeps one log per partition,
+  read from an offset, a sequence number or a time by any consumer group until
+  the retention passes, and across a `--persist` restart. Partition keys, owner
+  levels and the `$management` node work as azure-eventhub 5.15.1 and
+  @azure/event-hubs use them, over TLS on 5671 or in a WebSocket. Before this
+  azurerm CRASHED reading an Event Hubs namespace back. An event hub is an
+  Event Grid destination, from topics and namespace topics.
+  - **Leaves out**, refused by name: capture, Kafka, compaction, the schema
+    registry, application groups, dedicated clusters, geo-recovery, publisher
+    policies and private endpoints. An offset counts events where Azure's
+    counts bytes; clients only compare them. Throughput units limit nothing.
+- **Service Bus over AMQP (2026-12-23).** Queues, topics and subscriptions
+  with peek-lock and receive-and-delete, settling, deferring, scheduling,
+  dead-letter queues, expiry, duplicate detection and sessions; SQL and
+  correlation filters decide which subscriptions hear. `internal/amqp` is an
+  AMQP 1.0 server on the standard library, on port 5671 (`--azure-amqp-port`)
+  and in a WebSocket at `/$servicebus/websocket`. Shared access signatures and
+  Entra tokens are checked, and under `--enforce-iam` the data roles decide.
+  Messages and their locks survive a `--persist` restart. Queues and topics
+  are Event Grid destinations with the delivery properties Microsoft lists.
+  Measured with azure-servicebus 7.15.0, @azure/service-bus, az 2.90.0 and
+  azurerm 4.81.0.
+  - **Leaves out**, refused by name: forwarding, partitioning,
+    `autoDeleteOnIdle`, SQL rule actions, geo-recovery, migration,
+    customer-managed keys, private endpoints, regenerating a key to a value of
+    your own, the HTTP (Atom) operations, and adding or removing a rule over
+    AMQP, which `@azure/service-bus`'s rule manager does: use Azure Resource
+    Manager. A filter may read the nine system properties Nimbus has and is
+    refused for any other. A Functions Service Bus or Event Hubs trigger, and
+    a Container Apps scale rule on either, have not been built or measured.
+- **Azure Monitor alerts from Event Grid (2026-12-23).** A `MonitorAlert`
+  destination on a Key Vault event fires an alert that
+  `Microsoft.AlertsManagement` lists, filters, summarises, gives a history and
+  closes. Its action groups' webhooks and functions are called with the common
+  alert schema when they are on a hostname Nimbus serves.
+  - **Leaves out** every message that would leave this machine: an email, a
+    text message, a voice call, a push notification or a webhook anywhere else
+    is **never sent**, and the activity feed says so by name. az 2.90.0's
+    own `--endpoint-type monitoralert` crashes before it sends anything, so
+    the subscription is made with `az rest`. Metric and log alert rules are
+    not evaluated.
+- **Event Grid namespaces: pull and push delivery (2026-12-23).** CloudEvents
+  are published to a namespace topic in all three content modes. A `Queue`
+  subscription is received from with lock tokens that are acknowledged,
+  released, rejected or renewed; a `Push` subscription delivers to a webhook or
+  an event hub on the namespace tier's own retry schedule. What ends is
+  dead-lettered, filters decide, a basic subscription can forward to a
+  namespace topic, and a delivery or a dead letter can use a managed identity,
+  whose roles decide under `--enforce-iam`. Queues survive a `--persist`
+  restart, their locks included. Three faults in what was there before were
+  fixed beside it: a webhook under a topic or a domain kept its URL, secret
+  included, readable and was delivered nowhere; custom delivery headers were
+  never sent; and a topic's `publicNetworkAccess` and `inboundIpRules` decided
+  nothing.
+  - **Leaves out** custom domains and private endpoints, refused by name. The
+    SDK's README names the roles "Event Grid Data Receiver" and "Data
+    Contributor", which are on none of Microsoft's role pages, so they are not
+    bundled.
+- **A container that dies while it is waited for fails at once (2026-12-23).**
+  `WaitForNodes` never looked at the container, so a k3s that had exited after
+  three seconds was waited on for five minutes and the nodes were blamed. It
+  fails within a second now and names the container, its exit code and the last
+  lines it printed. The same fault was in the k3s start loops, a cluster's
+  agents, Lambda, Cloud Functions, container apps, Cloud Run and the container
+  registry, and was fixed in each. Why k3s dies was measured too, and is under
+  "Reading CI": certificates are copied out with `docker cp` now, and a new
+  registry is not announced to a cluster that is starting or scaling.
+  - **Leaves out** a retry: a k3s that dies fails its cluster.
 - **The rest of the queue service (2026-12-22).** Update Message answered
   400, and a sweep of the other operations found worse beside it: every PUT
   on a queue was read as Create Queue, so Set Queue Metadata and Set Queue
@@ -639,8 +760,8 @@ this file is worth re-measuring before it is believed, including ours.
   `NamespaceNotSupported`, naming what is served instead; the status, code
   and wording are Nimbus's. Measured with az 2.90.0: `az eventgrid
   namespace create` and `az rest` both print the refusal.
-  - **Leaves out** the namespace itself, its MQTT broker and pull delivery,
-    which stay in Intake.
+  - **Built on 2026-12-23**, above: the namespace, its MQTT broker and pull
+    delivery.
 - **Key Vault access policies decide, and ARM and Key Vault check a token's
   audience (2026-12-20).** A vault with `enableRbacAuthorization` false is
   judged by its access policies alone under `--enforce-iam`: an entry
@@ -6319,19 +6440,10 @@ cap, and 3.5's four identity fields.
     with advanced filters, retries and dead-lettering (2026-12-18,
     Shipped); domains publish, a topic or domain takes a Microsoft Entra
     token, and the partner registration 201 is fixed (2026-12-18, Shipped).
-    What is left, a job of its own, measured with az 2.90.0 on 2026-12-18:
-    - NAMESPACES (`Microsoft.EventGrid/namespaces`), the MQTT broker and
-      pull delivery: a different API (`:publish`, `:receive`), and az
-      2.90.0 needs the `eventgrid` extension for `az eventgrid namespace`.
-      A namespace and everything under it is refused by name since
-      2026-12-20 (Shipped). Big.
-    Service Bus, Event Hubs, Hybrid Connection and Monitor alert
-    destinations are refused too. Measured on 2026-12-22 with az 2.90.0: a
-    Service Bus, Event Hubs or Relay namespace is stored in ARM and has no
-    data plane at all, no hostname in the certificate and nothing on AMQP's
-    port. So a subscription naming one could be accepted and could deliver
-    nothing. The first two need an AMQP server, Hybrid Connection a relay and
-    Monitor alert Azure Monitor. None is small.
+    Nothing outstanding. Namespaces, with pull delivery and the MQTT broker,
+    and the Service Bus, Event Hubs, Hybrid Connection and Monitor alert
+    destinations were built on 2026-12-23, each with the data plane behind it;
+    see Shipped for what each leaves out.
   - **Storage tables**: nothing outstanding. The whole `$filter` grammar was
     built on 2026-12-19; see Shipped. The fault found with it,
     `azurerm_storage_table` could not be created, was fixed on 2026-12-20.
@@ -6575,13 +6687,22 @@ is a finding until shown otherwise.
   resource busy`; its last is the kubelet's `cgroup ["kubepods"] has some
   missing controllers: cpu, cpuset, hugetlb, memory, pids`. cgroup v2 answers
   that write with "busy" while a process is still in the container's root
-  cgroup. **Suspected, not proven**: Nimbus's own `docker exec`, which reads
+  cgroup. **Suspected then**: Nimbus's own `docker exec`, which reads
   the certificates in a loop as soon as the container is up
   (`k3s/cluster.go`) and whose process starts in that cgroup. **A second
   fault, which is certain**: `WaitForNodes` never looks at the container, so
   it waited the whole five minutes for one that was already dead, and named
-  the wrong problem. Neither is fixed; the second is finding 3 in
-  [SHORTCOMINGS.md](SHORTCOMINGS.md).
+  the wrong problem.
+
+  **Measured on 2026-12-23, and both are fixed.** Starting k3s v1.34.12 on
+  Docker Desktop, the controllers failed with "device or resource busy" in 13
+  of 37 starts with `docker exec` running against it, 0 of 11 without, and 0
+  of 23 with `docker cp` in its place. The certificates are read with `docker
+  cp` now, and a registry that becomes ready leaves a cluster that is starting
+  or scaling alone: `azure-app` makes both at once and is the only job that
+  ever failed this way. The EXIT itself was not reproduced locally, so if a
+  k3s dies here again it is a new finding, and the failure now carries its
+  exit code and last lines.
 
 - **A Docker Hub AUTH OUTAGE fails an image pull before Nimbus runs at
   all.** Measured on 2026-12-16 on run `49715811489`, a DOCS-ONLY commit

@@ -1449,6 +1449,25 @@ lived in the reload path and all four were found by hand.
 - **A test of "nothing listens" must DIAL, not read**: a forwarder that accepts and closes reads as EOF, which a check of the read's error mistakes for refused.
 - **`docker stats --no-stream` takes about a second**, sampling CPU twice; its CPU is a percentage of one core.
 
+### Service Bus, Event Hubs, Relay, Event Grid namespaces and MQTT (2026-12-23)
+
+- **A `docker exec` into a k3s container that is starting can break it.** k3s begins by enabling its container's cgroup controllers, and cgroup v2 answers "device or resource busy" while an exec has a process in the root cgroup: 13 of 37 starts with execs, 0 of 11 without, 0 of 23 with `docker cp`. Read files out of a starting node with `docker cp`, and leave a cluster alone while it starts or scales.
+- **A wait must look at the container it waits for.** Every wait loop now fails as soon as the container is dead, with its exit code and last lines; a new one uses the same helper. A container with a docker restart policy is still waited for.
+- **The Service Bus and Event Hubs SDKs ignore a port in a connection string** and connect to 5671; over WebSockets they use `/$servicebus/websocket` at a custom endpoint. Hence a port of its own, open only while a namespace exists.
+- **azure-servicebus 7.15.0 calls every token `jwt`, a shared access signature included**, so tell them apart by the text's own prefix. A receiver on `q1/$DeadLetterQueue` puts its token for exactly that path.
+- **A disposition that settles must ECHO the outcome**, or the client waits for it. `@azure/service-bus` cannot settle a message with no MessageId, so the broker gives it one.
+- **azure-servicebus sends Detach after End of the same session.** Closing the connection for it breaks ANOTHER connection of the same client: Python's TLS reports the stale broken pipe there. Frames for an ended session are ignored.
+- **azure-eventhub 5.15.1 reads an Open's tenth field without checking**, so performatives are written with every field.
+- **Send 200, not 201, for a child create** under Service Bus, Event Hubs and Relay: azure-mgmt-servicebus, azure-mgmt-eventhub and `az relay` accept nothing else. azurerm crashed on an Event Hubs namespace whose read lacked a field, and sends 0 for a size it was not given.
+- **A right is asked for at every request on an open link, not once at attach.** A `$management` link outlived its token, and a disabled entity did not reach clients already attached.
+- **Event numbers must not pass through float64.** Whole numbers past 2^53 lost digits in every Event Grid decoder; use `decodeExact`.
+- **An AMQP array may claim millions of elements that take no bytes**, and a WebSocket length can wrap a 64-bit sum. Both are bounded before anything is allocated, and a panic in one connection's code ends that connection only.
+- **`hyco-ws`'s `createRelayListenUri` appends `:443`** to a host that already has a port: write `wss://{ns}:4701/$hc/{path}?sb-hc-action=listen` by hand.
+- **`az eventgrid event-subscription create --endpoint-type monitoralert` crashes inside az 2.90.0** (`UnboundLocalError: destination`) before it sends anything; use `az rest`.
+- **`az eventgrid namespace ca-certificate create --certificate` takes a FILE PATH**, and azurerm's `topic_spaces_configuration` replaces the namespace on any change.
+- **Ask an MQTT client for a certificate only on a broker's own hostname.** Asked for on every hostname, a browser or an SDK with a certificate store may stop to choose one.
+- **A role named in an SDK's README is not a role.** "Event Grid Data Receiver" and "Data Contributor" are on none of Microsoft's role pages, so neither is bundled.
+
 ### The change feed, point-in-time restore and Graph (2026-12-22)
 
 - **Read every client of a format, not one.** The Python change feed client lists the segments and parses each manifest; the JavaScript one reads `meta/segments.json` first and, when it is missing, reports an empty feed and NO error. Built from the first alone, the feed was silently empty to the second.
@@ -1647,6 +1666,15 @@ TF_LOG=DEBUG terraform apply 2> tf.log  # terminal 2
 ```
 
 The activity feed flags 4xx/5xx responses and "unimplemented action" calls: those are the next things to build.
+
+## Disk space: check it, every session
+
+This Mac's disk is small, and another job may be using it at the same time.
+
+- **Check** with `df -h /System/Volumes/Data` and `docker system df` before starting, at the start of each part of the work, and at each commit. Say how many Gi are free in progress messages.
+- **Clear without asking**, and only this: `docker system prune -f` and `docker volume prune -f` (both WITHOUT `-a`), `uv cache clean`, `go clean -cache`, `npm cache clean --force`, `rm -rf ~/Library/Caches/*`, and this job's own scratch files.
+- **Never delete** another job's worktree or unmerged work, data, secrets, named volumes, or the kept App Service and .NET SDK Docker images. Emptying the Trash is Bryan's.
+- **If space runs out in the middle of a job**: stop, clear what is safe, report what was removed and the new free space, then continue where you stopped. Do not roll back. Still short after that: stop and tell Bryan what is big.
 
 ## Milestone workflow (every session)
 

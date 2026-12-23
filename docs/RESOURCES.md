@@ -163,9 +163,14 @@ at each.
 | `microsoft.web/sites/slots` | spec |
 | `microsoft.web/staticsites` | spec |
 
-Event Grid's subscriptions really deliver, to a storage queue, a webhook on a
-Nimbus hostname or an Azure Function; Event Grid **namespaces** are refused by
-name. A lock really refuses, a diagnostic setting fills a Log Analytics
+Event Grid's subscriptions really deliver: to a storage queue, a webhook on a
+Nimbus hostname, an Azure Function, a Service Bus queue or topic, an event hub,
+a Relay hybrid connection, a namespace topic or an Azure Monitor alert. Event
+Grid **namespaces** have topics, pull and push delivery and an MQTT broker.
+Service Bus and Event Hubs keep messages and speak AMQP 1.0, and Relay carries
+WebSockets and HTTP requests. The rows for private endpoints, geo-recovery and
+the other parts Nimbus does not have are there to refuse by name.
+A lock really refuses, a diagnostic setting fills a Log Analytics
 workspace, a storage lifecycle policy's rules run, and an API Management
 service is soft-deleted. Traffic Manager and API Management route no traffic.
 
@@ -182,6 +187,10 @@ certificate SAN and, from inside a container, its own host alias.
 | Table | `{account}.table.storage.nimbus.localhost:4701` | as blob, but a **different signing scheme** |
 | File | `{account}.file.storage.nimbus.localhost:4701` | as blob; a bearer token also needs `x-ms-file-request-intent: backup`. Shares, directories and files over REST; there is no SMB or NFS server, so nothing can mount one |
 | Key Vault | `{vault}.vault.nimbus.localhost:4701` | Bearer, after a 401 challenge; **data actions ARE enforced** |
+| Service Bus, Event Hubs | `{namespace}.servicebus.nimbus.localhost`, port 5671 (AMQP 1.0 over TLS), or `:4701/$servicebus/websocket` | Shared access signature (verified) or Bearer (checked; roles decide under `--enforce-iam`) |
+| Relay | `{namespace}.servicebus.nimbus.localhost:4701` | as Service Bus |
+| Event Grid topic, namespace | `{name}.{region}-1.eventgrid.nimbus.localhost:4701` | access key, shared access signature or Bearer |
+| Event Grid MQTT | `{namespace}.{region}-1.ts.eventgrid.nimbus.localhost`, port 8883 (TLS), or `:4701/mqtt` | client certificate or Entra token; permission bindings decide |
 | Container App | `{app}.{envlabel}.{region}.containerapps.nimbus.localhost:4701` | none — proxied to your container |
 | Function App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to the Functions host |
 | Web App | `{app}.azurewebsites.nimbus.localhost:4701` | none — proxied to your container, or to your code in App Service's image |

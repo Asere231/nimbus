@@ -71,6 +71,15 @@ and nothing else about Azure moves. The URL a registry advertises names
 `host.docker.internal` rather than `localhost`, because a host process is
 not reachable at `localhost` from inside that VM.
 
+**On `--azure-amqp-port` and `--azure-mqtt-port`.** Service Bus and Event Hubs
+clients connect to 5671 and MQTT clients to 8883, so Nimbus listens there, and
+only while a namespace needs it: with none, neither port is open. If something
+else holds the port, creating the namespace fails with 409 and names it. With
+another port, a connection string from `listKeys` carries it, but the Azure SDKs
+ignore a port there: tell them to use WebSockets with
+`{namespace}.servicebus.nimbus.localhost:4701` as the custom endpoint, which
+needs neither port.
+
 **On `--enforce-iam`.** Off by default, and with it off nothing is ever
 refused. With it on, an unmapped caller is the account **root**, which in
 real AWS carries no policies and can do anything — so examples that know

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Event Grid namespaces, and the messaging services behind its destinations (2026-12-23)
+
+- **Added**: Service Bus queues, topics and subscriptions over AMQP 1.0, on
+  port 5671 (`--azure-amqp-port`) and over WebSockets.
+- **Added**: Event Hubs, with partitions, consumer groups and retention.
+- **Added**: Relay hybrid connections, for WebSockets and HTTP requests.
+- **Added**: Event Grid namespaces: topics, pull and push delivery, and an
+  MQTT 3.1.1 and 5.0 broker on port 8883 (`--azure-mqtt-port`).
+- **Added**: Service Bus, Event Hubs, hybrid connection, namespace topic and
+  Azure Monitor alert destinations for Event Grid subscriptions. An action
+  group's email, text message or call is never sent; the activity feed says so.
+- **Added**: Event Grid deliveries and dead letters with a managed identity,
+  and custom delivery headers, which were accepted and never sent.
+- **Fixed**: a container that dies while Nimbus waits for it fails at once and
+  is named, with its exit code and last lines. A dead k3s used to be waited on
+  for five minutes.
+- **Fixed**: whole numbers past 2^53 in an Event Grid event lost digits.
+- **Fixed**: a webhook subscribed under a topic or a domain showed its URL,
+  secret included, and was delivered nowhere. A topic's `publicNetworkAccess`
+  and `inboundIpRules` decide now.
+- **Fixed**: azurerm crashed on an Event Hubs namespace and could not create a
+  Relay one.
+- `docs/SHORTCOMINGS.md` counts 64, from 67. Event Grid is closed.
+
 ### Four loose ends: queues, badges, help, README (2026-12-22)
 
 - **Added**: Update Message on a storage queue: a new visibility timeout, a

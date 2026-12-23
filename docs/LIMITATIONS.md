@@ -229,13 +229,34 @@ packages in `~/.nimbus/packages`. One that is not there fails the deploy.
 ### Only a storage queue starts an event-driven job
 
 A Container Apps job with an `azure-queue` scale rule is started by the
-messages in a Nimbus queue. Every other KEDA scaler reads a service that is
-not here, so a job with one is stored, plans clean and is never started by
-its events. The activity feed says so once.
+messages in a Nimbus queue. A job with any other KEDA scaler is stored, plans
+clean and is never started by its events, and the activity feed says so once.
+Most of them read a service that is not here. Service Bus and Event Hubs are
+here since 2026-12-23, and their scalers are not built.
 
 A container app scales by HTTP, `azure-queue` and `cron` rules. One with any
 other rule keeps at least one replica and says so, in the feed and in its
 system log.
+
+### Nothing is ever sent to a person
+
+An Azure Monitor action group's email, text message, voice call and push
+notification are **never sent**, and neither is a webhook on a host that is not
+Nimbus's: each would leave this machine. The alert fires, is listed and has a
+history, webhooks and functions on a `*.nimbus.localhost` name are called, and
+the activity feed names each receiver that was not. A Key Vault certificate
+policy's `EmailContacts` is the same.
+
+### A messaging namespace is one process on two ports
+
+Service Bus and Event Hubs clients connect to port **5671** whatever a
+connection string says, and MQTT clients to **8883**, so those are the ports
+Nimbus takes, and only while a namespace needs them. A create that cannot have
+its port fails and names it. `--azure-amqp-port` and `--azure-mqtt-port` change
+them, for clients that can be told another one; AMQP and MQTT are also served
+inside a WebSocket on Nimbus's own Azure port. What needs a second region, a
+network or Microsoft's hardware is refused by name: geo-recovery, private
+endpoints, dedicated clusters, custom domains, customer-managed keys.
 
 ### `gcloud auth login` needs a browser and real Google
 

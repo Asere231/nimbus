@@ -123,6 +123,16 @@ an SMB Share Reader is refused here as in Azure. The request says it means it
 with `x-ms-file-request-intent: backup`. A scope may be written
 `fileshares/{share}`, as Microsoft's page does, or `shares/{share}`.
 
+**Messaging is judged on its own data plane.** A client of Service Bus, Event
+Hubs, Relay, an Event Grid topic or an MQTT broker brings a shared access
+signature, which is verified and grants what its rule grants, or an Entra
+token, whose audience, tenant and expiry are always checked and whose roles
+decide under the flag. An open link is not trusted for longer than its token:
+it ends with the token unless a newer one was given. Owner and Contributor
+carry no data actions here either, so sending needs a role such as Azure
+Service Bus Data Sender. An MQTT client with a certificate is judged by the
+namespace's own clients, topic spaces and permission bindings, flag or no flag.
+
 **Management locks are not IAM and are always on.** A `CanNotDelete` or
 `ReadOnly` lock refuses with 409 `ScopeLocked` on the resource it names and
 everything below it, the account owner included, with or without the flag.

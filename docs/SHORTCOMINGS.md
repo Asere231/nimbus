@@ -1,7 +1,7 @@
 # Shortcomings
 
-**67 things are wrong with Nimbus, or chosen to stay wrong.** 28 pieces of
-deferred work, **36 Known limits**, and 3 findings reported and not fixed.
+**64 things are wrong with Nimbus, or chosen to stay wrong.** 26 pieces of
+deferred work, **36 Known limits**, and 2 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -49,7 +49,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**12 areas still defer work; nine are closed.** Intake is built only when a
+**11 areas still defer work; ten are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -65,11 +65,11 @@ evaluation items. On 2026-12-20 Container Apps was closed, two of the four
 Policy evaluation items and one of Blob storage's three were built, and Event
 Grid namespaces became a refusal by name: the total went from 71 to 68. On
 2026-12-22 the change feed and point-in-time restore were built, which closed
-Blob storage: 67.
+Blob storage: 67. On 2026-12-23 namespaces and the four refused destinations
+were built, which closed Event Grid, and a finding was fixed: 64.
 
 | area | items | what is deferred |
 |---|---|---|
-| **Event Grid** | 2 | Namespaces (MQTT and pull delivery) are not built, and are refused by name. Service Bus, Event Hubs, Hybrid Connection and Monitor alert destinations are refused: the first three need an AMQP or relay data plane and the last Azure Monitor, and Nimbus has none of them |
 | **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
 | **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
 | **S3** | 2 | Nine bucket settings are accepted and forgotten — CORS, website, logging, notification, object lock, accelerate, request payment, replication, metrics: the PUT answers 200 and the GET after it says nothing is set. No object is lost by it. Separately, a part under 5 MB that is not the last is accepted where AWS refuses with `EntityTooSmall` |
@@ -84,14 +84,15 @@ Blob storage: 67.
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
 **DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2**, **Key
-Vault**, **Container Apps** and **Blob storage** have nothing outstanding.
+Vault**, **Container Apps**, **Blob storage** and **Event Grid** have nothing
+outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
 sessions if every one were built, of which ROADMAP records 14 closed —
 seven by deciding, on 2026-12-08, and seven by building, on 2026-12-09.
 Those figures are cited as ROADMAP states them and were **not re-counted
-here**. They cover neither the Event Grid row nor the sixteen marked ◆.
+here**. They cover neither Event Grid nor the sixteen marked ◆.
 
 ---
 
@@ -256,13 +257,17 @@ a page giving the number. None is invented, and none is a promise.
 
 ## 3. Reported and not fixed
 
-Three findings a session surfaced and deliberately left, open as of
-2026-12-22. The second is not a defect in Nimbus at all and says so.
+Two findings a session surfaced and deliberately left, open as of
+2026-12-23. The second is not a defect in Nimbus at all and says so.
+
+One left on 2026-12-23: a Kubernetes cluster whose container died at start was
+waited on for five minutes and its nodes were blamed. Every wait looks at its
+container now; see ROADMAP's Shipped entry for that day.
 
 One left on 2026-12-22: a "still unfixed" in CLAUDE.md that had been false for
 five days. It was corrected when this page was written, so it was never open
-here; it is among the wrong claims in LIMITATIONS.md now. Finding 3 took its
-place, so the count did not change.
+here; it is among the wrong claims in LIMITATIONS.md now. The k3s finding took
+its place, so the count did not change.
 
 Two left on 2026-12-19: `newETag`, which adds one when the clock has not
 moved, and queues and tables made on Azure's data plane, which are in ARM
@@ -293,21 +298,14 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
    were not run there; the layouts are covered on Windows by unit tests
    carrying real az-minted token fixtures, which pass. **Stated as
    verification gaps, not as behaviour.**
-3. **A Kubernetes cluster whose container dies at start is waited on for five
-   minutes, and the nodes are blamed.** `WaitForNodes`
-   (`internal/engines/k3s/reattach.go`) never looks at the container, so an
-   AKS create ended with `only 0 of 1 nodes joined within 5m0s` for a k3s that
-   had exited after three seconds. Seen twice in CI, on 2026-12-16 and
-   2026-12-22, and passed on a rerun both times. Why k3s exits is suspected
-   and not proven: see ROADMAP under "Reading CI".
 
 ---
 
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 166 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 67: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 174 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 64: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

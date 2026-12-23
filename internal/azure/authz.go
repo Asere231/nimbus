@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/authz"
+	"github.com/Asere231/nimbus/internal/azure/abac"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
 	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
@@ -58,7 +59,12 @@ type assignmentRule struct {
 	dataActions    []string
 	notDataActions []string
 	unsupported    error
-	condition      string
+	// condition narrows what the role grants, and conditionErr is why one
+	// that cannot be read narrows it to nothing. facts is the request it is
+	// about; see withFacts.
+	condition    *abac.Condition
+	conditionErr error
+	facts        abac.Facts
 	// reaches are the extra scopes this assignment covers because its
 	// own scope is a MANAGEMENT GROUP holding them: one entry per member
 	// subscription, so everything under one is covered too. Empty for
@@ -108,14 +114,10 @@ func (a *assignmentRule) Applies(req authz.Request) (bool, error) {
 	} else {
 		grants = grantsAction(a.actions, a.notActions, req.Action)
 	}
-	if grants && a.condition != "" {
-		// The role grants it and the condition decides whether it really
-		// does. Until 2026-12-19 the condition was stored, read back and
-		// ignored, so a role narrowed to one container read them all.
-		return false, authz.Unsure{Why: "it has a condition, and Nimbus does not evaluate Azure role assignment " +
-			"conditions: " + a.condition}
+	if grants {
+		return a.conditionMet(req.Action)
 	}
-	return grants, nil
+	return false, nil
 }
 
 // PlaneKey and DataPlane mark a request as a data-plane one, which
@@ -408,7 +410,9 @@ func compileAssignment(name string, props map[string]any) authz.Rule {
 	}
 
 	rule.source = fmt.Sprintf("role assignment %s (%s) at %s", name, role.Name, scope)
-	rule.condition = strings.TrimSpace(str(props["condition"]))
+	if text := strings.TrimSpace(str(props["condition"])); text != "" {
+		rule.condition, rule.conditionErr = abac.Parse(text)
+	}
 	rule.actions = lowerAll(role.Actions)
 	rule.notActions = lowerAll(notActionsFor(role.GUID))
 	rule.dataActions = lowerAll(role.DataActions)

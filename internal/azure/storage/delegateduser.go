@@ -70,13 +70,14 @@ var vouchingActions = []string{
 // checkVouchedUser decides saoid, which is about the key's OWNER: whether they
 // may sign for somebody else. Like every role check it decides only under
 // --enforce-iam.
-func (h *Handler) checkVouchedUser(a *Account, container string, tok *sasToken) *accessRefusal {
+func (h *Handler) checkVouchedUser(r *http.Request, a *Account, svc Service, container string, tok *sasToken) *accessRefusal {
 	if tok.authorizedOID == "" || h.Authorize == nil {
 		return nil
 	}
 	for _, action := range vouchingActions {
 		if ok, _ := h.Authorize(RBACRequest{
 			ObjectID: tok.keyObjectID, Account: a.Name, Container: container, Action: action, Data: true,
+			Facts: h.facts(r, a, svc, "vouching for another user"),
 		}); ok {
 			return nil
 		}

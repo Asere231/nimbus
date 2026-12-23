@@ -116,7 +116,7 @@ func (s *Server) authorizeStorage(req storage.RBACRequest) (bool, string) {
 	if req.Data {
 		ar.Context = map[string]string{PlaneKey: DataPlane}
 	}
-	d := authz.Evaluate(ar, s.rulesFor(p.ID))
+	d := authz.Evaluate(ar, withFacts(s.rulesFor(p.ID), req.Facts))
 	if d.Allowed {
 		return true, ""
 	}

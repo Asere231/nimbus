@@ -491,7 +491,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		if ref := h.checkDelegatedUser(r, a, svc, tok); ref != nil {
 			return nil, ref
 		}
-		if ref := h.checkVouchedUser(a, container, tok); ref != nil {
+		if ref := h.checkVouchedUser(r, a, svc, container, tok); ref != nil {
 			return nil, ref
 		}
 	}
@@ -500,7 +500,7 @@ func (h *Handler) authorizeSAS(r *http.Request, a *Account, svc Service) (*sasTo
 		// its own bearer token. blob is the directory here for sr=d, which a
 		// user delegation SAS cannot be.
 		n := h.needFor(r, a, svc, op, container, blob, tok.keyObjectID)
-		if ok, why := h.grants(tok.keyObjectID, a.Name, container, n); !ok {
+		if ok, why := h.grants(tok.keyObjectID, a.Name, container, n, h.facts(r, a, svc, op.name)); !ok {
 			return nil, refuse("AuthorizationPermissionMismatch",
 				"This user delegation SAS was issued to principal "+tok.keyObjectID+
 					", whose role assignments do not grant "+n.String()+" on "+holderOf(svc)+" "+

@@ -255,3 +255,25 @@ func TestAnUnsureGrantRefusesOnlyWhatNothingElseGrants(t *testing.T) {
 		}
 	}
 }
+
+// A grant whose condition says no is an answer, and one nobody can evaluate is
+// not. Either leaves the other grants alone, and the second is worth hearing
+// about first.
+func TestAConditionThatSaysNoIsAReason(t *testing.T) {
+	req := authz.Request{Principal: authz.Principal{ID: "p"}, Action: "read", Resource: "r"}
+	no := rule{effect: authz.Allow, applies: true, err: authz.Unmet{Why: "tag is x"}, source: "grant A"}
+	unsure := rule{effect: authz.Allow, applies: true, err: authz.Unsure{Why: "no such thing"}, source: "grant B"}
+	yes := rule{effect: authz.Allow, applies: true, source: "grant C"}
+	if d := authz.Evaluate(req, []authz.Rule{no}); d.Allowed || d.Unevaluated ||
+		!strings.Contains(d.Reason, "the condition of grant A is not met: tag is x") {
+		t.Errorf("%+v", d)
+	}
+	for _, rules := range [][]authz.Rule{{no, unsure}, {unsure, no}} {
+		if d := authz.Evaluate(req, rules); d.Allowed || !d.Unevaluated {
+			t.Errorf("%+v", d)
+		}
+	}
+	if d := authz.Evaluate(req, []authz.Rule{no, yes, unsure}); !d.Allowed {
+		t.Errorf("%+v", d)
+	}
+}

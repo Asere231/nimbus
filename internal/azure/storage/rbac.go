@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Asere231/nimbus/internal/azure/abac"
 )
 
 // What a bearer token may do.
@@ -273,7 +275,7 @@ func tableNeed(r *http.Request) (string, need, bool) {
 }
 
 // grants asks the RBAC evaluator for a need, and names what is missing.
-func (h *Handler) grants(oid, account, container string, n need) (bool, string) {
+func (h *Handler) grants(oid, account, container string, n need, facts abac.Facts) (bool, string) {
 	if h.Authorize == nil || len(n) == 0 {
 		return true, ""
 	}
@@ -282,10 +284,12 @@ func (h *Handler) grants(oid, account, container string, n need) (bool, string) 
 		all := true
 		for _, action := range set {
 			ok, reason := h.Authorize(RBACRequest{ObjectID: oid, Account: account,
-				Container: container, Action: action, Data: IsDataAction(action)})
+				Container: container, Action: action, Data: IsDataAction(action), Facts: facts})
 			if !ok {
 				all = false
-				if why == "" {
+				// Of several ways in, the one a role grants and something
+				// else stopped says more than one no role grants.
+				if why == "" || strings.HasPrefix(why, "nothing grants ") {
 					why = reason
 				}
 				break
@@ -340,7 +344,7 @@ func (h *Handler) authorizeBearer(r *http.Request, a *Account, svc Service) *acc
 		op, _ := dfsOperation(r, fs, path)
 		n = h.needFor(r, a, svc, op, fs, path, oid)
 	}
-	if allowed, why := h.grants(oid, a.Name, scope, n); !allowed {
+	if allowed, why := h.grants(oid, a.Name, scope, n, h.facts(r, a, svc, name)); !allowed {
 		return bearerMismatch(oid, name, scope, a.Name, n, why)
 	}
 	return nil
@@ -370,7 +374,12 @@ func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *access
 	if r.Header.Get(srcIfTagsHeader) != "" {
 		n = n.and(actBlobs + "tags/read")
 	}
-	if ok, why := h.grants(oid, a.Name, container, n); !ok {
+	// The source as a request of its own, which is how a condition sees it.
+	read := &http.Request{Method: http.MethodGet, URL: u, Header: http.Header{}}
+	if v := r.Header.Get(srcIfTagsHeader); v != "" {
+		read.Header.Set(ifTagsHeader, v)
+	}
+	if ok, why := h.grants(oid, a.Name, container, n, h.facts(read, a, h.sourceService(u), "read blob")); !ok {
 		return bearerMismatch(oid, "reading the copy source", container, a.Name, n, why)
 	}
 	return nil

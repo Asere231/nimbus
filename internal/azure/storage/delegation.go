@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Asere231/nimbus/internal/azure/abac"
 )
 
 // User delegation keys, and the SAS signed with one.
@@ -69,6 +71,8 @@ type RBACRequest struct {
 	Container string // empty for an account-level action
 	Action    string
 	Data      bool // a DataAction rather than an Action
+	// Facts is what the request looks like to a role assignment's condition.
+	Facts abac.Facts
 }
 
 func newDelegationSecret() []byte {
@@ -192,6 +196,7 @@ func (h *Handler) userDelegationKey(w http.ResponseWriter, r *http.Request, a *A
 	if h.Authorize != nil {
 		if ok, why := h.Authorize(RBACRequest{
 			ObjectID: oid, Account: a.Name, Action: action,
+			Facts: h.facts(r, a, ServiceBlob, "get user delegation key"),
 		}); !ok {
 			WriteError(w, http.StatusForbidden, "AuthorizationPermissionMismatch",
 				"Principal "+oid+" may not perform "+action+

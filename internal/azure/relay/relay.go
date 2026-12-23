@@ -8,13 +8,11 @@
 package relay
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -35,6 +33,8 @@ const (
 
 	goingAway = 1001
 	badToken  = 1008
+
+	wasRemoved = "The Hybrid Connection path has been deleted or disabled."
 )
 
 // Relay is every hybrid connection with a listener, by resource id.
@@ -51,6 +51,7 @@ type hybrid struct {
 	opening   int // those being upgraded
 	turn      int
 	joined    map[*ws.Conn]bool // the senders and listeners joined through it
+	removed   bool
 }
 
 type listener struct {
@@ -124,11 +125,12 @@ func (r *Relay) Remove(id string) {
 		for c := range h.joined {
 			end = append(end, c)
 		}
+		h.removed = true
 		delete(r.m, k)
 	}
 	r.mu.Unlock()
 	for _, c := range end {
-		c.CloseWith(goingAway, "The Hybrid Connection path has been deleted or disabled.")
+		c.CloseWith(goingAway, wasRemoved)
 	}
 }
 
@@ -422,8 +424,20 @@ func (r *Relay) Connect(w http.ResponseWriter, req *http.Request, id, path strin
 	h.joined[c], h.joined[a.c] = true, true
 	r.mu.Unlock()
 	done := make(chan struct{})
-	go func() { pass(c, a.c, goingAway); close(done) }()
-	pass(a.c, c, 1000)
+	// A connection that was cut says nothing, so the other is told why: closing
+	// one end of a removed hybrid connection cuts it for the copying as well.
+	cut := func(code int) func() (int, string) {
+		return func() (int, string) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if h.removed {
+				return goingAway, wasRemoved
+			}
+			return code, ""
+		}
+	}
+	go func() { pass(c, a.c, cut(goingAway)); close(done) }()
+	pass(a.c, c, cut(1000))
 	<-done
 	r.mu.Lock()
 	delete(h.joined, c)
@@ -433,183 +447,23 @@ func (r *Relay) Connect(w http.ResponseWriter, req *http.Request, id, path strin
 }
 
 // pass carries messages from one connection to another until the first ends,
-// and ends the other with the code it ended with, or code when it was cut.
-func pass(from, to *ws.Conn, code int) {
-	why := ""
+// and ends the other with the code it ended with, or what cut says when it was
+// cut.
+func pass(from, to *ws.Conn, cut func() (int, string)) {
+	var c *ws.Closed
 	for {
 		kind, data, err := from.Read()
 		if err != nil {
-			var c *ws.Closed
-			if errors.As(err, &c) {
-				code, why = c.Code, c.Reason
-			}
+			errors.As(err, &c)
 			break
 		}
 		if to.Write(kind, data) != nil {
 			break
 		}
 	}
-	to.CloseWith(code, why)
-}
-
-// ErrUnknownMeeting is a rendezvous address that is not, or no longer, one.
-var ErrUnknownMeeting = errors.New("the rendezvous address has expired or was used already")
-
-// Meet is a listener coming to the address it was given.
-func (r *Relay) Meet(w http.ResponseWriter, req *http.Request) error {
-	q := req.URL.Query()
-	key := q.Get("sb-hc-rendezvous")
-	r.mu.Lock()
-	m := r.waiting[key]
-	if m != nil && m.accept != (q.Get("sb-hc-action") == "accept") {
-		m = nil
+	if c != nil {
+		to.CloseWith(c.Code, c.Reason)
+		return
 	}
-	if m != nil {
-		delete(r.waiting, key) // one connection each
-	}
-	r.mu.Unlock()
-	if m == nil {
-		return ErrUnknownMeeting
-	}
-	if code := q.Get("sb-hc-statusCode"); code != "" && m.accept {
-		n, _ := strconv.Atoi(code)
-		if n < 300 || n > 999 {
-			n = 502
-		}
-		m.reach(&arrival{status: n, why: q.Get("sb-hc-statusDescription")})
-		http.Error(w, "The sender has been refused, as asked.", http.StatusGone)
-		return nil
-	}
-	proto := "" // the listener chose it, from what the sender offered
-	if p := req.Header.Get("Sec-WebSocket-Protocol"); p != "" {
-		proto = strings.TrimSpace(strings.Split(p, ",")[0])
-		req.Header.Set("Sec-WebSocket-Protocol", proto)
-	}
-	c, err := ws.Accept(w, req, proto)
-	if err != nil {
-		m.reach(&arrival{status: 502, why: "The listener's connection failed."})
-		return err
-	}
-	if !m.reach(&arrival{c: c}) {
-		c.CloseWith(goingAway, "The sender client shut down the connection.")
-	}
-	return nil
-}
-
-// Request is one HTTP request to a listener.
-type Request struct {
-	Method, Target string // the target is the path and the sender's own query
-	Path           string // of the hybrid connection, for the address
-	Headers        http.Header
-	Body           io.Reader
-	Host           string
-}
-
-// Do gives a request to a listener and waits for the answer.
-func (r *Relay) Do(id string, q Request, gone <-chan struct{}) (*Response, error) {
-	body := []byte(nil)
-	if q.Body != nil {
-		var err error
-		if body, err = io.ReadAll(io.LimitReader(q.Body, maxBody+1)); err != nil {
-			return nil, err
-		}
-		if len(body) > maxBody {
-			return nil, fmt.Errorf("the request's body is larger than %d bytes, the most Nimbus relays", maxBody)
-		}
-	}
-	l, m, key := r.choose(id, false, "")
-	if l == nil {
-		return nil, ErrNoListener
-	}
-	defer r.leave(m, key)
-	_, query, _ := strings.Cut(q.Target, "?")
-	address := l.address("request", q.Path, query, m.id, key)
-	heads := headersOf(q.Headers, ofTheConnection...)
-	via := "1.1 " + q.Host
-	if v := heads["Via"]; v != "" {
-		via = v + ", " + via
-	}
-	heads["Via"] = via
-	full := map[string]any{"address": address, "id": m.id, "requestTarget": q.Target, "method": q.Method, "requestHeaders": heads, "body": len(body) > 0}
-	raw, _ := json.Marshal(map[string]any{"request": full})
-	large := len(raw)+len(body) > onChannel
-	l.mu.Lock()
-	l.calls[m.id] = m
-	l.mu.Unlock()
-	defer func() {
-		l.mu.Lock()
-		delete(l.calls, m.id)
-		l.mu.Unlock()
-	}()
-	var err error
-	if large {
-		err = l.tell(map[string]any{"request": map[string]any{"address": address, "id": m.id}}, nil)
-	} else {
-		err = l.tell(json.RawMessage(raw), body)
-	}
-	if err != nil {
-		return nil, ErrNoListener
-	}
-	timeout := time.After(r.answerWait)
-	for {
-		select {
-		case p := <-m.answer:
-			return p, nil
-		case a := <-m.arrived:
-			if a.c == nil {
-				return nil, ErrNoListener
-			}
-			defer a.c.CloseWith(1000, "")
-			if large && writeWithBody(a.c, raw, body) != nil {
-				return nil, ErrNoListener
-			}
-			go func() {
-				in := &reader{c: a.c}
-				for {
-					got, err := in.next()
-					if err != nil {
-						return
-					}
-					if got.Response != nil {
-						m.answered(got.Response)
-						return
-					}
-				}
-			}()
-		case <-timeout:
-			return nil, ErrTimeout
-		case <-gone:
-			return nil, ErrTimeout
-		case <-l.gone:
-			return nil, ErrNoListener
-		}
-	}
-}
-
-// Write answers a sender with a listener's response.
-func (p *Response) Write(w http.ResponseWriter, host string) {
-	for k, v := range p.Headers {
-		if skip(k) {
-			continue
-		}
-		list, many := v.([]any)
-		if !many {
-			list = []any{v}
-		}
-		for _, one := range list {
-			w.Header().Add(k, fmt.Sprint(one))
-		}
-	}
-	w.Header().Add("Via", "1.1 "+host)
-	w.WriteHeader(p.Status())
-	_, _ = io.Copy(w, bytes.NewReader(p.Body))
-}
-
-func skip(header string) bool {
-	for _, h := range ofTheConnection {
-		if strings.EqualFold(h, header) {
-			return true
-		}
-	}
-	return false
+	to.CloseWith(cut())
 }

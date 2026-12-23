@@ -176,3 +176,25 @@ func TestTheStatusOfAnAnswer(t *testing.T) {
 		t.Error("two faults are one")
 	}
 }
+
+// Both ends learn that the hybrid connection was deleted, whichever of the two
+// connections is closed first: closing one also ends the copying to the other,
+// which used to tell that one of an ordinary close.
+func TestADeleteIsToldToBothEnds(t *testing.T) {
+	r, addr := serve(t)
+	for i := 0; i < 40; i++ {
+		l := listen(t, r, addr)
+		open := make(chan *wstest.Conn, 1)
+		go func() { open <- wstest.Dial(t, addr, "ws://"+addr+"/?sb-hc-action=connect", nil) }()
+		mine := wstest.Dial(t, addr, l.JSON()["accept"].(map[string]any)["address"].(string), nil)
+		c := <-open
+		c.Text("x")
+		mine.Read()
+		r.Remove(id)
+		for name, one := range map[string]*wstest.Conn{"sender": c, "accepted": mine} {
+			if _, code := one.Read(); code != 1001 {
+				t.Fatalf("round %d: the %s was told %d", i, name, code)
+			}
+		}
+	}
+}

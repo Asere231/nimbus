@@ -183,8 +183,12 @@ func (s *Server) saveEKSChild(cluster, typ, arn, name string, v any) *apiError {
 }
 
 func (s *Server) createNodegroup(w http.ResponseWriter, r *http.Request, cluster string) *apiError {
-	if _, aerr := s.loadEKSCluster(cluster); aerr != nil {
+	c, aerr := s.loadEKSCluster(cluster)
+	if aerr != nil {
 		return aerr
+	}
+	if c.Status == "CREATING" || c.Status == eksDeleting {
+		return errorf(400, "InvalidRequestException", "Cluster '%s' is not in ACTIVE status", cluster)
 	}
 	var req struct {
 		NodegroupName string            `json:"nodegroupName"`

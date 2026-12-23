@@ -375,10 +375,17 @@ func (s *Server) removeAddonSoftware(ctx context.Context, cl *k3s.Cluster, kind 
 	return err
 }
 
+// skipManifest waits for the manifest first: a cluster's API answers a few
+// seconds before k3s has written them out. Then it lets a pass k3s may have
+// begun over them end, so nothing is applied after this returns.
 func (s *Server) skipManifest(ctx context.Context, cl *k3s.Cluster, kind eksAddonKind) error {
-	_, err := s.k3s.Docker().Exec(ctx, cl.Container, "sh", "-c",
-		"for f in $(find "+k3sManifests+kind.manifest+" -name '*.yaml'); do touch $f.skip; done")
-	return err
+	path := k3sManifests + kind.manifest
+	_, err := s.k3s.Docker().Exec(ctx, cl.Container, "sh", "-c", "n=0; until [ -e "+path+" ]; do n=$((n+1)); [ $n -lt 60 ] || exit 1; sleep 1; done; "+
+		"[ -e "+path+".skip ] && exit 0; touch "+path+".skip; for f in $(find "+path+" -name '*.yaml'); do touch $f.skip; done; sleep 3")
+	if err != nil {
+		return fmt.Errorf("k3s has no manifest for %s: %w", kind.deployment, err)
+	}
+	return nil
 }
 
 // addonHealth is nil when the add-on has the replicas it should.

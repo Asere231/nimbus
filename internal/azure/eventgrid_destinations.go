@@ -107,10 +107,12 @@ func (s *Server) identityMay(principal string, actions []string, resource string
 	}
 	why := ""
 	for _, action := range actions {
+		facts := s.partialFacts(action, resource)
+		facts.Partial = false // a delivery is a request, and one with no suboperation
 		d := authz.Evaluate(authz.Request{
 			Principal: authz.Principal{ID: principal, Name: principal, Kind: "service principal"},
 			Action:    action, Resource: resource, Context: map[string]string{PlaneKey: DataPlane},
-		}, s.rulesFor(principal))
+		}, withFacts(s.rulesFor(principal), facts))
 		if d.Allowed {
 			return ""
 		}

@@ -101,8 +101,7 @@ func blobSASOperation(r *http.Request, container, blob string) (sasOp, bool) {
 	// Without it `t` would be needed to set tags through ?comp=tags and
 	// not needed to set the same tags through the upload beside it, which
 	// makes the permission decorative.
-	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" ||
-		r.Header.Get(tagsHeader) != "" {
+	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" || writesTags(r) {
 		op.also = 't'
 	}
 	return op, true

@@ -281,7 +281,7 @@ in it splits.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--name NAME` | the command's first words | what the timeline and the activity feed call the run |
+| `--name NAME` | the command and its next word | what the timeline and the activity feed call the run |
 | `--ui URL` | `http://localhost:4700` | the running visualizer to tell |
 
 ```bash
@@ -296,9 +296,9 @@ apply looks like.
 
 **If Nimbus is not running, the command is not run**, and the exit status is 1.
 
-The default name stops at the first word that starts with `-` or holds
-`=`, `:`, `@` or a slash, and after four words, because it is kept in the journal
-and a command line may hold a password.
+The default name is the command and the word after it, unless that word starts
+with `-` or holds `=`, `:`, `@` or a slash. It goes no further, because it is
+kept in the journal and a command line may hold a password. `--name` says more.
 
 Two wrapped commands at the same time are one run with both names: nothing
 says whose request is whose. If the wrapper itself is killed (`kill -9`), its

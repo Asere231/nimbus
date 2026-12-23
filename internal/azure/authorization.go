@@ -627,6 +627,9 @@ func registerAuthorizationHooks(s *Server) {
 			// The scope is implied by the path: a role assignment is an
 			// extension resource, so its parent IS what it grants access to.
 			props["scope"] = t.ParentID
+			if aerr := checkUnchanged(props, existing); aerr != nil {
+				return aerr
+			}
 			if aerr := checkCondition(props); aerr != nil {
 				return aerr
 			}

@@ -82,17 +82,18 @@ func (h *Handler) facts(r *http.Request, a *Account, svc Service, op string) aba
 				return abac.Has(path)
 			}
 		case abac.BlobPrefix:
-			name := "prefix"
-			if svc == ServiceDFS {
-				name = "directory"
-			}
-			if lists(op) && q.Has(name) {
-				return abac.Has(strings.TrimPrefix(q.Get(name), "/"))
+			// As the two listings read them: a blob's name may begin with
+			// a slash, and a directory's slashes at either end are dropped.
+			switch {
+			case op == "list paths" && q.Has("directory"):
+				return abac.Has(strings.Trim(q.Get("directory"), "/"))
+			case op == "list blobs" && q.Has("prefix"):
+				return abac.Has(q.Get("prefix"))
 			}
 		case abac.ListInclude:
 			if op == "list blobs" && !hns {
 				v := abac.Value{}
-				for _, s := range strings.Split(q.Get("include"), ",") {
+				for _, s := range strings.Split(strings.Join(q["include"], ","), ",") {
 					if s = strings.TrimSpace(s); s != "" {
 						v.Values = append(v.Values, s)
 					}
@@ -149,7 +150,7 @@ func subOperations(r *http.Request, op string) []string {
 	case op == "set blob tier":
 		out = append(out, "Blob.Write.Tier")
 	}
-	if r.Header.Get(tagsHeader) != "" {
+	if writesTags(r) {
 		out = append(out, "Blob.Write.WithTagHeaders")
 	}
 	// Deprecated, and still in the table.
@@ -157,6 +158,15 @@ func subOperations(r *http.Request, op string) []string {
 		out = append(out, "Blob.Read.WithTagConditions")
 	}
 	return out
+}
+
+// writesTags says whether a write sets tags: its own, or the source's, which
+// x-ms-copy-source-tag-option asks for. Copy Blob From URL's page (read
+// 2026-12-23): "the request must have permission to the Get Blob Tags operation
+// on the source blob and the Set Blob Tags operation on the destination blob".
+// A condition cannot see what the source's are.
+func writesTags(r *http.Request) bool {
+	return r.Header.Get(tagsHeader) != "" || r.Header.Get(tagOptionHeader) == "COPY"
 }
 
 // tagValue is one tag, or every tag's key.
@@ -242,10 +252,16 @@ func (c *Container) tagsOf(b *Blob) map[string]string {
 	return b.Tags
 }
 
-// ResourceAttribute answers for an attribute from a resource's ARM id alone:
-// an account's, a container's or a queue's, or a container's with /blobs/ and
-// a blob's name after it. known is false for what only a request could tell.
-func (h *Handler) ResourceAttribute(attr abac.Attribute, id string) (v abac.Value, known bool) {
+// ResourceAttribute answers for an attribute of an action from a resource's ARM
+// id alone: an account's, a container's or a queue's, or a container's with
+// /blobs/ and a blob's name after it. known is false for what only a request
+// could tell. As in facts, only actions on blobs and on queues have any.
+func (h *Handler) ResourceAttribute(attr abac.Attribute, action, id string) (v abac.Value, known bool) {
+	has := func(part string) bool { _, _, ok := cutFold(action, "/"+part+"/"); return ok }
+	ofQueue := attr.Name == abac.QueueName
+	if queues := has("queueServices"); !queues && !has("blobServices") || attr.Name != abac.AccountName && queues != ofQueue {
+		return abac.Value{Missing: attr.String() + ", which " + action + " does not have"}, true
+	}
 	_, rest, ok := cutFold(id, "/providers/Microsoft.Storage/storageAccounts/")
 	if !ok || attr.Source != abac.Resource {
 		return v, false

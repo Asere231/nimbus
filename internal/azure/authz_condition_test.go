@@ -41,7 +41,9 @@ var short = strings.NewReplacer(
 // this test gave it before.
 func assignIf(t *testing.T, srv *httptest.Server, scope, role, condition string) (int, map[string]any) {
 	t.Helper()
-	return do(t, srv, http.MethodPut, scope+"/providers/Microsoft.Authorization/roleAssignments/cond", map[string]any{
+	at := scope + "/providers/Microsoft.Authorization/roleAssignments/cond"
+	do(t, srv, http.MethodDelete, at, nil) // a role cannot be changed in place
+	return do(t, srv, http.MethodPut, at, map[string]any{
 		"properties": map[string]any{
 			"roleDefinitionId": "/subscriptions/" + DefaultSubscriptionID + "/providers/Microsoft.Authorization/roleDefinitions/" + role,
 			"principalId":      appPrincipal, "condition": short.Replace(condition), "conditionVersion": "2.0"}})

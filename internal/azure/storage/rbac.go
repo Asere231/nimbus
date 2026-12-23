@@ -195,7 +195,7 @@ func blobNeed(r *http.Request, op sasOp, fresh bool) need {
 	if r.Header.Get(ifTagsHeader) != "" || r.Header.Get(srcIfTagsHeader) != "" {
 		n = n.and(actBlobs + "tags/read")
 	}
-	if r.Header.Get(tagsHeader) != "" {
+	if writesTags(r) {
 		n = n.and(actBlobs + "tags/write")
 	}
 	return n
@@ -367,8 +367,10 @@ func bearerMismatch(oid, op, scope, account string, n need, why string) *accessR
 func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *accessRefusal {
 	oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
 	container, _ := splitBlobPath(u.Path)
-	n := one(actBlobs + "read")
-	if h.sourceService(u) == ServiceFile {
+	n, op := one(actBlobs+"read"), "read blob"
+	if u.Query().Get("comp") == "tags" { // copyTags asks this second question
+		n, op = one(actBlobs+"tags/read"), "get blob tags"
+	} else if h.sourceService(u) == ServiceFile {
 		n = one(actFiles + "read").and(actFileRead)
 	}
 	if r.Header.Get(srcIfTagsHeader) != "" {
@@ -379,7 +381,7 @@ func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *access
 	if v := r.Header.Get(srcIfTagsHeader); v != "" {
 		read.Header.Set(ifTagsHeader, v)
 	}
-	if ok, why := h.grants(oid, a.Name, container, n, h.facts(read, a, h.sourceService(u), "read blob")); !ok {
+	if ok, why := h.grants(oid, a.Name, container, n, h.facts(read, a, h.sourceService(u), op)); !ok {
 		return bearerMismatch(oid, "reading the copy source", container, a.Name, n, why)
 	}
 	return nil

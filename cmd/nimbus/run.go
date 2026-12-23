@@ -32,7 +32,7 @@ import (
 func runCLI(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	uiURL := fs.String("ui", "http://localhost:4700", "the running visualizer to tell")
-	name := fs.String("name", "", "what to call the run (default: the command's first words)")
+	name := fs.String("name", "", "what to call the run (default: the command and its next word)")
 	_ = fs.Parse(args)
 	if fs.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "usage: nimbus run [--name NAME] -- COMMAND [ARGS]")
@@ -80,7 +80,13 @@ func runMarked(uiURL, name string, command []string) int {
 // now" and leaves its state behind. Only with no terminal is it passed on.
 func waitFor(cmd *exec.Cmd) int {
 	signals := make(chan os.Signal, 4)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	// One this process was started to ignore, as nohup does, is left ignored:
+	// asking for it would undo that for the command too.
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			signal.Notify(signals, s)
+		}
+	}
 	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "nimbus run: %v\n", err)
@@ -144,14 +150,14 @@ func postMark(uiURL string, req ui.RunMarkRequest) (core.RunMark, error) {
 	return mark, nil
 }
 
-// runName is the command and its first words. It is shown in the visualizer
-// and kept in the journal, and a command line may hold a password, so it stops
-// at the first word that looks like a flag, a setting or an address, and after
-// four.
+// runName is the command and the word after it, "terraform apply". It is shown
+// in the visualizer and kept in the journal, and a command line may hold a
+// password anywhere later ("vault login hunter2"), so it goes no further, and
+// not past a word that looks like a flag, a setting or an address.
 func runName(command []string) string {
 	words := []string{filepath.Base(command[0])}
 	for _, w := range command[1:] {
-		if len(words) == 4 || w == "" || strings.HasPrefix(w, "-") || strings.ContainsAny(w, "=:@/\\") {
+		if len(words) == 2 || w == "" || strings.HasPrefix(w, "-") || strings.ContainsAny(w, "=:@/\\") {
 			break
 		}
 		words = append(words, w)

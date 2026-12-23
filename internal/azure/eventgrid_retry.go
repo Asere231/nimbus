@@ -247,7 +247,11 @@ type egOutcome struct {
 // attempt delivers one event once.
 func (s *Server) attempt(sub egSubscription, p *egPending) egOutcome {
 	if sub.withIdentity {
-		if why := s.identityMay(sub.principal, identityActions[sub.kind], sub.resource); why != "" {
+		to := sub.resource
+		if sub.kind == "queue" {
+			to += "/queueServices/default/queues/" + sub.queue
+		}
+		if why := s.identityMay(sub.principal, identityActions[sub.kind], to); why != "" {
 			s.egNote(sub, 403, p.EventType+" not delivered: "+why)
 			return egOutcome{name: "Forbidden"}
 		}
@@ -358,7 +362,7 @@ func (s *Server) writeDeadLetter(sub egSubscription, eventType, reason string, r
 		return
 	}
 	if sub.dlIdentity {
-		if why := s.identityMay(sub.dlPrincipal, blobWriteActions, sub.dlResource); why != "" {
+		if why := s.identityMay(sub.dlPrincipal, blobWriteActions, sub.dlResource+"/blobServices/default/containers/"+sub.dlContainer); why != "" {
 			s.egNote(sub, 403, fmt.Sprintf("%s dropped (%s): %s", eventType, reason, why))
 			return
 		}

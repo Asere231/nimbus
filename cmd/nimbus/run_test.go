@@ -145,6 +145,41 @@ func TestStoppingTheWrapperStopsTheCommand(t *testing.T) {
 	}
 }
 
+// A command under nohup outlives its terminal, wrapped or not: a signal the
+// wrapper was told to ignore stays ignored, by it and by the command.
+func TestAnIgnoredSignalStaysIgnored(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no SIGHUP to ignore")
+	}
+	bin := buildNimbus(t)
+	url, _ := runUI(t)
+	cmd := exec.Command("sh", "-c", `trap "" HUP; exec "$@"`, "sh", bin, "run", "--ui", url, "--", os.Args[0], "-test.run=TestChildProcess")
+	cmd.Env = append(os.Environ(), "NIMBUS_TEST_CHILD=wait")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(stdout, make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Process.Signal(syscall.SIGHUP)
+	ended := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(ended) }()
+	select {
+	case <-ended:
+		t.Fatalf("SIGHUP ended it: %v", cmd.ProcessState)
+	case <-time.After(time.Second):
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	<-ended
+	if code := cmd.ProcessState.ExitCode(); code != 128+15 {
+		t.Errorf("exit %d, want 143", code)
+	}
+}
+
 // The name is shown and journalled, and a command line may hold a password.
 func TestTheNameStopsBeforeAnythingSecret(t *testing.T) {
 	for _, c := range []struct {
@@ -154,7 +189,8 @@ func TestTheNameStopsBeforeAnythingSecret(t *testing.T) {
 		{"terraform apply", []string{"/opt/bin/terraform", "apply", "-var", "password=x"}},
 		{"terraform", []string{"terraform", "-chdir=infra", "apply"}},
 		{"env", []string{"env", "TOKEN=x", "terraform", "apply"}},
-		{"az deployment group create", []string{"az", "deployment", "group", "create", "hunter2"}},
+		{"az deployment", []string{"az", "deployment", "group", "create"}},
+		{"vault login", []string{"vault", "login", "hunter2"}},
 		{"sh deploy.sh", []string{"sh", "deploy.sh"}},
 		{"curl", []string{"curl", "https://u:p@host/"}},
 	} {

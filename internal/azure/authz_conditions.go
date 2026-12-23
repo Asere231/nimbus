@@ -136,20 +136,48 @@ const dependsOnRequest = "it depends on the request: "
 // request to it would be; the rest is unknown and says so.
 func (s *Server) partialFacts(action, resource string) abac.Facts {
 	f := abac.Facts{Partial: true}
-	if res, err := s.store.Get(resource); err == nil && eq(res.Type, typeRoleAssignment) && eq(action, typeRoleAssignment+"/delete") {
+	unknown := func(a abac.Attribute) abac.Value { return abac.Value{Unknown: dependsOnRequest + a.String()} }
+	write, del := eq(action, typeRoleAssignment+"/write"), eq(action, typeRoleAssignment+"/delete")
+	switch res, err := s.store.Get(resource); {
+	case del && err == nil && eq(res.Type, typeRoleAssignment):
 		var body map[string]any
 		_ = json.Unmarshal(res.Body, &body)
 		props, _ := body["properties"].(map[string]any)
 		f.Attr = assignmentAttrs(abac.Resource, props, "the assignment")
-		return f
-	}
-	f.Attr = func(a abac.Attribute) abac.Value {
-		if v, known := s.storage.ResourceAttribute(a, resource); known {
-			return v
+	case write || del:
+		f.Attr = func(a abac.Attribute) abac.Value {
+			if strings.HasPrefix(a.Name, typeRoleAssignment+":") && (a.Source == abac.Request) == write {
+				return unknown(a)
+			}
+			return abac.Value{Missing: a.String() + ", which " + action + " does not have"}
 		}
-		return abac.Value{Unknown: dependsOnRequest + a.String()}
+	default:
+		f.Attr = func(a abac.Attribute) abac.Value {
+			if v, known := s.storage.ResourceAttribute(a, action, resource); known {
+				return v
+			}
+			return unknown(a)
+		}
 	}
 	return f
+}
+
+// checkUnchanged refuses to turn an assignment into another one. The first
+// sentence and the code are Microsoft's ("Troubleshoot Azure RBAC", read
+// 2026-12-23), which calls it BadRequest and says a name cannot be reused to
+// "replace the assigned principal or role". It matters most to a condition: a
+// PUT over an Owner's assignment would remove it without deleting it.
+func checkUnchanged(props, existing map[string]any) *armError {
+	was, _ := existing["properties"].(map[string]any)
+	if was == nil {
+		return nil
+	}
+	leaf := func(v any) string { return str(v)[strings.LastIndex(str(v), "/")+1:] }
+	if eq(str(props["principalId"]), str(was["principalId"])) && eq(leaf(props["roleDefinitionId"]), leaf(was["roleDefinitionId"])) {
+		return nil
+	}
+	return &armError{400, "RoleAssignmentUpdateNotPermitted", "Tenant ID, application ID, principal ID, and scope are not allowed to be updated. " +
+		"Nor is the role: delete this role assignment and create one with a new name."}
 }
 
 // checkCondition refuses an assignment whose condition cannot be read.

@@ -75,6 +75,22 @@ func TestTheExplainerAnswersWhatItCanAboutACondition(t *testing.T) {
 	if !found {
 		t.Error("the inspector does not list reading a blob")
 	}
+	// And so do a resource's own read, write and delete, which come first.
+	assignIf(t, srv, id, roleBlobContrib, "%container StringEquals 'docs'")
+	for resource, want := range map[string]string{docs: allowed, other: denied} {
+		if c := az.ExplainAccess(appPrincipal, resource, typeStorageContainer).Checks[0]; answer(c) != want {
+			t.Errorf("the inspector at %s: %+v, want %s", resource, c, want)
+		}
+	}
+	// A table's operations have no attributes, so no condition on one is met.
+	assignIf(t, srv, id, "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3", "%account StringEquals 'stcond'")
+	if c := az.ExplainOne(appPrincipal, "Microsoft.Storage/storageAccounts/tableServices/tables/entities/read", id); answer(c) != denied {
+		t.Errorf("reading a table: %+v", c)
+	}
+	assignIf(t, srv, id, roleBlobReader, "%queue StringEquals 'q'")
+	if c := az.ExplainOne(appPrincipal, blobsType+"/read", id); answer(c) != denied {
+		t.Errorf("a queue's name for a blob: %+v", c)
+	}
 }
 
 func TestTheExplainerOnWhoMayAssignWhat(t *testing.T) {

@@ -256,6 +256,8 @@ func (s *Server) attempt(sub egSubscription, p *egPending) egOutcome {
 		return s.toFunction(sub, p)
 	case "servicebusqueue", "servicebustopic":
 		return s.toServiceBus(sub, p)
+	case "eventhub":
+		return s.toEventHub(sub, p)
 	case "monitoralert":
 		return s.toMonitorAlert(sub, p)
 	case "namespacetopic":

@@ -73,17 +73,7 @@ func beforeServiceBusPut(s *Server, t target, body, existing map[string]any) *ar
 
 func (s *Server) busTier(id string) string {
 	ns, _, _ := cutSegment(id, "/providers/microsoft.servicebus/namespaces/")
-	res, err := s.store.Get(ns)
-	if err != nil {
-		return ""
-	}
-	var b struct {
-		SKU struct {
-			Name string `json:"name"`
-		} `json:"sku"`
-	}
-	_ = json.Unmarshal(res.Body, &b)
-	return b.SKU.Name
+	return s.skuName(ns)
 }
 
 // cutSegment splits an id after the name that follows a provider and type.

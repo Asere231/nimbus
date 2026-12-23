@@ -321,8 +321,8 @@ type destinationSet []string
 // a domain; namespaceDestinations those of a namespace topic's push
 // subscription (namespace-topics-event-handlers.md).
 var (
-	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert", "ServiceBusQueue", "ServiceBusTopic"}
-	namespaceDestinations = destinationSet{"WebHook"}
+	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert", "ServiceBusQueue", "ServiceBusTopic", "EventHub"}
+	namespaceDestinations = destinationSet{"WebHook", "EventHub"}
 )
 
 var destinationNames = map[string]string{
@@ -333,6 +333,7 @@ var destinationNames = map[string]string{
 	"MonitorAlert":    "an Azure Monitor alert",
 	"ServiceBusQueue": "a Service Bus queue",
 	"ServiceBusTopic": "a Service Bus topic",
+	"EventHub":        "an event hub",
 }
 
 func (d destinationSet) describe() string {
@@ -363,6 +364,7 @@ var identityActions = map[string][]string{
 	"namespacetopic":  {eventGridSendAction},
 	"servicebusqueue": {sbSend.action},
 	"servicebustopic": {sbSend.action},
+	"eventhub":        {ehSend.action},
 }
 
 var blobWriteActions = []string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",

@@ -81,8 +81,12 @@ at each.
 | `microsoft.eventgrid/systemtopics/eventsubscriptions` | hook |
 | `microsoft.eventgrid/topics` | hook |
 | `microsoft.eventgrid/topics/eventsubscriptions` | hook |
-| `microsoft.eventhub/namespaces` | spec |
-| `microsoft.eventhub/namespaces/eventhubs` | spec |
+| `microsoft.eventhub/namespaces` | hook |
+| `microsoft.eventhub/namespaces/authorizationrules` | hook |
+| `microsoft.eventhub/namespaces/eventhubs` | hook |
+| `microsoft.eventhub/namespaces/eventhubs/authorizationrules` | hook |
+| `microsoft.eventhub/namespaces/eventhubs/consumergroups` | hook |
+| `microsoft.eventhub/namespaces/networkrulesets` | hook |
 | `microsoft.insights/actiongroups` | spec |
 | `microsoft.insights/autoscalesettings` | spec |
 | `microsoft.insights/components` | spec |

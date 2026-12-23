@@ -149,6 +149,11 @@ func (s *session) attach(f []any) *Error {
 	_, targetAddr := terminus(field(f, 6))
 	a := Attach{Name: Text(field(f, 0)), ClientSends: !clientReceives}
 	a.Properties, _ = field(f, 13).(Map)
+	for _, c := range append(List(field(f, 12)), field(f, 12)) { // one, or an array
+		if t := Text(c); t != "" {
+			a.Capabilities = append(a.Capabilities, t)
+		}
+	}
 	if a.ClientSends {
 		a.Address, a.ClientAddress = targetAddr, sourceAddr
 	} else {

@@ -3641,6 +3641,151 @@
       "plane": "arm",
       "request": "POST /subscriptions/s/providers/Microsoft.ServiceBus/checkNameAvailability",
       "action": "Microsoft.ServiceBus/checkNameAvailability/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n",
+      "action": "Microsoft.EventHub/namespaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n",
+      "action": "Microsoft.EventHub/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n",
+      "action": "Microsoft.EventHub/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n",
+      "action": "Microsoft.EventHub/namespaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.EventHub/namespaces/networkrulesets/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.EventHub/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.EventHub/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.EventHub/namespaces/networkrulesets/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r/listkeys",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.EventHub/namespaces/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r/listkeys",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/consumergroups/c",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/consumergroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/consumergroups/c",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/consumergroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/consumergroups/c",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/consumergroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventHub/namespaces/n/eventhubs/h/consumergroups/c",
+      "action": "Microsoft.EventHub/namespaces/eventhubs/consumergroups/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.EventHub/checkNameAvailability",
+      "action": "Microsoft.EventHub/checkNameAvailability/action"
     }
   ]
 }

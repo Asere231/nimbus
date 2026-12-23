@@ -49,6 +49,7 @@ type Attach struct {
 	Settled       bool   // a receiver that wants messages already settled
 	Filter        Map
 	Properties    Map
+	Capabilities  []string // those the client would like
 	// Detach ends the link later, from the server's side.
 	Detach func(*Error)
 }
@@ -354,7 +355,15 @@ func (c *Conn) read() (code int64, fields []any, payload []byte, channel uint16,
 	}
 }
 
+// fieldCount is how many fields each performative has. Trailing nulls may be
+// left out, and azure-eventhub 5.15.1 reads an open's tenth field without
+// looking whether there is one ("list index out of range"), so they never are.
+var fieldCount = [...]int{codeOpen: 10, codeBegin: 8, codeAttach: 14, codeFlow: 11, codeTransfer: 11, codeDisposition: 6, codeDetach: 3, codeEnd: 1, codeClose: 1}
+
 func (c *Conn) write(channel uint16, code int, fields []any, payload []byte) error {
+	for len(fields) < fieldCount[code] {
+		fields = append(fields, nil)
+	}
 	return c.writeFrame(0, channel, code, fields, payload)
 }
 

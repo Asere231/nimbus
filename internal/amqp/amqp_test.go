@@ -249,7 +249,9 @@ func (c *client) open(maxFrame uint32) {
 	}
 	c.head(0)
 	c.send(codeOpen, []any{"me", "host.example", maxFrame}, nil)
-	c.expect(codeOpen)
+	if f := c.expect(codeOpen); len(f) != 10 {
+		c.t.Errorf("an open of %d fields: a client reads the tenth", len(f))
+	}
 	c.send(codeBegin, []any{nil, uint32(0), uint32(1000), uint32(1000)}, nil)
 	c.expect(codeBegin)
 }

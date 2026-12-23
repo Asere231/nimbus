@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/azure/eventhubs"
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
 	"github.com/Asere231/nimbus/internal/azure/servicebus"
 	"github.com/Asere231/nimbus/internal/core"
@@ -109,10 +110,12 @@ func registerEventGridDelivery(s *Server) {
 	}
 	s.egQueues = newEgQueues(queues)
 	registerEventGridNamespaces(s)
-	messages := ""
+	messages, events := "", ""
 	if s.cfg.DataDir != "" {
-		messages = filepath.Join(s.cfg.DataDir, "servicebus")
+		messages, events = filepath.Join(s.cfg.DataDir, "servicebus"), filepath.Join(s.cfg.DataDir, "eventhubs")
 	}
+	s.hubs = eventhubs.New(events, s.hubSettings)
+	registerEventHubs(s)
 	s.busBroker = servicebus.New(messages, s.busSettings)
 	registerServiceBus(s)
 }

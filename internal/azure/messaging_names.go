@@ -120,6 +120,10 @@ var refusedMessagingChildren = map[string]string{
 	typeServiceBus + "/privateEndpointConnections": "Nimbus has no private endpoints",
 	typeServiceBus + "/disasterRecoveryConfigs":    "Nimbus has one region, so nothing could fail over",
 	typeServiceBus + "/migrationConfigurations":    "there is no Premium capacity to migrate to",
+	typeEventHubs + "/privateEndpointConnections":  "Nimbus has no private endpoints",
+	typeEventHubs + "/disasterRecoveryConfigs":     "Nimbus has one region, so nothing could fail over",
+	typeEventHubs + "/applicationGroups":           "Nimbus does not limit how fast a client sends",
+	typeEventHubs + "/schemagroups":                "Nimbus has no schema registry",
 }
 
 func registerRefusedMessagingChildren(s *Server) {

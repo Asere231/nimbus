@@ -23,6 +23,7 @@ type brokerDestination struct{ typ, what string }
 var brokerDestinations = map[string]brokerDestination{
 	"servicebusqueue": {typeSBQueue, "a Service Bus queue"},
 	"servicebustopic": {typeSBTopic, "a Service Bus topic"},
+	"eventhub":        {typeHub, "an event hub"},
 }
 
 func (s *Server) checkBrokerDestination(d egDestination) *armError {
@@ -39,11 +40,14 @@ func (s *Server) checkBrokerDestination(d egDestination) *armError {
 		m, _ := raw.(map[string]any)
 		name := strings.ToLower(str(m["name"]))
 		has[name] = true
+		if want.typ == typeHub {
+			continue // where only PartitionKey means anything
+		}
 		if name == "messageid" && eq(str(m["type"]), "Static") {
 			return badSubscription("MessageId can only be a Dynamic delivery property: every message needs its own.")
 		}
 	}
-	if has["messageid"] && has["sessionid"] {
+	if want.typ != typeHub && has["messageid"] && has["sessionid"] {
 		return badSubscription("Only one of the delivery properties SessionId and MessageId can be set.")
 	}
 	return nil
@@ -100,6 +104,14 @@ func (s *Server) toServiceBus(sub egSubscription, p *egPending) egOutcome {
 	return s.toBroker(sub, p, func(res *core.Resource, m *amqp.Message, now time.Time) *amqp.Error {
 		_, aerr := s.sendToBus(res.ID, []*amqp.Message{m}, now)
 		return aerr
+	})
+}
+
+// toEventHub sends one event to a hub. Its partition key, when the
+// subscription maps one, decides the partition.
+func (s *Server) toEventHub(sub egSubscription, p *egPending) egOutcome {
+	return s.toBroker(sub, p, func(res *core.Resource, m *amqp.Message, _ time.Time) *amqp.Error {
+		return s.sendToHub(res.ID, -1, "", []*amqp.Message{m})
 	})
 }
 

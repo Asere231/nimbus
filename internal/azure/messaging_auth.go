@@ -227,6 +227,8 @@ func (h busHandler) Attach(ctx context.Context, c *amqp.Conn, a *amqp.Attach) (a
 	switch {
 	case eq(ns.Type, typeServiceBus):
 		node, aerr = h.s.attachServiceBus(ctx, ns, state, path, a)
+	case eq(ns.Type, typeEventHubs):
+		node, aerr = h.s.attachEventHubs(ctx, ns, state, path, a)
 	default:
 		aerr = amqpError("amqp:not-implemented", "%s is a Relay namespace, which AMQP clients do not use.", ns.Name)
 	}
@@ -256,34 +258,37 @@ func (s *Server) putToken(ns *core.Resource, state *busConn, req *amqp.Message, 
 	if op := amqp.Text(req.AppProps.Get("operation")); op != "put-token" {
 		return answer(400, "$cbs has one operation, put-token; got "+op+".")
 	}
-	token := amqp.Text(req.Value())
-	var g busGrant
-	var why string
-	// The token says what it is. azure-servicebus 7.15.0 names every token a
-	// jwt, a SharedAccessSignature included (measured 2026-12-23).
-	switch kind := amqp.Text(req.AppProps.Get("type")); {
-	case strings.HasPrefix(token, "SharedAccessSignature "):
-		g, why = s.checkSharedAccess(ns, token, now)
-	case kind == "jwt" || kind == "amqp:jwt":
-		auds := []string{serviceBusAud}
-		if eq(ns.Type, typeEventHubs) {
-			auds = []string{eventHubsAud, serviceBusAud}
-		}
-		header := "Bearer " + token
-		if why = entraTokenRefusal(header, now, ns.Name, auds...); why == "" {
-			_, path := resourcePath(amqp.Text(req.AppProps.Get("name")))
-			g = busGrant{path: strings.ToLower(path), oid: objectIDFromToken(header)}
-			g.until, _ = unixClaim(bearerClaims(header)["exp"])
-		}
-	default:
-		why = "The token is neither a SharedAccessSignature nor a JSON web token."
-	}
+	g, why := s.readToken(ns, amqp.Text(req.AppProps.Get("name")), amqp.Text(req.Value()), now)
 	if why != "" {
 		s.egNoteAMQP(ns, "$cbs", amqpError("amqp:unauthorized-access", "%s", why))
 		return answer(401, why)
 	}
 	state.add(g)
 	return answer(202, "Accepted")
+}
+
+// readToken is what a token allows, or why it is refused. The token says what
+// it is: azure-servicebus 7.15.0 names every token a jwt, a
+// SharedAccessSignature included (measured 2026-12-23).
+func (s *Server) readToken(ns *core.Resource, audience, token string, now time.Time) (busGrant, string) {
+	if strings.HasPrefix(token, "SharedAccessSignature ") {
+		return s.checkSharedAccess(ns, token, now)
+	}
+	auds := []string{serviceBusAud}
+	if eq(ns.Type, typeEventHubs) {
+		auds = []string{eventHubsAud, serviceBusAud}
+	}
+	header := "Bearer " + token
+	if why := entraTokenRefusal(header, now, ns.Name, auds...); why != "" {
+		return busGrant{}, why
+	}
+	path := strings.Trim(audience, "/")
+	if strings.Contains(audience, "://") {
+		_, path = resourcePath(audience)
+	}
+	g := busGrant{path: strings.ToLower(path), oid: objectIDFromToken(header)}
+	g.until, _ = unixClaim(bearerClaims(header)["exp"])
+	return g, ""
 }
 
 // messagingRight is one thing to do with an entity: the right a shared access

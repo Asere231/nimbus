@@ -107,11 +107,21 @@ func (s *Server) beforeMessagingNamespacePut(t target, body, existing map[string
 	props["serviceBusEndpoint"] = "https://" + withPort(host, s.cfg.PublicURL) + "/"
 	props["metricId"] = t.Subscription + ":" + strings.ToLower(t.Name)
 	props["status"] = "Active"
-	setDefault(props, "publicNetworkAccess", "Enabled")
-	if eq(str(props["publicNetworkAccess"]), "SecuredByPerimeter") {
-		return badRequest("publicNetworkAccess SecuredByPerimeter is not supported: Nimbus has no network security perimeters.")
+	return pickOne(props, "publicNetworkAccess", "Enabled", "Disabled")
+}
+
+// pickOne gives a property its default, the first of the values it may have, and
+// refuses any other: a misspelled Deny would leave a namespace open.
+func pickOne(props map[string]any, key string, values ...string) *armError {
+	setDefault(props, key, values[0])
+	if v, ok := oneOf(str(props[key]), values...); ok {
+		props[key] = v
+		return nil
 	}
-	return nil
+	if eq(str(props[key]), "SecuredByPerimeter") {
+		return badRequest("%s SecuredByPerimeter is not supported: Nimbus has no network security perimeters.", key)
+	}
+	return badRequest("%s must be %s; got %v.", key, strings.Join(values, " or "), props[key])
 }
 
 // refusedMessagingChildren are the parts of a namespace Nimbus does not have.
@@ -168,14 +178,20 @@ func (s *Server) registerNetworkRuleSet(ns string) {
 			if len(asSlice(props["virtualNetworkRules"])) > 0 {
 				return badRequest("virtualNetworkRules are not supported: Nimbus routes nothing, so no caller comes from a subnet.")
 			}
-			setDefault(props, "defaultAction", "Allow")
-			setDefault(props, "publicNetworkAccess", "Enabled")
+			if aerr := pickOne(props, "defaultAction", "Allow", "Deny"); aerr != nil {
+				return aerr
+			}
+			if aerr := pickOne(props, "publicNetworkAccess", "Enabled", "Disabled"); aerr != nil {
+				return aerr
+			}
 			for _, one := range asSlice(props["ipRules"]) {
 				m, _ := one.(map[string]any)
 				if _, err := parseIPMask(str(m["ipMask"])); err != nil {
 					return badRequest("ipRules has %q, which is not an address or a CIDR range.", str(m["ipMask"]))
 				}
-				setDefault(m, "action", "Allow")
+				if aerr := pickOne(m, "action", "Allow"); aerr != nil {
+					return aerr
+				}
 			}
 			return nil
 		}})

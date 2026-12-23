@@ -42,6 +42,9 @@ type Settings struct {
 	Sessions          bool
 	DuplicateWindow   time.Duration // 0: duplicates are not looked for
 	MaxBytes          int64
+	// NoSend and NoReceive say why the entity takes or gives nothing now,
+	// "" when it does.
+	NoSend, NoReceive string
 }
 
 const (
@@ -276,106 +279,9 @@ func (b *Broker) settings(id string) (Settings, bool) {
 	s, ok := b.Settings(base)
 	if dead {
 		// A dead letter stays until somebody takes it.
-		s = Settings{Lock: s.Lock, MaxDelivery: 1 << 30}
+		s = Settings{Lock: s.Lock, MaxDelivery: 1 << 30, NoReceive: s.NoReceive}
 	}
 	return s, ok
-}
-
-// Send adds messages to a queue or a subscription and answers their sequence
-// numbers, 0 for a duplicate.
-func (b *Broker) Send(id string, list []*amqp.Message, now time.Time) ([]int64, *amqp.Error) {
-	set, ok := b.settings(id)
-	if !ok {
-		return nil, notFound(id)
-	}
-	now = millis(now)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	q := b.queueLocked(id)
-	var size int64
-	var made []*message
-	for _, m := range list {
-		if m.Property(amqp.PropMessageID) == nil {
-			// A receiver must have one: @azure/service-bus 7.9 cannot settle
-			// a message without.
-			m.SetProperty(amqp.PropMessageID, strings.ReplaceAll(newToken(), "-", ""))
-		}
-		one := &message{Enqueued: now, ID: text(m.Property(amqp.PropMessageID)), Group: text(m.Property(amqp.PropGroupID))}
-		if set.Sessions && one.Group == "" {
-			return nil, fault("amqp:not-allowed", "The entity requires sessions, and a message for it needs a SessionId (group-id).")
-		}
-		ttl := set.TTL
-		if ms, given := amqp.Int(header(m, 2)); given && (ttl == 0 || time.Duration(ms)*time.Millisecond < ttl) {
-			ttl = time.Duration(ms) * time.Millisecond
-		}
-		if due, _ := m.MessageAnn.Get("x-opt-scheduled-enqueue-time").(time.Time); due.After(now) {
-			one.State, one.Due = scheduled, due
-		}
-		if ttl > 0 {
-			from := now
-			if one.State == scheduled {
-				from = one.Due
-			}
-			one.Expires = from.Add(ttl)
-		}
-		one.Raw = m.Bytes()
-		size += int64(len(one.Raw))
-		made = append(made, one)
-	}
-	if set.MaxBytes > 0 && q.bytes+size > set.MaxBytes {
-		return nil, fault("amqp:resource-limit-exceeded", "The entity has reached its maximum size, maxSizeInMegabytes.")
-	}
-	seqs := make([]int64, len(made))
-	var lines []any
-	for i, m := range made {
-		if q.duplicate(m.ID, set.DuplicateWindow, now, &lines) {
-			continue // accepted and dropped, as documented
-		}
-		m.Seq = q.next
-		q.next++
-		q.bytes += int64(len(m.Raw))
-		q.messages = append(q.messages, m)
-		seqs[i] = m.Seq
-		lines = append(lines, change{Put: m})
-	}
-	q.log.Add(lines...)
-	q.changed()
-	return seqs, nil
-}
-
-// duplicate notes a message id and says whether it was seen within a window.
-func (q *queue) duplicate(id string, window time.Duration, now time.Time, lines *[]any) bool {
-	for old, at := range q.seen {
-		if !at.Add(window).After(now) {
-			delete(q.seen, old)
-		}
-	}
-	if window <= 0 || id == "" {
-		return false
-	}
-	if _, dup := q.seen[id]; dup {
-		return true
-	}
-	q.seen[id] = now
-	*lines = append(*lines, change{Seen: id, At: now})
-	return false
-}
-
-// FirstSeen is a topic's duplicate detection: the messages whose ids it has
-// not had within the window.
-func (b *Broker) FirstSeen(topic string, list []*amqp.Message, window time.Duration, now time.Time) []*amqp.Message {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	q := b.queueLocked(topic)
-	var out []*amqp.Message
-	var lines []any
-	for _, m := range list {
-		if !q.duplicate(text(m.Property(amqp.PropMessageID)), window, millis(now), &lines) {
-			out = append(out, m)
-		}
-	}
-	q.log.Add(lines...)
-	return out
 }
 
 func header(m *amqp.Message, i int) any {
@@ -497,6 +403,19 @@ func (b *Broker) RemoveUnder(id string) {
 			q.changed()
 			q.log.Remove()
 			delete(b.m, k)
+		}
+	}
+}
+
+// Changed has whoever waits on an entity, or on its dead letters, read its
+// settings again.
+func (b *Broker) Changed(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	low := strings.ToLower(id)
+	for _, k := range []string{low, low + strings.ToLower(DeadLetter)} {
+		if q := b.m[k]; q != nil {
+			q.changed()
 		}
 	}
 }

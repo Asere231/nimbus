@@ -105,6 +105,7 @@ func registerEventGridDelivery(s *Server) {
 		path = filepath.Join(s.cfg.DataDir, "eventgrid-retries.json")
 	}
 	s.egRetry = newEgRetryQueue(path)
+	s.dropOrphans("eventgrid-queues", "servicebus", "eventhubs", "mqtt")
 	queues := ""
 	if s.cfg.DataDir != "" {
 		queues = filepath.Join(s.cfg.DataDir, "eventgrid-queues")

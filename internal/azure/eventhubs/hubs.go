@@ -30,6 +30,8 @@ import (
 type Settings struct {
 	Partitions int
 	Retention  time.Duration
+	// NoReceive says why the hub gives nothing now, "" when it does.
+	NoReceive string
 }
 
 // maxReaders is how many receivers without an owner level one partition has in
@@ -247,6 +249,16 @@ func (hs *Hubs) Partition(id string, part int) (Info, *amqp.Error) {
 	return h.part(part).info(), nil
 }
 
+// Changed has whoever reads a hub look at its settings again.
+func (hs *Hubs) Changed(id string) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	if h := hs.m[strings.ToLower(id)]; h != nil {
+		close(h.wake)
+		h.wake = make(chan struct{})
+	}
+}
+
 // RemoveUnder forgets a hub, or every hub of a namespace.
 func (hs *Hubs) RemoveUnder(id string) {
 	hs.mu.Lock()
@@ -384,6 +396,10 @@ func (r *Reader) Next(ctx context.Context, wait bool) (*amqp.Delivery, *amqp.Err
 		if r.stolen != nil {
 			defer r.hs.mu.Unlock()
 			return nil, r.stolen
+		}
+		if set.NoReceive != "" {
+			r.hs.mu.Unlock()
+			return nil, fault("com.microsoft:entity-disabled", "%s", set.NoReceive)
 		}
 		h := r.hs.hubLocked(r.id, set.Partitions)
 		h.trim(set.Retention, r.hs.now())

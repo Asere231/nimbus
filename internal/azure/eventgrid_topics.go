@@ -403,7 +403,7 @@ var errTooManyEvents = fmt.Errorf("A request may carry at most %d events.", maxP
 // domain topic's id, and every event must name one.
 func parseTopicEvents(raw []byte, contentType, topicID string, props map[string]any, domainTopic func(string) (string, error)) ([]topicEvent, error) {
 	var any_ any
-	if err := json.Unmarshal(raw, &any_); err != nil {
+	if err := decodeExact(raw, &any_); err != nil {
 		return nil, fmt.Errorf("The body is not JSON: %v.", err)
 	}
 	schema := str(props["inputSchema"])

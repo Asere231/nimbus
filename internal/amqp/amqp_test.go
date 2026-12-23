@@ -3,8 +3,12 @@ package amqp
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"io"
+	"log"
 	"net"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -144,6 +148,11 @@ func (m *memory) Next(ctx context.Context, wait bool) (*Delivery, *Error) {
 
 func (m *memory) Close() { m.mu.Lock(); m.closed++; m.mu.Unlock() }
 
+type faulty struct{}
+
+func (faulty) Next(context.Context, bool) (*Delivery, *Error) { panic("a bug in a source") }
+func (faulty) Close()                                         {}
+
 type testHandler struct {
 	mem   *memory
 	hold  chan struct{}
@@ -168,6 +177,12 @@ func (h *testHandler) Attach(ctx context.Context, c *Conn, a *Attach) (Node, *Er
 		case <-ctx.Done():
 		}
 		return Node{Source: h.mem}, nil
+	case "attach!":
+		panic("a bug in Attach")
+	case "next!":
+		return Node{Source: faulty{}}, nil
+	case "service!":
+		return Node{Service: func(*Message) *Message { panic("a bug in a service") }}, nil
 	case "echo":
 		return Node{Service: func(req *Message) *Message {
 			return &Message{Body: ValueBody("re: " + Text(req.Value()) + " at " + c.Host())}
@@ -491,5 +506,131 @@ func TestAnIdleConnectionIsKept(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("three empty frames took %s", d)
+	}
+}
+
+// Whatever a client can send is written back, since Service Bus and Event Hubs
+// write a message's annotations and properties again.
+func TestEveryArrayAClientCanSendIsWrittenBack(t *testing.T) {
+	array := func(count byte, constructorAndBody ...byte) []byte {
+		return append([]byte{0xe0, byte(len(constructorAndBody) + 1), count}, constructorAndBody...)
+	}
+	for name, wire := range map[string][]byte{
+		"empty": array(0, 0xa3), "null": array(3, 0x40), "true": array(2, 0x41), "false": array(2, 0x42), "bool": array(2, 0x56, 1, 0), "uint 0": array(2, 0x43), "ulong 0": array(2, 0x44),
+		"empty list": array(2, 0x45), "ubyte": array(2, 0x50, 1, 2), "byte": array(2, 0x51, 1, 0xff), "smalluint": array(2, 0x52, 1, 2), "smallulong": array(2, 0x53, 1, 2),
+		"smallint": array(2, 0x54, 1, 0xff), "smalllong": array(2, 0x55, 1, 0xff), "ushort": array(1, 0x60, 1, 2), "short": array(1, 0x61, 0xff, 2), "uint": array(1, 0x70, 1, 2, 3, 4),
+		"int": array(1, 0x71, 1, 2, 3, 4), "float": array(1, 0x72, 0x40, 0, 0, 0), "decimal32": array(1, 0x74, 1, 2, 3, 4), "ulong": array(1, 0x80, 1, 2, 3, 4, 5, 6, 7, 8),
+		"long": array(1, 0x81, 1, 2, 3, 4, 5, 6, 7, 8), "double": array(1, 0x82, 0x40, 0, 0, 0, 0, 0, 0, 0), "timestamp": array(1, 0x83, 0, 0, 1, 2, 3, 4, 5, 6),
+		"uuid": array(1, append([]byte{0x98}, make([]byte, 16)...)...), "binary": array(2, 0xa0, 1, 9, 0), "string": array(2, 0xa1, 1, 'a', 1, 'b'), "symbol": array(1, 0xa3, 1, 'a'),
+		"list": array(2, 0xc0, 3, 1, 0x50, 7, 1, 0), "map": array(1, 0xc1, 5, 2, 0xa1, 1, 'k', 0x41), "array": array(1, 0xe0, 4, 2, 0x50, 1, 2),
+		"described": array(2, 0, 0x53, 9, 0x50, 1, 2), "described list": array(1, 0, 0xa3, 1, 'd', 0x45),
+	} {
+		v, rest, err := Decode(wire)
+		if err != nil || len(rest) != 0 {
+			t.Errorf("%s was not read: %v", name, err)
+			continue
+		}
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Errorf("%s: %v", name, p)
+				}
+			}()
+			again, rest, err := Decode(Encode(nil, v))
+			if err != nil || len(rest) != 0 || !reflect.DeepEqual(v, again) {
+				t.Errorf("%s: %#v came back as %#v, %v", name, v, again, err)
+			}
+		}()
+	}
+	// One constructor serves small numbers and large ones, and long texts.
+	for _, x := range []Array{{uint32(1), uint32(300)}, {uint64(1), uint64(300)}, {[]byte("a"), make([]byte, 300)}, {"a", strings.Repeat("b", 300)}, {[]any{}, []any{uint32(1)}}} {
+		if v, _, err := Decode(Encode(nil, x)); err != nil || !reflect.DeepEqual(v, x) {
+			t.Errorf("%T: %v %v", x[0], v, err)
+		}
+	}
+	// Two types in one array cannot be written as one, and are kept as a list.
+	if v, _, err := Decode(Encode(nil, Array{int32(1), "a"})); err != nil || !reflect.DeepEqual(v, []any{int32(1), "a"}) {
+		t.Errorf("a mixed array: %#v %v", v, err)
+	}
+}
+
+// An array of nulls has no bytes for its elements, so its count is only a
+// claim; many of them in one value may claim no more together.
+func TestElementsWithoutBytesAreFew(t *testing.T) {
+	nulls := func(n uint32) []byte {
+		return binary.BigEndian.AppendUint32([]byte{0xf0, 0, 0, 0, 5}, n)
+	}
+	if v, _, err := Decode(append(nulls(1000), 0x40)); err != nil || len(v.(Array)) != 1000 {
+		t.Errorf("a thousand nulls: %v", err)
+	}
+	if _, _, err := Decode(append(nulls(1<<20), 0x40)); err == nil {
+		t.Error("a million nulls in ten bytes were read")
+	}
+	var body []byte
+	for i := 0; i < 100; i++ {
+		body = append(append(body, nulls(1000)...), 0x41)
+	}
+	list := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32([]byte{0xd0}, uint32(len(body)+4)), 100)
+	if _, _, err := Decode(append(list, body...)); err == nil {
+		t.Error("a hundred thousand in a hundred arrays were read")
+	}
+}
+
+func FuzzWhatIsReadCanBeWritten(f *testing.F) {
+	f.Add([]byte{0xe0, 3, 2, 0x56, 1, 0})
+	f.Add([]byte{0, 0x53, 0x72, 0xc1, 5, 2, 0xa1, 1, 'k', 0x41})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		v, _, err := Decode(b)
+		if err != nil {
+			return
+		}
+		if _, _, err := Decode(Encode(nil, v)); err != nil {
+			t.Errorf("%#v was written as something that cannot be read: %v", v, err)
+		}
+	})
+}
+
+// A bug met on one connection ends that one, and not Nimbus with every other.
+func TestAPanicEndsOnlyItsConnection(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	h := newHandler()
+	other := dial(t, h, "ANONYMOUS", nil)
+	other.open(0)
+	for _, address := range []string{"attach!", "next!", "service!"} {
+		c := dial(t, h, "ANONYMOUS", nil)
+		c.open(0)
+		c.send(codeAttach, []any{"x", uint32(0), address == "next!", nil, nil, Described{uint64(codeSource), []any{address}}, Described{uint64(codeTarget), []any{address}}, nil, nil, uint32(0)}, nil)
+		if address == "next!" {
+			c.credit(0, 0, 1, false)
+		} else if address == "service!" {
+			c.expect(codeAttach)
+			c.transfer(0, 0, false, (&Message{Body: ValueBody("x")}).Bytes())
+		}
+		_ = c.c.nc.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.Copy(io.Discard, c.c.nc); err != nil {
+			t.Errorf("%s: the connection was not closed: %v", address, err)
+		}
+	}
+	if f := other.attach("rx", 0, true, "mem"); f[0] != "rx" {
+		t.Errorf("another connection: %v", f)
+	}
+}
+
+// azure-servicebus 7.15.0 detaches a receiver's management links after it has
+// ended their session. Ending the connection for that left the client a broken
+// pipe, which its TLS library then also reported on another connection.
+func TestAnEndedSessionIsStillSpokenOf(t *testing.T) {
+	c := dial(t, newHandler(), "ANONYMOUS", nil)
+	c.open(0)
+	c.attach("rx", 0, true, "mem")
+	c.send(codeEnd, []any{}, nil)
+	c.expect(codeEnd)
+	c.send(codeDetach, []any{uint32(0), false}, nil)
+	c.credit(0, 0, 1, false)
+	c.send(codeDisposition, []any{true, uint32(0), uint32(0), true, Described{uint64(codeAccepted), []any{}}}, nil)
+	c.send(codeClose, []any{}, nil)
+	if f := c.expect(codeClose); field(f, 0) != nil {
+		t.Errorf("closed with %v", f)
 	}
 }

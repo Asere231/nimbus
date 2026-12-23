@@ -154,7 +154,7 @@ func (s *Server) toNamespaceTopic(sub egSubscription, p *egPending) egOutcome {
 		return egOutcome{retry: true, name: "NotFound"}
 	}
 	var ev map[string]any
-	if json.Unmarshal(p.Event, &ev) != nil || str(ev["specversion"]) != "1.0" {
+	if decodeExact(p.Event, &ev) != nil || str(ev["specversion"]) != "1.0" {
 		s.egNote(sub, 400, p.EventType+" not delivered to namespace topic "+res.Name+": it is not a CloudEvent")
 		return egOutcome{name: "BadRequest"}
 	}
@@ -189,7 +189,7 @@ func (s *Server) endQueued(subID string, ended []egEnded) {
 
 func (s *Server) writeNamespaceDeadLetter(sub egSubscription, event json.RawMessage, d namespaceDeadLetter, now time.Time) {
 	var ev map[string]any
-	_ = json.Unmarshal(event, &ev)
+	_ = decodeExact(event, &ev)
 	props := map[string]any{
 		"deadletterreason": d.Reason, "deliveryattempts": d.Attempts, "deliveryresult": d.Result,
 		"publishutc": d.Published.UTC().Format(time.RFC3339Nano),

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -190,11 +192,22 @@ func Serve(ctx context.Context, nc net.Conn, serverName string, h Handler) error
 		stop()
 		_ = nc.Close()
 	}()
+	defer c.contain()
 	err := c.run()
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 		return nil
 	}
 	return err
+}
+
+// contain is deferred in every goroutine that acts on what a client sent. A
+// panic there is a bug, and it costs the client its connection and not Nimbus
+// every other one, as in net/http.
+func (c *Conn) contain() {
+	if p := recover(); p != nil {
+		log.Printf("nimbus: an AMQP connection from %s ended: %v\n%s", c.RemoteAddr(), p, debug.Stack())
+		c.cancel()
+	}
 }
 
 func (c *Conn) run() error {

@@ -323,7 +323,7 @@ func (s *Server) deadLetter(sub egSubscription, p *egPending, reason string, now
 		return
 	}
 	var ev map[string]any
-	_ = json.Unmarshal(p.Event, &ev)
+	_ = decodeExact(p.Event, &ev)
 	fields := map[string]any{
 		"deadLetterReason": reason, "deliveryAttempts": p.Attempts, "lastDeliveryOutcome": p.LastOutcome,
 		"publishTime": p.Published.UTC().Format(time.RFC3339Nano), "lastDeliveryAttemptTime": p.LastAttempt.UTC().Format(time.RFC3339Nano),

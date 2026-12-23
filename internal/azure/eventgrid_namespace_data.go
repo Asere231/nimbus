@@ -215,7 +215,7 @@ func readCloudEvents(h http.Header, raw []byte) ([]map[string]any, error) {
 		return []map[string]any{ev}, checkCloudEvent(ev, 0)
 	}
 	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := decodeExact(raw, &doc); err != nil {
 		return nil, fmt.Errorf("The body is not JSON: %v.", err)
 	}
 	var list []any
@@ -256,7 +256,7 @@ func putEventData(ev map[string]any, ct string, raw []byte) error {
 	case len(raw) == 0:
 	case ct == "" || ct == "application/json" || strings.HasSuffix(ct, "+json"):
 		var v any
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decodeExact(raw, &v); err != nil {
 			return fmt.Errorf("The body is not the JSON its content type says: %v.", err)
 		}
 		ev["data"] = v

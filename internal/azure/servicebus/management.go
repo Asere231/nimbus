@@ -76,12 +76,21 @@ func (b *Broker) Manage(id string, have Rights, req *amqp.Message) *amqp.Message
 			return no
 		}
 	}
-	if _, ok := b.settings(id); !ok {
+	set, ok := b.settings(id)
+	if !ok {
 		return replyError(notFound(id))
+	}
+	switch op {
+	// Settling what was received, and keeping its lock, is not receiving.
+	case "com.microsoft:peek-message", "com.microsoft:receive-by-sequence-number", "com.microsoft:get-message-sessions":
+		if set.NoReceive != "" {
+			return replyError(disabled(set.NoReceive))
+		}
 	}
 	now := b.now()
 	n := func(key string) int64 { v, _ := amqp.Int(body.Get(key)); return v }
 	name := amqp.Text(body.Get("session-id"))
+	by := amqp.Text(req.AppProps.Get("associated-link-name"))
 	switch op {
 	case "com.microsoft:renew-lock":
 		return b.renew(id, tokensOf(body.Get("lock-tokens")), now)
@@ -116,7 +125,7 @@ func (b *Broker) Manage(id string, have Rights, req *amqp.Message) *amqp.Message
 		}
 		return reply(200, "OK")
 	case "com.microsoft:renew-session-lock":
-		return b.sessionOp(id, name, now, func(set Settings, q *queue, s *session) *amqp.Message {
+		return b.sessionOp(id, name, by, now, func(set Settings, q *queue, s *session) *amqp.Message {
 			s.until = millis(now).Add(set.Lock)
 			for _, m := range q.messages {
 				if m.Group == name && m.Token != "" {
@@ -127,13 +136,13 @@ func (b *Broker) Manage(id string, have Rights, req *amqp.Message) *amqp.Message
 			return replyValue(amqp.Map{{Key: "expiration", Value: s.until}})
 		})
 	case "com.microsoft:set-session-state":
-		return b.sessionOp(id, name, now, func(_ Settings, q *queue, s *session) *amqp.Message {
+		return b.sessionOp(id, name, by, now, func(_ Settings, q *queue, s *session) *amqp.Message {
 			s.State, _ = body.Get("session-state").([]byte)
 			q.log.Add(change{Session: name, State: s.State})
 			return reply(200, "OK")
 		})
 	case "com.microsoft:get-session-state":
-		return b.sessionOp(id, name, now, func(_ Settings, _ *queue, s *session) *amqp.Message {
+		return b.sessionOp(id, name, by, now, func(_ Settings, _ *queue, s *session) *amqp.Message {
 			var v any
 			if len(s.State) > 0 {
 				v = s.State
@@ -156,10 +165,13 @@ func (b *Broker) with(id string, now time.Time, f func(set Settings, q *queue) *
 	return f(set, q)
 }
 
-func (b *Broker) sessionOp(id, name string, now time.Time, f func(Settings, *queue, *session) *amqp.Message) *amqp.Message {
+// sessionOp is for the receiver that holds a session. by is the link the
+// request says it is for, which every SDK gives: one that has lost the session
+// may not act for whoever has it now.
+func (b *Broker) sessionOp(id, name, by string, now time.Time, f func(Settings, *queue, *session) *amqp.Message) *amqp.Message {
 	return b.with(id, now, func(set Settings, q *queue) *amqp.Message {
 		s := q.session(name)
-		if s.owner == nil {
+		if s.owner == nil || by != "" && by != s.owner.link {
 			return replyError(errSessionLost)
 		}
 		return f(set, q, s)

@@ -183,11 +183,11 @@ func TestSessionsKeepTheirOrderAndTheirOwner(t *testing.T) {
 	b.must(t, c.t, msg("1", "A", "a1"), msg("2", "B", "b1"), msg("3", "A", "a2"))
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	a, aerr := b.AcceptSession(ctx, q, "", true, false)
+	a, aerr := b.AcceptSession(ctx, q, "l", "", true, false)
 	if aerr != nil || a.session != "A" {
 		t.Fatalf("%v %v", a, aerr)
 	}
-	if _, aerr := b.AcceptSession(ctx, q, "A", false, false); aerr == nil || aerr.Condition != "com.microsoft:session-cannot-be-locked" {
+	if _, aerr := b.AcceptSession(ctx, q, "l", "A", false, false); aerr == nil || aerr.Condition != "com.microsoft:session-cannot-be-locked" {
 		t.Errorf("A twice: %v", aerr)
 	}
 	d1, _ := a.Next(ctx, false)
@@ -195,16 +195,16 @@ func TestSessionsKeepTheirOrderAndTheirOwner(t *testing.T) {
 	if d3, _ := a.Next(ctx, false); d1 == nil || d2 == nil || d3 != nil {
 		t.Fatal("A has two messages")
 	}
-	other, _ := b.AcceptSession(ctx, q, "", true, false)
+	other, _ := b.AcceptSession(ctx, q, "l", "", true, false)
 	if other == nil || other.session != "B" {
 		t.Fatalf("the next session: %v", other)
 	}
-	if _, aerr := b.AcceptSession(ctx, q, "", true, false); aerr == nil || aerr.Condition != "com.microsoft:timeout" {
+	if _, aerr := b.AcceptSession(ctx, q, "l", "", true, false); aerr == nil || aerr.Condition != "com.microsoft:timeout" {
 		t.Errorf("no session left: %v", aerr)
 	}
 	_ = d1.Settle(amqp.Outcome{Kind: amqp.Accepted})
 	a.Close() // the second goes back, delivered once
-	again, _ := b.AcceptSession(context.Background(), q, "A", false, false)
+	again, _ := b.AcceptSession(context.Background(), q, "l", "A", false, false)
 	d, _ := again.Next(context.Background(), false)
 	if m, _ := amqp.ParseMessage(d.Payload); m.Value() != "a2" || m.Header[4] != uint32(1) {
 		t.Errorf("after a close: %v", m)
@@ -309,11 +309,11 @@ func TestTheJournalIsRewrittenAndLosesNothing(t *testing.T) {
 	set.Sessions = true
 	b := newBroker(dir, set, c)
 	b.must(t, c.t, msg("keep", "S", "k"))
-	r, _ := b.AcceptSession(context.Background(), q, "S", false, true)
+	r, _ := b.AcceptSession(context.Background(), q, "l", "S", false, true)
 	b.m[q].session("S").State = []byte("state")
 	b.m[q].log.Add(change{Session: "S", State: []byte("state")})
 	r.Close()
-	fast, _ := b.AcceptSession(context.Background(), q, "T", false, true)
+	fast, _ := b.AcceptSession(context.Background(), q, "l", "T", false, true)
 	for i := 0; i < 700; i++ {
 		b.must(t, c.t, msg("", "T", "x"))
 		if d, _ := fast.Next(context.Background(), false); d == nil {

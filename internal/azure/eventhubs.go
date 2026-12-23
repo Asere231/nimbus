@@ -44,12 +44,13 @@ var (
 func registerEventHubs(s *Server) {
 	s.registerHook(typeEventHubs, Hook{
 		BeforePut:   beforeEventHubsPut,
-		AfterPut:    func(s *Server, t target, _ map[string]any) { s.addRootRule(t) },
+		AfterPut:    func(s *Server, t target, _ map[string]any) { s.addRootRule(t); s.keepAMQPPort("") },
 		AfterDelete: func(s *Server, t target, _ map[string]any) { s.hubs.RemoveUnder(t.ID); s.keepAMQPPort(t.ID) },
 	})
 	s.registerHook(typeHub, Hook{CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true, BeforePut: beforeHubPut,
 		AfterPut: func(s *Server, t target, body map[string]any) {
 			s.addConsumerGroup(t)
+			s.hubs.Changed(t.ID)
 		},
 		AfterDelete: func(s *Server, t target, _ map[string]any) { s.hubs.RemoveUnder(t.ID) }})
 	s.registerHook(typeConsumerGroup, Hook{CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true, BeforePut: beforeConsumerGroupPut,
@@ -219,7 +220,7 @@ func (s *Server) hubSettings(id string) (eventhubs.Settings, bool) {
 	n, _ := p["partitionCount"].(float64)
 	kept, _ := p["retentionDescription"].(map[string]any)
 	h, _ := kept["retentionTimeInHours"].(float64)
-	return eventhubs.Settings{Partitions: max(int(n), 1), Retention: time.Duration(max(h, 1)) * time.Hour}, true
+	return eventhubs.Settings{Partitions: max(int(n), 1), Retention: time.Duration(max(h, 1)) * time.Hour, NoReceive: sbStatusRefusal(res, "Listen")}, true
 }
 
 // --- over AMQP -----------------------------------------------------------------

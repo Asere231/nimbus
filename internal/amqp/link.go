@@ -99,6 +99,10 @@ func (c *Conn) frame(code int64, ch uint16, f []any, payload []byte) *Error {
 		return nil
 	}
 	if s == nil {
+		switch code {
+		case codeDetach, codeFlow, codeDisposition, codeEnd:
+			return nil // about a session that has ended, which a client may still do
+		}
 		return errorf("amqp:not-allowed", "channel %d has no session", ch)
 	}
 	switch code {
@@ -186,6 +190,7 @@ func (s *session) attach(f []any) *Error {
 
 func (s *session) answerAttach(l *link, f, source []any) {
 	c, a := s.c, &l.a
+	defer c.contain()
 	node, aerr := c.h.Attach(l.ctx, c, a)
 	if aerr == nil && node.Service != nil && !a.ClientSends {
 		node.Source = &replies{wake: make(chan struct{}, 1)}
@@ -291,6 +296,7 @@ func (s *session) flow(f []any) {
 // pump sends a link's messages as the client gives credit for them.
 func (l *link) pump() {
 	s, c := l.s, l.s.c
+	defer c.contain()
 	for {
 		c.mu.Lock()
 		for !l.closed && l.credit == 0 {

@@ -226,15 +226,14 @@ func registerAKSHooks(s *Server) {
 // scaleCluster brings a cluster to the nodes its pools add up to, and waits
 // for them to join.
 func (s *Server) scaleCluster(ctx context.Context, id string) error {
-	if err := s.k3s.Scale(ctx, id, func() int { return s.desiredNodeCount(id) }); err != nil {
-		return err
-	}
+	err := s.k3s.Scale(ctx, id, func() int { return s.desiredNodeCount(id) })
 	// A new node starts with no registry configuration of its own, and a pod
-	// on it could not pull from a registry that is already there.
-	if cl := s.k3s.Get(id); cl != nil {
+	// on it could not pull from a registry that is already there. After a
+	// scale that failed as well: a registry made during it was left for now.
+	if cl := s.k3s.Get(id); cl != nil && len(cl.Kubeconfig) > 0 && ctx.Err() == nil {
 		s.mirrorRegistries(ctx, cl)
 	}
-	return nil
+	return err
 }
 
 // ensureNodeResourceGroup creates the MC_* resource group Azure makes

@@ -98,9 +98,17 @@ func (p *tlsPort) open(cfg *tls.Config, port int, serve func(ctx context.Context
 	return nil
 }
 
-func (p *tlsPort) close() {
+func (p *tlsPort) close() { p.closeUnless(func() bool { return false }) }
+
+// closeUnless closes the port, waiting for its connections to end, when
+// nothing needs it at that moment: by the time a close has its turn, what it
+// was asked for may be out of date.
+func (p *tlsPort) closeUnless(needed func() bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if needed() {
+		return
+	}
 	for _, ln := range p.lns {
 		_ = ln.Close()
 	}
@@ -146,13 +154,18 @@ func (s *Server) openAMQP(kind string) *armError {
 }
 
 // keepAMQPPort closes the port once no namespace needs it, and opens it for
-// one that does. except is one being deleted.
+// one that does. except is one being deleted. It is called again once a
+// namespace is stored: the port its create opened may have been closed for the
+// one before it in the meantime.
 func (s *Server) keepAMQPPort(except string) {
-	need := s.store.List(func(r *core.Resource) bool {
-		return (eq(r.Type, typeServiceBus) || eq(r.Type, typeEventHubs)) && !strings.EqualFold(r.ID, except)
-	})
+	needs := func() []*core.Resource {
+		return s.store.List(func(r *core.Resource) bool {
+			return (eq(r.Type, typeServiceBus) || eq(r.Type, typeEventHubs)) && !strings.EqualFold(r.ID, except)
+		})
+	}
+	need := needs()
 	if len(need) == 0 {
-		go s.amqpLn.close() // which waits for its connections
+		go s.amqpLn.closeUnless(func() bool { return len(needs()) > 0 })
 		return
 	}
 	if aerr := s.openAMQP(need[0].Name); aerr != nil {

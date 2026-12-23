@@ -44,7 +44,11 @@ func of(b bool) truth {
 }
 
 // Filter is a parsed condition.
-type Filter struct{ eval func(Lookup) truth }
+type Filter struct {
+	eval func(Lookup) truth
+	// Names are the properties it reads, as they are looked up.
+	Names []string
+}
 
 // Match reports whether the condition is true.
 func (f *Filter) Match(l Lookup) bool { return f.eval(l) == yes }
@@ -56,9 +60,10 @@ type token struct {
 }
 
 type parser struct {
-	d    Dialect
-	toks []token
-	i    int
+	d     Dialect
+	toks  []token
+	i     int
+	names []string
 }
 
 // Parse reads a condition.
@@ -74,7 +79,7 @@ func Parse(d Dialect, s string) (*Filter, error) {
 	if t := p.peek(); t.kind != 0 {
 		return nil, fmt.Errorf("%q is not expected there", t.text)
 	}
-	return &Filter{e}, nil
+	return &Filter{e, p.names}, nil
 }
 
 func letter(c byte) bool {
@@ -83,6 +88,7 @@ func letter(c byte) bool {
 func digit(c byte) bool { return c >= '0' && c <= '9' }
 
 func (p *parser) lex(s string) error {
+	scope := "" // of the delimited identifier that follows it: sys.[Label]
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
@@ -112,7 +118,8 @@ func (p *parser) lex(s string) error {
 			if c != '\'' && p.d == ServiceBus {
 				kind = 'i' // a delimited identifier
 			}
-			p.toks = append(p.toks, token{kind: kind, text: b.String()})
+			p.toks = append(p.toks, token{kind: kind, text: scope + b.String()})
+			scope = ""
 			i = j + 1
 		case letter(c):
 			j := i
@@ -121,7 +128,7 @@ func (p *parser) lex(s string) error {
 			}
 			word := s[i:j]
 			if strings.HasSuffix(word, ".") && p.d == ServiceBus && j < len(s) && (s[j] == '[' || s[j] == '"') {
-				i = j // sys.[Label]: the scope adds nothing the name lacks
+				scope, i = word, j
 				continue
 			}
 			p.toks = append(p.toks, token{kind: 'i', text: word})
@@ -290,6 +297,7 @@ func (p *parser) operand() (operand, error) {
 		if p.peek().text == "(" && p.peek().kind == 'o' {
 			return operand{}, fmt.Errorf("the function %s is not supported", t.text)
 		}
+		p.names = append(p.names, t.text)
 		return operand{name: t.text}, nil
 	case 0:
 		return operand{}, fmt.Errorf("the condition ends where a value belongs")
@@ -423,44 +431,64 @@ func (p *parser) like(left operand, negated bool) (expr, error) {
 		}
 		p.i++
 	}
+	pattern := likePattern(pat.text, esc)
 	return maybe(negated, func(l Lookup) truth {
 		v, ok := left.get(l)
 		if !ok {
 			return unknown
 		}
 		s, isText := v.(string)
-		return of(isText && likeMatch([]rune(pat.text), []rune(s), esc))
+		return of(isText && likeMatch(pattern, []rune(s)))
 	}), nil
 }
 
-func likeMatch(p, s []rune, esc string) bool {
-	for len(p) > 0 {
+// likeRune is one place in a pattern: a character, _ or %.
+type likeRune struct {
+	r    rune
+	kind byte // 0, '_' or '%'
+}
+
+func likePattern(p, esc string) []likeRune {
+	var out []likeRune
+	in := []rune(p)
+	for i := 0; i < len(in); i++ {
 		switch {
-		case esc != "" && string(p[0]) == esc && len(p) > 1:
-			p = p[1:]
-		case p[0] == '%':
-			for len(p) > 0 && p[0] == '%' {
-				p = p[1:]
-			}
-			for i := 0; i <= len(s); i++ {
-				if likeMatch(p, s[i:], esc) {
-					return true
-				}
-			}
-			return false
-		case p[0] == '_':
-			if len(s) == 0 {
-				return false
-			}
-			p, s = p[1:], s[1:]
-			continue
+		case esc != "" && string(in[i]) == esc && i+1 < len(in):
+			i++
+			out = append(out, likeRune{r: in[i]})
+		case in[i] == '_' || in[i] == '%':
+			out = append(out, likeRune{kind: byte(in[i])})
+		default:
+			out = append(out, likeRune{r: in[i]})
 		}
-		if len(s) == 0 || s[0] != p[0] {
-			return false
-		}
-		p, s = p[1:], s[1:]
 	}
-	return len(s) == 0
+	return out
+}
+
+// likeMatch gives the last % one character more each time what follows it does
+// not fit. An earlier % never needs another, so the work is at most the text
+// times the pattern.
+func likeMatch(p []likeRune, s []rune) bool {
+	i, j, wild, from := 0, 0, -1, 0
+	for j < len(s) {
+		switch {
+		case i < len(p) && p[i].kind == '%':
+			wild, from = i, j
+			i++
+		case i < len(p) && (p[i].kind == '_' || p[i].kind == 0 && p[i].r == s[j]):
+			i++
+			j++
+		case wild >= 0:
+			from++
+			i, j = wild+1, from
+		default:
+			return false
+		}
+	}
+	for i < len(p) && p[i].kind == '%' {
+		i++
+	}
+	return i == len(p)
 }
 
 func number(v any) (float64, bool) {

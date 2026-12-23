@@ -17,9 +17,12 @@ import (
 // --persist has. The caller holds a lock of its own.
 type File struct {
 	path  string
-	f     *os.File
+	f     io.WriteCloser
 	lines int
 	bad   bool // said once
+	// short is that a change is missing from the file, which is therefore
+	// due to be written again.
+	short bool
 }
 
 // Open calls load with each line of path, in order, and is then ready to be
@@ -71,8 +74,14 @@ func (j *File) Add(changes ...any) {
 			return
 		}
 	}
-	if _, err := j.f.Write(b.Bytes()); err != nil {
+	if n, err := j.f.Write(b.Bytes()); err != nil {
 		j.failed(err)
+		// The part that was written goes, or the next change would be joined
+		// to it and be lost as well.
+		if st, serr := os.Stat(j.path); n > 0 && serr == nil {
+			_ = os.Truncate(j.path, st.Size()-int64(n))
+		}
+		return
 	}
 	j.lines += len(changes)
 }
@@ -81,12 +90,12 @@ func (j *File) failed(err error) {
 	if !j.bad {
 		log.Printf("writing %s: %v", j.path, err)
 	}
-	j.bad = true
+	j.bad, j.short = true, true
 }
 
 // Stale reports that the file is mostly about what is gone, given how many
-// lines what is left would take.
-func (j *File) Stale(live int) bool { return j != nil && j.lines > 1000+4*live }
+// lines what is left would take, or that it misses a change.
+func (j *File) Stale(live int) bool { return j != nil && (j.short || j.lines > 1000+4*live) }
 
 // Rewrite replaces the file with these lines.
 func (j *File) Rewrite(state ...any) {
@@ -100,6 +109,7 @@ func (j *File) Rewrite(state ...any) {
 	tmp.Add(state...)
 	tmp.Close()
 	if tmp.bad {
+		_ = os.Remove(tmp.path)
 		return
 	}
 	if len(state) == 0 {
@@ -108,7 +118,7 @@ func (j *File) Rewrite(state ...any) {
 		j.failed(err)
 		return
 	}
-	j.lines = len(state)
+	j.lines, j.bad, j.short = len(state), false, false
 }
 
 func (j *File) Close() {

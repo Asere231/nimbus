@@ -1,10 +1,14 @@
 package sqlfilter
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func lookup(name string) (any, bool) {
 	v, ok := map[string]any{"color": "red", "size": int64(7), "price": 2.5, "ok": true, "big": int64(9007199254740993), "sys.Label": "a_b",
-		"attributes.sensors": []string{"motion", "heat"}, "attributes.floor": int64(3), "authenticationName": "client1", "my prop": "x", "Label": "a_b"}[name]
+		"attributes.sensors": []string{"motion", "heat"}, "attributes.floor": int64(3), "authenticationName": "client1", "my prop": "x", "Label": "the sender's own"}[name]
 	return v, ok
 }
 
@@ -53,5 +57,49 @@ func TestClientGroupQueries(t *testing.T) {
 		if _, err := Parse(ClientGroup, q); err == nil {
 			t.Errorf("%q was read", q)
 		}
+	}
+}
+
+// A pattern of several wildcards takes time in proportion to the text, and not
+// to every way of dividing it.
+func TestLikeWithManyWildcards(t *testing.T) {
+	text := strings.Repeat("a", 5000)
+	match := func(q string) bool {
+		f, err := Parse(ServiceBus, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Match(func(string) (any, bool) { return text, true })
+	}
+	done := make(chan bool, 1)
+	go func() { done <- match("x LIKE '" + strings.Repeat("%a", 12) + "%b'") }()
+	select {
+	case yes := <-done:
+		if yes {
+			t.Error("matched")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a rule holds up its message")
+	}
+	for q, want := range map[string]bool{"x LIKE '%a%a%'": true, "x LIKE '%'": true, "x LIKE ''": false} {
+		if match(q) != want {
+			t.Errorf("%s = %v", q, !want)
+		}
+	}
+	for _, c := range []struct {
+		text, pattern string
+		want          bool
+	}{{"abcabd", "%ab_", true}, {"abcabd", "ab%bd", true}, {"abab", "%ab", true}, {"aab", "a%b", true}, {"100%", "100!%", true}, {"100x", "100!%", false}, {"a%b", "%!%b", true}, {"", "%", true}, {"", "_", false}, {"ñandú", "_and_", true}, {"abc", "abc%d", false}} {
+		text = c.text
+		if got := match("x LIKE '" + c.pattern + "' ESCAPE '!'"); got != c.want {
+			t.Errorf("%q LIKE %q = %v", c.text, c.pattern, got)
+		}
+	}
+}
+
+func TestTheNamesAConditionUses(t *testing.T) {
+	f, err := Parse(ServiceBus, "sys.Label = 'x' AND (sys.[To] LIKE 'a%' OR EXISTS(n)) AND [my prop] IN (1) AND ok")
+	if err != nil || strings.Join(f.Names, ",") != "sys.Label,sys.To,n,my prop,ok" {
+		t.Errorf("%v %v", f.Names, err)
 	}
 }

@@ -39,11 +39,12 @@ const (
 func registerServiceBus(s *Server) {
 	s.registerHook(typeServiceBus, Hook{
 		BeforePut:   beforeServiceBusPut,
-		AfterPut:    func(s *Server, t target, _ map[string]any) { s.addRootRule(t) },
+		AfterPut:    func(s *Server, t target, _ map[string]any) { s.addRootRule(t); s.keepAMQPPort("") },
 		AfterDelete: func(s *Server, t target, _ map[string]any) { s.forgetBusQueues(t.ID); s.keepAMQPPort(t.ID) },
 	})
 	child := func(before func(*Server, target, map[string]any, map[string]any) *armError) Hook {
 		return Hook{CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true, BeforePut: before,
+			AfterPut:    func(s *Server, t target, _ map[string]any) { s.busBroker.Changed(t.ID) },
 			AfterDelete: func(s *Server, t target, _ map[string]any) { s.forgetBusQueues(t.ID) }}
 	}
 	s.registerHook(typeSBQueue, child(beforeSBQueuePut))
@@ -277,6 +278,7 @@ func beforeSBSubscriptionPut(s *Server, t target, body, existing map[string]any)
 // afterSBSubscriptionPut gives a new subscription the rule that lets every
 // message through.
 func afterSBSubscriptionPut(s *Server, t target, body map[string]any) {
+	s.busBroker.Changed(t.ID)
 	props, _ := body["properties"].(map[string]any)
 	if props["createdAt"] != props["updatedAt"] {
 		return
@@ -310,7 +312,10 @@ func beforeSBRulePut(s *Server, t target, body, _ map[string]any) *armError {
 	case eq(str(props["filterType"]), "CorrelationFilter"):
 		delete(props, "sqlFilter")
 		n := 0
-		for _, v := range corr {
+		for k, v := range corr {
+			if _, known := sbSystemProperties[strings.ToLower(k)]; !known && !eq(k, "properties") && !eq(k, "requiresPreprocessing") || eq(k, "subject") {
+				return badRequest("correlationFilter.%s is not a field a correlation filter has: contentType, correlationId, label, messageId, replyTo, replyToSessionId, sessionId and to, and properties for the sender's own.", k)
+			}
 			if m, isMap := v.(map[string]any); isMap && len(m) > 0 || str(v) != "" {
 				n++
 			}
@@ -330,8 +335,17 @@ func beforeSBRulePut(s *Server, t target, body, _ map[string]any) *armError {
 		if len(expr) > 1024 {
 			return badRequest("A SQL filter is at most 1024 characters.")
 		}
-		if _, err := sqlfilter.Parse(sqlfilter.ServiceBus, expr); err != nil {
+		f, err := sqlfilter.Parse(sqlfilter.ServiceBus, expr)
+		if err != nil {
 			return badRequest("The SQL filter %q is not one Nimbus can evaluate: %v.", expr, err)
+		}
+		for _, name := range f.Names {
+			// One that is not there would make the rule match nothing, and
+			// say nothing.
+			scope, prop, scoped := strings.Cut(name, ".")
+			if _, known := sbSystemProperties[strings.ToLower(prop)]; scoped && eq(scope, "sys") && !known {
+				return badRequest("The SQL filter reads %s, which is not a system property Nimbus has: ContentType, CorrelationId, Label, MessageId, ReplyTo, ReplyToSessionId, SessionId, Subject and To.", name)
+			}
 		}
 	default:
 		return badRequest("filterType must be SqlFilter or CorrelationFilter; got %q.", str(props["filterType"]))
@@ -346,7 +360,7 @@ func (s *Server) busSettings(id string) (servicebus.Settings, bool) {
 		return servicebus.Settings{}, false
 	}
 	p := resourceProps(res)
-	var out servicebus.Settings
+	out := servicebus.Settings{NoSend: sbStatusRefusal(res, "Send"), NoReceive: sbStatusRefusal(res, "Listen")}
 	out.Lock, _ = parseISODuration(str(p["lockDuration"]))
 	out.TTL, _ = parseISODuration(str(p["defaultMessageTimeToLive"])) // for ever is an error, and 0
 	out.DeadLetterExpired, _ = p["deadLetteringOnMessageExpiration"].(bool)

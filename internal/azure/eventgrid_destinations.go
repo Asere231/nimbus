@@ -216,7 +216,7 @@ func (sub egSubscription) headersFor(event []byte) []egHeader {
 	for _, h := range sub.headers {
 		if h.source != "" {
 			if ev == nil {
-				_ = json.Unmarshal(event, &ev)
+				_ = decodeExact(event, &ev)
 			}
 			v, ok := lookupKey(ev, strings.TrimPrefix(h.source, "$."))
 			if !ok {
@@ -227,8 +227,8 @@ func (sub egSubscription) headersFor(event []byte) []egHeader {
 				h.value = x
 			case bool:
 				h.value = strconv.FormatBool(x)
-			case float64:
-				h.value = strconv.FormatFloat(x, 'f', -1, 64)
+			case json.Number:
+				h.value = plainNumber(x)
 			default:
 				continue
 			}

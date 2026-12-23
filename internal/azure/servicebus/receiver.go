@@ -13,6 +13,7 @@ import (
 type Receiver struct {
 	b       *Broker
 	id      string
+	link    string // the name of its link, which a client gives to say who it is
 	session string // of an entity that requires them
 	inOrder bool   // it holds a session
 	destroy bool   // receive and delete: no lock, no settling
@@ -32,11 +33,14 @@ func (b *Broker) Receive(id string, destroy bool) (*Receiver, *amqp.Error) {
 
 // AcceptSession locks a session, the one named or, with "" and any, the next
 // that has a message and no owner, waiting for one until ctx is done.
-func (b *Broker) AcceptSession(ctx context.Context, id, name string, any, destroy bool) (*Receiver, *amqp.Error) {
+func (b *Broker) AcceptSession(ctx context.Context, id, link, name string, any, destroy bool) (*Receiver, *amqp.Error) {
 	for {
 		set, ok := b.settings(id)
 		if !ok {
 			return nil, notFound(id)
+		}
+		if set.NoReceive != "" {
+			return nil, disabled(set.NoReceive)
 		}
 		if !set.Sessions {
 			return nil, fault("amqp:not-allowed", "A sessionful message receiver cannot be created on an entity that does not require sessions.")
@@ -60,7 +64,7 @@ func (b *Broker) AcceptSession(ctx context.Context, id, name string, any, destro
 				b.mu.Unlock()
 				return nil, fault("com.microsoft:session-cannot-be-locked", "The requested session '"+name+"' cannot be accepted. It may be locked by another receiver.")
 			}
-			r := &Receiver{b: b, id: id, session: name, inOrder: true, destroy: destroy}
+			r := &Receiver{b: b, id: id, link: link, session: name, inOrder: true, destroy: destroy}
 			s.owner, s.until = r, millis(now).Add(set.Lock)
 			b.mu.Unlock()
 			return r, nil
@@ -102,6 +106,9 @@ func (r *Receiver) Next(ctx context.Context, wait bool) (*amqp.Delivery, *amqp.E
 		set, ok := r.b.settings(r.id)
 		if !ok {
 			return nil, notFound(r.id)
+		}
+		if set.NoReceive != "" {
+			return nil, disabled(set.NoReceive)
 		}
 		now := r.b.now()
 		r.b.mu.Lock()

@@ -127,7 +127,7 @@ func (c *Conn) Read() (kind int, data []byte, err error) {
 		if err != nil {
 			return 0, nil, err
 		}
-		if n+uint64(len(data)) > MaxMessage {
+		if n > MaxMessage || n+uint64(len(data)) > MaxMessage { // the sum alone may wrap
 			c.CloseWith(1009, "the message is too large")
 			return 0, nil, errors.New("ws: a message past the limit")
 		}

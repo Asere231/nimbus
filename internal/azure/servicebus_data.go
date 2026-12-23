@@ -59,16 +59,19 @@ func (s *Server) attachServiceBus(ctx context.Context, ns *core.Resource, state 
 		id += servicebus.DeadLetter
 	}
 	if management {
-		now := time.Now()
-		have := servicebus.Rights{}
-		grants := state.all()
-		_, whySend := s.messagingAllowed(grants, asked, entity, sbSend, now)
-		_, whyListen := s.messagingAllowed(grants, asked, entity, sbListen, now)
-		have.Send, have.Listen = whySend == "", whyListen == ""
-		if !have.Send && !have.Listen {
-			return none, amqpError("amqp:unauthorized-access", "%s", whyListen)
+		// Asked again at each request: a token may end or come while the link
+		// stays open.
+		rights := func() (servicebus.Rights, string) {
+			grants, now := state.all(), time.Now()
+			_, send := s.messagingAllowed(grants, asked, entity, sbSend, now)
+			_, listen := s.messagingAllowed(grants, asked, entity, sbListen, now)
+			return servicebus.Rights{Send: send == "", Listen: listen == ""}, listen
+		}
+		if have, why := rights(); !have.Send && !have.Listen {
+			return none, amqpError("amqp:unauthorized-access", "%s", why)
 		}
 		return amqp.Node{Service: func(req *amqp.Message) *amqp.Message {
+			have, _ := rights()
 			if eq(entity.Type, typeSBTopic) {
 				return s.manageTopic(entity, have, req)
 			}
@@ -116,7 +119,7 @@ func (s *Server) attachServiceBus(ctx context.Context, ns *core.Resource, state 
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	r, aerr := s.busBroker.AcceptSession(ctx, id, name, !named, a.Settled)
+	r, aerr := s.busBroker.AcceptSession(ctx, id, a.Name, name, !named, a.Settled)
 	if aerr != nil {
 		return none, aerr
 	}
@@ -169,31 +172,34 @@ func (s *Server) sendToBus(id string, list []*amqp.Message, now time.Time) ([]in
 		return s.busBroker.Send(id, list, now)
 	}
 	props := resourceProps(res)
+	var window time.Duration
 	if on, _ := props["requiresDuplicateDetection"].(bool); on {
-		window, _ := parseISODuration(str(props["duplicateDetectionHistoryTimeWindow"]))
-		list = s.busBroker.FirstSeen(id, list, window, now)
+		window, _ = parseISODuration(str(props["duplicateDetectionHistoryTimeWindow"]))
 	}
+	var copies []servicebus.Copy
 	for _, sub := range s.topicSubscriptions(id) {
 		if sbStatusRefusal(sub, "Send") != "" {
 			continue
 		}
 		rules := s.subscriptionRules(sub.ID)
-		var hears []*amqp.Message
+		one := servicebus.Copy{ID: sub.ID}
 		for _, m := range list {
 			for _, rule := range rules {
 				if rule(m) {
-					hears = append(hears, m)
+					one.Messages = append(one.Messages, m)
 					break
 				}
 			}
 		}
-		if len(hears) == 0 {
-			continue
-		}
-		if _, aerr := s.busBroker.Send(sub.ID, hears, now); aerr != nil {
-			// A subscription that requires sessions refuses a message
-			// without one, and the others still have theirs.
-			s.egNoteAMQP(res, entityName(res.Name)+"/Subscriptions/"+sub.Name, aerr)
+		copies = append(copies, one)
+	}
+	if aerr := s.busBroker.Publish(id, window, list, copies, now); aerr != nil {
+		return nil, aerr
+	}
+	for _, c := range copies {
+		if c.Left > 0 {
+			s.egNoteAMQP(res, entityName(res.Name)+"/Subscriptions/"+c.ID[strings.LastIndex(c.ID, "/")+1:], amqpError("amqp:not-allowed",
+				"%d message(s) without a SessionId were left out: the subscription requires sessions.", c.Left))
 		}
 	}
 	return make([]int64, len(list)), nil

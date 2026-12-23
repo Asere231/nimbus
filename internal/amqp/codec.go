@@ -10,6 +10,7 @@
 package amqp
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -25,8 +26,7 @@ type (
 	UUID   [16]byte
 	// Map keeps its order, since a described composite may depend on it.
 	Map []Pair
-	// Array is a list of one type. It is written with the constructor of
-	// its first element.
+	// Array is a list of one type.
 	Array []any
 	// Described is a value with a descriptor, a ulong or a symbol.
 	Described struct{ Descriptor, Value any }
@@ -124,11 +124,19 @@ var errShort = errors.New("the AMQP value is cut short")
 
 const maxDepth = 32
 
-type decoder struct{ b []byte }
+// maxHollow is how many elements that take no bytes, a null, a boolean or a
+// zero in an array, one value may have altogether. Their count is only a claim,
+// and a few bytes could otherwise ask for a million of them.
+const maxHollow = 4096
+
+type decoder struct {
+	b      []byte
+	hollow *int
+}
 
 // Decode reads one value and answers what follows it.
 func Decode(b []byte) (any, []byte, error) {
-	d := decoder{b}
+	d := decoder{b, new(int)}
 	v, err := d.value(0)
 	return v, d.b, err
 }
@@ -253,13 +261,12 @@ func (d *decoder) body(code byte, depth int) (any, error) {
 	case 0xa3, 0xb3:
 		return Symbol(b), nil
 	case 0xc0, 0xc1, 0xe0, 0xd0, 0xd1, 0xf0:
-		return compound(code, b, depth)
+		return compound(code, decoder{b, d.hollow}, depth)
 	}
 	return nil, fmt.Errorf("0x%02x is not an AMQP type", code)
 }
 
-func compound(code byte, b []byte, depth int) (any, error) {
-	d := decoder{b}
+func compound(code byte, d decoder, depth int) (any, error) {
 	var count int
 	if code>>4 == 0xc || code>>4 == 0xe {
 		n, err := d.take(1)
@@ -274,8 +281,8 @@ func compound(code byte, b []byte, depth int) (any, error) {
 		}
 		count = int(int32(binary.BigEndian.Uint32(n)))
 	}
-	// Every element but one of an array of nulls or booleans takes a byte,
-	// so a count past what is there is a lie worth no allocation.
+	// Every element of a list or a map takes a byte, so a count past what is
+	// there is a lie worth no allocation.
 	if count < 0 || count > len(d.b)+1 && code != 0xe0 && code != 0xf0 || count > 1<<20 {
 		return nil, errShort
 	}
@@ -292,6 +299,11 @@ func compound(code byte, b []byte, depth int) (any, error) {
 			}
 			if c, err = d.take(1); err != nil {
 				return nil, err
+			}
+		}
+		if c[0]>>4 == 4 {
+			if *d.hollow += count; *d.hollow > maxHollow {
+				return nil, fmt.Errorf("an AMQP value has more than %d elements without bytes of their own", maxHollow)
 			}
 		}
 		out := Array{}
@@ -415,32 +427,54 @@ func counted(b []byte, code byte, count int, body []byte) []byte {
 	return append(binary.BigEndian.AppendUint32(b, uint32(count)), body...)
 }
 
-// encodeArray writes every element with one constructor, the wide one of the
-// first element's type.
+// encodeArray writes every element after one constructor. Elements of more than
+// one type, which no array read from a client has, are written as a list.
 func encodeArray(b []byte, x Array) []byte {
-	be := binary.BigEndian
-	code := byte(0xb3) // an empty array still names a type; symbol is as good as any
+	code := []byte{0xb3} // an empty array still names a type; symbol is as good as any
 	var body []byte
 	for i, e := range x {
-		var c byte
-		switch v := e.(type) {
-		case Symbol:
-			c, body = 0xb3, append(be.AppendUint32(body, uint32(len(v))), v...)
-		case string:
-			c, body = 0xb1, append(be.AppendUint32(body, uint32(len(v))), v...)
-		case int64:
-			c, body = 0x81, be.AppendUint64(body, uint64(v))
-		case time.Time:
-			c, body = 0x83, be.AppendUint64(body, uint64(v.UnixMilli()))
-		case UUID:
-			c, body = 0x98, append(body, v[:]...)
-		default:
-			panic(fmt.Sprintf("amqp: an array of %T is not written here", e))
+		c, value := element(e)
+		if i == 0 {
+			code = c
+		} else if !bytes.Equal(c, code) {
+			return Encode(b, []any(x))
 		}
-		if i > 0 && c != code {
-			panic("amqp: an array holds one type")
-		}
-		code = c
+		body = append(body, value...)
 	}
-	return counted(b, 0xf0, len(x), append([]byte{code}, body...))
+	return counted(b, 0xf0, len(x), append(append([]byte(nil), code...), body...))
+}
+
+// element is a value's constructor and the bytes that follow it, in the form
+// every value of its type can take.
+func element(v any) (code, value []byte) {
+	be := binary.BigEndian
+	long := func(code byte, n int, s string) ([]byte, []byte) {
+		return []byte{code}, append(be.AppendUint32(nil, uint32(n)), s...)
+	}
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return []byte{0x56}, []byte{1}
+		}
+		return []byte{0x56}, []byte{0}
+	case uint32:
+		return []byte{0x70}, be.AppendUint32(nil, x)
+	case uint64:
+		return []byte{0x80}, be.AppendUint64(nil, x)
+	case []byte:
+		return long(0xb0, len(x), string(x))
+	case string:
+		return long(0xb1, len(x), x)
+	case Symbol:
+		return long(0xb3, len(x), string(x))
+	case Described:
+		code, value = element(x.Value)
+		return append(Encode([]byte{0}, x.Descriptor), code...), value
+	case []any:
+		if len(x) == 0 {
+			return []byte{0xd0}, []byte{0, 0, 0, 4, 0, 0, 0, 0}
+		}
+	}
+	whole := Encode(nil, v)
+	return whole[:1], whole[1:]
 }

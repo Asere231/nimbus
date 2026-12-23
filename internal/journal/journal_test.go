@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,4 +51,43 @@ func TestAJournalIsReadBackAndRewritten(t *testing.T) {
 	none.Rewrite(1)
 	none.Remove()
 	none.Close()
+}
+
+// full is a file on a disk that fills in the middle of a write.
+type full struct {
+	*os.File
+	room int
+}
+
+func (f *full) Write(p []byte) (int, error) {
+	if len(p) <= f.room {
+		return f.File.Write(p)
+	}
+	n, _ := f.File.Write(p[:f.room])
+	return n, errors.New("no space left on device")
+}
+
+func TestAWriteThatIsCutShortTakesNothingWithIt(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "q.log")
+	j, _ := read(p)
+	j.Add("one")
+	disk := &full{j.f.(*os.File), 4}
+	j.f = disk
+	j.Add("lost, for want of space")
+	if !j.Stale(1000) {
+		t.Error("a file that misses a change is not due to be written again")
+	}
+	disk.room = 1 << 20
+	j.Add("two")
+	if _, got := read(p); len(got) != 2 || got[1] != `"two"` {
+		t.Fatalf("read back %v", got)
+	}
+	j.Rewrite("all", "of it")
+	if _, got := read(p); len(got) != 2 || got[0] != `"all"` || j.Stale(1000) {
+		t.Errorf("after a rewrite %v", got)
+	}
+	left, _ := filepath.Glob(p + "*")
+	if len(left) != 1 {
+		t.Errorf("files left: %v", left)
+	}
 }

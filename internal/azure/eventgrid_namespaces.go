@@ -102,7 +102,9 @@ func beforeNamespacePut(s *Server, t target, body, existing map[string]any) *arm
 		return badSubscription("topicsConfiguration.customDomains is not supported: Azure proves a custom domain with a public DNS record, which Nimbus does not look up.")
 	}
 	tc["hostname"] = withPort(topicHost(t.Name, body), s.cfg.PublicURL)
-	setDefault(props, "publicNetworkAccess", "Enabled")
+	if aerr := pickOne(props, "publicNetworkAccess", "Enabled", "Disabled"); aerr != nil {
+		return aerr
+	}
 	setDefault(props, "isZoneRedundant", false)
 	setDefault(props, "minimumTlsVersionAllowed", "1.2")
 	if aerr := checkInboundRules(props); aerr != nil {

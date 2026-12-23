@@ -2,9 +2,7 @@ package azure
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -249,6 +247,7 @@ func (s *Server) mqttNamespaceChanged(t target) {
 				"properties": map[string]any{"description": "Every client of the namespace.", "provisioningState": "Succeeded"}})})
 	}
 	s.recheckMQTT(t.ID)
+	s.keepMQTTPort("")
 }
 
 // --- the brokers and their port ----------------------------------------------------
@@ -269,8 +268,7 @@ func (s *Server) mqttBroker(nsID string) *mqtt.Broker {
 	if b == nil {
 		path := ""
 		if s.cfg.DataDir != "" {
-			sum := sha256.Sum256([]byte(k))
-			path = filepath.Join(s.cfg.DataDir, "mqtt", hex.EncodeToString(sum[:16])+".log")
+			path = filepath.Join(s.cfg.DataDir, "mqtt", digestOf(k)+".log")
 		}
 		b = mqtt.New(path, &mqttPolicy{s, nsID})
 		s.mqtt[k] = b
@@ -355,15 +353,18 @@ func (s *Server) openMQTT() *armError {
 
 // keepMQTTPort is keepAMQPPort for the brokers.
 func (s *Server) keepMQTTPort(except string) {
-	need := s.store.List(func(r *core.Resource) bool {
-		if !eq(r.Type, typeEventGridNamespace) || strings.EqualFold(r.ID, except) {
-			return false
-		}
-		_, on := mqttSettings(r)
-		return on
-	})
+	needs := func() []*core.Resource {
+		return s.store.List(func(r *core.Resource) bool {
+			if !eq(r.Type, typeEventGridNamespace) || strings.EqualFold(r.ID, except) {
+				return false
+			}
+			_, on := mqttSettings(r)
+			return on
+		})
+	}
+	need := needs()
 	if len(need) == 0 {
-		go s.mqttLn.close()
+		go s.mqttLn.closeUnless(func() bool { return len(needs()) > 0 })
 		return
 	}
 	if aerr := s.openMQTT(); aerr != nil {

@@ -2,7 +2,6 @@ package azure
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -101,8 +100,7 @@ func (q *egQueues) getLocked(id string) *egQueue {
 }
 
 func (q *egQueues) path(id string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(id)))
-	return filepath.Join(q.dir, hex.EncodeToString(sum[:16])+".json")
+	return filepath.Join(q.dir, digestOf(id)+".json")
 }
 
 func (q *egQueues) saveLocked(one *egQueue) {

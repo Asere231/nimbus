@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -123,5 +124,32 @@ func TestAStreamOverAWebSocket(t *testing.T) {
 	_, _ = c.Write(append(masked(0x82, []byte("abc")), masked(0x82, []byte("de"))...))
 	if got, _ := io.ReadAll(r); string(got) != "\x82\x05ABCDE\x88\x02\x03\xe8" {
 		t.Errorf("%q", got)
+	}
+}
+
+// A length the client states is compared before it is added to what came
+// before it, or one near 2^64 wraps past the limit.
+func TestALengthThatWrapsIsRefused(t *testing.T) {
+	result := make(chan error, 1)
+	c, r, _ := dial(t, func(w http.ResponseWriter, req *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				result <- fmt.Errorf("panic: %v", p)
+			}
+		}()
+		conn, err := Accept(w, req)
+		if err == nil {
+			_, _, err = conn.Read()
+		}
+		result <- err
+	}, "p")
+	_, _ = c.Write(masked(Text, []byte("a"))) // not the last fragment
+	rest := append([]byte{0x80, 0x80 | 127}, bytes.Repeat([]byte{0xff}, 8)...)
+	_, _ = c.Write(append(rest, 1, 2, 3, 4))
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("read answered %v", err)
+	}
+	if b, _ := io.ReadAll(r); len(b) < 4 || binary.BigEndian.Uint16(b[2:]) != 1009 {
+		t.Errorf("the client was told %v", b)
 	}
 }

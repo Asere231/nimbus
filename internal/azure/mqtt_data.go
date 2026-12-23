@@ -77,7 +77,7 @@ func routedEvent(namespace string, m *mqtt.Message) map[string]any {
 	kind := strings.ToLower(strings.TrimSpace(strings.Split(m.ContentType, ";")[0]))
 	if kind == "application/cloudevents+json" {
 		var ev map[string]any
-		if json.Unmarshal(m.Payload, &ev) == nil && checkCloudEvent(ev, 0) == nil {
+		if decodeExact(m.Payload, &ev) == nil && checkCloudEvent(ev, 0) == nil {
 			return ev
 		}
 	}
@@ -99,7 +99,7 @@ func routedEvent(namespace string, m *mqtt.Message) map[string]any {
 		return ev
 	}
 	var v any
-	if json.Unmarshal(m.Payload, &v) != nil {
+	if decodeExact(m.Payload, &v) != nil {
 		v = string(m.Payload)
 	}
 	ev["data"] = v

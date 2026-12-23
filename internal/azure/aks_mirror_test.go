@@ -2,10 +2,12 @@ package azure
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 )
 
@@ -86,5 +88,38 @@ func TestANewRegistryLeavesAScalingClusterAlone(t *testing.T) {
 	az.announceRegistryToClusters(context.Background(), &registry{Name: "acr1", Container: "acr1", Port: 5001})
 	if after := f.AllCalls()[before:]; len(after) != 0 {
 		t.Errorf("a scaling cluster was touched: %v", after)
+	}
+}
+
+// A registry made while a cluster scales is left for the end of the scale,
+// which has to come to it when the scale fails as well.
+func TestAFailedScaleStillPointsTheClusterAtItsRegistries(t *testing.T) {
+	_, az, f := newAKSTestServer(t)
+	f.ExecAny = true
+	cl, err := az.k3s.NewCluster("/sub/aks3", "aks3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Run(context.Background(), docker.RunOptions{Name: cl.Container, Image: "k3s"}); err != nil {
+		t.Fatal(err)
+	}
+	cl.Kubeconfig = []byte("kc")
+	az.k3s.Put(cl)
+	az.store.Put(&core.Resource{ID: "/sub/aks3", Name: "aks3", Type: typeManagedCluster, Cloud: "azure", Body: []byte(`{"properties":{"agentPoolProfiles":[{"name":"p","count":2}]}}`)})
+	az.registries.put(&registry{ResourceID: "/sub/acr1", Name: "acr1", Container: "acr1", Port: 5001})
+	f.FailRun = errors.New("no space left on device")
+	if err := az.scaleCluster(context.Background(), "/sub/aks3"); err == nil || !strings.Contains(err.Error(), "no space") {
+		t.Fatalf("the scale: %v", err)
+	}
+	if !strings.Contains(strings.Join(f.AllCalls(), "\n"), "certs.d") {
+		t.Error("the cluster was never pointed at the registry")
+	}
+	// One that never came up has nothing to be pointed at.
+	cl.Kubeconfig = nil
+	az.k3s.Put(cl)
+	before := len(f.AllCalls())
+	_ = az.scaleCluster(context.Background(), "/sub/aks3")
+	if strings.Contains(strings.Join(f.AllCalls()[before:], "\n"), "certs.d") {
+		t.Error("a cluster that is not up had files written in it")
 	}
 }

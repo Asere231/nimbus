@@ -182,6 +182,8 @@ function onEvent(e) {
   const isReplay = new Date(e.time).getTime() < pageLoadedAt;
   addToFeed(e, !isReplay, select);
   if (isReplay) return;
+  // A marked run says it is over, so there is no quiet spell to wait for.
+  if (e.kind === "run" && e.action === "end") refreshRuns();
   runsSoon();
   if (e.kind === "reset") { state.resources.clear(); state.selected = null; if (!isReplaying()) scheduleRender(); return; }
   if (e.kind !== "resource" || (e.cloud && e.cloud !== state.cloud)) return;

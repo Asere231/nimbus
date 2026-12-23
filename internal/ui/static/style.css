@@ -115,6 +115,7 @@ button { font: inherit; color: inherit; }
 .verb.update { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 .verb.delete { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
 .verb.call { background: color-mix(in srgb, var(--state) 18%, transparent); color: var(--muted); }
+.verb.start, .verb.end { background: color-mix(in srgb, var(--state) 18%, transparent); color: var(--text); }
 .verb.reset { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
 .feed .what { min-width: 0; overflow-wrap: anywhere; }
 .feed .what .t { color: var(--muted); }

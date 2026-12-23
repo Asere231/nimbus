@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { steps, stateAt, callFor, summarise } from "../../internal/ui/static/replay.js";
+import { steps, stateAt, callFor, summarise, markText } from "../../internal/ui/static/replay.js";
 import { buildForest } from "../../internal/ui/static/graph.js";
 
 const RG = "/subscriptions/s/resourceGroups/rg";
@@ -217,4 +217,21 @@ test("the fixture's run holds every event and steps through each change", () => 
   const final = stateAt(run.events, run.steps);
   assert.equal(final.size, doc.resources.length,
     "replaying the whole run should end up with every resource in the fixture");
+});
+
+test("a marked run is named, with how it ended", () => {
+  const run = {
+    start: "2026-12-23T09:00:00Z", end: "2026-12-23T09:00:05Z", created: 2,
+    marks: [{ id: "1", name: "terraform apply", exit: 0 }],
+  };
+  assert.match(summarise(run), /^\S+ · terraform apply \(exit 0\) · 2 created · 5s$/);
+  run.marks.push({ id: "2", name: "az group create", exit: 1 });
+  assert.match(summarise(run), /terraform apply \(exit 0\) \+ az group create \(exit 1\)/);
+  // Still going, or killed: there is no status to show.
+  assert.equal(markText({ name: "terraform apply" }), "terraform apply");
+  assert.doesNotMatch(summarise({ ...run, marks: undefined }), /exit/);
+});
+
+test("a run's marks are not steps", () => {
+  assert.equal(steps([{ kind: "run", action: "start", run: { name: "x" } }]).length, 0);
 });

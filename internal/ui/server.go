@@ -101,6 +101,14 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	// fills the timeline's run picker; a single run carries its events, which
 	// is everything the browser needs to replay it.
 	mux.HandleFunc("/api/runs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			markRun(w, r, bus)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET or POST", 405)
+			return
+		}
 		runs := core.Runs(bus.AllEvents())
 		out := make([]core.Run, 0, len(runs))
 		for _, run := range runs {

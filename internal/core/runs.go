@@ -55,6 +55,9 @@ type Run struct {
 	Requests int       `json:"requests"`
 	Steps    int       `json:"steps"` // changes: what the scrubber steps through
 	Events   []Event   `json:"events,omitempty"`
+	// The commands `nimbus run` marked in it. Several when they overlapped:
+	// nothing says whose request is whose, so they are one run.
+	Marks []RunMark `json:"marks,omitempty"`
 
 	// What already existed when this run started. A replay that began from
 	// an empty graph showed only the resources the run itself touched,
@@ -92,19 +95,26 @@ func Runs(events []Event) []Run {
 	}
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Time.Before(sorted[j].Time) })
 
+	sorted = withStarts(sorted)
+
 	var runs []Run
 	var group []Event
+	marked := newMarks(sorted)
 	flush := func() {
-		if run, ok := summarise(group); ok {
+		if run, ok := summarise(group, marked.seen); ok {
 			runs = append(runs, run)
 		}
-		group = nil
+		group, marked.seen = nil, nil
 	}
 	for _, e := range sorted {
-		if len(group) > 0 && e.Time.Sub(group[len(group)-1].Time) >= RunGap {
+		quiet := len(group) > 0 && !marked.inside() && e.Time.Sub(group[len(group)-1].Time) >= RunGap
+		if quiet || marked.begins(e) {
 			flush()
 		}
 		group = append(group, e)
+		if marked.take(e) {
+			flush()
+		}
 	}
 	flush()
 
@@ -116,9 +126,9 @@ func Runs(events []Event) []Run {
 	return runs
 }
 
-// summarise turns a group of events into a Run, or reports that the group
-// never changed anything and is therefore not a run.
-func summarise(group []Event) (Run, bool) {
+// summarise turns a group of events into a Run, or reports that it is not
+// one: nothing changed in it and no command was marked.
+func summarise(group []Event, marks []RunMark) (Run, bool) {
 	if len(group) == 0 {
 		return Run{}, false
 	}
@@ -126,6 +136,7 @@ func summarise(group []Event) (Run, bool) {
 		Start:  group[0].Time,
 		End:    group[len(group)-1].Time,
 		Events: group,
+		Marks:  marks,
 	}
 	for _, e := range group {
 		switch {
@@ -142,7 +153,7 @@ func summarise(group []Event) (Run, bool) {
 			run.Steps++
 		}
 	}
-	if run.Steps == 0 {
+	if run.Steps == 0 && len(marks) == 0 {
 		return Run{}, false
 	}
 	// The start time names the run. It survives a restart, unlike the

@@ -12,6 +12,7 @@ nimbus gcp kubeconfig CLUSTER  a kubeconfig for a GKE cluster
 nimbus gcp install-auth-plugin the gke-gcloud-auth-plugin shim
 nimbus ssh INSTANCE            a shell on an instance
 nimbus plan-view PLAN          show a terraform plan on the graph
+nimbus run -- COMMAND          run a command and mark it as one run in the timeline
 nimbus can ACTION RESOURCE     ask whether a principal may do something
 nimbus version
 nimbus help                    this list; also --help and -h
@@ -268,6 +269,40 @@ Overlays a `terraform plan` on the graph before you apply it.
 terraform plan -out=tf.plan && terraform show -json tf.plan > plan.json
 nimbus plan-view plan.json
 ```
+
+## `nimbus run -- COMMAND`
+
+Runs a command and tells Nimbus when it begins and ends, so the timeline has
+exactly one run for it.
+
+Without it a run is a guess: events less than 30 seconds apart belong
+together. Two applies a few seconds apart merge, and one with a long silence
+in it splits.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--name NAME` | the command's first words | what the timeline and the activity feed call the run |
+| `--ui URL` | `http://localhost:4700` | the running visualizer to tell |
+
+```bash
+nimbus run -- terraform apply
+nimbus run --name "first try" -- terraform apply -auto-approve
+```
+
+The command keeps the terminal, its input and output, and Ctrl-C, and
+`nimbus run` exits with its status (128 plus the signal, if one ended it). A
+run is listed even when it changed nothing, which is what a plan or a failed
+apply looks like.
+
+**If Nimbus is not running, the command is not run**, and the exit status is 1.
+
+The default name stops at the first word that starts with `-` or holds
+`=`, `:`, `@` or a slash, and after four words, because it is kept in the journal
+and a command line may hold a password.
+
+Two wrapped commands at the same time are one run with both names: nothing
+says whose request is whose. If the wrapper itself is killed (`kill -9`), its
+run has no end, and the 30-second rule decides where it stops.
 
 ## `nimbus can ACTION RESOURCE`
 

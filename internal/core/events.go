@@ -11,8 +11,8 @@ import (
 type Event struct {
 	Seq          int64     `json:"seq"`
 	Time         time.Time `json:"time"`
-	Kind         string    `json:"kind"`   // "resource", "request", "reset"
-	Action       string    `json:"action"` // create, update, delete, read, call, reset
+	Kind         string    `json:"kind"`   // "resource", "request", "reset", "run"
+	Action       string    `json:"action"` // create, update, delete, read, call, reset, start, end
 	Cloud        string    `json:"cloud,omitempty"`
 	ResourceID   string    `json:"resourceId,omitempty"`
 	ResourceType string    `json:"resourceType,omitempty"`
@@ -23,6 +23,7 @@ type Event struct {
 	Status       int       `json:"status,omitempty"`
 	DurationMs   float64   `json:"durationMs,omitempty"`
 	Note         string    `json:"note,omitempty"` // e.g. "unimplemented action: listKeys"
+	Run          *RunMark  `json:"run,omitempty"`  // kind "run" only
 }
 
 // Bus is a simple fan-out pub/sub with a ring buffer of recent events, so a

@@ -2,6 +2,7 @@
 
 import { $ } from "./dom.js";
 import { typeStyle } from "./types.js";
+import { markText } from "./replay.js";
 
 const feed = () => $("#feed");
 
@@ -61,6 +62,8 @@ export function addToFeed(e, animate, onSelect) {
     verb.textContent = e.action;
     if (e.kind === "reset") {
       what.textContent = "All resources deleted";
+    } else if (e.kind === "run") {
+      what.textContent = markText(e.run || { name: e.name });
     } else {
       const [, , human] = typeStyle(e.resourceType, e.cloud);
       what.innerHTML = `<b></b> <span class="t"></span>`;

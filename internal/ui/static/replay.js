@@ -111,6 +111,12 @@ export function callFor(events, i) {
   return null;
 }
 
+// markText names a command `nimbus run` marked, and how it ended. One still
+// running, or whose wrapper was killed, has no status.
+export function markText(mark) {
+  return mark.name + (Number.isInteger(mark.exit) ? ` (exit ${mark.exit})` : "");
+}
+
 // summarise is the one-line description of a run for the picker.
 export function summarise(run) {
   const start = new Date(run.start);
@@ -119,5 +125,6 @@ export function summarise(run) {
   if (run.created) parts.push(`${run.created} created`);
   if (run.updated) parts.push(`${run.updated} updated`);
   if (run.deleted) parts.push(`${run.deleted} deleted`);
-  return `${start.toLocaleTimeString([], { hour12: false })} · ${parts.join(", ") || "no changes"} · ${secs}s`;
+  const marks = (run.marks || []).map(markText).join(" + ");
+  return `${start.toLocaleTimeString([], { hour12: false })} · ${marks ? marks + " · " : ""}${parts.join(", ") || "no changes"} · ${secs}s`;
 }

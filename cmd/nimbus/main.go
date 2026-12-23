@@ -63,6 +63,8 @@ func main() {
 		planView(os.Args[2:])
 	case "can":
 		canCLI(os.Args[2:])
+	case "run":
+		runCLI(os.Args[2:])
 	case "help", "--help", "-h":
 		// Asking for help is not an error, so it goes to stdout and exits 0 --
 		// which also means `nimbus --help | less` works.
@@ -92,6 +94,7 @@ Usage:
   nimbus gcp kubeconfig CLUSTER   a kubeconfig for a GKE cluster, for kubectl
   nimbus gcp install-auth-plugin  the plugin gcloud's own GKE kubeconfig calls
   nimbus ssh INSTANCE             a shell on an instance (docker exec, not SSH)
+  nimbus run -- COMMAND           run a command and mark it as one run in the timeline
   nimbus plan-view PLAN           show a terraform plan on the graph before applying it
   nimbus can ACTION RESOURCE      ask whether a principal may do something, and why
   nimbus version

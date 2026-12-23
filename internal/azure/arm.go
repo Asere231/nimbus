@@ -366,14 +366,18 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 			if eq(res.Type, typeJobExecution) {
 				return false // history, up to a hundred a job
 			}
-			return want == "" || eq(res.Type, want)
+			return !eq(res.Type, typeRoleAssignment) && (want == "" || eq(res.Type, want))
 		})
 	case "rgResources":
 		if !s.store.Exists(t.ID) {
 			writeError(w, 404, "ResourceGroupNotFound", "Resource group '%s' could not be found.", t.ResourceGroup)
 			return ""
 		}
-		s.listByFilter(w, func(res *core.Resource) bool { return eq(res.ParentID, t.ID) })
+		// A role assignment stands on the group and is not one of its
+		// resources: Microsoft's Resource Graph has them in a table of their
+		// own (read 2026-12-23), and azurerm will not delete a group while
+		// this list holds anything.
+		s.listByFilter(w, func(res *core.Resource) bool { return eq(res.ParentID, t.ID) && !eq(res.Type, typeRoleAssignment) })
 	case "rgAction":
 		writeJSON(w, 200, map[string]any{})
 		return "unimplemented resource group action: " + t.Action

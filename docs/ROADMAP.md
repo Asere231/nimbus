@@ -593,8 +593,10 @@ this file is worth re-measuring before it is believed, including ours.
     could tell meets no condition.
   - Found beside it and fixed: a role assignment could be turned into another
     one by writing over it, which real Azure refuses
-    (`RoleAssignmentUpdateNotPermitted`); and copying a blob's tags asked for no
-    permission on tags at either end.
+    (`RoleAssignmentUpdateNotPermitted`); copying a blob's tags asked for no
+    permission on tags at either end; and a role assignment was listed as a
+    resource of its group, so one made with az held a `terraform destroy` of
+    the group for ever.
 - **`nimbus run -- COMMAND` (2026-12-23)** marks where a command begins and
   ends, so the timeline has exactly one run for it whatever the gaps, with its
   name and exit status, listed even when it changed nothing. The command keeps

@@ -17,6 +17,8 @@
   writing over it. It is 400 `RoleAssignmentUpdateNotPermitted`, as in Azure.
 - **Fixed**: copying a blob's tags needs permission to read them on the source
   and to write them on the copy, for a role and for a SAS.
+- **Fixed**: a role assignment is no longer listed as a resource of its group.
+  One made outside Terraform held `terraform destroy` for ever.
 - **Fixed**: the visualizer drew empty tabs named `azure-http` and `aws-tls`.
 - **Docs**: why Python's `BlobClient.from_blob_url` writes to the wrong blob
   here, and what to use.

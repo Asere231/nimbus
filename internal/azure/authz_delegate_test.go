@@ -186,3 +186,25 @@ func TestABadConditionIsRefusedWhenItIsWritten(t *testing.T) {
 		}
 	}
 }
+
+// A role assignment stands on a resource and is not one. azurerm asks a group
+// for its resources before deleting it and waits until there are none, so one
+// made with az held a `terraform destroy` for good (measured 2026-12-23,
+// azurerm 4.81.0).
+func TestARoleAssignmentIsNotAResourceOfItsGroup(t *testing.T) {
+	srv, _ := newTestServer(t)
+	rg := rgPath("rg-list")
+	do(t, srv, http.MethodPut, rg, map[string]any{"location": "eastus"})
+	do(t, srv, http.MethodPut, rg+"/providers/Microsoft.Authorization/roleAssignments/a", roleBody(roleOwner, otherPerson, ""))
+	do(t, srv, http.MethodPut, rg+"/providers/Microsoft.Network/virtualNetworks/v", map[string]any{"location": "eastus",
+		"properties": map[string]any{"addressSpace": map[string]any{"addressPrefixes": []any{"10.0.0.0/16"}}}})
+	for _, at := range []string{rg, "/subscriptions/" + DefaultSubscriptionID} {
+		_, out := do(t, srv, http.MethodGet, at+"/resources", nil)
+		if raw := string(mustJSON(out)); strings.Contains(raw, "roleAssignments") || !strings.Contains(raw, "virtualNetworks/v") {
+			t.Errorf("%s: %s", at, raw)
+		}
+	}
+	if _, out := do(t, srv, http.MethodGet, rg+"/providers/Microsoft.Authorization/roleAssignments", nil); len(asSlice(out["value"])) != 1 {
+		t.Errorf("its own listing: %v", out)
+	}
+}

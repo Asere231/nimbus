@@ -5,6 +5,7 @@ package azure
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/servicebus"
 	"github.com/Asere231/nimbus/internal/azure/storage"
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/batch"
@@ -43,6 +45,10 @@ type Config struct {
 	// pip/, npm/ and nuget/: what somebody downloaded while online. Empty
 	// means there are none.
 	PackagesDir string
+
+	// AMQPPort is where Service Bus and Event Hubs are served while a
+	// namespace of either exists. 0 is 5671, the port their clients use.
+	AMQPPort int
 
 	// K3sImage is the image AKS clusters run. Pinned rather than :latest so a
 	// machine that pre-pulled it stays offline-capable, and so the Kubernetes
@@ -206,6 +212,9 @@ type Server struct {
 	// tcp is the listeners of container apps with TCP ingress
 	// (containerapp_tcp.go).
 	tcp       tcpIngresses
+	busBroker *servicebus.Broker // Service Bus's messages (servicebus.go)
+	amqpLn    tlsPort
+	tlsCfg    *tls.Config // for the ports that are not HTTP (SetTLS)
 	systemLog systemLog
 	adopted   chan struct{}
 	jobRuns   sync.WaitGroup
@@ -515,6 +524,7 @@ func (s *Server) Start() func() {
 // came from.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.tcp.closeAll()
+	s.amqpLn.close()
 	if s.cfg.KeepClusters {
 		return
 	}
@@ -624,6 +634,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	}
 	if res, ok := s.topicForHost(r.Host); ok {
 		return s.serveTopic(w, r, res)
+	}
+	// Service Bus, Event Hubs and Relay: {namespace}.servicebus...
+	if isMessagingHost(r.Host) {
+		return s.serveMessagingHost(w, r)
 	}
 	// And for a container app: {app}.{envlabel}.{region}.containerapps...,
 	// or the one-label {app}.containerapps... an older app was given.

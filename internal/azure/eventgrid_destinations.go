@@ -321,16 +321,18 @@ type destinationSet []string
 // a domain; namespaceDestinations those of a namespace topic's push
 // subscription (namespace-topics-event-handlers.md).
 var (
-	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert"}
+	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert", "ServiceBusQueue", "ServiceBusTopic"}
 	namespaceDestinations = destinationSet{"WebHook"}
 )
 
 var destinationNames = map[string]string{
-	"StorageQueue":   "a storage queue",
-	"WebHook":        "a webhook on a Nimbus hostname",
-	"AzureFunction":  "an Azure Function",
-	"NamespaceTopic": "an Event Grid namespace topic",
-	"MonitorAlert":   "an Azure Monitor alert",
+	"StorageQueue":    "a storage queue",
+	"WebHook":         "a webhook on a Nimbus hostname",
+	"AzureFunction":   "an Azure Function",
+	"NamespaceTopic":  "an Event Grid namespace topic",
+	"MonitorAlert":    "an Azure Monitor alert",
+	"ServiceBusQueue": "a Service Bus queue",
+	"ServiceBusTopic": "a Service Bus topic",
 }
 
 func (d destinationSet) describe() string {
@@ -358,7 +360,9 @@ func (d destinationSet) has(endpointType string) bool {
 var identityActions = map[string][]string{
 	"queue": {"Microsoft.Storage/storageAccounts/queueServices/queues/messages/add/action",
 		"Microsoft.Storage/storageAccounts/queueServices/queues/messages/write"},
-	"namespacetopic": {eventGridSendAction},
+	"namespacetopic":  {eventGridSendAction},
+	"servicebusqueue": {sbSend.action},
+	"servicebustopic": {sbSend.action},
 }
 
 var blobWriteActions = []string{"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
@@ -375,6 +379,9 @@ func (s *Server) checkDestination(d egDestination, allowed destinationSet, props
 	}
 	if err := checkDeliveryHeaders(d.props); err != nil {
 		return badSubscription("%s.", err)
+	}
+	if aerr := s.checkBrokerDestination(d); aerr != nil {
+		return aerr
 	}
 	id := str(d.props["resourceId"])
 	switch {

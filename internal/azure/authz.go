@@ -606,6 +606,11 @@ func isDataAction(action string) bool {
 			return true
 		}
 	}
+	for _, a := range messagingDataActions {
+		if eq(a, action) {
+			return true
+		}
+	}
 	return storage.IsDataAction(action)
 }
 

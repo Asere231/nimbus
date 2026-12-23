@@ -254,6 +254,8 @@ func (s *Server) attempt(sub egSubscription, p *egPending) egOutcome {
 		return s.toWebhook(sub, p)
 	case "function":
 		return s.toFunction(sub, p)
+	case "servicebusqueue", "servicebustopic":
+		return s.toServiceBus(sub, p)
 	case "monitoralert":
 		return s.toMonitorAlert(sub, p)
 	case "namespacetopic":

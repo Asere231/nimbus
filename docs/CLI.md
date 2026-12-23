@@ -40,6 +40,7 @@ Runs the emulator and the visualizer.
 | `--aws-port N` | `4702` | AWS (http) |
 | `--gcp-port N` | `4703` | Google Cloud (http) |
 | `--aws-tls-port N` | `4704` | AWS over https, for the EKS OIDC issuer |
+| `--azure-amqp-port N` | `5671` | Service Bus and Event Hubs, AMQP 1.0 over TLS. Open only while a namespace of either exists |
 | `--azure-http-port N` | `4705` | Azure over http, for the container registry's token realm |
 | `--enforce-iam` | off | actually refuse requests the caller's policies do not allow |
 | `--principal ID` | — | act as this principal rather than the account root |

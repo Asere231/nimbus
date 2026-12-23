@@ -415,6 +415,10 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 	case http.MethodGet:
 		res, err := s.store.Get(t.ID)
 		if err != nil {
+			if set, ok := s.networkRuleSetDefault(t); ok {
+				writeJSON(w, 200, set)
+				return ""
+			}
 			notFound(w, t)
 			return ""
 		}
@@ -436,7 +440,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 				return ""
 			}
 		}
-		writeRaw(w, 200, res.Body)
+		writeRaw(w, 200, s.withMessageCounts(res))
 	case http.MethodHead:
 		if s.store.Exists(t.ID) {
 			w.WriteHeader(204)
@@ -977,6 +981,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		writeJSON(w, 200, out)
 		return ""
 	}
+	if out, ok := s.messagingNameAction(t, body); ok {
+		writeJSON(w, 200, out)
+		return ""
+	}
 	if status, out, ok := s.functionKeysAction(t); ok {
 		writeJSON(w, status, out)
 		return ""
@@ -1013,6 +1021,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 	}
 	if out, ok := s.containerAppAction(t); ok {
 		writeJSON(w, 200, out)
+		return ""
+	}
+	if status, out, ok := s.messagingKeysAction(t, body); ok {
+		writeJSON(w, status, out)
 		return ""
 	}
 	if status, out, ok := s.eventGridAction(t, body); ok {
@@ -1120,7 +1132,7 @@ func (s *Server) listCollection(w http.ResponseWriter, t target) {
 func (s *Server) listByFilter(w http.ResponseWriter, f func(*core.Resource) bool) {
 	items := []json.RawMessage{}
 	for _, res := range s.store.List(f) {
-		items = append(items, res.Body)
+		items = append(items, s.withMessageCounts(res))
 	}
 	writeJSON(w, 200, map[string]any{"value": items})
 }

@@ -39,6 +39,7 @@ func DNSNames() []string {
 		"*.dfs." + StorageSuffix,
 		KeyVaultSuffix,
 		"*." + KeyVaultSuffix,
+		"*." + MessagingSuffix,
 		ContainerAppsSuffix,
 		"*." + ContainerAppsSuffix,
 		FunctionsSuffix,
@@ -95,6 +96,8 @@ func (s *Server) DataPlaneHosts() []string {
 			for _, svc := range []string{"blob", "queue", "table", "file", "dfs"} {
 				add(r.Name + "." + svc + "." + StorageSuffix)
 			}
+		case strings.ToLower(typeServiceBus), strings.ToLower(typeEventHubs), strings.ToLower(typeRelay):
+			add(r.Name + "." + MessagingSuffix)
 		case strings.ToLower(typeKeyVault):
 			add(r.Name + "." + KeyVaultSuffix)
 		case strings.ToLower(typeFunctionApp):

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/azure/keyvault"
+	"github.com/Asere231/nimbus/internal/azure/servicebus"
 	"github.com/Asere231/nimbus/internal/core"
 )
 
@@ -108,6 +109,12 @@ func registerEventGridDelivery(s *Server) {
 	}
 	s.egQueues = newEgQueues(queues)
 	registerEventGridNamespaces(s)
+	messages := ""
+	if s.cfg.DataDir != "" {
+		messages = filepath.Join(s.cfg.DataDir, "servicebus")
+	}
+	s.busBroker = servicebus.New(messages, s.busSettings)
+	registerServiceBus(s)
 }
 
 var unservedSubscriptionParents = map[string]string{

@@ -46,6 +46,12 @@ func (s *Server) entraPublishAuthorized(r *http.Request, res *core.Resource, now
 // eventGridToken is why an Authorization header is not a Microsoft Entra token
 // for Event Grid, or "".
 func eventGridToken(header string, now time.Time) string {
+	return entraTokenRefusal(header, now, "Event Grid", eventGridAudience)
+}
+
+// entraTokenRefusal is why an Authorization header is not a Microsoft Entra
+// token for a service that answers to these audiences, or "".
+func entraTokenRefusal(header string, now time.Time, service string, audiences ...string) string {
 	_, tok, _ := strings.Cut(header, " ")
 	bearer := "Bearer " + strings.TrimSpace(tok)
 	claims := bearerClaims(bearer)
@@ -55,9 +61,12 @@ func eventGridToken(header string, now time.Time) string {
 	if refusal := checkBearerWindow(bearer, now); refusal != nil {
 		return refusal.Message
 	}
-	if !strings.EqualFold(strings.TrimSuffix(str(claims["aud"]), "/"), eventGridAudience) {
-		return fmt.Sprintf("The token's audience is %q; Event Grid needs a token for %s (scope %s/.default).",
-			str(claims["aud"]), eventGridAudience, eventGridAudience)
+	got := strings.TrimSuffix(str(claims["aud"]), "/")
+	for _, aud := range audiences {
+		if strings.EqualFold(got, aud) {
+			return ""
+		}
 	}
-	return ""
+	return fmt.Sprintf("The token's audience is %q; %s needs a token for %s (scope %s/.default).",
+		str(claims["aud"]), service, audiences[0], audiences[0])
 }

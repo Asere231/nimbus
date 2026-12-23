@@ -3426,6 +3426,221 @@
       "plane": "arm",
       "request": "POST /subscriptions/s/providers/Microsoft.AlertsManagement/alerts/a/changestate",
       "action": "Microsoft.AlertsManagement/alerts/changestate/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n",
+      "action": "Microsoft.ServiceBus/namespaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n",
+      "action": "Microsoft.ServiceBus/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n",
+      "action": "Microsoft.ServiceBus/namespaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n",
+      "action": "Microsoft.ServiceBus/namespaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.ServiceBus/namespaces/networkrulesets/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.ServiceBus/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.ServiceBus/namespaces/networkrulesets/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/networkRuleSets/default",
+      "action": "Microsoft.ServiceBus/namespaces/networkrulesets/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r/listkeys",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.ServiceBus/namespaces/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e",
+      "action": "Microsoft.ServiceBus/namespaces/queues/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e",
+      "action": "Microsoft.ServiceBus/namespaces/queues/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e",
+      "action": "Microsoft.ServiceBus/namespaces/queues/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e",
+      "action": "Microsoft.ServiceBus/namespaces/queues/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r/listkeys",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/queues/e/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.ServiceBus/namespaces/queues/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e",
+      "action": "Microsoft.ServiceBus/namespaces/topics/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e",
+      "action": "Microsoft.ServiceBus/namespaces/topics/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e",
+      "action": "Microsoft.ServiceBus/namespaces/topics/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e",
+      "action": "Microsoft.ServiceBus/namespaces/topics/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r/listkeys",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/listkeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/e/authorizationRules/r/regenerateKeys",
+      "action": "Microsoft.ServiceBus/namespaces/topics/authorizationRules/regenerateKeys/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s/rules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s/rules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s/rules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.ServiceBus/namespaces/n/topics/t/subscriptions/s/rules/r",
+      "action": "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.ServiceBus/checkNameAvailability",
+      "action": "Microsoft.ServiceBus/checkNameAvailability/action"
     }
   ]
 }

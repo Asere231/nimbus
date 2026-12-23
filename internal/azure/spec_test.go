@@ -347,7 +347,7 @@ func sampleID(rg, typ string) string {
 	}
 	id := "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/" + rg + "/providers/" + parts[0]
 	for i, seg := range parts[1:] {
-		id += "/" + seg + "/n" + string(rune('a'+i))
+		id += "/" + seg + "/name" + string(rune('a'+i)) + "0" // long enough for a messaging namespace
 	}
 	return id
 }
@@ -381,6 +381,9 @@ func TestEveryHookedTypeHasABadge(t *testing.T) {
 		strings.ToLower(typeSiteExtension): "a deploy to a site, kept in the site or refused",
 	}
 	for typ := range unservedSubscriptionParents {
+		unbadged[strings.ToLower(typ)] = "refused, so there is never one to draw"
+	}
+	for typ := range refusedMessagingChildren {
 		unbadged[strings.ToLower(typ)] = "refused, so there is never one to draw"
 	}
 	s, _ := newTestServerWithGroup(t)

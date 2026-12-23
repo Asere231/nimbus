@@ -96,6 +96,10 @@ func (s *Server) createFunctionURL(w http.ResponseWriter, r *http.Request, name 
 		_ = json.Unmarshal(body, &req)
 	}
 
+	if _, aerr := urlCORS(req.Cors); aerr != nil {
+		return aerr
+	}
+
 	cfg := &functionURLConfig{
 		FunctionURL: s.functionURL(fn.FunctionArn) + "/",
 		FunctionArn: fn.FunctionArn,
@@ -160,6 +164,30 @@ func (s *Server) listFunctionURLs(w http.ResponseWriter, name string) *apiError 
 	return nil
 }
 
+// urlCORS reads a function URL's Cors, nil when there is none.
+func urlCORS(raw json.RawMessage) (*corsRule, *apiError) {
+	var c *struct {
+		AllowOrigins, AllowMethods, AllowHeaders, ExposeHeaders []string
+		AllowCredentials                                        bool
+		MaxAge                                                  *int
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return nil, errorf(400, "InvalidParameterValueException", "Cors: %v", err)
+	}
+	if c == nil || len(c.AllowOrigins) == 0 && len(c.AllowMethods) == 0 && len(c.AllowHeaders) == 0 &&
+		len(c.ExposeHeaders) == 0 && !c.AllowCredentials && c.MaxAge == nil {
+		return nil, nil
+	}
+	if c.MaxAge != nil && (*c.MaxAge < 0 || *c.MaxAge > 86400) {
+		return nil, errorf(400, "InvalidParameterValueException", "Cors.MaxAge must be between 0 and 86400")
+	}
+	return &corsRule{AllowedOrigins: c.AllowOrigins, AllowedMethods: c.AllowMethods, AllowedHeaders: c.AllowHeaders,
+		ExposeHeaders: c.ExposeHeaders, MaxAge: c.MaxAge, Credentials: c.AllowCredentials}, nil
+}
+
 // --- the endpoint itself ---------------------------------------------------
 
 // urlEvent is payload format 2.0, the shape a function URL delivers.
@@ -214,6 +242,30 @@ func (s *Server) serveFunctionURL(w http.ResponseWriter, r *http.Request) string
 		return "function url: unknown id " + id
 	}
 
+	// With CORS configured the URL answers a preflight itself, and its headers
+	// replace the function's own.
+	var cors http.Header
+	if origin := r.Header.Get("Origin"); origin != "" && fn.NimbusURLConfig != nil {
+		if rule, _ := urlCORS(fn.NimbusURLConfig.Cors); rule != nil {
+			cors = http.Header{}
+			method, headers := r.Method, r.Header.Get("Access-Control-Request-Headers")
+			preflight := method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
+			if preflight {
+				method = r.Header.Get("Access-Control-Request-Method")
+			}
+			if match := corsMatch([]corsRule{*rule}, origin, method, headers); match != nil {
+				match.allow(cors, origin, headers)
+			}
+			if preflight {
+				for name, v := range cors {
+					w.Header()[name] = v
+				}
+				w.WriteHeader(200)
+				return ""
+			}
+		}
+	}
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, 6<<20))
 	if err != nil {
 		http.Error(w, "reading the request body: "+err.Error(), http.StatusBadRequest)
@@ -259,7 +311,7 @@ func (s *Server) serveFunctionURL(w http.ResponseWriter, r *http.Request) string
 		_, _ = w.Write([]byte(`{"message":"Internal Server Error"}`))
 		return "function url: handler error"
 	}
-	writeURLResponse(w, result.Payload)
+	writeURLResponse(w, result.Payload, cors)
 	return ""
 }
 
@@ -271,7 +323,22 @@ func (s *Server) serveFunctionURL(w http.ResponseWriter, r *http.Request) string
 // whether statusCode is PRESENT -- not by whether the payload is an
 // object, because a handler returning `{"ok": true}` is an object too and
 // must not be mistaken for a response envelope.
-func writeURLResponse(w http.ResponseWriter, payload []byte) {
+//
+// cors, when it is not nil, replaces whatever the handler said about origins.
+func writeURLResponse(w http.ResponseWriter, payload []byte, cors http.Header) {
+	settle := func() {
+		if cors == nil {
+			return
+		}
+		for name := range w.Header() {
+			if strings.HasPrefix(name, "Access-Control-") {
+				w.Header().Del(name)
+			}
+		}
+		for name, v := range cors {
+			w.Header()[name] = v
+		}
+	}
 	var probe map[string]json.RawMessage
 	if json.Unmarshal(payload, &probe) == nil {
 		if _, ok := probe["statusCode"]; ok {
@@ -293,6 +360,7 @@ func writeURLResponse(w http.ResponseWriter, payload []byte) {
 				if status == 0 {
 					status = 200
 				}
+				settle()
 				w.WriteHeader(status)
 				_, _ = w.Write(body)
 				return
@@ -300,6 +368,7 @@ func writeURLResponse(w http.ResponseWriter, payload []byte) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	settle()
 	w.WriteHeader(200)
 	_, _ = w.Write(payload)
 }

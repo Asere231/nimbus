@@ -606,6 +606,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 	// webhook goes one step further: it is called by a cluster's API server over TLS, and it is the
 	// cluster that presents a credential here rather than the other way
 	// round. See eks_podidentity.go.
+	if name, ok := websiteBucket(r); ok {
+		// A bucket's website has a hostname of its own. See s3_website.go.
+		return s.serveWebsite(w, r, name)
+	}
 	if strings.HasPrefix(r.URL.Path, podIdentityPrefix) {
 		return s.servePodIdentity(w, r)
 	}
@@ -630,6 +634,14 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		return s.serveFunctionURL(w, r)
 	}
 	service := serviceOf(r)
+	if service == "s3" && accessKeyOf(r) == "" && r.Method == http.MethodOptions {
+		return s.s3Preflight(w, r)
+	}
+	if service == "s3" && r.Header.Get("Origin") != "" {
+		// Before anything can refuse: a browser hides a refusal without them.
+		name, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		s.crossOrigin(w, r, name)
+	}
 
 	// A presigned URL's deadline, checked before anything else looks at
 	// the request. This is AUTHENTICATION rather than authorization -- an

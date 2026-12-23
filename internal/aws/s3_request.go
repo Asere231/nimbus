@@ -166,6 +166,9 @@ func refusedHeader(r *http.Request) *apiError {
 		// Appending. Taken for an upload, it would replace the object.
 		return errorf(400, "NotImplemented",
 			"x-amz-write-offset-bytes appends to an object in a directory bucket, which Nimbus does not have")
+	case h.Get("x-amz-server-side-encryption-customer-algorithm") != "":
+		return errorf(501, "NotImplemented", "Nimbus encrypts nothing, so a customer's own key is refused: "+
+			"the object could be read without it")
 	case h.Get("x-amz-object-lock-mode") != "", h.Get("x-amz-object-lock-retain-until-date") != "",
 		h.Get("x-amz-object-lock-legal-hold") != "":
 		return errorf(400, "InvalidRequest",

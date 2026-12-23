@@ -204,6 +204,7 @@ func between(s, from, to string) string {
 
 func startUpload(t *testing.T, s *Server, bucket, key string, headers ...string) string {
 	t.Helper()
+	s.uploads.least = 0 // so that parts can be a few letters
 	rec := s3req(t, s, http.MethodPost, "/"+bucket+"/"+key+"?uploads", "", headers...)
 	id := between(rec.Body.String(), "<UploadId>", "</UploadId>")
 	if id == "" {

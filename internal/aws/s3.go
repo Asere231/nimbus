@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -52,6 +53,10 @@ type bucket struct {
 	// LifecycleRaw is the rules exactly as the client sent them, echoed
 	// back because the provider compares structs rather than parsing.
 	LifecycleRaw string `json:"lifecycleRaw,omitempty"`
+	// MFADelete is as it was sent, which is never Enabled.
+	MFADelete string `json:"mfaDelete,omitempty"`
+	// Documents are the parts kept as they were sent. See s3_config.go.
+	Documents map[string]string `json:"documents,omitempty"`
 
 	// Public and PublicReason are DERIVED in saveBucket by asking the
 	// authorization evaluator what an anonymous caller may do here, and
@@ -64,6 +69,10 @@ type bucket struct {
 type s3Encryption struct {
 	Algorithm string `json:"algorithm"`
 	KMSKeyID  string `json:"kmsKeyId,omitempty"`
+	BucketKey *bool  `json:"bucketKey,omitempty"`
+	// Blocked is BlockedEncryptionTypes. The one type it can block is a
+	// customer's own key, which no upload here may use.
+	Blocked []string `json:"blocked,omitempty"`
 }
 
 type publicAccessBlock struct {
@@ -179,7 +188,11 @@ func (s *Server) serveS3(w http.ResponseWriter, r *http.Request) string {
 	name, key, _ := strings.Cut(path, "/")
 
 	var aerr *apiError
+	if b, missing := s.loadBucket(name); missing == nil {
+		aerr = s.payer(r, b)
+	}
 	switch {
+	case aerr != nil:
 	case name == "":
 		if r.Method != http.MethodGet {
 			aerr = errorf(405, "MethodNotAllowed", "%s on the service root", r.Method)
@@ -266,6 +279,9 @@ func (s *Server) serveBucket(w http.ResponseWriter, r *http.Request, name string
 	if aerr != nil {
 		return aerr
 	}
+	if severalPerBucket[sub] != "" {
+		return s.serveSeveral(w, r, b, sub)
+	}
 	switch r.Method {
 	case http.MethodGet:
 		// ?versions is a LISTING, not a piece of configuration, so it does
@@ -294,6 +310,22 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name strin
 	if aerr := refusedACL(r.Header); aerr != nil {
 		return aerr
 	}
+	ownership := r.Header.Get("x-amz-object-ownership")
+	if ownership != "" && !objectOwnerships[ownership] {
+		return errorf(400, "InvalidArgument", "Invalid x-amz-object-ownership header: %s", ownership)
+	}
+	region := regionOf(r, s.cfg.Region)
+	body, aerr := readS3Body(r, 1<<20)
+	if aerr != nil {
+		return aerr
+	}
+	if len(body) > 0 {
+		var doc struct{ LocationConstraint string }
+		if aerr := decodeXML(body, "CreateBucketConfiguration", &doc); aerr != nil {
+			return aerr
+		}
+		region = orDefault(doc.LocationConstraint, region)
+	}
 	if existing, _ := s.store.Get(bucketARN(name)); existing != nil {
 		// A bucket you already own is not an error for the owner in most
 		// regions, and the provider relies on that when it retries.
@@ -304,7 +336,8 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request, name strin
 	b := &bucket{
 		Name:         name,
 		ARN:          bucketARN(name),
-		Region:       regionOf(r, s.cfg.Region),
+		Region:       region,
+		Ownership:    ownership,
 		CreationDate: time.Now().UTC(),
 	}
 	if aerr := s.saveBucket(b); aerr != nil {
@@ -402,7 +435,7 @@ var notConfigured = map[string]string{
 	"encryption":        "ServerSideEncryptionConfigurationNotFoundError",
 	"ownershipControls": "OwnershipControlsNotFoundError",
 	"object-lock":       "ObjectLockConfigurationNotFoundError",
-	"policyStatus":      "NoSuchPublicAccessBlockConfiguration",
+	"policyStatus":      "NoSuchBucketPolicy",
 }
 
 func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *bucket, sub string) *apiError {
@@ -424,13 +457,23 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 	case "versioning":
 		// Never an error: an unversioned bucket answers with an empty
 		// document rather than a 404.
-		doc := struct {
-			XMLName xml.Name `xml:"VersioningConfiguration"`
-			Xmlns   string   `xml:"xmlns,attr"`
-			Status  string   `xml:"Status,omitempty"`
-		}{Xmlns: s3Namespace, Status: b.Versioning}
-		writeXML(w, 200, doc)
+		writeXML(w, 200, bucketVersioningXML{Xmlns: s3Namespace, Status: b.Versioning, MFADelete: b.MFADelete})
 		return nil
+
+	case "policyStatus":
+		if b.Policy == "" {
+			return notSet(sub, b.Name)
+		}
+		public, _ := s.isPublicBucket(b)
+		writeXML(w, 200, struct {
+			XMLName  xml.Name `xml:"PolicyStatus"`
+			Xmlns    string   `xml:"xmlns,attr"`
+			IsPublic bool     `xml:"IsPublic"`
+		}{Xmlns: s3Namespace, IsPublic: public})
+		return nil
+
+	case "uploads":
+		return s.listMultipartUploads(w, b.Name)
 
 	case "tagging":
 		if len(b.Tags) == 0 {
@@ -482,6 +525,8 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 				Algorithm string `xml:"SSEAlgorithm"`
 				KMSKeyID  string `xml:"KMSMasterKeyID,omitempty"`
 			} `xml:"ApplyServerSideEncryptionByDefault"`
+			BucketKey *bool    `xml:"BucketKeyEnabled,omitempty"`
+			Blocked   []string `xml:"BlockedEncryptionTypes>EncryptionType,omitempty"`
 		}
 		doc := struct {
 			XMLName xml.Name `xml:"ServerSideEncryptionConfiguration"`
@@ -491,6 +536,7 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		var ru rule
 		ru.Apply.Algorithm = b.Encryption.Algorithm
 		ru.Apply.KMSKeyID = b.Encryption.KMSKeyID
+		ru.BucketKey, ru.Blocked = b.Encryption.BucketKey, b.Encryption.Blocked
 		doc.Rules = append(doc.Rules, ru)
 		writeXML(w, 200, doc)
 		return nil
@@ -535,6 +581,10 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		return nil
 
 	case "requestPayment":
+		if doc := b.document(sub); doc != "" {
+			writeDocument(w, doc)
+			return nil
+		}
 		writeXML(w, 200, struct {
 			XMLName xml.Name `xml:"RequestPaymentConfiguration"`
 			Xmlns   string   `xml:"xmlns,attr"`
@@ -543,6 +593,10 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		return nil
 
 	case "accelerate":
+		if doc := b.document(sub); doc != "" {
+			writeDocument(w, doc)
+			return nil
+		}
 		writeXML(w, 200, struct {
 			XMLName xml.Name `xml:"AccelerateConfiguration"`
 			Xmlns   string   `xml:"xmlns,attr"`
@@ -564,6 +618,10 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		return nil
 	}
 
+	if doc := b.document(sub); doc != "" {
+		writeDocument(w, doc)
+		return nil
+	}
 	// Anything else that has a "nothing is set" code uses it; the rest
 	// get an empty document, which is the safer of the two wrong answers.
 	if code, ok := notConfigured[sub]; ok {
@@ -597,9 +655,9 @@ func notSet(sub, bucket string) *apiError {
 }
 
 func (s *Server) putBucketConfig(w http.ResponseWriter, r *http.Request, b *bucket, sub string) *apiError {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		return errorf(400, "MalformedXML", "reading the request: %v", err)
+	body, aerr := readS3Body(r, 1<<20)
+	if aerr != nil {
+		return aerr
 	}
 	return s.writeBucketConfig(w, 200, b.Name, func(b *bucket) *apiError {
 		return s.applyBucketConfig(r, b, sub, body)
@@ -611,24 +669,47 @@ func (s *Server) putBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body []byte) *apiError {
 	switch sub {
 	case "versioning":
-		var doc struct {
-			Status string `xml:"Status"`
+		var doc bucketVersioningXML
+		if aerr := decodeXML(body, "VersioningConfiguration", &doc); aerr != nil {
+			return aerr
 		}
-		_ = xml.Unmarshal(body, &doc)
-		b.Versioning = doc.Status
+		switch {
+		case doc.Status == "":
+			return errorf(400, "IllegalVersioningConfigurationException", "The Versioning element must be specified")
+		case doc.Status != "Enabled" && doc.Status != "Suspended":
+			return malformedXML(fmt.Errorf("Status is %q; it must be Enabled or Suspended", doc.Status))
+		case doc.MFADelete == "Enabled":
+			return errorf(501, "NotImplemented", "Nimbus has no MFA devices, so MFA delete is refused rather than kept: "+
+				"a bucket that says it is on would still let anybody delete a version")
+		case doc.MFADelete != "" && doc.MFADelete != "Disabled":
+			return malformedXML(fmt.Errorf("MfaDelete is %q; it must be Enabled or Disabled", doc.MFADelete))
+		}
+		b.Versioning, b.MFADelete = doc.Status, doc.MFADelete
 	case "tagging":
-		var doc struct {
-			Tags []struct {
-				Key   string `xml:"Key"`
-				Value string `xml:"Value"`
-			} `xml:"TagSet>Tag"`
+		var doc taggingXML
+		if aerr := decodeXML(body, "Tagging", &doc); aerr != nil {
+			return aerr
 		}
-		_ = xml.Unmarshal(body, &doc)
-		b.Tags = nil
-		for _, t := range doc.Tags {
-			b.Tags = append(b.Tags, tag{Key: t.Key, Value: t.Value})
+		var tags []tag
+		for _, t := range doc.TagSet.Tags {
+			tags = append(tags, tag(t))
 		}
+		if aerr := checkTags(tags, 50); aerr != nil {
+			return aerr
+		}
+		b.Tags = tags
 	case "policy":
+		if aerr := checkPolicy(body); aerr != nil {
+			return aerr
+		}
+		if b.PublicAccess != nil && b.PublicAccess.BlockPublicPolicy {
+			// Judged without RestrictPublicBuckets, which would hide it.
+			next := *b
+			next.Policy, next.PublicAccess = string(body), nil
+			if public, _ := s.isPublicBucket(&next); public {
+				return errorf(403, "AccessDenied", "Access Denied because public policies are blocked by the BlockPublicPolicy block public access setting.")
+			}
+		}
 		b.Policy = string(body)
 	case "lifecycle":
 		// Stored, and REFUSED when it asks for something Nimbus does not
@@ -649,18 +730,32 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 					Algorithm string `xml:"SSEAlgorithm"`
 					KMSKeyID  string `xml:"KMSMasterKeyID"`
 				} `xml:"ApplyServerSideEncryptionByDefault"`
+				BucketKey *bool    `xml:"BucketKeyEnabled"`
+				Blocked   []string `xml:"BlockedEncryptionTypes>EncryptionType"`
 			} `xml:"Rule"`
 		}
-		_ = xml.Unmarshal(body, &doc)
-		if len(doc.Rules) > 0 {
-			b.Encryption = &s3Encryption{
-				Algorithm: doc.Rules[0].Apply.Algorithm,
-				KMSKeyID:  doc.Rules[0].Apply.KMSKeyID,
-			}
+		if aerr := decodeXML(body, "ServerSideEncryptionConfiguration", &doc); aerr != nil {
+			return aerr
 		}
+		if len(doc.Rules) != 1 {
+			return malformedXML(fmt.Errorf("an encryption configuration has one Rule, not %d", len(doc.Rules)))
+		}
+		rule := doc.Rules[0]
+		// A rule may set the bucket key alone, and then S3's own keys are used.
+		algorithm := orDefault(rule.Apply.Algorithm, "AES256")
+		if algorithm != "AES256" && algorithm != "aws:kms" && algorithm != "aws:kms:dsse" {
+			return malformedXML(fmt.Errorf("SSEAlgorithm is %q; it must be AES256, aws:kms or aws:kms:dsse", algorithm))
+		}
+		if algorithm == "AES256" && rule.Apply.KMSKeyID != "" {
+			return errorf(400, "InvalidArgument", "a KMSMasterKeyID is not applicable if the default sse algorithm is not aws:kms or aws:kms:dsse")
+		}
+		b.Encryption = &s3Encryption{Algorithm: algorithm, KMSKeyID: rule.Apply.KMSKeyID,
+			BucketKey: rule.BucketKey, Blocked: rule.Blocked}
 	case "publicAccessBlock":
 		var doc publicAccessBlockXML
-		_ = xml.Unmarshal(body, &doc)
+		if aerr := decodeXML(body, "PublicAccessBlockConfiguration", &doc); aerr != nil {
+			return aerr
+		}
 		b.PublicAccess = &publicAccessBlock{
 			BlockPublicAcls:       doc.BlockPublicAcls,
 			IgnorePublicAcls:      doc.IgnorePublicAcls,
@@ -673,12 +768,22 @@ func (s *Server) applyBucketConfig(r *http.Request, b *bucket, sub string, body 
 				ObjectOwnership string `xml:"ObjectOwnership"`
 			} `xml:"Rule"`
 		}
-		_ = xml.Unmarshal(body, &doc)
-		if len(doc.Rules) > 0 {
-			b.Ownership = doc.Rules[0].ObjectOwnership
+		if aerr := decodeXML(body, "OwnershipControls", &doc); aerr != nil {
+			return aerr
 		}
+		if len(doc.Rules) != 1 || !objectOwnerships[doc.Rules[0].ObjectOwnership] {
+			return malformedXML(fmt.Errorf("OwnershipControls takes one Rule, with an ObjectOwnership of BucketOwnerEnforced, BucketOwnerPreferred or ObjectWriter"))
+		}
+		b.Ownership = doc.Rules[0].ObjectOwnership
 	case "acl":
 		return s.checkACL(r.Header, body)
+	case "cors", "website", "accelerate", "requestPayment":
+		if aerr := checkDocument(b, sub, body); aerr != nil {
+			return aerr
+		}
+		b.keep(sub, body)
+	default:
+		return errorf(405, "MethodNotAllowed", "PUT on ?%s", sub)
 	}
 	return nil
 }
@@ -693,6 +798,8 @@ func (s *Server) writeBucketConfig(w http.ResponseWriter, status int, name strin
 	w.WriteHeader(status)
 	return nil
 }
+
+var objectOwnerships = map[string]bool{"BucketOwnerEnforced": true, "BucketOwnerPreferred": true, "ObjectWriter": true}
 
 type publicAccessBlockXML struct {
 	BlockPublicAcls       bool `xml:"BlockPublicAcls"`
@@ -716,6 +823,10 @@ func (s *Server) deleteBucketConfig(w http.ResponseWriter, b *bucket, sub string
 			b.Ownership = ""
 		case "lifecycle":
 			b.Lifecycle, b.LifecycleRaw = nil, ""
+		case "cors", "website":
+			delete(b.Documents, sub)
+		default:
+			return errorf(405, "MethodNotAllowed", "DELETE on ?%s", sub)
 		}
 		return nil
 	})

@@ -60,7 +60,7 @@ func uploadedInfo(r *http.Request) (objectInfo, *apiError) {
 				info.Tags = append(info.Tags, tag{Key: k, Value: v})
 			}
 		}
-		if aerr := checkTags(info.Tags); aerr != nil {
+		if aerr := checkTags(info.Tags, 10); aerr != nil {
 			return info, aerr
 		}
 	}
@@ -79,12 +79,12 @@ func withoutChunkedEncoding(v string) string {
 	return strings.Join(kept, ",")
 }
 
-// checkTags is the limits on an object's tag set
+// checkTags is the limits on the tag set of an object, 10, or a bucket, 50
 // (docs.aws.amazon.com/AmazonS3/latest/userguide/object-tagging.html, read
 // 2026-12-13).
-func checkTags(tags []tag) *apiError {
-	if len(tags) > 10 {
-		return errorf(400, "BadRequest", "Object tags cannot be greater than 10")
+func checkTags(tags []tag, most int) *apiError {
+	if len(tags) > most {
+		return errorf(400, "BadRequest", "Tags cannot be greater than %d", most)
 	}
 	seen := map[string]bool{}
 	for _, t := range tags {
@@ -154,7 +154,7 @@ func (s *Server) serveObjectSubResource(w http.ResponseWriter, r *http.Request, 
 		for _, t := range doc.TagSet.Tags {
 			tags = append(tags, tag(t))
 		}
-		if aerr := checkTags(tags); aerr != nil {
+		if aerr := checkTags(tags, 10); aerr != nil {
 			return aerr
 		}
 		return change(200, func(i *objectInfo) { i.Tags = tags })

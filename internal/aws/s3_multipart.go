@@ -51,6 +51,9 @@ import (
 // and this is well past anything an example needs.
 const maxUploadBytes = 512 << 20
 
+// leastPart is S3's minimum for every part but the last.
+const leastPart = 5 << 20
+
 type uploadPartData struct {
 	number int
 	etag   string
@@ -72,10 +75,11 @@ type multipartUpload struct {
 type multipartStore struct {
 	mu      sync.Mutex
 	uploads map[string]*multipartUpload
+	least   int // the fewest bytes in any part but the last
 }
 
 func newMultipartStore() *multipartStore {
-	return &multipartStore{uploads: map[string]*multipartUpload{}}
+	return &multipartStore{uploads: map[string]*multipartUpload{}, least: leastPart}
 }
 
 func (m *multipartStore) create(bucket, key string, info objectInfo) *multipartUpload {
@@ -249,6 +253,12 @@ func (m *multipartStore) listedParts(up *multipartUpload, r *http.Request) ([]up
 				"The part may not have been uploaded, or the specified entity tag may not match the part's entity tag. (part %d)", p.Number)
 		}
 		out = append(out, part)
+	}
+	for _, part := range out[:len(out)-1] {
+		if len(part.data) < m.least {
+			return nil, errorf(400, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed object size. "+
+				"(part %d is %d bytes, and only the last may be under %d)", part.number, len(part.data), m.least)
+		}
 	}
 	return out, nil
 }

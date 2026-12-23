@@ -70,6 +70,10 @@ const anonymousPrincipalID = "anonymous"
 // credentials -- `serviceOf` says the same thing when it routes an
 // unsigned request. Narrow on purpose: this is the one change in the
 // milestone that can refuse something that worked yesterday.
+func anonymousS3Caller() caller {
+	return caller{Principal: authz.Principal{ID: anonymousPrincipalID, Name: "anonymous", Kind: "anonymous"}}
+}
+
 func (s *Server) resolveCaller(r *http.Request, service string) caller {
 	key := accessKeyOf(r)
 	if key == "" {
@@ -80,9 +84,7 @@ func (s *Server) resolveCaller(r *http.Request, service string) caller {
 	}
 	if key == "" {
 		if service == "s3" {
-			return caller{Principal: authz.Principal{
-				ID: anonymousPrincipalID, Name: "anonymous", Kind: "anonymous",
-			}}
+			return anonymousS3Caller()
 		}
 		return s.rootCaller()
 	}

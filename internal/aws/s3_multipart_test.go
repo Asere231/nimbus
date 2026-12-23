@@ -26,6 +26,7 @@ import (
 
 func initiateUpload(t *testing.T, s *Server, bucket, key string) string {
 	t.Helper()
+	s.uploads.least = 0 // so that parts can be a few letters
 	rec := s3req(t, s, http.MethodPost, "/"+bucket+"/"+key+"?uploads", "")
 	if rec.Code != 200 {
 		t.Fatalf("CreateMultipartUpload = %d:\n%s", rec.Code, rec.Body)

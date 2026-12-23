@@ -485,7 +485,7 @@ func (s *Server) getBucketConfig(w http.ResponseWriter, r *http.Request, b *buck
 		return nil
 
 	case "uploads":
-		return s.listMultipartUploads(w, b.Name)
+		return s.listMultipartUploads(w, r, b.Name)
 
 	case "tagging":
 		if len(b.Tags) == 0 {

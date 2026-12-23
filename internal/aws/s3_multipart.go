@@ -107,7 +107,7 @@ func (m *multipartStore) get(id, bucket, key string) *multipartUpload {
 
 func (m *multipartStore) remove(id string) { m.mu.Lock(); delete(m.uploads, id); m.mu.Unlock() }
 
-// listFor returns the uploads in flight for a bucket, oldest id first.
+// listFor returns the uploads in flight for a bucket, in key order.
 func (m *multipartStore) listFor(bucket string) []*multipartUpload {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -117,7 +117,12 @@ func (m *multipartStore) listFor(bucket string) []*multipartUpload {
 			out = append(out, up)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].key != out[j].key {
+			return out[i].key < out[j].key
+		}
+		return out[i].id < out[j].id
+	})
 	return out
 }
 
@@ -388,6 +393,8 @@ type listMultipartUploadsResult struct {
 	XMLName     xml.Name     `xml:"ListMultipartUploadsResult"`
 	Xmlns       string       `xml:"xmlns,attr"`
 	Bucket      string       `xml:"Bucket"`
+	Prefix      string       `xml:"Prefix,omitempty"`
+	Encoding    string       `xml:"EncodingType,omitempty"`
 	IsTruncated bool         `xml:"IsTruncated"`
 	Uploads     []uploadInfo `xml:"Upload"`
 }
@@ -400,10 +407,16 @@ type uploadInfo struct {
 // listMultipartUploads answers `GET /{bucket}?uploads`. The provider reads
 // it as one of a bucket's sub-resources, so it must answer an empty list
 // rather than an error when nothing is in flight.
-func (s *Server) listMultipartUploads(w http.ResponseWriter, bucket string) *apiError {
-	doc := listMultipartUploadsResult{Xmlns: s3Namespace, Bucket: bucket}
+func (s *Server) listMultipartUploads(w http.ResponseWriter, r *http.Request, bucket string) *apiError {
+	l, aerr := newListing(r.URL.Query())
+	if aerr != nil {
+		return aerr
+	}
+	doc := listMultipartUploadsResult{Xmlns: s3Namespace, Bucket: bucket, Prefix: l.encode(l.prefix), Encoding: l.encoding}
 	for _, up := range s.uploads.listFor(bucket) {
-		doc.Uploads = append(doc.Uploads, uploadInfo{Key: up.key, UploadID: up.id})
+		if strings.HasPrefix(up.key, l.prefix) {
+			doc.Uploads = append(doc.Uploads, uploadInfo{Key: l.encode(up.key), UploadID: up.id})
+		}
 	}
 	writeXML(w, 200, doc)
 	return nil

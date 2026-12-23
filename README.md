@@ -430,6 +430,8 @@ works with the network off.
   steps through one, resources appearing in the order the provider created
   them, with the API call behind each step. With `--persist`, runs survive a
   restart.
+- **One run per command.** `nimbus run -- terraform apply` marks where it begins
+  and ends in the timeline, with its exit status.
 - **See a plan before you apply it.** `nimbus plan-view plan.out` draws
   `terraform plan` on the graph: `+` on what will be created, `~` on what will
   change, `-` on what goes.

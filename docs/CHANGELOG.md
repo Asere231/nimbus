@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### `nimbus run`, conditions on Azure role assignments (2026-12-23)
+
+- **Added**: `nimbus run -- terraform apply` marks a command as one run in the
+  timeline, with its name and exit status.
+- **Added**: conditions on Azure role assignments are evaluated: for blobs, for
+  queues, and for who may assign which roles to whom. Until now a grant with a
+  condition was refused. A condition that cannot be read is refused when the
+  assignment is written.
+- **Added**: the built-in role Role Based Access Control Administrator.
+- **Added**: `nimbus can` and the inspector say what a condition comes to, and
+  UNKNOWN, with the attribute, when only a request could tell.
+- **Fixed**: a role assignment could be given another role or principal by
+  writing over it. It is 400 `RoleAssignmentUpdateNotPermitted`, as in Azure.
+- **Fixed**: copying a blob's tags needs permission to read them on the source
+  and to write them on the copy, for a role and for a SAS.
+- **Fixed**: the visualizer drew empty tabs named `azure-http` and `aws-tls`.
+- **Docs**: why Python's `BlobClient.from_blob_url` writes to the wrong blob
+  here, and what to use.
+- `docs/SHORTCOMINGS.md` counts 63, from 64.
+
 ### Event Grid namespaces, and the messaging services behind its destinations (2026-12-23)
 
 - **Added**: Service Bus queues, topics and subscriptions over AMQP 1.0, on

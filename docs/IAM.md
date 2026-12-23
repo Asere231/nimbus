@@ -15,6 +15,7 @@ knows none of their policy languages.
 - [What each cloud evaluates](#what-each-cloud-evaluates)
 - [An expired credential stops working](#an-expired-credential-stops-working)
 - [Azure Storage: a SAS that decides](#azure-storage-a-sas-that-decides)
+- [A condition on an Azure role assignment](#a-condition-on-an-azure-role-assignment)
 - [Anonymous blob access](#anonymous-blob-access)
 - [Asking why](#asking-why)
 - [Deliberate limits](#deliberate-limits)
@@ -355,12 +356,70 @@ enumerate container names.
 correct: the alternative turns every gap into a permission nobody granted.
 A gap fails loudly, where you can see it.
 
+## A condition on an Azure role assignment
+
+A condition narrows what a role grants: this role, but only in container
+`docs`.
+
+```hcl
+resource "azurerm_role_assignment" "reader" {
+  scope                = azurerm_storage_account.s.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = var.app
+  condition_version    = "2.0"
+  condition            = <<-EOT
+    (!(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'}))
+    OR
+    (@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'docs')
+  EOT
+}
+```
+
+The language is Microsoft's, from "Azure role assignment condition format and
+syntax". It decides on:
+
+- **Blobs**, on both endpoints: the account, the container and its metadata,
+  the path, the tags on the blob and the ones being set, a listing's prefix and
+  what it includes, the version and the snapshot.
+- **Queues**: the account and the queue.
+- **Role assignments**: which roles may be assigned, to whom, and to what kind
+  of principal. With the role **Role Based Access Control Administrator** this
+  is how somebody is given the right to assign two roles and no others. A
+  template is held to it too.
+
+Things that surprise:
+
+- A new blob takes `blobs/write` **or** `blobs/add/action`. A condition on
+  `write` alone leaves the other way in, which is why Microsoft's examples name
+  both.
+- **A comparison with something that is not there is neither true nor false.**
+  A blob with no `Project` tag does not meet `StringNotEquals 'x'` either. Use
+  `Exists` to allow for it. This is Nimbus's choice; Microsoft states no rule.
+- `AND` and `OR` together need parentheses.
+- Deleting a role assignment that is already gone is 403 under a condition on
+  deleting, as Microsoft documents: there is nothing to ask about.
+- An assignment cannot be given another role or principal by writing over it
+  (400 `RoleAssignmentUpdateNotPermitted`). Delete it and make a new one.
+- In `bash`, `$key_case_sensitive$` inside double quotes loses its dollar signs.
+  Azure then says the attribute "is not valid", and so does Nimbus.
+
+A condition that cannot be read is refused when it is written: 400
+`InvalidRoleAssignmentCondition`. Four attributes are refused by name when they
+are what decides, because Nimbus holds nothing to answer them with: a
+principal's custom security attributes, the subnet and the private endpoint a
+request came through, and encryption scopes.
+
 ## Asking why
 
 ```bash
 nimbus can s3:GetObject arn:aws:s3:::nimbus-data/readme.txt
 nimbus can Microsoft.KeyVault/vaults/secrets/getSecret /subscriptions/.../vaults/kv
 ```
+
+The answer is ALLOWED, DENIED or UNKNOWN (exit status 0, 1 or 2). UNKNOWN is
+what a condition comes to when only a request could tell, such as a blob's tag,
+and the reason names it. Ask about a container, or `.../containers/docs/blobs/a.txt`,
+rather than the account, and more of it can be answered.
 
 The visualizer's inspector shows the same thing for a selected resource.
 Both are backed by the **same evaluator that enforces**, through
@@ -381,7 +440,7 @@ when Nimbus moves away from it:
 | | Table | What is in it |
 |---|---|---|
 | AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
-| Azure | `internal/azure/testdata/iam_checked.json` | 478 requests with their action; the 38 roles |
+| Azure | `internal/azure/testdata/iam_checked.json` | 478 requests with their action; the 54 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
 
 No test can notice a provider changing a page. Read the page again and change
@@ -416,7 +475,7 @@ grants. Those answers are Nimbus's own.
   `arn:aws:iam::123:root` in a `Principal` is refused rather than
   approximated, because honouring half of it would be silently too
   generous.
-- **Conditions on an Azure role assignment or a GCP binding.** Stored and
+- **Conditions on a GCP binding.** Stored and
   read back, not evaluated. Such a grant never allows anything by itself: a
   request that needs it is refused, naming the condition, and one that
   another grant allows goes through.

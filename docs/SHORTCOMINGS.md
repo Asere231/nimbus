@@ -1,6 +1,6 @@
 # Shortcomings
 
-**64 things are wrong with Nimbus, or chosen to stay wrong.** 26 pieces of
+**63 things are wrong with Nimbus, or chosen to stay wrong.** 25 pieces of
 deferred work, **36 Known limits**, and 2 findings reported and not fixed.
 
 This page is the index. It does not restate
@@ -49,7 +49,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**11 areas still defer work; ten are closed.** Intake is built only when a
+**10 areas still defer work; eleven are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -66,7 +66,10 @@ Policy evaluation items and one of Blob storage's three were built, and Event
 Grid namespaces became a refusal by name: the total went from 71 to 68. On
 2026-12-22 the change feed and point-in-time restore were built, which closed
 Blob storage: 67. On 2026-12-23 namespaces and the four refused destinations
-were built, which closed Event Grid, and a finding was fixed: 64.
+were built, which closed Event Grid, and a finding was fixed: 64. Later that
+day the `nimbus run` wrapper was built, which closed Nimbus itself: 63.
+Conditions on Azure role assignments were built with it; they were half of an
+item, whose other half is GCP's.
 
 | area | items | what is deferred |
 |---|---|---|
@@ -79,13 +82,12 @@ were built, which closed Event Grid, and a finding was fixed: 64.
 | **CloudWatch Logs** | 1 | ◆ A filter pattern's `%regex%` and `$.*` selector are refused by name |
 | **EKS** | 2 | Fargate profiles, add-ons |
 | **GKE** | 1 | ◆ Workload identity round-trips and nothing acts on it; Autopilot, private clusters and release channels would stay out |
-| **Policy evaluation** | 2 | Conditions on Azure role assignments and GCP bindings are stored and not evaluated, so the grant is refused. S3 ACLs that grant anything are refused by name |
-| **Nimbus itself** | 1 | ◆ A `nimbus run -- terraform apply` wrapper marking a run's boundaries, which are inferred from gaps |
+| **Policy evaluation** | 2 | Conditions on GCP bindings are stored and not evaluated, so the grant is refused. S3 ACLs that grant anything are refused by name |
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
 **DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2**, **Key
-Vault**, **Container Apps**, **Blob storage** and **Event Grid** have nothing
-outstanding.
+Vault**, **Container Apps**, **Blob storage**, **Event Grid** and **Nimbus
+itself** have nothing outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
@@ -241,8 +243,9 @@ a page giving the number. None is invented, and none is a promise.
 34. **Service control policies, deny assignments, cross-account rules, and
     the organisation and MFA keys are not modelled** — there is no
     organisation, no second account and no MFA here, and no client creates a
-    deny assignment. The keys are refused by name. *by design* | reopens: if
-    Nimbus ever held more than one account per cloud.
+    deny assignment. The keys are refused by name, and so are the four
+    attributes of an Azure condition that Nimbus holds nothing for. *by
+    design* | reopens: if Nimbus ever held more than one account per cloud.
 35. **An Azure blob copy finishes at once, and its source must be inside
     this Nimbus** — a client finds it done on the first poll; a source at
     any other host is the network. *ground rule* | reopens: never for the
@@ -304,8 +307,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 174 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 64: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 176 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 63: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

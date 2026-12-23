@@ -58,7 +58,7 @@ These are Nimbus's own:
 ## Findings, not built
 
 - **`az keyvault create --enable-rbac-authorization false` fails**: az asks Microsoft Graph (`/graph/v1.0/servicePrincipals`) for the caller's object id to write a default policy, and Nimbus serves no Graph. Make such a vault with `az rest` or Terraform. In ROADMAP's Shipped entry, not in the counts.
-- `BlobClient.from_blob_url` with an az-minted URL answered 403 where curl with the same token and `BlobClient(url, container, blob, credential=sas)` answered 200. A client-side path difference; not investigated.
+- `BlobClient.from_blob_url` with an az-minted URL answered 403 where curl with the same token and `BlobClient(url, container, blob, credential=sas)` answered 200. A client-side path difference; not investigated. (Traced on 2026-12-23: the SDK sends the container twice. See `docs/TROUBLESHOOTING.md`.)
 
 ## How it was proven
 

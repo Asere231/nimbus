@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **174 entries under Shipped** (each saying what it
+three subsections: **176 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -565,6 +565,48 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **Conditions on Azure role assignments decide (2026-12-23).** "This role, but
+  only in container docs", "only blobs tagged Project=Cascade", "may assign
+  these two roles and no others". The language is Microsoft's whole page
+  (`internal/azure/abac`): every operator with its cross-product forms,
+  `ActionMatches`, `SubOperationMatches`, `Exists`, and the attributes of blobs,
+  queues, role assignments and the environment. Blob and queue requests are
+  judged on both endpoints, for a bearer token, a user delegation SAS, a copy's
+  source and an Event Grid delivery made with an identity; writing and deleting
+  a role assignment directly and in a template. The built-in role made for it,
+  Role Based Access Control Administrator, is in the catalogue. `nimbus can` and
+  the inspector answer from the resource, and UNKNOWN with the attribute's name
+  where only a request could tell. A condition that cannot be read is refused
+  when it is written (400 `InvalidRoleAssignmentCondition`: the sentences are
+  Microsoft's, the status and code Nimbus's). Measured with az 2.90.0, azurerm
+  4.81.0 and azure-storage-blob 12.31.1.
+  - **Nimbus's choices**, no page stating them: a comparison with something that
+    is not there is neither true nor false, so a condition about a tag is not
+    met by a blob without it, whichever way round it is written (`Exists`
+    allows for it); an empty list is a real answer; AND and OR mixed without
+    parentheses are refused, which the page calls ambiguous.
+  - **Leaves out**, refused by name and only where they decide: custom security
+    attributes of a principal, the subnet and the private endpoint a request
+    came through, and encryption scopes. `isPrivateLink` is always false here.
+    In a template, a role or principal that only another resource's outcome
+    could tell meets no condition.
+  - Found beside it and fixed: a role assignment could be turned into another
+    one by writing over it, which real Azure refuses
+    (`RoleAssignmentUpdateNotPermitted`); and copying a blob's tags asked for no
+    permission on tags at either end.
+- **`nimbus run -- COMMAND` (2026-12-23)** marks where a command begins and
+  ends, so the timeline has exactly one run for it whatever the gaps, with its
+  name and exit status, listed even when it changed nothing. The command keeps
+  its terminal, its input and output, Ctrl-C and its status. The inference from
+  gaps stays for everything not wrapped. Without a running Nimbus the command is
+  not run. **Leaves out:** two wrapped commands at once are one run under both
+  names, because nothing says whose request is whose.
+  - The same day the visualizer stopped drawing a tab for the two listeners that
+    stand beside a cloud (`azure-http`, `aws-tls`), which still answer; and the
+    Python SDK's `from_blob_url`, which sends the container twice to a hostname
+    with `localhost` in it, was traced and written into
+    `docs/TROUBLESHOOTING.md`. Nimbus cannot correct it.
 
 - **What a code review of the messaging work found (2026-12-23).** The whole
   diff was read once more before the push, and sixteen faults in it were fixed
@@ -1144,7 +1186,7 @@ this file is worth re-measuring before it is believed, including ours.
   - **A condition on an Azure role assignment or a GCP binding** is stored,
     read back and not evaluated, so that grant no longer decides by itself: a
     request that needs it is refused, naming the condition. Until now it was
-    an unconditional grant.
+    an unconditional grant. Azure's are evaluated since 2026-12-23 (above).
   - **AWS permissions boundaries** on roles and users, and **session
     policies** (inline and by ARN) on `AssumeRole` and
     `AssumeRoleWithWebIdentity`. Each can only take away: the grants must say
@@ -6280,7 +6322,9 @@ this file is worth re-measuring before it is believed, including ours.
   `Principal` (`...:root`) is refused rather than half honoured; no MFA to
   answer `aws:MultiFactorAuthAge`; and nothing that can create a deny
   assignment, which only Blueprints and managed applications do. The keys
-  refuse by name. Split out of the deferred Policy evaluation item on
+  refuse by name. Four attributes of an Azure role assignment's condition are
+  the same case and also refuse by name: a principal's custom security
+  attributes, a subnet, a private endpoint and an encryption scope. Split out of the deferred Policy evaluation item on
   2026-12-19, when the rest of it was built.
 
 - **An Azure blob copy finishes at once, and its source must be inside this
@@ -6580,31 +6624,23 @@ cap, and 3.5's four identity fields.
       nodes are agent containers, not VM instances, so nothing answers
       `instances.list`; the instance group manager behind a pool is derived
       on demand purely so the provider can compute a node count.
-  - **Nimbus itself**: one item, moved here from Known limits on 2026-12-18.
-    - **Runs are inferred from gaps, not announced.** `core.RunGap` is 30 s,
-      measured against azurerm's silent ~20 s resource-group wait. Two things
-      done within half a minute of each other merge into one run, and a pause
-      longer than 30 s inside one apply would split it. A `nimbus run --
-      terraform apply` wrapper that marked the boundaries explicitly would remove
-      the guess. The heuristic went first because it needs no new CLI surface,
-      which is an order and not a decision against the wrapper.
+  - **Nimbus itself**: nothing outstanding. Runs are inferred from gaps unless
+    `nimbus run` marks them, which was built on 2026-12-23; see Shipped.
   - **Policy evaluation**: two items. What was here until 2026-12-19 --
     storage `dataActions`, boundaries and session policies, tag keys -- was
     built that day (see Shipped), and these are what it left.
-    - **A condition on an Azure role assignment or a GCP binding is not
-      evaluated.** The grant it sits on is refused when it is what a request
-      needs, so the direction is safe and an apply that depends on one is
-      refused where the cloud would allow it. Azure's is its own expression
-      language over `@Resource`, `@Request` and `@Principal` attributes; GCP's
-      is CEL over `request.time` and `resource.name`. Two small parsers.
+    - **A condition on a GCP binding is not evaluated.** The grant it sits on
+      is refused when it is what a request needs, so the direction is safe and
+      an apply that depends on one is refused where the cloud would allow it.
+      The language is CEL over `request.time` and `resource.name`. Azure's
+      conditions were the other half of this item and were built on 2026-12-23.
     - **S3 ACLs are refused rather than evaluated.** Evaluating them is
       Object Ownership's other two settings, the grants on a bucket and on an
       object, `BlockPublicAcls` and `IgnorePublicAcls`, and the `s3:x-amz-acl`
       and `s3:x-amz-grant-*` condition keys.
 
     Key Vault access policies and a token's audience on ARM and Key Vault,
-    the other two, were built on 2026-12-20; see Shipped. The two condition
-    languages are split out as a job of their own.
+    the other two, were built on 2026-12-20; see Shipped.
 
     Nothing authenticates WHO a caller is: the credential IS the claim of
     identity, so enforcement answers "would these permissions work", never "is

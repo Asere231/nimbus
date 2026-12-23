@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,14 +68,25 @@ func unfinishedServer(t *testing.T, u unfinished) (*Server, *docker.Fake) {
 	return s, f
 }
 
+var testPort atomic.Int64
+
+// freeTestPort is a port nothing holds, and no other call in this process is
+// given. It is not asked of the system: what that gives out, from 32768 on
+// Linux, it also gives to any connection made before the port is opened. That
+// made a namespace's create fail in CI on 2026-12-23. 2000 to 4599 is used by
+// nothing else here: clusters and the engines' tests are above it.
 func freeTestPort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 1000 {
+		n := testPort.Add(1)
+		port := 2000 + int(int64(os.Getpid())*97+n)%2600
+		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", port)); err == nil {
+			_ = l.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Fatal("no port is free")
+	return 0
 }
 
 func TestARestartFinishesWhatWasAccepted(t *testing.T) {

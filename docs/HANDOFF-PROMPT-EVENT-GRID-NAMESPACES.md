@@ -17,7 +17,8 @@ Written 2026-12-23 on the Mac. It assumes you have no context from earlier sessi
   - `e15e107`: a Relay fault found by the last race run, and three long files split
   - `9741e45`: documentation
   - `6954d79`: the Windows failure under "CI" below
-  - `d73893d`: this handoff, corrected once in the commit after it
+  - `d73893d` and `6487ec4`: this handoff
+  - The last commit: the test ports, under "CI" below, and this handoff again
 
 ## What the job was
 
@@ -97,7 +98,9 @@ Proving those fixes live found one more: azure-servicebus detaches links after e
 
 The run on `9741e45` (`51391330508`) failed on Windows, in five tests of the new code. Each stands for a restart by making a second broker on the first one's directory, while the first still holds its files, and Windows deletes no open file. A real restart has one process, so Nimbus itself was not affected. The brokers have a `Close` now, used at shutdown and in those tests. The cause was reproduced on the Mac by giving the journal Windows' rule: three of the five failed there before the change, and all five passed after it. The other two failed only where Windows would not delete a file outside the journal's own code. All five pass on Windows in the next run.
 
-The run on `d73893d` (`51392447983`): 29 of 30 jobs passed, Windows among them. `test (macos-latest)` was cancelled with `steps=0` in both runs, which is the runner shortage that ROADMAP's "Reading CI" describes. The final message reports its rerun, and the run on the last commit.
+The run on `d73893d` (`51392447983`): 29 of 30 jobs passed, Windows among them. `test (macos-latest)` was cancelled with `steps=0` in both runs, which is the runner shortage that ROADMAP's "Reading CI" describes. Rerun alone, it passed, so every job of that run is green.
+
+The run on `6487ec4` (`51395877182`), which changed only this file, failed one Azure test on Linux: a namespace's MQTT port was already taken. The test asked the system for a free port, closed it and used it later, and that number comes from the range the system also gives to outgoing connections. Test ports for the messaging services are chosen below that range now, and never twice in a process. The final message reports the run on the commit that did it.
 
 ## What remains
 

@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -21,10 +22,8 @@ import (
 // So the TEXT pattern language is implemented here, and the two
 // STRUCTURED forms -- a JSON pattern in logs_filter_json.go and a
 // space-delimited one in logs_filter_cols.go -- are implemented over
-// the shared condition evaluator in logs_filter_cond.go. Both were
-// refused by name until 2026-12-09, which was the honest answer while
-// nothing could evaluate them; what is still refused, and for reasons
-// of its own, is a `%regex%` and a `$.*` wildcard selector.
+// the shared condition evaluator in logs_filter_cond.go. A `%regex%` stands
+// alone or in either of those: logs_filter_regex.go.
 //
 // # The language, for plain text logs
 //
@@ -34,9 +33,9 @@ import (
 //	?error ?warn           EITHER may appear
 //	-debug                 must NOT appear
 //
-// Required, optional and excluded combine the way CloudWatch combines
-// them: every required term must match, at least one optional term must
-// match if any are given, and no excluded term may match.
+// Every required term must match and no excluded one may. Optional terms work
+// only among themselves: "If you combine "?" with other filter patterns, all
+// question mark terms will be ignored."
 //
 // Matching is CASE-SENSITIVE, which is worth pinning because it is the
 // opposite of KQL's `contains` on the Azure side -- the same project
@@ -80,7 +79,20 @@ func parseLogFilter(pattern string) (logMatcher, error) {
 	if strings.HasPrefix(trimmed, "[") {
 		return parseLogColumnPattern(trimmed)
 	}
-	return parseLogTerms(trimmed), nil
+	if strings.HasPrefix(trimmed, "%") {
+		if len(trimmed) < 2 || strings.IndexByte(trimmed[1:], '%') != len(trimmed)-2 {
+			return nil, fmt.Errorf("a regular expression stands alone between two %% signs; %s does not", trimmed)
+		}
+		re, err := compileLogRegex(trimmed[1 : len(trimmed)-1])
+		return logRegexTerm{re}, err
+	}
+	f := parseLogTerms(trimmed)
+	for _, term := range splitFilterTerms(trimmed) {
+		if t := strings.TrimLeft(term, "?-"); len(t) > 1 && t[0] == '%' && t[len(t)-1] == '%' {
+			return nil, fmt.Errorf("the regular expression %s cannot be combined with other terms", t)
+		}
+	}
+	return f, nil
 }
 
 // parseLogTerms reads the TEXT form: required, optional and excluded
@@ -156,7 +168,7 @@ func (f *logFilter) matches(message string) bool {
 			return false
 		}
 	}
-	if len(f.optional) == 0 {
+	if len(f.optional) == 0 || len(f.required)+len(f.excluded) > 0 {
 		return true
 	}
 	for _, term := range f.optional {

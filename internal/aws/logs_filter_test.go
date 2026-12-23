@@ -2,6 +2,7 @@ package aws
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,8 @@ func TestAFilterPatternIsATermLanguage(t *testing.T) {
 		{"connection -ERROR", lines[1:3]},                              // required and excluded
 		{`"connection refused"`, []string{"ERROR connection refused"}}, // a quoted phrase
 		{"-connection", []string{"DEBUG socket opened"}},               // excluded only
-		{"?ERROR ?WARN -retrying", []string{"ERROR connection refused"}},
+		// The question marks are ignored beside any other term.
+		{"?ERROR ?WARN -retrying", without(lines, "retrying")},
 	}
 	for _, tc := range cases {
 		f, err := parseLogFilter(tc.pattern)
@@ -94,11 +96,6 @@ func TestAFilterPatternIsCaseSensitive(t *testing.T) {
 // rots as the code improves -- this is the third time in this
 // repository -- so it was MOVED rather than deleted: left alone it
 // would now assert that a working feature is refused.
-//
-// What is still refused has reasons of its own rather than being
-// unbuilt, so it is asserted here too: a `%regex%` because Go's RE2
-// accepts expressions CloudWatch does not, and a `$.*` wildcard
-// selector because of quotas nothing here would enforce.
 func TestEveryFilterPatternFormIsAnswered(t *testing.T) {
 	s := newLogsTestServer(t)
 	mustLogs(t, s, "CreateLogGroup", `{"logGroupName": "/aws/lambda/fn"}`)
@@ -115,6 +112,8 @@ func TestEveryFilterPatternFormIsAnswered(t *testing.T) {
 		`ERROR`,
 		`{ $.level = "ERROR" }`,
 		`[w1=ERROR, w2]`,
+		`%ERR.*%`,
+		`{ $.* = %ERR.*% }`,
 	} {
 		if _, err := parseLogFilter(pattern); err != nil {
 			t.Errorf("%q was refused: %v", pattern, err)
@@ -127,9 +126,10 @@ func TestEveryFilterPatternFormIsAnswered(t *testing.T) {
 	// And what is refused is refused for its own reason, which the
 	// message names.
 	for _, tc := range []struct{ pattern, says string }{
-		{`{ $.level = %ERR.*% }`, "regular expression"},
-		{`[w1 = %ERR.*%, w2]`, "regular expression"},
-		{`{ $.* = "ERROR" }`, "wildcard"},
+		{`{ $.level = %E(R|X)% }`, "parentheses"},
+		{`[w1 = %ERR!%, w2]`, "does not support"},
+		{`{ $.*.* = "ERROR" }`, "wildcard"},
+		{`%ERR.*% timeout`, "alone"},
 	} {
 		code, msg := ask(tc.pattern)
 		if code != 400 {
@@ -210,4 +210,8 @@ func putEvents(t *testing.T, s *Server, group, stream string, at ...int64) {
 	mustLogs(t, s, "PutLogEvents", fmt.Sprintf(
 		`{"logGroupName": %q, "logStreamName": %q, "logEvents": [%s]}`,
 		group, stream, strings.Join(entries, ",")))
+}
+
+func without(lines []string, word string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.Contains(l, word) })
 }

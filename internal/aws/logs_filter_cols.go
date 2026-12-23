@@ -88,20 +88,17 @@ type logColumn struct {
 
 func (c logColumn) text() string { return c.name }
 
-func (c logColumn) resolve(record any) (any, bool) {
-	fields, ok := record.([]string)
-	if !ok {
-		return nil, false
-	}
+func (c logColumn) values(record any) []any {
+	fields, _ := record.([]string)
 	i := c.at
 	if c.fromEnd {
 		// `at` is the distance from the end, where the LAST field is 1.
 		i = len(fields) - c.at
 	}
 	if i < 0 || i >= len(fields) {
-		return nil, false
+		return nil
 	}
-	return fields[i], true
+	return []any{fields[i]}
 }
 
 // parseLogColumnPattern reads a `[ ... ]` pattern.
@@ -109,9 +106,6 @@ func parseLogColumnPattern(pattern string) (logMatcher, error) {
 	if !strings.HasSuffix(pattern, "]") {
 		return nil, fmt.Errorf(
 			"a space-delimited filter pattern must be enclosed in `[]`; %q is not", pattern)
-	}
-	if err := refuseLogRegex(pattern); err != nil {
-		return nil, err
 	}
 	inner := strings.TrimSpace(pattern[1 : len(pattern)-1])
 	if inner == "" {
@@ -186,6 +180,7 @@ func parseLogColumnPattern(pattern string) (logMatcher, error) {
 		return col, nil
 	}
 	f := logColumnFilter{minFields: head + tail}
+	regexes := 0
 	for _, slot := range slots {
 		trimmed := strings.TrimSpace(slot)
 		if trimmed == "..." {
@@ -198,7 +193,7 @@ func parseLogColumnPattern(pattern string) (logMatcher, error) {
 		if len(logCondTokens(trimmed)) == 1 {
 			continue
 		}
-		cond, err := parseLogCondition(trimmed, compile)
+		cond, err := parseLogCondition(trimmed, &regexes, compile)
 		if err != nil {
 			return nil, err
 		}
@@ -241,13 +236,24 @@ func logColumnNames(columns map[string]logColumn) []string {
 }
 
 // splitLogSlots splits a pattern's body on its top-level commas,
-// keeping a quoted literal and a parenthesised group together.
+// keeping a quoted literal, a regular expression and a parenthesised group
+// together: the comma in %a{3,5}% separates nothing.
 func splitLogSlots(inner string) []string {
 	var out []string
 	var cur strings.Builder
-	depth, quoted := 0, false
+	depth, quoted, regex := 0, false, false
+	var last rune // the last one that was not a space
 	for _, r := range inner {
+		before := last
+		if r != ' ' {
+			last = r
+		}
 		switch {
+		case r == '%' && !quoted && (regex || before == '='):
+			regex = !regex
+			cur.WriteRune(r)
+		case regex:
+			cur.WriteRune(r)
 		case r == '"':
 			quoted = !quoted
 			cur.WriteRune(r)

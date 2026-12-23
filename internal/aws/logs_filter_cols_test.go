@@ -258,7 +258,8 @@ func TestAMalformedColumnPatternIsRefused(t *testing.T) {
 		{`[,]`, "empty"},
 		{`[a, b`, "`[]`"},
 		{`[a, b = ]`, ""},
-		{`[a = %4[0-9]{2}%]`, "regular expression"},
+		{`[a = %4(0|1)%]`, "parentheses"},
+		{`[a = %4%, b = %5%, c = %6%]`, "at most 2"},
 		{`[(a = 1), b]`, "name a column"},
 	}
 	for _, tc := range cases {

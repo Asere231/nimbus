@@ -1,7 +1,9 @@
 package aws
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -306,7 +308,24 @@ func (s *Server) createLogGroup(w http.ResponseWriter, req map[string]any) *apiE
 		return &apiError{Status: 400, Code: "ResourceAlreadyExistsException",
 			Message: "The specified log group already exists"}
 	}
+	if aerr := refuseSettings(req, map[string]string{
+		"kmsKeyId":                  "Nimbus has no KMS",
+		"deletionProtectionEnabled": "a group can always be deleted here",
+	}); aerr != nil {
+		aerr.Code = "InvalidParameterException"
+		return aerr
+	}
+	// The class decides what can be read: see essentials.
+	class := orDefault(str(req["logGroupClass"]), "STANDARD")
+	if !slices.Contains([]string{"STANDARD", "INFREQUENT_ACCESS", "ESSENTIALS"}, class) {
+		return &apiError{Status: 400, Code: "InvalidParameterException", Message: fmt.Sprintf(
+			"Nimbus does not support logGroupClass %q; it has STANDARD and ESSENTIALS (formerly INFREQUENT_ACCESS).", class)}
+	}
 	s.ensureLogGroup(name)
+	_ = s.store.Update(s.logGroupARN(name), func(body map[string]any) error {
+		body["logGroupClass"] = class
+		return nil
+	})
 	// A create can carry tags, and the provider sends them that way rather
 	// than following with a TagResource -- so dropping them here is enough on
 	// its own to produce a permanent diff.
@@ -473,6 +492,7 @@ func (s *Server) logGroupDoc(name string) map[string]any {
 	doc := map[string]any{
 		"logGroupName":      name,
 		"arn":               s.logGroupARN(name),
+		"logGroupClass":     "STANDARD",
 		"creationTime":      time.Now().UnixMilli(),
 		"metricFilterCount": 0,
 		"storedBytes":       0,
@@ -560,10 +580,24 @@ func (s *Server) putLogEvents(w http.ResponseWriter, req map[string]any) *apiErr
 	return nil
 }
 
+// essentials refuses a read of a group in the cheaper class. AWS: "GetLogEvents
+// and FilterLogEvents API operations: Not supported. Use CloudWatch Logs
+// Insights", which Nimbus does not have.
+func (s *Server) essentials(group string) *apiError {
+	if class := str(s.logGroupDoc(group)["logGroupClass"]); class != "STANDARD" {
+		return &apiError{Status: 400, Code: "InvalidOperationException", Message: "The log group " + group +
+			" is in the " + class + " class, whose events only CloudWatch Logs Insights reads. Nimbus does not emulate Insights."}
+	}
+	return nil
+}
+
 func (s *Server) getLogEvents(w http.ResponseWriter, req map[string]any) *apiError {
 	group, stream := str(req["logGroupName"]), str(req["logStreamName"])
 	if !s.logs.hasGroup(group) {
 		return logsNotFound("log group")
+	}
+	if aerr := s.essentials(group); aerr != nil {
+		return aerr
 	}
 	events := s.logs.events(group, stream)
 	if v, ok := req["startFromHead"].(bool); ok && !v {
@@ -592,6 +626,9 @@ func (s *Server) filterLogEvents(w http.ResponseWriter, req map[string]any) *api
 	group := str(req["logGroupName"])
 	if !s.logs.hasGroup(group) {
 		return logsNotFound("log group")
+	}
+	if aerr := s.essentials(group); aerr != nil {
+		return aerr
 	}
 	// A pattern Nimbus cannot apply is REFUSED rather than matched as a
 	// substring: a JSON pattern compared literally matches nothing, and

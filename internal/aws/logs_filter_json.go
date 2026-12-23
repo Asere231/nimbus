@@ -3,6 +3,7 @@ package aws
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -29,6 +30,8 @@ import (
 //	$.arr[0]            an array index, zero-based
 //	$.a[0][1]           nested indexes
 //	$.['cluster.name']  a key containing a period
+//	$.*  $.arr[*]       any field, any element: one per selector, three per
+//	                    pattern
 //
 // Bracket notation takes SINGLE quotes. AWS is explicit that double
 // quotes there "cause the filter pattern to fail with a syntax error",
@@ -66,14 +69,24 @@ func parseLogJSONPattern(pattern string) (logMatcher, error) {
 		return nil, fmt.Errorf(
 			"a JSON filter pattern must be enclosed in `{}`; %q is not", pattern)
 	}
-	if err := refuseLogRegex(pattern); err != nil {
-		return nil, err
-	}
 	inner := strings.TrimSpace(pattern[1 : len(pattern)-1])
 	if inner == "" {
 		return nil, fmt.Errorf("a JSON filter pattern (%s) has no condition in it", pattern)
 	}
-	cond, err := parseLogCondition(inner, compileLogSelector)
+	regexes, wildcards := 0, 0
+	cond, err := parseLogCondition(inner, &regexes, func(raw string) (logOperand, error) {
+		sel, err := compileLogSelector(raw)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(sel.steps, func(step logSelStep) bool { return step.any }) {
+			wildcards++
+		}
+		if wildcards > 3 {
+			return nil, fmt.Errorf("a filter pattern has at most three wildcard selectors (%s)", pattern)
+		}
+		return sel, nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -86,42 +99,50 @@ type logSelector struct {
 	steps []logSelStep
 }
 
-// logSelStep is one hop: a property name or an array index.
+// logSelStep is one hop: a property name, an array index, or every one of
+// either.
 type logSelStep struct {
 	key   string
 	index int
 	isIdx bool
+	any   bool
 }
 
 func (s logSelector) text() string { return s.raw }
 
-// resolve walks the selector into a parsed message.
+// values walks the selector into a parsed message.
 //
 // Anything that does not resolve -- a missing key, an index past the
 // end, a hop through a scalar -- is ABSENT rather than an error, which
 // is what makes `NOT EXISTS` mean what it says and what stops a pattern
 // about one shape of message from failing on another.
-func (s logSelector) resolve(record any) (any, bool) {
-	cur := record
+func (s logSelector) values(record any) []any {
+	found := []any{record}
 	for _, step := range s.steps {
-		if step.isIdx {
-			list, ok := cur.([]any)
-			if !ok || step.index >= len(list) {
-				return nil, false
+		var next []any
+		for _, cur := range found {
+			list, isList := cur.([]any)
+			obj, _ := cur.(map[string]any)
+			switch {
+			case step.isIdx && step.any:
+				next = append(next, list...)
+			case step.isIdx:
+				if isList && step.index < len(list) {
+					next = append(next, list[step.index])
+				}
+			case step.any:
+				for _, v := range obj {
+					next = append(next, v)
+				}
+			default:
+				if v, ok := obj[step.key]; ok {
+					next = append(next, v)
+				}
 			}
-			cur = list[step.index]
-			continue
 		}
-		obj, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		cur, ok = obj[step.key]
-		if !ok {
-			return nil, false
-		}
+		found = next
 	}
-	return cur, true
+	return found
 }
 
 // compileLogSelector turns `$.a.b[0]` into steps, refusing anything it
@@ -131,21 +152,19 @@ func (s logSelector) resolve(record any) (any, bool) {
 // pattern arrives. Left to evaluation it would resolve to nothing on
 // every event instead, and an empty answer reads as "nothing has been
 // logged yet".
-func compileLogSelector(raw string) (logOperand, error) {
+func compileLogSelector(raw string) (*logSelector, error) {
 	if !strings.HasPrefix(raw, "$.") {
 		return nil, fmt.Errorf(
 			"a JSON property selector must begin with `$.`; %q does not", raw)
 	}
-	// A wildcard selector (`$.*`, `arr[*]`) is refused by name. It
-	// carries quotas of its own -- AWS allows one per selector and
-	// three per compound expression -- that nothing here would enforce,
-	// and it is not what a pattern naming a field needs.
-	if strings.Contains(raw, "*") {
-		return nil, fmt.Errorf("a wildcard property selector (%s) is not implemented by "+
-			"Nimbus; name the field instead", raw)
+	sel := &logSelector{raw: raw}
+	wildcard := func(step logSelStep) error {
+		if slices.ContainsFunc(sel.steps, func(s logSelStep) bool { return s.any }) {
+			return fmt.Errorf("JSON property selector %s has more than one wildcard; CloudWatch allows one", raw)
+		}
+		sel.steps = append(sel.steps, step)
+		return nil
 	}
-
-	sel := logSelector{raw: raw}
 	rest := raw[2:]
 	for len(rest) > 0 {
 		switch {
@@ -173,6 +192,13 @@ func compileLogSelector(raw string) (logOperand, error) {
 			if end < 0 {
 				return nil, fmt.Errorf("JSON property selector %s has an unclosed `[`", raw)
 			}
+			if rest[1:end] == "*" {
+				if err := wildcard(logSelStep{isIdx: true, any: true}); err != nil {
+					return nil, err
+				}
+				rest = rest[end+1:]
+				continue
+			}
 			n, err := strconv.Atoi(rest[1:end])
 			if err != nil || n < 0 {
 				return nil, fmt.Errorf("JSON property selector %s: %q is not an array index",
@@ -195,7 +221,16 @@ func compileLogSelector(raw string) (logOperand, error) {
 			if j == 0 {
 				return nil, fmt.Errorf("JSON property selector %s has an empty component", raw)
 			}
-			sel.steps = append(sel.steps, logSelStep{key: rest[:j]})
+			switch key := rest[:j]; {
+			case key == "*":
+				if err := wildcard(logSelStep{any: true}); err != nil {
+					return nil, err
+				}
+			case strings.Contains(key, "*"):
+				return nil, fmt.Errorf("JSON property selector %s: a wildcard stands for a whole name, not part of one", raw)
+			default:
+				sel.steps = append(sel.steps, logSelStep{key: key})
+			}
 			rest = rest[j:]
 		}
 	}

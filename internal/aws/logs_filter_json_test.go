@@ -190,35 +190,6 @@ func TestJSONRefusesWhatAWSItselfDoesNotSupport(t *testing.T) {
 	}
 }
 
-// Regex (`%...%`) and wildcard selectors (`$.*`) are REFUSED by name.
-//
-// Regex because Go's RE2 accepts a strict superset of CloudWatch's
-// dialect -- CloudWatch forbids `(` and `)` outright -- so building it
-// on `regexp` would make a pattern work here and fail in real
-// CloudWatch, which is the one direction an emulator must not fail in.
-// A wildcard selector because it carries quotas of its own that nothing
-// here would enforce.
-func TestJSONRefusesRegexAndWildcardSelectors(t *testing.T) {
-	cases := []struct {
-		pattern string
-		says    string
-	}{
-		{`{ $.eventType = %Trail% }`, "regular expression"},
-		{`{ $.* = "c" }`, "wildcard"},
-		{`{ $.arrayKey[*] = "value" }`, "wildcard"},
-	}
-	for _, tc := range cases {
-		_, err := parseLogFilter(tc.pattern)
-		if err == nil {
-			t.Errorf("%s was accepted", tc.pattern)
-			continue
-		}
-		if !strings.Contains(err.Error(), tc.says) {
-			t.Errorf("the refusal for %s does not name it: %v", tc.pattern, err)
-		}
-	}
-}
-
 // A message that is not JSON has no fields to select on, so a JSON
 // pattern does not match it. It must not ERROR either: one odd line in a
 // group cannot be allowed to fail the whole query.

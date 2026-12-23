@@ -2,6 +2,8 @@ package aws
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -48,10 +50,11 @@ import (
 // pattern arrives rather than silently resolving to nothing on every
 // event for the rest of the day.
 type logOperand interface {
-	// resolve reads the operand out of one record: the unmarshalled
+	// values reads the operand out of one record: the unmarshalled
 	// message for a JSON pattern, the split fields for a space-delimited
-	// one. The bool reports whether it is there at all.
-	resolve(record any) (any, bool)
+	// one. There are none when it is absent, and more than one only for a
+	// wildcard selector, where any of them meeting the condition is enough.
+	values(record any) []any
 	// text names the operand the way the client wrote it, for a refusal.
 	text() string
 }
@@ -78,6 +81,7 @@ type logLiteral struct {
 	num    float64
 	isNum  bool
 	quoted bool
+	re     *regexp.Regexp // %...%
 }
 
 // logCompare is `operand op literal`.
@@ -88,10 +92,10 @@ type logCompare struct {
 }
 
 func (c logCompare) eval(record any) bool {
-	v, ok := c.left.resolve(record)
-	if !ok {
-		return false
-	}
+	return slices.ContainsFunc(c.left.values(record), c.holds)
+}
+
+func (c logCompare) holds(v any) bool {
 	// A selector pointing AT an array or object does not match, which
 	// AWS states: "the filter pattern won't match the log format". There
 	// is deliberately no guard for it here. An explicit one was written
@@ -105,6 +109,10 @@ func (c logCompare) eval(record any) bool {
 	// when `logTextOf` is made to render one.
 	switch c.op {
 	case "=", "!=":
+		if c.lit.re != nil {
+			text, ok := logTextOf(v)
+			return ok && c.lit.re.MatchString(text) == (c.op == "=")
+		}
 		// Numerically when BOTH sides are numbers, which is required
 		// rather than a nicety: AWS documents `{ $.number[0] = 1e+3 }`
 		// as matching the number 1000, and `1e+3` is not the text
@@ -154,12 +162,12 @@ type logCondIs struct {
 }
 
 func (n logCondIs) eval(record any) bool {
-	v, ok := n.left.resolve(record)
-	if !ok {
-		// Absent is not null: there is nothing there to BE null. AWS
-		// gives NOT EXISTS for that question.
-		return false
-	}
+	// Absent is not null: there is nothing there to BE null. AWS gives
+	// NOT EXISTS for that question.
+	return slices.ContainsFunc(n.left.values(record), n.holds)
+}
+
+func (n logCondIs) holds(v any) bool {
 	switch n.want {
 	case "NULL":
 		return v == nil
@@ -180,8 +188,7 @@ func (n logCondIs) eval(record any) bool {
 type logCondNotExists struct{ left logOperand }
 
 func (n logCondNotExists) eval(record any) bool {
-	_, ok := n.left.resolve(record)
-	return !ok
+	return len(n.left.values(record)) == 0
 }
 
 // --- values ---------------------------------------------------------------
@@ -221,8 +228,7 @@ func logTextOf(v any) (string, bool) {
 // Walked segment by segment rather than compiled to a regex: `*` is the
 // only metacharacter CloudWatch gives a plain string literal, a
 // sequential search cannot backtrack catastrophically on a hostile
-// pattern, and `%regex%` -- the form that really does need a regex
-// engine -- is refused by name for reasons of its own.
+// pattern. `%regex%` is the form that needs an engine: logs_filter_regex.go.
 func logTextMatch(value, pattern string) bool {
 	if !strings.Contains(pattern, "*") {
 		return value == pattern
@@ -249,18 +255,19 @@ func logTextMatch(value, pattern string) bool {
 type logCondParser struct {
 	toks    []string
 	pos     int
+	regexes *int // how many the pattern has had, across its conditions
 	compile func(string) (logOperand, error)
 	whole   string
 }
 
 // parseLogCondition reads a whole condition, compiling each operand
 // through the form's own rule as it goes.
-func parseLogCondition(expr string, compile func(string) (logOperand, error)) (logCond, error) {
+func parseLogCondition(expr string, regexes *int, compile func(string) (logOperand, error)) (logCond, error) {
 	toks := logCondTokens(expr)
 	if len(toks) == 0 {
 		return nil, fmt.Errorf("filter pattern %q has no condition in it", expr)
 	}
-	p := &logCondParser{toks: toks, compile: compile, whole: expr}
+	p := &logCondParser{toks: toks, compile: compile, whole: expr, regexes: regexes}
 	cond, err := p.parseOr()
 	if err != nil {
 		return nil, err
@@ -346,6 +353,9 @@ func (p *logCondParser) parseTerm() (logCond, error) {
 		if err != nil {
 			return nil, err
 		}
+		if lit.re != nil && tok != "=" && tok != "!=" {
+			return nil, fmt.Errorf("filter pattern %q: a regular expression is compared with = or !=, not %s", p.whole, tok)
+		}
 		return logCompare{left: left, op: tok, lit: lit}, nil
 
 	case strings.EqualFold(tok, "IS"):
@@ -410,6 +420,16 @@ func (p *logCondParser) parseLiteral() (logLiteral, error) {
 		}
 		return logLiteral{str: tok[1 : len(tok)-1], quoted: true}, nil
 	}
+	if strings.HasPrefix(tok, "%") {
+		if len(tok) < 2 || !strings.HasSuffix(tok, "%") {
+			return logLiteral{}, fmt.Errorf("filter pattern %q has an unclosed %%", p.whole)
+		}
+		if *p.regexes++; *p.regexes > logRegexLimit {
+			return logLiteral{}, fmt.Errorf("a filter pattern has at most %d regular expressions", logRegexLimit)
+		}
+		re, err := compileLogRegex(tok[1 : len(tok)-1])
+		return logLiteral{str: tok, re: re}, err
+	}
 	lit := logLiteral{str: tok}
 	if n, err := strconv.ParseFloat(tok, 64); err == nil {
 		lit.num, lit.isNum = n, true
@@ -446,9 +466,10 @@ func logCondTokens(s string) []string {
 		case c == '=' || c == '>' || c == '<' || c == '!':
 			out = append(out, string(c))
 			i++
-		case c == '"':
+		case c == '"', c == '%':
+			// A regular expression may hold anything but the % that ends it.
 			j := i + 1
-			for j < len(s) && s[j] != '"' {
+			for j < len(s) && s[j] != c {
 				j++
 			}
 			if j >= len(s) {
@@ -477,25 +498,4 @@ func logTokenBreak(c byte) bool {
 		return true
 	}
 	return false
-}
-
-// refuseLogRegex refuses a `%...%` regex in a structured pattern.
-//
-// Not a shortcut: Go's RE2 accepts a strict SUPERSET of CloudWatch's
-// dialect -- CloudWatch states "The `(` and `)` operators are not
-// supported. You cannot use parentheses to define a subpattern" --
-// so handing the expression to `regexp` would make `%a(b|c)%` work
-// against Nimbus and fail against real CloudWatch. A pattern that works
-// locally and fails in production is the one direction this emulator
-// must not fail in, and there is no honest middle: implementing RE2's
-// language under CloudWatch's syntax is a different language with the
-// same spelling. AWS also caps a pattern at two regexes, which nothing
-// here would enforce.
-func refuseLogRegex(pattern string) error {
-	if !strings.Contains(pattern, "%") {
-		return nil
-	}
-	return fmt.Errorf("a regular expression (%%...%%) in a filter pattern is not implemented "+
-		"by Nimbus: Go's regexp accepts expressions CloudWatch refuses, so a pattern that "+
-		"worked here could fail against AWS; use `*` as a wildcard instead (%s)", pattern)
 }

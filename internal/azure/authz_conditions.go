@@ -128,6 +128,30 @@ func assignmentAttrs(source string, props map[string]any, whose string) func(aba
 	}
 }
 
+// dependsOnRequest is how a reason says that only a request could tell.
+const dependsOnRequest = "it depends on the request: "
+
+// partialFacts describes a RESOURCE to a condition, for the explainer, which
+// has no request. What the resource's id and the store settle is answered as a
+// request to it would be; the rest is unknown and says so.
+func (s *Server) partialFacts(action, resource string) abac.Facts {
+	f := abac.Facts{Partial: true}
+	if res, err := s.store.Get(resource); err == nil && eq(res.Type, typeRoleAssignment) && eq(action, typeRoleAssignment+"/delete") {
+		var body map[string]any
+		_ = json.Unmarshal(res.Body, &body)
+		props, _ := body["properties"].(map[string]any)
+		f.Attr = assignmentAttrs(abac.Resource, props, "the assignment")
+		return f
+	}
+	f.Attr = func(a abac.Attribute) abac.Value {
+		if v, known := s.storage.ResourceAttribute(a, resource); known {
+			return v
+		}
+		return abac.Value{Unknown: dependsOnRequest + a.String()}
+	}
+	return f
+}
+
 // checkCondition refuses an assignment whose condition cannot be read.
 //
 // Both sentences are Microsoft's, from "Troubleshoot Azure role assignment

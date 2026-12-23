@@ -74,16 +74,9 @@ func (h *Handler) facts(r *http.Request, a *Account, svc Service, op string) aba
 				return abac.Has(holder)
 			}
 		case abac.ContainerMeta:
-			c := a.Container(holder)
-			if c == nil || op == "find blobs by tags" {
-				return none
+			if op != "find blobs by tags" && holder != "" {
+				return containerMeta(a.Container(holder), attr)
 			}
-			for k, v := range c.Metadata {
-				if strings.EqualFold(k, attr.Key) {
-					return abac.Has(v)
-				}
-			}
-			return abac.Value{Missing: attr.String() + ", which the container does not have"}
 		case abac.BlobPath:
 			if path != "" {
 				return abac.Has(path)
@@ -247,4 +240,63 @@ func (c *Container) tagsOf(b *Blob) map[string]string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return b.Tags
+}
+
+// ResourceAttribute answers for an attribute from a resource's ARM id alone:
+// an account's, a container's or a queue's, or a container's with /blobs/ and
+// a blob's name after it. known is false for what only a request could tell.
+func (h *Handler) ResourceAttribute(attr abac.Attribute, id string) (v abac.Value, known bool) {
+	_, rest, ok := cutFold(id, "/providers/Microsoft.Storage/storageAccounts/")
+	if !ok || attr.Source != abac.Resource {
+		return v, false
+	}
+	account, rest, _ := strings.Cut(rest, "/")
+	a := h.store.Account(account)
+	if a == nil {
+		return v, false
+	}
+	_, container, _ := cutFold(rest, "blobServices/default/containers/")
+	_, queue, _ := cutFold(rest, "queueServices/default/queues/")
+	container, blob, _ := cutFold(container, "/blobs/")
+	switch attr.Name {
+	case abac.AccountName:
+		return abac.Has(a.Name), true
+	case abac.IsHNSEnabled:
+		if h.settings(a).HNS {
+			return abac.Has("true"), true
+		}
+		return abac.Has("false"), true
+	case abac.QueueName:
+		return abac.Has(queue), queue != ""
+	case abac.ContainerName:
+		return abac.Has(container), container != ""
+	case abac.BlobPath:
+		return abac.Has(blob), blob != ""
+	case abac.ContainerMeta:
+		return containerMeta(a.Container(container), attr), container != ""
+	}
+	return v, false
+}
+
+// cutFold is strings.Cut without regard to ASCII case, as ARM reads an id.
+func cutFold(s, sep string) (before, after string, found bool) {
+	// Compared a piece at a time: lower-casing the whole of a name that is not
+	// ASCII can change its length.
+	for i := 0; i+len(sep) <= len(s); i++ {
+		if strings.EqualFold(s[i:i+len(sep)], sep) {
+			return s[:i], s[i+len(sep):], true
+		}
+	}
+	return s, "", false
+}
+
+func containerMeta(c *Container, attr abac.Attribute) abac.Value {
+	if c != nil {
+		for k, v := range c.Metadata {
+			if strings.EqualFold(k, attr.Key) {
+				return abac.Has(v)
+			}
+		}
+	}
+	return abac.Value{Missing: attr.String() + ", which the container does not have"}
 }

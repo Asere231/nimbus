@@ -563,13 +563,13 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 	if eq(resourceType, typeKeyVault) {
 		for _, action := range keyvault.DataActions() {
 			report.Checks = append(report.Checks,
-				explainOnPlane(p, resourceID, action, rules))
+				s.explainOnPlane(p, resourceID, action, rules))
 		}
 	}
 	// A storage account's contents are the same surprise.
 	if eq(resourceType, typeStorageAccount) {
 		for _, action := range storage.DataActions() {
-			report.Checks = append(report.Checks, explainOnPlane(p, resourceID, action, rules))
+			report.Checks = append(report.Checks, s.explainOnPlane(p, resourceID, action, rules))
 		}
 	}
 	return report
@@ -578,7 +578,7 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 // ExplainOne answers a single question, which is what `nimbus can` asks.
 func (s *Server) ExplainOne(principal, action, resource string) authz.Check {
 	p := s.principalFor(principal)
-	return explainOnPlane(p, resource, action, s.rulesFor(p.ID))
+	return s.explainOnPlane(p, resource, action, s.rulesFor(p.ID))
 }
 
 // explainOnPlane evaluates one action on whichever axis it belongs to.
@@ -588,12 +588,16 @@ func (s *Server) ExplainOne(principal, action, resource string) authz.Check {
 // because Contributor holds `Actions: ["*"]`. That is precisely the
 // confusion dataActions exist to remove, so the explainer would be
 // teaching the thing the enforcement just stopped.
-func explainOnPlane(p authz.Principal, resource, action string, rules []authz.Rule) authz.Check {
+func (s *Server) explainOnPlane(p authz.Principal, resource, action string, rules []authz.Rule) authz.Check {
 	req := authz.Request{Principal: p, Action: action, Resource: resource}
 	if isDataAction(action) {
 		req.Context = map[string]string{PlaneKey: DataPlane}
 	}
-	d := authz.Evaluate(req, rules)
+	d := authz.Evaluate(req, withFacts(rules, s.partialFacts(action, resource)))
+	// The refusal's wording is about a request; this is a question.
+	if _, on, asked := strings.Cut(d.Reason, dependsOnRequest); asked && d.Unevaluated {
+		d.Reason = dependsOnRequest + on
+	}
 	return authz.Check{
 		Action: action, Allowed: d.Allowed, Rule: d.Source,
 		Reason: d.Reason, Unevaluated: d.Unevaluated,

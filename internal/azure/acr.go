@@ -401,6 +401,9 @@ func (s *Server) waitForRegistry(ctx context.Context, reg *registry) error {
 		} else {
 			last = err
 		}
+		if err := docker.Ended(ctx, s.docker, reg.Container); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

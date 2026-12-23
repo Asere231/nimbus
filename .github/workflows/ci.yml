@@ -1141,7 +1141,7 @@ jobs:
           NIMBUS_DOCKER_TESTS=1 go test ./internal/engines/... -count=1 -v > "$LOG" 2>&1 || { tail -100 "$LOG"; exit 1; }
           docker pull -q debian:12
           NIMBUS_DOCKER_TESTS=1 go test ./internal/azure -run TestARealStepPlacesCode -count=1 -v >> "$LOG" 2>&1 || { tail -50 "$LOG"; exit 1; }
-          REAL='TestARealStepPlacesCode TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds TestARealExecution'
+          REAL='TestARealStepPlacesCode TestARealContainerResolvesAnAliasToTheHost TestARealContainerCanReadTheMountedCA TestARealInstanceBootsRunsUserDataAndStaysUp TestARealInstanceRestartRunsTheCurrentBootScriptOnlyOnce TestARealInstanceAnswersSSH TestRedeployingAFunctionThatHasRunSucceeds TestARealExecution TestARealReadFileCopiesWithoutRunningAnything'
           echo 'the real-daemon tests ran:'
           for t in $REAL; do
             # Printed from the SAME grep that verifies it, so the console

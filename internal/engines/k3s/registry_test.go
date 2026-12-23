@@ -179,9 +179,9 @@ func TestTheKubeconfigReachesTheRegistry(t *testing.T) {
 	}
 	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
-	f.ExecOutput["cat "+AdminCertPath] = []byte("-----BEGIN CERTIFICATE-----\ncert\n-----END CERTIFICATE-----\n")
-	f.ExecOutput["cat "+AdminKeyPath] = []byte("-----BEGIN EC PRIVATE KEY-----\nkey\n-----END EC PRIVATE KEY-----\n")
-	f.ExecOutput["cat "+ServerCAPath] = []byte("-----BEGIN CERTIFICATE-----\nca\n-----END CERTIFICATE-----\n")
+	f.Files[AdminCertPath] = []byte("-----BEGIN CERTIFICATE-----\ncert\n-----END CERTIFICATE-----\n")
+	f.Files[AdminKeyPath] = []byte("-----BEGIN EC PRIVATE KEY-----\nkey\n-----END EC PRIVATE KEY-----\n")
+	f.Files[ServerCAPath] = []byte("-----BEGIN CERTIFICATE-----\nca\n-----END CERTIFICATE-----\n")
 	e := New(Config{Image: "rancher/k3s:test", Timeout: 150 * time.Millisecond,
 		PortBase: 6950, NamePrefix: "nimbus-kctest"}, f, store, "aws")
 

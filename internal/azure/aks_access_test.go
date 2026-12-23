@@ -61,9 +61,9 @@ func newAKSAccessServer(t *testing.T, enforce bool) (*httptest.Server, *Server, 
 	az := serverOf(t, srv)
 	f := docker.NewFakeFor(t)
 	f.Images[az.cfg.K3sImage] = true
-	f.ExecOutput["cat "+k3s.AdminCertPath] = []byte(fakeCert)
-	f.ExecOutput["cat "+k3s.AdminKeyPath] = []byte(fakeKey)
-	f.ExecOutput["cat "+k3s.ServerCAPath] = []byte(fakeCA)
+	f.Files[k3s.AdminCertPath] = []byte(fakeCert)
+	f.Files[k3s.AdminKeyPath] = []byte(fakeKey)
+	f.Files[k3s.ServerCAPath] = []byte(fakeCA)
 	f.ExecOutput["cat /var/lib/rancher/k3s/server/node-token"] = []byte("K10::node-token\n")
 	az.useDocker(f)
 

@@ -359,7 +359,14 @@ func (e *Engine) waitReady(ctx context.Context, fn *Function) error {
 	client := &http.Client{Timeout: 10 * time.Second}
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", fn.Port, readyPath)
 	var last error
+	var looked time.Time
 	for time.Now().Before(deadline) {
+		if fn.Container != "" && time.Since(looked) > time.Second {
+			looked = time.Now()
+			if err := docker.Ended(ctx, e.docker, fn.Container); err != nil {
+				return err
+			}
+		}
 		// A function that shutdown is about to throw away need not become
 		// ready first: without this a container still short of ready held
 		// the shutdown for the whole start timeout -- the same thing the

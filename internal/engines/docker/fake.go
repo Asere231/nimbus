@@ -104,6 +104,8 @@ type Fake struct {
 	// stands in for a command that ran and failed, such as a `kubectl
 	// drain` whose timeout expired.
 	ExecErr map[string]error
+	// Files maps a path to what ReadFile returns for it, in any container.
+	Files map[string][]byte
 	// Images that ImagePresent reports as already pulled.
 	Images map[string]bool
 	// LogOutput maps a container name to what Logs returns for it.
@@ -143,6 +145,7 @@ func NewFake() *Fake {
 	return &Fake{
 		ExecOutput: map[string][]byte{},
 		ExecErr:    map[string]error{},
+		Files:      map[string][]byte{},
 		Images:     map[string]bool{},
 		LogOutput:  map[string][]byte{},
 		containers: map[string]*Container{},

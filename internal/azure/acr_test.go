@@ -215,7 +215,8 @@ func TestRegistryIsMirroredIntoEveryNode(t *testing.T) {
 	cl := &k3s.Cluster{
 		ResourceID: sub + "/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/aks1",
 		Name:       "aks1", Container: "nimbus-aks-aks1-1234", Network: "nimbus-aks-aks1-1234-net",
-		Agents: []string{"nimbus-aks-aks1-1234-agent-1"},
+		Agents:     []string{"nimbus-aks-aks1-1234-agent-1"},
+		Kubeconfig: []byte("kc"), // up: one still starting is left alone
 	}
 	az.k3s.Put(cl)
 	for _, node := range append([]string{cl.Container}, cl.Agents...) {
@@ -259,7 +260,7 @@ func TestMirrorWarnsWhenContainerdNeedsARestart(t *testing.T) {
 	_, az, f := newACRTestServer(t)
 	f.ExecAny = true
 	f.ExecOutput["cat "+k3s.ContainerdConfig] = []byte("[plugins]\n # no config_path here\n")
-	cl := &k3s.Cluster{ResourceID: "/c", Name: "aks1", Container: "c1", Network: "n1"}
+	cl := &k3s.Cluster{ResourceID: "/c", Name: "aks1", Container: "c1", Network: "n1", Kubeconfig: []byte("kc")}
 	az.k3s.Put(cl)
 	if _, err := f.Run(context.Background(), docker.RunOptions{Name: "c1", Image: az.cfg.K3sImage}); err != nil {
 		t.Fatal(err)

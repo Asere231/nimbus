@@ -102,9 +102,9 @@ func TestAServerArgAndItsFileReachTheContainer(t *testing.T) {
 	}
 	f := docker.NewFakeFor(t)
 	f.Images["rancher/k3s:test"] = true
-	f.ExecOutput["cat "+AdminCertPath] = []byte(fakeCert)
-	f.ExecOutput["cat "+AdminKeyPath] = []byte(fakeKey)
-	f.ExecOutput["cat "+ServerCAPath] = []byte(fakeCA)
+	f.Files[AdminCertPath] = []byte(fakeCert)
+	f.Files[AdminKeyPath] = []byte(fakeKey)
+	f.Files[ServerCAPath] = []byte(fakeCA)
 
 	e := New(Config{
 		Image:   "rancher/k3s:test",

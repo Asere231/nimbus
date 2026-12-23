@@ -327,6 +327,15 @@ func (e *Engine) waitReady(ctx context.Context, cl *Cluster) error {
 	deadline := time.Now().Add(e.cfg.Timeout)
 
 	// 1. Wait for the certificates to exist inside the container.
+	//
+	// Copied out, never read with an exec. k3s begins by moving every process
+	// out of its container's root cgroup and then enabling the controllers in
+	// it, and cgroup v2 refuses that ("device or resource busy") while any
+	// process is still there -- which is where `docker exec` puts one.
+	// Measured 2026-12-23: with execs running as it started, 13 of 37 starts
+	// logged seven such refusals; with none, 0 of 11; with `docker cp`, 0 of
+	// 23. The same seven lines are in the log of the CI cluster whose kubelet
+	// then gave up with "missing controllers".
 	var adminCert, adminKey, serverCA []byte
 	for {
 		if time.Now().After(deadline) {
@@ -334,18 +343,21 @@ func (e *Engine) waitReady(ctx context.Context, cl *Cluster) error {
 				e.cfg.Timeout, cl.Container)
 		}
 		var err error
-		adminCert, err = e.docker.Exec(ctx, cl.Container, "cat", AdminCertPath)
+		adminCert, err = e.docker.ReadFile(ctx, cl.Container, AdminCertPath)
 		if err == nil {
-			adminKey, err = e.docker.Exec(ctx, cl.Container, "cat", AdminKeyPath)
+			adminKey, err = e.docker.ReadFile(ctx, cl.Container, AdminKeyPath)
 		}
 		if err == nil {
-			serverCA, err = e.docker.Exec(ctx, cl.Container, "cat", ServerCAPath)
+			serverCA, err = e.docker.ReadFile(ctx, cl.Container, ServerCAPath)
 		}
 		if err == nil && len(adminCert) > 0 && len(adminKey) > 0 && len(serverCA) > 0 {
 			break
 		}
 		if errors.Is(err, docker.ErrUnavailable) {
 			return err // Docker went away; no point waiting
+		}
+		if err := e.ended(ctx, cl); err != nil {
+			return err
 		}
 		select {
 		case <-ctx.Done():
@@ -387,12 +399,29 @@ func (e *Engine) waitReady(ctx context.Context, cl *Cluster) error {
 				return nil
 			}
 		}
+		if err := e.ended(ctx, cl); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// ended says which of a cluster's containers has died, if one has. Asked by
+// every loop that waits for the cluster.
+func (e *Engine) ended(ctx context.Context, cl *Cluster) error {
+	if err := docker.Ended(ctx, e.docker, cl.Container); err != nil {
+		return fmt.Errorf("the k3s server stopped: %w", err)
+	}
+	for _, name := range cl.Agents {
+		if err := docker.Ended(ctx, e.docker, name); err != nil {
+			return fmt.Errorf("node %s stopped: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // apiClient builds an HTTPS client that trusts the cluster's CA and presents

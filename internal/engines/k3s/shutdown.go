@@ -86,6 +86,14 @@ type work struct {
 	done   chan struct{}
 }
 
+// Changing reports whether a cluster is starting, scaling or being deleted,
+// which is when one of its nodes may be a k3s that has only just begun.
+func (e *Engine) Changing(id string) bool {
+	e.gate.Lock()
+	defer e.gate.Unlock()
+	return len(e.inFlight[strings.ToLower(id)]) > 0
+}
+
 // endWork cancels every start and scale of one cluster and waits, within
 // ctx, for them to have ended. The cluster must be unregistered first, so
 // that none can begin behind this.

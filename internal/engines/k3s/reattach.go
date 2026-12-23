@@ -128,6 +128,9 @@ func (e *Engine) WaitForNodes(ctx context.Context, cl *Cluster, want int) error 
 				return nil
 			}
 		}
+		if err := e.ended(ctx, cl); err != nil {
+			return err
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("only %d of %d nodes joined within %s; check `docker logs %s`",
 				last, want, e.cfg.Timeout, cl.Container)

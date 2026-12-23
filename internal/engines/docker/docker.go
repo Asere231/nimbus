@@ -52,6 +52,9 @@ type Client interface {
 	Remove(ctx context.Context, name string) error
 	// Exec runs a command inside a container and returns its stdout.
 	Exec(ctx context.Context, name string, cmd ...string) ([]byte, error)
+	// ReadFile reads one file out of a container without running anything
+	// in it.
+	ReadFile(ctx context.Context, name, path string) ([]byte, error)
 	// ExecStream runs a command inside a container with its standard
 	// streams connected, and returns its exit status. It is what an SSH
 	// session runs on: `docker exec -i`, never -t, because a TTY needs a

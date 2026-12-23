@@ -456,10 +456,13 @@ func (e *Engine) waitAnswer(ctx context.Context, svc *Service, container string,
 	var last error
 	var looked time.Time
 	for time.Now().Before(deadline) {
-		if svc.ExitIsFailure && time.Since(looked) > time.Second {
+		// A container docker starts again by itself (RestartOnExit) is not
+		// dead for having exited; every other one is. An engine built in a
+		// test to try the probe alone has no container.
+		if container != "" && restartPolicy(svc) == "" && time.Since(looked) > time.Second {
 			looked = time.Now()
-			if c, err := e.docker.Inspect(ctx, container); err == nil && !c.Running {
-				return fmt.Errorf("the app's process ended as it started (exit code %d)", c.ExitCode)
+			if err := docker.Ended(ctx, e.docker, container); err != nil {
+				return err
 			}
 		}
 		// A service that shutdown is about to throw away need not become

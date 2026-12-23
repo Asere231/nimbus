@@ -27,6 +27,10 @@ func (e *Engine) failedStart(ctx context.Context, svc *Service, err error) error
 	out, _ := e.docker.Logs(c, svc.Container, time.Time{})
 	_ = e.docker.Stop(c, svc.Container)
 	if last := lastLines(out); last != "" {
+		var ended *EndedError
+		if errors.As(err, &ended) {
+			ended.Log = "" // said once, and at more length, below
+		}
 		return fmt.Errorf("%w\n\nThe last it printed:\n%s\n\nAll of it: docker logs %s", err, last, svc.Container)
 	}
 	return err

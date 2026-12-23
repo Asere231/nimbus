@@ -26,15 +26,7 @@ const drainTimeout = 30 * time.Second
 const settleTime = time.Second
 
 // EndedError is a start whose process ended before it was ready.
-type EndedError struct {
-	Code      int
-	Container string
-}
-
-func (e *EndedError) Error() string {
-	return fmt.Sprintf("the container's process ended as it started (exit code %d)\n\nCheck `docker logs %s`",
-		e.Code, e.Container)
-}
+type EndedError = docker.EndedError
 
 // Count is how many replicas a service runs. None for nil, which is what Get
 // answers for a service scaled to zero.
@@ -306,12 +298,11 @@ func (e *Engine) waitUp(ctx context.Context, svc *Service, container string) err
 		if e.isClosing() {
 			return errShuttingDown(svc)
 		}
-		c, err := e.docker.Inspect(ctx, container)
-		if err != nil {
-			return err
+		if _, err := e.docker.Inspect(ctx, container); err != nil {
+			return err // staying up is all there is to see, so it has to be seen
 		}
-		if !c.Running {
-			return &EndedError{Code: c.ExitCode, Container: container}
+		if err := docker.Ended(ctx, e.docker, container); err != nil {
+			return err
 		}
 		if time.Since(up) >= settleTime {
 			return nil

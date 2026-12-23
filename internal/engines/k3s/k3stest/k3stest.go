@@ -80,9 +80,9 @@ func New(t *testing.T, f *docker.Fake) *API {
 	a.Port, _ = strconv.Atoi(port)
 	f.Serve(fmt.Sprintf("127.0.0.1:%d", a.Port)) // this server IS the cluster's container
 	f.ExecAny = true
-	f.ExecOutput["cat "+k3s.AdminCertPath] = a.CA
-	f.ExecOutput["cat "+k3s.AdminKeyPath] = a.Key
-	f.ExecOutput["cat "+k3s.ServerCAPath] = a.CA
+	f.Files[k3s.AdminCertPath] = a.CA
+	f.Files[k3s.AdminKeyPath] = a.Key
+	f.Files[k3s.ServerCAPath] = a.CA
 	return a
 }
 

@@ -24,8 +24,17 @@ func (s *Server) mirrorRegistries(ctx context.Context, cl *k3s.Cluster) {
 // announceRegistryToClusters does the reverse for a new registry: nothing
 // says ACR is created before AKS, so a cluster that already exists has to
 // be told.
+//
+// One that is still starting or scaling is left alone. It is pointed at every
+// registry when it has finished (scaleCluster), and until then an exec into
+// one of its nodes can break the k3s that is starting there; see waitReady in
+// the k3s engine. The azure-app example makes its registry and its cluster at
+// the same moment, and is the one job whose cluster ever died that way.
 func (s *Server) announceRegistryToClusters(ctx context.Context, reg *registry) {
 	for _, cl := range s.k3s.All() {
+		if len(cl.Kubeconfig) == 0 || s.k3s.Changing(cl.ResourceID) {
+			continue
+		}
 		s.mirrorOne(ctx, cl, reg)
 	}
 }

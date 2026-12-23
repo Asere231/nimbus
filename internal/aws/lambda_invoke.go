@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -35,103 +34,50 @@ func (s *Server) invokeFunction(w http.ResponseWriter, r *http.Request, name str
 	if aerr != nil {
 		return aerr
 	}
-	// Reserved concurrency is a CEILING, and this is where it decides --
-	// BEFORE anything looks at a container, because in real Lambda the
-	// throttle is the SERVICE refusing rather than the environment being
-	// busy. Measured consequence of getting it the other way round: a
-	// function whose container had failed answered "could not be
-	// started" instead of 429, so `reserved = 0` did not switch off the
-	// one kind of function somebody is most likely to be switching off.
-	// It also means a throttled request does not start a version's
-	// container, which real Lambda would not do either.
-	//
-	// The slot is released on every path out, including the error ones:
-	// a leaked slot throttles the function for ever after one failure,
-	// which looks exactly like the limit working.
-	//
-	// Counted against the FUNCTION, not the version: reserved
-	// concurrency is shared by every version and alias of one function,
-	// which is the whole reason it is called reserved.
-	limit := reservedLimitFor(fn)
-	if !s.inflight.enter(s.lambdaARN(fn.FunctionName), limit) {
-		return throttled(fn, limit)
+	kind := orDefault(r.Header.Get("X-Amz-Invocation-Type"), r.URL.Query().Get("InvocationType"))
+	limit := syncMaxPayload
+	if kind == "Event" {
+		limit = asyncMaxPayload
 	}
-	defer s.inflight.leave(s.lambdaARN(fn.FunctionName))
-
-	// A published version's container is started on the FIRST invoke
-	// rather than at publish time, so a `publish = true` on every apply
-	// does not leave a container per version running for versions nobody
-	// calls. The image is already local by then, because $LATEST pulled
-	// it.
-	if fn.Version != latestQualifier {
-		if aerr := s.ensureVersionRunning(fn); aerr != nil {
-			return aerr
-		}
-	}
-	payload, err := io.ReadAll(io.LimitReader(r.Body, 6<<20))
+	payload, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	if err != nil {
 		return &apiError{Status: 400, Code: "InvalidRequestContentException", Message: err.Error()}
 	}
-
-	running := s.lambda.Get(fn.FunctionArn)
-	if running == nil {
-		// Pending means the container is still coming up, which is a
-		// different problem from a function that failed to start -- and the
-		// provider waits on State, so saying which is what lets it wait.
-		if fn.State == "Failed" {
-			return &apiError{Status: 400, Code: "ResourceConflictException",
-				Message: "The function " + fn.FunctionName + " could not be started: " + fn.StateReason}
-		}
-		// Active with nothing registered means the container is GONE, not
-		// coming up: a restart found it already removed, or someone ran
-		// `docker rm` behind Nimbus's back. Saying "still starting" there
-		// is self-contradictory -- it reported `is still starting. State:
-		// Active` in one sentence -- and tells you to wait for something
-		// that will never happen. Measured in Milestone 19 by removing a
-		// function's container and restarting.
-		if fn.LastUpdateStatus == updateInProgress {
-			return &apiError{Status: 409, Code: "ResourceNotReadyException",
-				Message: "The function " + fn.FunctionName + " is still being updated."}
-		}
-		if fn.State == "Active" {
-			return &apiError{Status: 409, Code: "ResourceNotReadyException",
-				Message: "The function " + fn.FunctionName + " has no running container. " +
-					"It was removed outside Nimbus, or did not survive a restart. " +
-					"Re-apply the function, or update its configuration, to start it again."}
-		}
-		return &apiError{Status: 409, Code: "ResourceNotReadyException",
-			Message: "The function " + fn.FunctionName + " is still starting. State: " + fn.State}
+	if len(payload) > limit {
+		return &apiError{Status: 413, Code: "RequestTooLargeException",
+			Message: fmt.Sprintf("%d bytes is more than the %d this invocation type takes.", len(payload), limit)}
 	}
-
-	// Event means fire and forget: the response is 202 with no body, and
-	// the handler runs on regardless of whether anyone is still listening.
-	async := r.Header.Get("X-Amz-Invocation-Type") == "Event" ||
-		r.URL.Query().Get("InvocationType") == "Event"
-
+	if len(payload) > 0 && !json.Valid(payload) {
+		return &apiError{Status: 400, Code: "InvalidRequestContentException",
+			Message: "Could not parse request body into json"}
+	}
 	requestID := uuidLike()
-	timeout := time.Duration(fn.Timeout) * time.Second
-
-	if async {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), timeout+30*time.Second)
-			defer cancel()
-			if result, err := s.lambda.Invoke(ctx, running, payload, timeout); err == nil {
-				s.recordInvocation(fn, requestID, result)
-			}
-		}()
+	switch kind {
+	case "", "RequestResponse":
+	case "Event":
+		// 202 with no body, whatever happens afterwards: see lambda_async.go.
+		if aerr := s.enqueueEvent(s.invokedARN(name, qualifier), requestID, payload); aerr != nil {
+			return aerr
+		}
 		w.Header().Set("X-Amzn-RequestId", requestID)
 		w.WriteHeader(202)
 		return nil
+	case "DryRun":
+		// "Validate parameter values and verify that the user or role has
+		// permission to invoke the function." Both have happened by here, and
+		// the handler must not run.
+		w.Header().Set("X-Amzn-RequestId", requestID)
+		w.WriteHeader(204)
+		return nil
+	default:
+		return &apiError{Status: 400, Code: "InvalidParameterValueException",
+			Message: fmt.Sprintf("InvocationType is %q; it must be Event, RequestResponse or DryRun.", kind)}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), timeout+30*time.Second)
-	defer cancel()
-	result, err := s.lambda.Invoke(ctx, running, payload, timeout)
-	if err != nil {
-		return &apiError{Status: 500, Code: "ServiceException",
-			Message: "invoking " + fn.FunctionName + ": " + err.Error()}
+	result, aerr := s.runResolved(r.Context(), fn, requestID, payload)
+	if aerr != nil {
+		return aerr
 	}
-	s.recordInvocation(fn, requestID, result)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Amzn-RequestId", requestID)
@@ -156,6 +102,15 @@ func (s *Server) invokeFunction(w http.ResponseWriter, r *http.Request, name str
 	return nil
 }
 
+// invokedARN is a function's ARN with the qualifier the caller used.
+func (s *Server) invokedARN(name, qualifier string) string {
+	name, _, _ = strings.Cut(lambdaName(name), ":")
+	if qualifier == "" {
+		return s.lambdaARN(name)
+	}
+	return s.lambdaARN(name) + ":" + qualifier
+}
+
 // recordInvocation writes the handler's output to its log group and bumps
 // the counter the visualizer shows.
 func (s *Server) recordInvocation(fn *lambdaFunction, requestID string, result *funcs.Result) {
@@ -166,25 +121,18 @@ func (s *Server) recordInvocation(fn *lambdaFunction, requestID string, result *
 	s.ensureLogGroup(group)
 	// Lambda's stream name is a date, a version and a hash. The shape
 	// matters more than the hash: tooling parses the date out of it.
-	stream := fmt.Sprintf("%s/[$LATEST]%s", time.Now().UTC().Format("2006/01/02"),
-		stableID(fn.FunctionArn, 32))
+	stream := fmt.Sprintf("%s/[%s]%s", time.Now().UTC().Format("2006/01/02"),
+		qualifierOrLatest(fn.Version), stableID(fn.FunctionArn, 32))
 	s.logs.ensureStream(group, stream)
 
 	now := time.Now().UnixMilli()
 	var events []logEvent
-	events = append(events, logEvent{Timestamp: now, IngestionTime: now,
-		Message: fmt.Sprintf("START RequestId: %s Version: $LATEST", requestID)})
-	for _, line := range handlerLines(result.Logs) {
-		events = append(events, logEvent{Timestamp: now, IngestionTime: now, Message: line})
+	before, after := fn.platformLines(requestID, result.Duration, result.FunctionError)
+	for _, lines := range [][]string{before, handlerLines(result.Logs), after} {
+		for _, line := range lines {
+			events = append(events, logEvent{Timestamp: now, IngestionTime: now, Message: line})
+		}
 	}
-	events = append(events,
-		logEvent{Timestamp: now, IngestionTime: now,
-			Message: fmt.Sprintf("END RequestId: %s", requestID)},
-		logEvent{Timestamp: now, IngestionTime: now,
-			Message: fmt.Sprintf("REPORT RequestId: %s\tDuration: %.2f ms\tBilled Duration: %d ms\t"+
-				"Memory Size: %d MB\tMax Memory Used: %d MB",
-				requestID, float64(result.Duration.Microseconds())/1000,
-				result.Duration.Milliseconds()+1, fn.MemorySize, fn.MemorySize/4)})
 	s.logs.append(group, stream, events)
 
 	_ = s.store.Update(fn.FunctionArn, func(body map[string]any) error {

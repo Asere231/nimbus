@@ -169,8 +169,12 @@ type Server struct {
 	// and whose public half the JWKS publishes. nil when no cluster has
 	// needed one.
 	signing *core.SigningKey
-	// queues holds SQS's messages and Lambda's waiting events.
-	queues *messageStore
+	// queues holds SQS's messages, and events Lambda's waiting ones.
+	queues, events *messageStore
+	versionStarts  sync.Map // version ARN to the lock its start holds
+	asyncOnce      sync.Once
+	asyncBusy      sync.Map // the functions whose events are being run
+	asyncWork      sync.WaitGroup
 	// life ends when Nimbus begins to stop, which is what a request that
 	// waits, and work that runs behind one, look at.
 	life    context.Context
@@ -244,7 +248,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		streams: newStreamStore(streamsDir(cfg.DataDir)), esm: newPollers(),
 		uploads: newMultipartStore(),
 		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache(),
-		inflight: newInFlight(), queues: newMessageStore(cfg.DataDir)}
+		inflight: newInFlight(), queues: newMessageStore(cfg.DataDir, "queues"),
+		events: newMessageStore(cfg.DataDir, "lambda-events")}
 	s.life, s.endLife = context.WithCancel(context.Background())
 	s.lambda = funcs.New(funcs.Config{
 		NamePrefix:   "nimbus-lambda",
@@ -301,6 +306,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.objects.load()
 	s.items.load()
 	s.queues.load(func(name string) bool { return store.Exists(s.queueARN(name)) })
+	s.events.load(func(target string) bool { return store.Exists(s.lambdaARN(lambdaName(target))) })
+	s.events.release()
 	s.ensureAccount()
 	return s
 }
@@ -425,6 +432,7 @@ func (s *Server) restoreIndexes() {
 	// mapping reading Enabled and delivering nothing is the log-group
 	// index's bug in another costume.
 	s.reattachPollers()
+	s.startAsync() // events accepted before the restart
 }
 
 // adopt is the part of a reattach that needs Docker, and does nothing when it
@@ -518,6 +526,8 @@ func (s *Server) Shutdown(ctx context.Context) {
 	s.streams.flush()
 	s.endLife()
 	s.queues.flush()
+	s.waitAsync(ctx)
+	s.events.flush()
 
 	// The pollers stop whatever --persist says: they are goroutines in
 	// this process, not containers that outlive it, so there is nothing

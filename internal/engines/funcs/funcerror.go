@@ -1,6 +1,11 @@
 package funcs
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"regexp"
+	"time"
+)
 
 // Deciding whether a handler threw, when the emulator will not say.
 //
@@ -112,6 +117,19 @@ func looksLikeErrorDocument(payload []byte) bool {
 	// measured, and they must be STRINGS: `{"errorMessage": {...}}` is a
 	// handler's own structure, not AWS's.
 	return isJSONString(doc["errorMessage"]) && isJSONString(doc["errorType"])
+}
+
+// timedOutText is what the emulator answers, as plain text and with status 200,
+// for a run it ended at the timeout (measured 2026-12-23).
+var timedOutText = regexp.MustCompile(`^Task timed out after [0-9.]+ seconds$`)
+
+func timedOut(payload []byte) bool { return timedOutText.Match(bytes.TrimSpace(payload)) }
+
+// timeoutDocument is the same thing as real Lambda says it: an error document.
+func timeoutDocument(text []byte) []byte {
+	doc, _ := json.Marshal(map[string]string{"errorType": "Sandbox.Timedout",
+		"errorMessage": time.Now().UTC().Format("2006-01-02T15:04:05.000Z ") + string(bytes.TrimSpace(text))})
+	return doc
 }
 
 func isJSONString(raw json.RawMessage) bool {

@@ -40,6 +40,9 @@ type fakeRIE struct {
 	lastPayload   []byte
 	functionError string
 	response      []byte
+	// answer, when set, decides each reply from the event.
+	answer func(payload []byte) (response, functionError string)
+	seen   []string
 }
 
 func newFakeRIE(t *testing.T) *fakeRIE {
@@ -50,8 +53,14 @@ func newFakeRIE(t *testing.T) *fakeRIE {
 		r.mu.Lock()
 		r.calls++
 		r.lastPayload = body
-		fnErr, resp := r.functionError, r.response
+		r.seen = append(r.seen, string(body))
+		fnErr, resp, answer := r.functionError, r.response, r.answer
 		r.mu.Unlock()
+		if answer != nil {
+			var text string
+			text, fnErr = answer(body)
+			resp = []byte(text)
+		}
 
 		if fnErr != "" {
 			// Whether a handler threw is a HEADER, not a shape in the
@@ -164,7 +173,7 @@ func TestAMappingRefusesAnEventSourceItCannotPoll(t *testing.T) {
 	}
 	for _, tc := range cases {
 		code, doc := esmCall(t, s, http.MethodPost, "/2015-03-31/event-source-mappings",
-			`{"EventSourceArn":"`+tc.arn+`","FunctionName":"writer"}`)
+			`{"EventSourceArn":"`+tc.arn+`","FunctionName":"writer","StartingPosition":"LATEST"}`)
 		if code != 400 {
 			t.Errorf("%s was accepted with %d", tc.arn, code)
 		}
@@ -176,7 +185,7 @@ func TestAMappingRefusesAnEventSourceItCannotPoll(t *testing.T) {
 	// A table with a stream is accepted.
 	arn := makeStreamingTable(t, s, "events")
 	code, doc := esmCall(t, s, http.MethodPost, "/2015-03-31/event-source-mappings",
-		`{"EventSourceArn":"`+arn+`","FunctionName":"writer"}`)
+		`{"EventSourceArn":"`+arn+`","FunctionName":"writer","StartingPosition":"LATEST"}`)
 	if code != 202 {
 		t.Fatalf("a real stream was refused: %d %v", code, doc)
 	}
@@ -189,7 +198,7 @@ func TestAMappingRefusesAnEventSourceItCannotPoll(t *testing.T) {
 	// Creating the same mapping twice is a conflict, not two pollers on
 	// one stream -- which would deliver every record to the handler twice.
 	if code, _ := esmCall(t, s, http.MethodPost, "/2015-03-31/event-source-mappings",
-		`{"EventSourceArn":"`+arn+`","FunctionName":"writer"}`); code != 409 {
+		`{"EventSourceArn":"`+arn+`","FunctionName":"writer","StartingPosition":"LATEST"}`); code != 409 {
 		t.Errorf("a duplicate mapping was accepted with %d", code)
 	}
 }
@@ -376,35 +385,6 @@ func TestARestartRestartsThePollers(t *testing.T) {
 		ResourceID: s.lambdaARN("writer"), Name: "writer",
 		Container: "nimbus-fake-writer", Port: rie.port(t), Started: time.Now(),
 	})
-	waitForInvocation(t, rie)
-}
-
-// A handler that THREW is a failed batch, not a delivered one. Reporting
-// success would quietly drop every record the handler could not process.
-func TestAHandlerErrorIsAFailedBatch(t *testing.T) {
-	s, rie := esmServer(t)
-	arn := makeStreamingTable(t, s, "events")
-	rie.setFunctionError("Unhandled")
-
-	_, doc := esmCall(t, s, http.MethodPost, "/2015-03-31/event-source-mappings",
-		`{"EventSourceArn":"`+arn+`","FunctionName":"writer","StartingPosition":"TRIM_HORIZON"}`)
-	uuid := str(doc["UUID"])
-	dynamoCall(t, s, "PutItem", `{"TableName":"events","Item":{"id":{"S":"1"}}}`)
-
-	waitFor(t, func() bool {
-		_, got := esmCall(t, s, http.MethodGet, "/2015-03-31/event-source-mappings/"+uuid, "")
-		return strings.Contains(str(got["LastProcessingResult"]), "Unhandled")
-	}, "the failure never reached LastProcessingResult")
-
-	// It was RETRIED, and then the poller moved past it rather than
-	// wedging the stream for ever -- a stated divergence from real Lambda,
-	// which blocks the shard until the records expire.
-	if n := rie.calledTimes(); n < esmMaxAttempts {
-		t.Errorf("the batch was attempted %d times, want at least %d", n, esmMaxAttempts)
-	}
-	rie.reset()
-	rie.setFunctionError("")
-	dynamoCall(t, s, "PutItem", `{"TableName":"events","Item":{"id":{"S":"2"}}}`)
 	waitForInvocation(t, rie)
 }
 

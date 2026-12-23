@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -233,25 +232,22 @@ func (s *Server) serveFunctionURL(w http.ResponseWriter, r *http.Request) string
 		return "function url: event"
 	}
 
-	running := s.lambda.Get(fn.FunctionArn)
-	if running == nil {
+	requestID := event.RequestContext.RequestID
+	result, aerr := s.runResolved(r.Context(), fn, requestID, payload)
+	switch {
+	case aerr != nil && aerr.Status == http.StatusTooManyRequests:
+		http.Error(w, aerr.Message, http.StatusTooManyRequests)
+		return "function url: throttled"
+	case aerr != nil && aerr.Status >= 500:
+		http.Error(w, aerr.Message, http.StatusBadGateway)
+		return "function url: invoke failed"
+	case aerr != nil:
 		// 503, because this is a working URL for a function that is not
 		// up yet -- a caller should retry rather than conclude the URL is
 		// wrong, which a 404 would say.
-		http.Error(w, "the function is not running: state "+fn.State, http.StatusServiceUnavailable)
+		http.Error(w, "the function is not running: "+aerr.Message, http.StatusServiceUnavailable)
 		return "function url: " + fn.FunctionName + " not running"
 	}
-
-	timeout := time.Duration(fn.Timeout) * time.Second
-	ctx, cancel := context.WithTimeout(r.Context(), timeout+30*time.Second)
-	defer cancel()
-	result, err := s.lambda.Invoke(ctx, running, payload, timeout)
-	if err != nil {
-		http.Error(w, "invoking "+fn.FunctionName+": "+err.Error(), http.StatusBadGateway)
-		return "function url: invoke failed"
-	}
-	requestID := event.RequestContext.RequestID
-	s.recordInvocation(fn, requestID, result)
 
 	w.Header().Set("X-Amzn-Requestid", requestID)
 	// A handler that THREW is a 502 here, not a 200 carrying the error --

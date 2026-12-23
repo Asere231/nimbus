@@ -246,28 +246,40 @@ func (s *Server) allQueues() []*sqsQueue {
 	return out
 }
 
-func (s *Server) updateQueue(id string, change func(q *sqsQueue)) *apiError {
-	err := s.store.Update(id, func(body map[string]any) error {
-		raw, _ := json.Marshal(body)
-		var q sqsQueue
-		if err := json.Unmarshal(raw, &q); err != nil {
+// updateTyped changes a resource through its Go type, in one step.
+func updateTyped[T any](s *Server, id string, change func(*T)) error {
+	return s.store.Update(id, func(body map[string]any) error {
+		raw, err := json.Marshal(body)
+		if err != nil {
 			return err
 		}
+		var v T
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		change(&v)
+		if raw, err = json.Marshal(v); err != nil {
+			return err
+		}
+		var next map[string]any
+		if err := json.Unmarshal(raw, &next); err != nil {
+			return err
+		}
+		clear(body)
+		for k, x := range next {
+			body[k] = x
+		}
+		return nil
+	})
+}
+
+func (s *Server) updateQueue(id string, change func(q *sqsQueue)) *apiError {
+	err := updateTyped(s, id, func(q *sqsQueue) {
 		if q.Tags == nil {
 			q.Tags = map[string]string{}
 		}
-		change(&q)
+		change(q)
 		q.LastModified = time.Now().Unix()
-		raw, _ = json.Marshal(q)
-		var next map[string]any
-		_ = json.Unmarshal(raw, &next)
-		for k := range body {
-			delete(body, k)
-		}
-		for k, v := range next {
-			body[k] = v
-		}
-		return nil
 	})
 	if err != nil {
 		return errorf(400, "QueueDoesNotExist", "The specified queue does not exist.")
@@ -403,6 +415,11 @@ func queueAttribute(q *sqsQueue, name string) string {
 	return ""
 }
 
+func queueLimit(q *sqsQueue) int {
+	limit, _ := strconv.Atoi(queueAttribute(q, "MaximumMessageSize"))
+	return limit
+}
+
 func (q *sqsQueue) seconds(name string) time.Duration {
 	n, _ := strconv.Atoi(queueAttribute(q, name))
 	return time.Duration(n) * time.Second
@@ -504,7 +521,7 @@ func (s *Server) sendMessage(q *sqsQueue, req map[string]any) (map[string]any, *
 		}
 		size += len(name) + len(str(a["DataType"])) + len(value)
 	}
-	if limit, _ := strconv.Atoi(queueAttribute(q, "MaximumMessageSize")); size > limit {
+	if limit := queueLimit(q); size > limit {
 		return nil, errorf(400, "InvalidParameterValueException", "One or more parameters are invalid. Reason: Message must be shorter than %d bytes.", limit)
 	}
 	msg := newSQSMessage(body, attributes, objMap(req["MessageSystemAttributes"]))
@@ -716,6 +733,7 @@ func (s *Server) startQueueFlusher(ctx context.Context) {
 			return // Shutdown's own flush is the last one
 		case <-t.C:
 			s.queues.flush()
+			s.events.flush()
 		}
 	}
 }

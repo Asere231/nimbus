@@ -12,8 +12,8 @@ import (
 // Everything here is read on every `terraform plan`, so every field has to
 // come back the same way twice: CodeSha256 is the digest of the code rather
 // than a fresh value, and a configuration change only restarts the
-// container when the container is what carries it -- a timeout is read per
-// invocation, an environment variable is baked in at start.
+// container when the container is what carries it: an environment variable is
+// baked in at start, a description is not.
 
 func (s *Server) getFunction(w http.ResponseWriter, r *http.Request, name string) *apiError {
 	fn, aerr := s.resolveQualified(name, lambdaQualifier(name, r))
@@ -85,6 +85,11 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 		S3Bucket string `json:"S3Bucket"`
 		S3Key    string `json:"S3Key"`
 		ImageUri string `json:"ImageUri"`
+		// DryRun checks the request and changes nothing; Publish makes a
+		// version of the new code; RevisionId is the revision it is for.
+		DryRun     bool   `json:"DryRun"`
+		Publish    bool   `json:"Publish"`
+		RevisionId string `json:"RevisionId"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
@@ -105,6 +110,13 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 	if aerr != nil {
 		return aerr
 	}
+	if aerr := fn.atRevision(req.RevisionId); aerr != nil {
+		return aerr
+	}
+	if req.DryRun {
+		writeJSON(w, 200, fn)
+		return nil
+	}
 
 	fn.CodeSize = int64(len(code))
 	fn.CodeSha256 = sha256Base64(code)
@@ -124,10 +136,29 @@ func (s *Server) updateFunctionCode(w http.ResponseWriter, r *http.Request, name
 	if aerr := s.saveFunction(fn); aerr != nil {
 		return aerr
 	}
+	answer := fn
+	if req.Publish {
+		if number := s.publishOnCreate(fn, code); number != "" {
+			published := *fn
+			published.Version = number
+			published.FunctionArn = s.lambdaVersionARN(fn.FunctionName, number)
+			answer = &published
+		}
+	}
 	s.background(func() { s.startFunction(fn.FunctionName) })
 
-	writeJSON(w, 200, fn)
+	writeJSON(w, 200, answer)
 	return nil
+}
+
+// atRevision refuses a change meant for another revision of the function.
+func (fn *lambdaFunction) atRevision(revision string) *apiError {
+	if revision == "" || revision == fn.RevisionId {
+		return nil
+	}
+	return &apiError{Status: 412, Code: "PreconditionFailedException",
+		Message: "The Revision Id provided does not match the latest Revision Id. " +
+			"Call the GetFunction/GetAlias API to retrieve the latest Revision Id"}
 }
 
 func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Request, name string) *apiError {
@@ -139,12 +170,24 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 	if err := readJSON(r, &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
 	}
-	restart := false
-	if v, ok := req["Timeout"].(float64); ok {
-		fn.Timeout = int(v)
+	if aerr := fn.atRevision(str(req["RevisionId"])); aerr != nil {
+		return aerr
 	}
-	if v, ok := req["MemorySize"].(float64); ok {
+	restart, aerr := s.applySettings(fn, req)
+	if aerr != nil {
+		return aerr
+	}
+	if restart {
+		s.ensureLogGroup(fn.NimbusLogGroup)
+	}
+	// Both are in the container's environment, where the emulator reads them.
+	if v, ok := req["Timeout"].(float64); ok && int(v) != fn.Timeout {
+		fn.Timeout = int(v)
+		restart = true
+	}
+	if v, ok := req["MemorySize"].(float64); ok && int(v) != fn.MemorySize {
 		fn.MemorySize = int(v)
+		restart = true
 	}
 	// An Image function's ImageConfig is replaced whole, as a PUT of the
 	// configuration replaces it, and the container restarts because the
@@ -162,8 +205,9 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 		fn.Handler = v
 		restart = true
 	}
-	if v, ok := req["Role"].(string); ok {
+	if v, ok := req["Role"].(string); ok && v != fn.Role {
 		fn.Role = v
+		restart = true // its credentials are in the environment
 	}
 	if v, ok := req["Description"].(string); ok {
 		fn.Description = v
@@ -182,8 +226,7 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 	// the provider says "no layers any more", so it must not be treated
 	// as absent.
 	// A concurrency change needs NO restart: the ceiling is consulted per
-	// invocation, not baked into the container -- the same distinction a
-	// timeout has against an environment variable.
+	// invocation, not baked into the container.
 	if raw, present := req["ReservedConcurrentExecutions"]; present {
 		if raw == nil {
 			fn.NimbusReserved = nil
@@ -224,8 +267,8 @@ func (s *Server) updateFunctionConfiguration(w http.ResponseWriter, r *http.Requ
 		return aerr
 	}
 	if restart {
-		// Only a change the CONTAINER carries needs one: a timeout is read
-		// per invocation, an environment variable is not.
+		// Only a change the CONTAINER carries needs one: a
+		// description is read back, an environment variable is baked in.
 		s.background(func() { s.startFunction(fn.FunctionName) })
 	}
 	writeJSON(w, 200, fn)
@@ -250,6 +293,7 @@ func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name str
 			return nil
 		}
 		s.deleteLambda(version.FunctionArn)
+		s.dropQualifier(fn.FunctionName, version.Version)
 		w.WriteHeader(204)
 		return nil
 	}
@@ -259,6 +303,7 @@ func (s *Server) deleteFunction(w http.ResponseWriter, r *http.Request, name str
 	}
 
 	s.deleteLambda(fn.FunctionArn)
+	s.dropEvents(fn.FunctionArn)
 	// 204 with no body, which is what the SDK expects for this one.
 	w.WriteHeader(204)
 	return nil

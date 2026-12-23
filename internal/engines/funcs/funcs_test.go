@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,4 +348,69 @@ func readAll(r *http.Request) ([]byte, error) {
 	var buf bytes.Buffer
 	_, err := buf.ReadFrom(r.Body)
 	return buf.Bytes(), err
+}
+
+// Two calls at once crash the emulator, so they take turns; and a caller that
+// goes away leaves the run to finish before the next begins.
+func TestInvocationsOfOneContainerTakeTurns(t *testing.T) {
+	var running, most atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := running.Add(1)
+		defer running.Add(-1)
+		most.Store(max(most.Load(), now))
+		time.Sleep(50 * time.Millisecond)
+		fmt.Fprint(w, "1")
+	}))
+	defer srv.Close()
+	e := New(Config{}, docker.NewFakeFor(t))
+	fn := &Function{ResourceID: "f", Name: "f", Container: "c", Port: portOf(t, srv.URL)}
+	hurried, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := e.Invoke(hurried, fn, nil, time.Second); err == nil {
+		t.Error("a caller that gave up got an answer")
+	}
+	var all sync.WaitGroup
+	for range 5 {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			if _, err := e.Invoke(context.Background(), fn, nil, time.Second); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	all.Wait()
+	if most.Load() != 1 {
+		t.Errorf("%d ran at once", most.Load())
+	}
+}
+
+func TestATimedOutRunIsAFunctionError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "Task timed out after 2.00 seconds")
+	}))
+	defer srv.Close()
+	e := New(Config{}, docker.NewFakeFor(t))
+	got, err := e.Invoke(context.Background(), &Function{Container: "c", Port: portOf(t, srv.URL)}, nil, time.Second)
+	if err != nil || got.FunctionError != "Unhandled" || !strings.Contains(string(got.Payload), `"errorMessage"`) {
+		t.Errorf("%+v %v", got, err)
+	}
+}
+
+// A container that does not answer is restarted for the next caller.
+func TestACrashedContainerIsStartedAgain(t *testing.T) {
+	f := docker.NewFakeFor(t)
+	f.Images["img"] = true
+	if _, err := f.Run(context.Background(), docker.RunOptions{Name: "c", Image: "img"}); err != nil {
+		t.Fatal(err)
+	}
+	e := New(Config{StartTimeout: 50 * time.Millisecond}, f)
+	fn := &Function{ResourceID: "f", Container: "c", Port: docker.FreeLoopbackPort()}
+	e.Put(fn)
+	if _, err := e.Invoke(context.Background(), fn, nil, time.Second); err == nil {
+		t.Fatal("nothing listens, and it answered")
+	}
+	if got := strings.Join(f.Calls, " "); !strings.Contains(got, "stop") || !strings.Contains(got, "start") {
+		t.Errorf("docker was asked for %q", got)
+	}
 }

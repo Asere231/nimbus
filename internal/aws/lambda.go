@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,6 +95,9 @@ type lambdaFunction struct {
 	// compares against the ARNs its configuration holds.
 	Layers []map[string]any `json:"Layers,omitempty"`
 
+	DeadLetterConfig *deadLetterConfig `json:"DeadLetterConfig,omitempty"`
+	VpcConfig        *lambdaVPC        `json:"VpcConfig,omitempty"`
+
 	// State is what the provider waits on before it will invoke anything.
 	State            string `json:"State"`
 	StateReason      string `json:"StateReason,omitempty"`
@@ -127,6 +131,8 @@ type lambdaFunction struct {
 	// by qualifier. On the function because that is what they are in
 	// AWS: sub-resources addressed under it and deleted with it.
 	NimbusProvisioned map[string]*provisionedConfig `json:"nimbusProvisioned,omitempty"`
+	// NimbusInvokeConfigs holds the asynchronous settings by qualifier.
+	NimbusInvokeConfigs map[string]*invokeConfig `json:"nimbusInvokeConfigs,omitempty"`
 }
 
 func (s *Server) lambdaARN(name string) string {
@@ -213,6 +219,12 @@ func (s *Server) serveLambda(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.updateEventSourceMapping(w, r, parts[2])
 	case len(parts) == 3 && parts[1] == "event-source-mappings" && r.Method == http.MethodDelete:
 		aerr = s.deleteEventSourceMapping(w, parts[2])
+
+	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "event-invoke-config" &&
+		(r.Method == http.MethodGet || r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodDelete):
+		aerr = s.serveInvokeConfig(w, r, parts[2], false)
+	case len(parts) == 5 && parts[1] == "functions" && parts[3] == "event-invoke-config" && parts[4] == "list" && r.Method == http.MethodGet:
+		aerr = s.serveInvokeConfig(w, r, parts[2], true)
 
 	// Concurrency: how many copies may run at once. Two families with
 	// two path versions, dispatched in lambda_concurrency.go.
@@ -332,7 +344,11 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 			ImageUri string `json:"ImageUri"`
 		} `json:"Code"`
 	}
-	if err := readJSON(r, &req); err != nil {
+	var settings map[string]any
+	if err := readJSON(r, &settings); err != nil {
+		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
+	}
+	if err := json.Unmarshal(jsonBytes(settings), &req); err != nil {
 		return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
 	}
 	if req.FunctionName == "" {
@@ -418,6 +434,9 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request) *apiErro
 		// compares it between reads. Real Lambda reports the image's
 		// digest, which Nimbus does not resolve.
 		fn.CodeSha256 = sha256Base64([]byte(image))
+	}
+	if _, aerr := s.applySettings(fn, settings); aerr != nil {
+		return aerr
 	}
 	if !isImage {
 		if err := s.lambda.Stage(fn.FunctionArn, code); err != nil {
@@ -615,6 +634,15 @@ func (s *Server) lambdaEnv(fn *lambdaFunction) map[string]string {
 		// bucket.host name would need DNS and a certificate.
 		"AWS_S3_FORCE_PATH_STYLE":  "true",
 		"AWS_LAMBDA_FUNCTION_NAME": fn.FunctionName,
+	}
+	// What the emulator enforces and the handler's context reports. Without
+	// them it assumes 300 seconds and 3008 MB.
+	env["AWS_LAMBDA_FUNCTION_TIMEOUT"] = strconv.Itoa(fn.Timeout)
+	env["AWS_LAMBDA_FUNCTION_MEMORY_SIZE"] = strconv.Itoa(fn.MemorySize)
+	if fn.logsJSON() {
+		// What the runtimes read to write their own lines as JSON.
+		defaults["AWS_LAMBDA_LOG_FORMAT"] = "JSON"
+		defaults["AWS_LAMBDA_LOG_LEVEL"] = str(fn.LoggingConfig["ApplicationLogLevel"])
 	}
 	for k, v := range s.executionRoleCredentials(fn) {
 		defaults[k] = v

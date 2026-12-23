@@ -569,6 +569,19 @@ func (s *Server) lambdaTarget(r *http.Request) (target, bool) {
 	}
 
 	arn := s.lambdaARN(lambdaName(parts[2]))
+	if len(parts) == 5 && parts[3] == "event-invoke-config" && parts[4] == "list" && r.Method == http.MethodGet {
+		return target{Action: "lambda:ListFunctionEventInvokeConfigs", Resource: arn}, true
+	}
+	if len(parts) == 4 && parts[3] == "event-invoke-config" {
+		action := map[string]string{
+			http.MethodPut: "PutFunctionEventInvokeConfig", http.MethodPost: "UpdateFunctionEventInvokeConfig",
+			http.MethodGet: "GetFunctionEventInvokeConfig", http.MethodDelete: "DeleteFunctionEventInvokeConfig",
+		}[r.Method]
+		if action == "" {
+			return target{}, false
+		}
+		return target{Action: "lambda:" + action, Resource: arn}, true
+	}
 	if len(parts) == 3 {
 		switch r.Method {
 		case http.MethodGet:

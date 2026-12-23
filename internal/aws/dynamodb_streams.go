@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -241,6 +242,15 @@ func (s *streamStore) after(table string, from int64, limit int) ([]streamRecord
 		next = rec.sequence
 	}
 	return out, next
+}
+
+// since is every record after a sequence number.
+func (s *streamStore) since(table string, from int64) []streamRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recs := s.records[table]
+	i := sort.Search(len(recs), func(i int) bool { return recs[i].sequence > from })
+	return append([]streamRecord(nil), recs[i:]...)
 }
 
 // bounds is the oldest and newest sequence numbers a table's stream holds.

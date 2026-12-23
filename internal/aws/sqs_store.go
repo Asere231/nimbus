@@ -42,15 +42,19 @@ type sqsMessage struct {
 	Visible  time.Time      `json:"visible"`
 	Receives int            `json:"receives"`
 	First    time.Time      `json:"first"`
+	// Failures and Refusals are Lambda's counts for an event: how often its
+	// handler failed, and how often it could not be run.
+	Failures int `json:"failures,omitempty"`
+	Refusals int `json:"refusals,omitempty"`
 	// Receipt is the newest one given out. Only it deletes.
 	Receipt string `json:"receipt,omitempty"`
 }
 
-func newMessageStore(dataDir string) *messageStore {
+func newMessageStore(dataDir, kind string) *messageStore {
 	m := &messageStore{queues: map[string][]*sqsMessage{}, dirty: map[string]bool{},
 		now: time.Now, arrived: make(chan struct{})}
 	if dataDir != "" {
-		m.dir = filepath.Join(dataDir, "queues")
+		m.dir = filepath.Join(dataDir, kind)
 	}
 	return m
 }

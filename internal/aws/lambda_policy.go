@@ -3,6 +3,7 @@ package aws
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -158,13 +159,27 @@ func (s *Server) removeFunctionPermission(w http.ResponseWriter, name, sid strin
 // lambdaTags is GET/POST/DELETE on /2017-03-31/tags/{arn}, where the ARN is
 // URL-ENCODED into one path segment -- colons and all.
 func (s *Server) lambdaTags(w http.ResponseWriter, r *http.Request, encodedARN string) *apiError {
-	fn, aerr := s.loadFunction(encodedARN)
-	if aerr != nil {
-		return aerr
+	arn := encodedARN
+	if decoded, err := url.PathUnescape(encodedARN); err == nil {
+		arn = decoded
 	}
+	var tags map[string]string
+	if _, uuid, mapping := strings.Cut(arn, ":event-source-mapping:"); mapping {
+		m, aerr := s.loadESM(uuid)
+		if aerr != nil {
+			return aerr
+		}
+		arn, tags = s.esmARN(uuid), m.NimbusTags
+	} else {
+		fn, aerr := s.loadFunction(arn)
+		if aerr != nil {
+			return aerr
+		}
+		arn, tags = fn.FunctionArn, fn.NimbusTags
+	}
+	var change func(tags map[string]any)
 	switch r.Method {
 	case http.MethodGet:
-		tags := fn.NimbusTags
 		if tags == nil {
 			tags = map[string]string{}
 		}
@@ -177,22 +192,31 @@ func (s *Server) lambdaTags(w http.ResponseWriter, r *http.Request, encodedARN s
 		if err := readJSON(r, &req); err != nil {
 			return &apiError{Status: 400, Code: "InvalidParameterValueException", Message: err.Error()}
 		}
-		if fn.NimbusTags == nil {
-			fn.NimbusTags = map[string]string{}
-		}
-		for k, v := range req.Tags {
-			fn.NimbusTags[k] = v
+		change = func(tags map[string]any) {
+			for k, v := range req.Tags {
+				tags[k] = v
+			}
 		}
 	case http.MethodDelete:
-		for _, key := range r.URL.Query()["tagKeys"] {
-			delete(fn.NimbusTags, key)
+		change = func(tags map[string]any) {
+			for _, key := range r.URL.Query()["tagKeys"] {
+				delete(tags, key)
+			}
 		}
 	default:
 		return &apiError{Status: 404, Code: "ResourceNotFoundException",
 			Message: "unsupported method on tags: " + r.Method}
 	}
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
+	if err := s.store.Update(arn, func(body map[string]any) error {
+		stored := objMap(body["nimbusTags"])
+		if stored == nil {
+			stored = map[string]any{}
+		}
+		change(stored)
+		body["nimbusTags"] = stored
+		return nil
+	}); err != nil {
+		return &apiError{Status: 404, Code: "ResourceNotFoundException", Message: "Resource not found: " + arn}
 	}
 	w.WriteHeader(204)
 	return nil

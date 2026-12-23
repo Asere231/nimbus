@@ -119,6 +119,8 @@ type Engine struct {
 
 	mu    sync.Mutex
 	funcs map[string]*Function
+	// busy holds one slot per container: see turn.
+	busy map[string]chan struct{}
 	// closing and starting are the shutdown gate; see shutdown.go.
 	closing  bool
 	starting int
@@ -410,7 +412,38 @@ type Result struct {
 	Duration      time.Duration
 }
 
-// Invoke runs the handler once.
+// turn waits until nobody else is in a function's container, and returns what
+// gives the turn up.
+//
+// The emulator runs one invocation at a time, as a real execution environment
+// does, but it does not refuse a second: it dereferences nil and exits, taking
+// the container with it (measured 2026-12-23, three calls at once to
+// public.ecr.aws/lambda/python:3.12). Real Lambda starts another environment
+// for each; Nimbus has one per function, so the callers take turns.
+func (e *Engine) turn(ctx context.Context, container string) (func(), error) {
+	e.mu.Lock()
+	if e.busy == nil {
+		e.busy = map[string]chan struct{}{}
+	}
+	slot := e.busy[container]
+	if slot == nil {
+		slot = make(chan struct{}, 1)
+		e.busy[container] = slot
+	}
+	e.mu.Unlock()
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for another invocation to end: %w", ctx.Err())
+	}
+}
+
+// Invoke runs the handler once, when its turn comes.
+//
+// A caller that goes away stops waiting, and the handler runs on to its end:
+// real Lambda does the same, and calling the emulator again while it still ran
+// would crash it.
 func (e *Engine) Invoke(ctx context.Context, fn *Function, payload []byte, timeout time.Duration) (*Result, error) {
 	if len(payload) == 0 {
 		payload = []byte("{}")
@@ -418,10 +451,35 @@ func (e *Engine) Invoke(ctx context.Context, fn *Function, payload []byte, timeo
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
+	done, err := e.turn(ctx, fn.Container)
+	if err != nil {
+		return nil, err
+	}
+	type outcome struct {
+		result *Result
+		err    error
+	}
+	ended := make(chan outcome, 1)
+	go func() {
+		defer done()
+		result, err := e.call(context.WithoutCancel(ctx), fn, payload, timeout)
+		if err != nil {
+			e.revive(fn)
+		}
+		ended <- outcome{result, err}
+	}()
+	select {
+	case o := <-ended:
+		return o.result, o.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (e *Engine) call(ctx context.Context, fn *Function, payload []byte, timeout time.Duration) (*Result, error) {
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", fn.Port, invokePath)
-	// The HTTP timeout is the function's own timeout plus a moment, so a
-	// handler that runs to its limit is reported as a function timeout
-	// rather than as a transport error.
+	// The emulator ends a run at the function's timeout itself. The moment
+	// more is for a container started before Nimbus told it the timeout.
 	client := &http.Client{Timeout: timeout + 5*time.Second}
 
 	since := time.Now()
@@ -440,10 +498,11 @@ func (e *Engine) Invoke(ctx context.Context, fn *Function, payload []byte, timeo
 	if err != nil {
 		return nil, err
 	}
-	out := &Result{
-		Payload:       body,
-		FunctionError: functionErrorOf(resp.Header.Get("X-Amz-Function-Error"), body),
-		Duration:      time.Since(start),
+	out := &Result{Payload: body, Duration: time.Since(start)}
+	if timedOut(body) {
+		out.Payload, out.FunctionError = timeoutDocument(body), "Unhandled"
+	} else {
+		out.FunctionError = functionErrorOf(resp.Header.Get("X-Amz-Function-Error"), body)
 	}
 	// Whatever the handler printed went to the container's stdout, which is
 	// where the log group's lines come from.
@@ -451,6 +510,22 @@ func (e *Engine) Invoke(ctx context.Context, fn *Function, payload []byte, timeo
 		out.Logs = string(logs)
 	}
 	return out, nil
+}
+
+// revive restarts a container that did not answer: it exited, or is still
+// busy with a run nobody waits for. Real Lambda throws such an environment
+// away and starts another. The turn is held meanwhile, so the next caller
+// finds it ready.
+func (e *Engine) revive(fn *Function) {
+	if e.isClosing() || e.Get(fn.ResourceID) == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_ = e.docker.Stop(ctx, fn.Container)
+	if e.docker.Start(ctx, fn.Container) == nil {
+		_ = e.waitReady(ctx, fn)
+	}
 }
 
 // Stop removes a function's container, unless it is meant to outlive us.

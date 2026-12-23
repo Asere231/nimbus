@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -385,6 +386,7 @@ func (s *Server) updateAlias(w http.ResponseWriter, r *http.Request, name, alias
 }
 
 func (s *Server) deleteAlias(w http.ResponseWriter, name, alias string) *apiError {
+	s.dropQualifier(lambdaName(name), alias)
 	if _, err := s.store.Delete(s.lambdaAliasARN(lambdaName(name), alias)); err != nil {
 		// Deleting an alias that is not there SUCCEEDS, which is what
 		// makes a destroy idempotent -- the same rule as an object.
@@ -550,6 +552,18 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 			Message: "Version " + fn.Version + " of " + fn.FunctionName +
 				" records no image, so Nimbus cannot start it."}
 	}
+	// One start at a time: two first calls at once would each make a
+	// container of the one name.
+	lock, _ := s.versionStarts.LoadOrStore(fn.FunctionArn, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+	if s.lambda.Get(fn.FunctionArn) != nil {
+		return nil
+	}
+	layerDir, aerr := s.unpackLayers(fn)
+	if aerr != nil {
+		return aerr
+	}
 	entrypoint, command, workdir := fn.containerShape()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -561,6 +575,7 @@ func (s *Server) ensureVersionRunning(fn *lambdaFunction) *apiError {
 		Entrypoint: entrypoint,
 		WorkDir:    workdir,
 		Dir:        s.codeDirFor(fn),
+		LayerDir:   layerDir,
 		Env:        s.lambdaEnv(fn),
 	}
 	if err := s.lambda.Start(ctx, running); err != nil {

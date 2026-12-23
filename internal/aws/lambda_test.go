@@ -22,13 +22,19 @@ import (
 
 func newLambdaTestServer(t *testing.T) (*Server, *docker.Fake) {
 	t.Helper()
+	return lambdaServerIn(t, "", t.TempDir())
+}
+
+// lambdaServerIn keeps its resources in storeDir, or in memory.
+func lambdaServerIn(t *testing.T, storeDir, dataDir string) (*Server, *docker.Fake) {
+	t.Helper()
 	bus := core.NewBus(100)
-	store, err := core.NewStore(bus, "")
+	store, err := core.NewStore(bus, storeDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := New(Config{
-		PublicURL: "http://localhost:4702", DataDir: t.TempDir(),
+		PublicURL: "http://localhost:4702", DataDir: dataDir,
 		// The readiness probe needs a real port, so a create's background
 		// start is expected to give up quickly rather than take two
 		// minutes over it.

@@ -43,7 +43,9 @@ type builtInRole struct {
 	DataActions []string
 }
 
-var builtInRoles = []builtInRole{
+var builtInRoles = append(firstRoles, messagingRoles...)
+
+var firstRoles = []builtInRole{
 	{"8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "Owner",
 		"Grants full access to manage all resources, including the ability to assign roles in Azure RBAC.",
 		[]string{"*"},

@@ -116,9 +116,11 @@ func (s *Server) topicForHost(host string) (*core.Resource, bool) {
 }
 
 // topicRegionDomain reports whether `{region}-1.eventgrid...` belongs to a
-// live topic, for GetCertificate.
+// live topic, domain or namespace, for GetCertificate.
 func (s *Server) topicRegionDomain(parent string) bool {
-	for _, r := range s.store.List(func(r *core.Resource) bool { return isPublisherType(r.Type) }) {
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return isPublisherType(r.Type) || eq(r.Type, typeEventGridNamespace)
+	}) {
 		var b map[string]any
 		if json.Unmarshal(r.Body, &b) == nil && topicRegionLabel(b)+"."+EventGridSuffix == parent {
 			return true
@@ -157,7 +159,7 @@ func (s *Server) eventGridAction(t target, body map[string]any) (int, any, bool)
 		return 0, nil, false
 	}
 	res, err := s.store.Get(t.ID)
-	if err != nil || !isPublisherType(res.Type) {
+	if err != nil || !hasEventGridKeys(res.Type) {
 		return 0, nil, false
 	}
 	if eq(t.Action, "regenerateKey") {
@@ -211,6 +213,9 @@ func (s *Server) serveTopic(w http.ResponseWriter, r *http.Request, res *core.Re
 	var topic map[string]any
 	_ = json.Unmarshal(res.Body, &topic)
 	props, _ := topic["properties"].(map[string]any)
+	if why := networkRefusal(props, r.RemoteAddr); why != "" {
+		return topicError(w, 403, "Forbidden", "The request is not authorized: %s", why)
+	}
 	if status, msg := s.topicAuthorized(r, res, props, time.Now()); msg != "" {
 		code := "Unauthorized"
 		if status == http.StatusForbidden {

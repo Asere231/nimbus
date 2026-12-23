@@ -1,7 +1,6 @@
 package azure
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 )
@@ -24,6 +23,11 @@ func isPublisherType(typ string) bool {
 	return eq(typ, typeEventGridTopic) || eq(typ, typeEventGridDomain)
 }
 
+// hasEventGridKeys is a resource with a pair of access keys.
+func hasEventGridKeys(typ string) bool {
+	return isPublisherType(typ) || eq(typ, typeEventGridNamespace) || eq(typ, typeNamespaceTopic)
+}
+
 func registerEventGridHooks(s *Server) {
 	// azure-mgmt-eventgrid (inside az 2.90.0) accepts ONLY 201 from these
 	// PUTs, and az sends the same PUT to update one, so a 200 made a second
@@ -35,7 +39,6 @@ func registerEventGridHooks(s *Server) {
 	s.registerHook(typeEventGridDomain, Hook{BeforePut: beforeEventGridPublisherPut, UpdateStatus: http.StatusCreated})
 	s.registerHook(typeEventGridDomainTopic, Hook{UpdateStatus: http.StatusCreated})
 	s.registerHook("Microsoft.EventGrid/partnerNamespaces", Hook{UpdateStatus: http.StatusCreated})
-	s.registerHook(typeEventGridNamespace, Hook{BeforePut: refuseEventGridNamespace})
 	s.registerHook("Microsoft.EventGrid/partnerRegistrations", Hook{CreateStatus: http.StatusOK})
 }
 
@@ -48,24 +51,12 @@ func beforeEventGridPublisherPut(s *Server, t target, body, existing map[string]
 	// Derived from the name and region, so a read never disagrees with the
 	// one before it. Carries our port, as every Azure data plane here does.
 	props["endpoint"] = "https://" + strings.ToLower(t.Name) + "." + topicRegionLabel(body) + "." + s.eventGridSuffix() + "/api/events"
+	if aerr := checkInboundRules(props); aerr != nil {
+		return aerr
+	}
 	// A regenerated key outlives a re-apply.
 	if g, ok := existing["nimbusKeyGeneration"]; ok {
 		body["nimbusKeyGeneration"] = g
 	}
 	return nil
-}
-
-// An Event Grid NAMESPACE is refused by name (2026-12-20). It is a different
-// service from the topics and domains above: MQTT clients, pull delivery
-// over its own data-plane API, topic spaces, permission bindings, CA
-// certificates. Until now a PUT was stored as a plain resource and answered
-// 201, so an apply succeeded for something that could deliver nothing --
-// the accepted-and-inert shape. The status and code are Nimbus's choice;
-// what it needs is recorded with the rest of Event Grid's split-out work.
-const typeEventGridNamespace = "Microsoft.EventGrid/namespaces"
-
-func refuseEventGridNamespace(s *Server, t target, body, existing map[string]any) *armError {
-	return &armError{400, "NamespaceNotSupported",
-		fmt.Sprintf("Nimbus does not emulate Event Grid namespaces (%s): their MQTT broker, pull delivery and "+
-			"namespace topics are not served. Event Grid topics, domains and system topics are (Nimbus's wording).", t.Name)}
 }

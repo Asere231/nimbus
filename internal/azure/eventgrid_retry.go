@@ -53,7 +53,14 @@ var retrySchedule = []time.Duration{10 * time.Second, 30 * time.Second, time.Min
 	10 * time.Minute, 30 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour}
 
 // retryDelay is the wait after the n-th failed attempt, counting from 1.
-func retryDelay(n int) time.Duration {
+func (sub egSubscription) retryDelay(n int) time.Duration {
+	if sub.namespaced {
+		return delayOf(namespaceRetrySchedule, n)
+	}
+	return delayOf(retrySchedule, n)
+}
+
+func delayOf(retrySchedule []time.Duration, n int) time.Duration {
 	if n < 1 {
 		n = 1
 	}
@@ -179,6 +186,7 @@ func (s *Server) runEventGridRetries(ctx context.Context) {
 		case <-s.egRetry.kick:
 		}
 		s.sweepEventGrid(time.Now())
+		s.sweepNamespaceQueues(time.Now())
 	}
 }
 
@@ -192,7 +200,7 @@ func (s *Server) sweepEventGrid(now time.Time) {
 			s.egRetry.drop(p) // the subscription is gone, and its events with it
 			continue
 		}
-		sub, ok := parseSubscription(res)
+		sub, ok := s.parseSubscription(res)
 		if !ok {
 			s.egRetry.drop(p)
 			continue
@@ -208,7 +216,7 @@ func (s *Server) sweepEventGrid(now time.Time) {
 // attemptAndFollowUp tries once and then delivers, queues the next attempt
 // or dead-letters.
 func (s *Server) attemptAndFollowUp(sub egSubscription, p *egPending, now time.Time) {
-	o := s.attempt(sub, p.Event, p.EventType)
+	o := s.attempt(sub, p)
 	p.Attempts++
 	p.LastAttempt = now
 	if o.ok {
@@ -217,43 +225,52 @@ func (s *Server) attemptAndFollowUp(sub egSubscription, p *egPending, now time.T
 	}
 	p.LastOutcome = o.name
 	switch {
-	case !o.retry:
+	case !o.retry, sub.namespaced && namespaceNoRetry(o):
 		s.deadLetter(sub, p, "NonRetriableError", now)
 	case p.Attempts >= sub.maxAttempts:
 		s.deadLetter(sub, p, "MaxDeliveryAttemptsExceeded", now)
 	default:
-		p.Next = now.Add(retryDelay(p.Attempts))
+		p.Next = now.Add(sub.retryDelay(p.Attempts))
 		s.egRetry.add(p)
 	}
 }
 
 type egOutcome struct {
 	ok, retry bool
+	status    int    // an HTTP destination's answer
 	name      string // lastDeliveryOutcome
 }
 
 // attempt delivers one event once.
-func (s *Server) attempt(sub egSubscription, event json.RawMessage, eventType string) egOutcome {
+func (s *Server) attempt(sub egSubscription, p *egPending) egOutcome {
+	if sub.withIdentity {
+		if why := s.identityMay(sub.principal, identityActions[sub.kind], sub.resource); why != "" {
+			s.egNote(sub, 403, p.EventType+" not delivered: "+why)
+			return egOutcome{name: "Forbidden"}
+		}
+	}
 	switch sub.kind {
 	case "webhook":
-		return s.toWebhook(sub, event, eventType)
+		return s.toWebhook(sub, p)
 	case "function":
-		return s.toFunction(sub, event, eventType)
+		return s.toFunction(sub, p)
+	case "namespacetopic":
+		return s.toNamespaceTopic(sub, p)
 	}
-	return s.toQueue(sub, event, eventType)
+	return s.toQueue(sub, p)
 }
 
 // toQueue writes one event to a subscription's queue and says so in the
 // activity feed.
-func (s *Server) toQueue(sub egSubscription, msg []byte, eventType string) egOutcome {
+func (s *Server) toQueue(sub egSubscription, p *egPending) egOutcome {
 	acct := s.storage.Store().Account(sub.account)
 	if acct == nil || acct.Queue(sub.queue) == nil {
-		s.egNote(sub, 404, eventType+" not delivered: queue "+sub.account+"/"+sub.queue+" does not exist")
+		s.egNote(sub, 404, p.EventType+" not delivered: queue "+sub.account+"/"+sub.queue+" does not exist")
 		return egOutcome{retry: true, name: "NotFound"}
 	}
-	acct.Queue(sub.queue).Put(base64.StdEncoding.EncodeToString(msg), sub.ttl, 0)
+	acct.Queue(sub.queue).Put(base64.StdEncoding.EncodeToString(p.Event), sub.ttl, 0)
 	s.storage.Store().SaveQueues(acct)
-	s.egNote(sub, 201, "delivered "+eventType+" to queue "+sub.account+"/"+sub.queue)
+	s.egNote(sub, 201, "delivered "+p.EventType+" to queue "+sub.account+"/"+sub.queue)
 	return egOutcome{ok: true}
 }
 
@@ -301,12 +318,24 @@ func (s *Server) deadLetter(sub egSubscription, p *egPending, reason string, now
 		"publishTime": p.Published.UTC().Format(time.RFC3339Nano), "lastDeliveryAttemptTime": p.LastAttempt.UTC().Format(time.RFC3339Nano),
 	}
 	_, cloud := ev["specversion"]
+	if sub.namespaced {
+		s.writeNamespaceDeadLetter(sub, p.Event, namespaceDeadLetter{
+			Reason: namespaceReasons[reason], Attempts: p.Attempts, Result: p.LastOutcome, Published: p.Published, LastAttempt: p.LastAttempt,
+		}, now)
+		return
+	}
 	for k, v := range fields {
 		if cloud {
 			k = strings.ToLower(k)
 		}
 		ev[k] = v
 	}
+	raw, _ := json.Marshal([]any{ev})
+	s.writeDeadLetter(sub, p.EventType, reason, raw, now)
+}
+
+// writeDeadLetter puts one blob in a subscription's dead-letter container.
+func (s *Server) writeDeadLetter(sub egSubscription, eventType, reason string, raw []byte, now time.Time) {
 	acct := s.storage.Store().Account(sub.dlAccount)
 	var c *storage.Container
 	if acct != nil {
@@ -314,13 +343,18 @@ func (s *Server) deadLetter(sub egSubscription, p *egPending, reason string, now
 	}
 	if c == nil {
 		s.egNote(sub, 404, fmt.Sprintf("%s dropped: dead-letter container %s/%s does not exist (%s)",
-			p.EventType, sub.dlAccount, sub.dlContainer, reason))
+			eventType, sub.dlAccount, sub.dlContainer, reason))
 		return
+	}
+	if sub.dlIdentity {
+		if why := s.identityMay(sub.dlPrincipal, blobWriteActions, sub.dlResource); why != "" {
+			s.egNote(sub, 403, fmt.Sprintf("%s dropped (%s): %s", eventType, reason, why))
+			return
+		}
 	}
 	at := now.UTC()
 	name := fmt.Sprintf("%s/%d/%d/%d/%d/%s.json", strings.ToUpper(sub.name), at.Year(), int(at.Month()), at.Day(), at.Hour(), newUUID())
-	raw, _ := json.Marshal([]any{ev})
 	c.PutBlob(&storage.Blob{Name: name, Content: raw, ContentType: "application/json", BlobType: "BlockBlob"})
 	s.storage.Store().Save(acct)
-	s.egNote(sub, 201, fmt.Sprintf("%s dead-lettered to %s/%s/%s: %s", p.EventType, sub.dlAccount, sub.dlContainer, name, reason))
+	s.egNote(sub, 201, fmt.Sprintf("%s dead-lettered to %s/%s/%s: %s", eventType, sub.dlAccount, sub.dlContainer, name, reason))
 }

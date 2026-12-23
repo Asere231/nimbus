@@ -137,6 +137,7 @@ type Server struct {
 	// Event Grid: events waiting for an attempt, one sweep at a time, and
 	// the stand-in tests put in front of Nimbus's own HTTPS endpoints.
 	egRetry   *egRetryQueue
+	egQueues  *egQueues // pull delivery (eventgrid_namespace_queue.go)
 	egSweepMu sync.Mutex
 	egLocal   func(*http.Request) localReply
 	keyvault  *keyvault.Handler
@@ -615,6 +616,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 		return s.keyvault.Serve(w, r, name)
 	}
 	// And an Event Grid custom topic: {topic}.{region}-1.eventgrid...
+	// or a namespace, whose hostname has the same shape and whose paths do not.
+	if isNamespacePath(r.URL.Path) {
+		if ns := s.namespaceForHost(r.Host); ns != nil {
+			return s.serveNamespace(w, r, ns)
+		}
+	}
 	if res, ok := s.topicForHost(r.Host); ok {
 		return s.serveTopic(w, r, res)
 	}

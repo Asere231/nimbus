@@ -112,37 +112,23 @@ func webhookBase(raw string) string {
 	return raw
 }
 
-// takeWebhookURL moves a webhook's full URL out of the body, leaving
-// endpointBaseUrl. An update that sends no URL returns nil, and the store
-// keeps the secrets a write says nothing about (core.Store.Put), so the
-// stored URL stays.
-func takeWebhookURL(body map[string]any) map[string]string {
-	props, _ := body["properties"].(map[string]any)
-	dest, _ := props["destination"].(map[string]any)
-	if !eq(str(dest["endpointType"]), "WebHook") {
-		return nil
-	}
-	dp, _ := dest["properties"].(map[string]any)
-	if dp == nil {
-		dp = map[string]any{}
-		dest["properties"] = dp
-	}
-	full := str(dp["endpointUrl"])
-	delete(dp, "endpointUrl")
-	if full == "" {
-		return nil
-	}
-	dp["endpointBaseUrl"] = webhookBase(full)
-	return map[string]string{webhookSecret: full}
-}
-
+// isEventSubscriptionType is every type of event subscription there is. Until
+// 2026-12-23 only the scoped and the system-topic ones were here, so a webhook
+// subscribed under a topic, a domain or a domain topic had its URL left in the
+// body, query and all, and was delivered to no URL.
 func isEventSubscriptionType(typ string) bool {
-	return eq(typ, typeEventGridSubscription) || eq(typ, typeEventGridSystemTopicSub)
+	for _, t := range []string{typeEventGridSubscription, typeEventGridSystemTopicSub, typeEventGridTopicSub,
+		typeEventGridDomainSub, typeEventGridDomainTopicSub, typeNamespaceTopicSub} {
+		if eq(typ, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkWebhook holds a webhook to Nimbus's hostnames and runs the
 // validation handshake when the URL is sent.
-func (s *Server) checkWebhook(t target, props, dp map[string]any, source string, existing map[string]any) *armError {
+func (s *Server) checkWebhook(t target, schema string, dp map[string]any, source string) *armError {
 	raw := str(dp["endpointUrl"])
 	if raw == "" {
 		if s.secretsOf(t.ID)[webhookSecret] != "" {
@@ -154,7 +140,7 @@ func (s *Server) checkWebhook(t target, props, dp map[string]any, source string,
 		return badSubscription("%s.", err.Error())
 	}
 	var why string
-	if eq(str(props["eventDeliverySchema"]), "CloudEventSchemaV1_0") {
+	if eq(schema, "CloudEventSchemaV1_0") {
 		why = s.cloudEventsHandshake(raw)
 	} else {
 		why = s.eventGridHandshake(raw, source)
@@ -208,9 +194,19 @@ func (s *Server) cloudEventsHandshake(raw string) string {
 
 // notification posts events the way Event Grid does: an array for
 // EventGridSchema, one event for CloudEvents.
-func (s *Server) notification(rawURL, schema string, event []byte) localReply {
+func (s *Server) notification(rawURL string, sub egSubscription, p *egPending) localReply {
+	schema, event := sub.schema, p.Event
 	h := http.Header{}
-	h.Set("aeg-event-type", "Notification")
+	for _, c := range sub.headersFor(event) {
+		switch strings.ToLower(c.name) {
+		case "content-type", "content-length", "host", "connection", "transfer-encoding":
+			continue // the request's own framing
+		}
+		h.Set(c.name, c.value)
+	}
+	for k, v := range sub.aegHeaders(p) {
+		h.Set(k, v)
+	}
 	body := append(append([]byte("["), event...), ']')
 	h.Set("Content-Type", "application/json")
 	if eq(schema, "CloudEventSchemaV1_0") {
@@ -220,9 +216,11 @@ func (s *Server) notification(rawURL, schema string, event []byte) localReply {
 	return s.localCall(http.MethodPost, rawURL, h, body)
 }
 
-func (s *Server) toWebhook(sub egSubscription, event []byte, eventType string) egOutcome {
-	rep := s.notification(sub.url, sub.schema, event)
+func (s *Server) toWebhook(sub egSubscription, p *egPending) egOutcome {
+	eventType := p.EventType
+	rep := s.notification(sub.url, sub, p)
 	o := outcomeOf(rep.status, rep.timedOut, true)
+	o.status = rep.status
 	if o.ok {
 		s.egNote(sub, rep.status, "delivered "+eventType+" to webhook "+webhookBase(sub.url))
 	} else {
@@ -231,14 +229,34 @@ func (s *Server) toWebhook(sub egSubscription, event []byte, eventType string) e
 	return o
 }
 
-// eventSubscriptionAction answers POST .../getFullUrl, a webhook's full URL.
+// eventSubscriptionAction answers POST .../getFullUrl, a webhook's full URL,
+// and .../getDeliveryAttributes, the custom headers with their secrets.
 func (s *Server) eventSubscriptionAction(t target) (map[string]any, bool) {
-	if !eq(t.Action, "getFullUrl") || !isEventSubscriptionType(strings.TrimSuffix(t.Type, "/getFullUrl")) {
+	typ := strings.TrimSuffix(t.Type, "/"+t.Action)
+	if !isEventSubscriptionType(typ) || (!eq(t.Action, "getFullUrl") && !eq(t.Action, "getDeliveryAttributes")) {
 		return nil, false
 	}
 	res, err := s.store.Get(t.ID)
 	if err != nil {
 		return nil, false
 	}
-	return map[string]any{"endpointUrl": res.Secrets[webhookSecret]}, true
+	if eq(t.Action, "getFullUrl") {
+		return map[string]any{"endpointUrl": res.Secrets[webhookSecret]}, true
+	}
+	var b map[string]any
+	_ = json.Unmarshal(res.Body, &b)
+	props, _ := b["properties"].(map[string]any)
+	dp, _ := subscriptionDestinationBlock(props)["properties"].(map[string]any)
+	list := asSlice(dp["deliveryAttributeMappings"])
+	for _, raw := range list {
+		m, _ := raw.(map[string]any)
+		p, _ := m["properties"].(map[string]any)
+		if secret, _ := p["isSecret"].(bool); secret {
+			p["value"] = res.Secrets[headerSecret+strings.ToLower(str(m["name"]))]
+		}
+	}
+	if list == nil {
+		list = []any{}
+	}
+	return map[string]any{"value": list}, true
 }

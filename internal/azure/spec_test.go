@@ -377,9 +377,8 @@ func TestEveryHookedTypeHasABadge(t *testing.T) {
 		t.Fatal(err)
 	}
 	unbadged := map[string]string{
-		strings.ToLower(typeEventGridNamespace): "refused, so there is never one to draw",
-		strings.ToLower(typeSiteConfig):         "settings of a site, kept in the site",
-		strings.ToLower(typeSiteExtension):      "a deploy to a site, kept in the site or refused",
+		strings.ToLower(typeSiteConfig):    "settings of a site, kept in the site",
+		strings.ToLower(typeSiteExtension): "a deploy to a site, kept in the site or refused",
 	}
 	for typ := range unservedSubscriptionParents {
 		unbadged[strings.ToLower(typ)] = "refused, so there is never one to draw"

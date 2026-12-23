@@ -396,15 +396,12 @@ func TestUnservedSubscriptionParentsAreRefused(t *testing.T) {
 	do(t, f.srv, "PUT", eg+"domains/d", map[string]any{"location": "eastus"})
 	do(t, f.srv, "PUT", eg+"domains/d/topics/dt", map[string]any{"properties": map[string]any{}})
 	do(t, f.srv, "PUT", eg+"partnerTopics/p", map[string]any{"location": "eastus"})
-	do(t, f.srv, "PUT", eg+"namespaces/n", map[string]any{"location": "eastus"})
-	do(t, f.srv, "PUT", eg+"namespaces/n/topics/nt", map[string]any{"properties": map[string]any{}})
 	hook := map[string]any{"properties": map[string]any{"destination": map[string]any{
 		"endpointType": "WebHook", "properties": map[string]any{"endpointUrl": "https://example.com"}}}}
 	for path, want := range map[string]string{
 		"domains/d/eventSubscriptions/s":                               "hostname it serves",
 		"domains/d/topics/dt/eventSubscriptions/s":                     "hostname it serves",
 		"partnerTopics/p/eventSubscriptions/s":                         "partner topic",
-		"namespaces/n/topics/nt/eventSubscriptions/s":                  "Event Grid namespaces",
 		"domains/d/providers/Microsoft.EventGrid/eventSubscriptions/s": "hostname it serves",
 	} {
 		code, b := do(t, f.srv, "PUT", eg+path, hook)

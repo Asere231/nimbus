@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/core"
 )
 
@@ -41,34 +40,24 @@ const (
 )
 
 func (s *Server) entraPublishAuthorized(r *http.Request, res *core.Resource, now time.Time) (int, string) {
-	header := r.Header.Get("Authorization")
-	claims := bearerClaims("Bearer " + strings.TrimSpace(header[7:]))
+	return s.eventGridTokenAuthorized(r, eventGridSendAction, res.ID, now)
+}
+
+// eventGridToken is why an Authorization header is not a Microsoft Entra token
+// for Event Grid, or "".
+func eventGridToken(header string, now time.Time) string {
+	_, tok, _ := strings.Cut(header, " ")
+	bearer := "Bearer " + strings.TrimSpace(tok)
+	claims := bearerClaims(bearer)
 	if claims == nil {
-		return 401, "The bearer token is not a Microsoft Entra access token Nimbus can read."
+		return "The bearer token is not a Microsoft Entra access token Nimbus can read."
 	}
-	if refusal := checkBearerWindow("Bearer "+strings.TrimSpace(header[7:]), now); refusal != nil {
-		return 401, refusal.Message
+	if refusal := checkBearerWindow(bearer, now); refusal != nil {
+		return refusal.Message
 	}
-	aud := strings.TrimSuffix(str(claims["aud"]), "/")
-	if !strings.EqualFold(aud, eventGridAudience) {
-		return 401, fmt.Sprintf("The token's audience is %q; publishing to Event Grid needs a token for %s (scope %s/.default).",
+	if !strings.EqualFold(strings.TrimSuffix(str(claims["aud"]), "/"), eventGridAudience) {
+		return fmt.Sprintf("The token's audience is %q; Event Grid needs a token for %s (scope %s/.default).",
 			str(claims["aud"]), eventGridAudience, eventGridAudience)
 	}
-	if !s.cfg.EnforceIAM {
-		return 0, ""
-	}
-	p := s.resolvePrincipal(r)
-	if p.Unrestricted {
-		return 0, ""
-	}
-	d := authz.Evaluate(authz.Request{
-		Principal: p, Action: eventGridSendAction, Resource: res.ID,
-		// The data axis: Contributor's Actions "*" does not carry it.
-		Context: map[string]string{PlaneKey: DataPlane},
-	}, s.rulesFor(p.ID))
-	if d.Allowed {
-		return 0, ""
-	}
-	return 403, fmt.Sprintf("The principal '%s' does not have permission to perform action '%s' on scope '%s'. %s",
-		p.ID, eventGridSendAction, res.ID, d.Reason)
+	return ""
 }

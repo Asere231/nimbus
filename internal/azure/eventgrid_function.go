@@ -190,7 +190,8 @@ func (s *Server) hostKeysOf(siteID string) (string, hostKeys, error) {
 	return "", hostKeys{}, fmt.Errorf("the Functions host of %s has written no keys to %s/azure-webjobs-secrets/%s/host.json", siteID, account, hostID)
 }
 
-func (s *Server) toFunction(sub egSubscription, event []byte, eventType string) egOutcome {
+func (s *Server) toFunction(sub egSubscription, p *egPending) egOutcome {
+	eventType := p.EventType
 	host, keys, err := s.hostKeysOf(sub.site)
 	if err != nil {
 		s.egNote(sub, 401, eventType+" not delivered to function "+sub.function+": "+err.Error())
@@ -210,7 +211,7 @@ func (s *Server) toFunction(sub egSubscription, event []byte, eventType string) 
 		}
 	}
 	target := "https://" + host + "/runtime/webhooks/eventgrid?functionName=" + url.QueryEscape(sub.function) + "&code=" + url.QueryEscape(key)
-	rep := s.notification(target, sub.schema, event)
+	rep := s.notification(target, sub, p)
 	o := outcomeOf(rep.status, rep.timedOut, false)
 	if rep.status == 404 {
 		o = egOutcome{retry: true, name: "InvalidAzureFunctionDestination"}

@@ -104,7 +104,7 @@ func TestRetriesFollowMicrosoftsSchedule(t *testing.T) {
 		10 * time.Minute, 30 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour,
 		12 * time.Hour, 12 * time.Hour, 12 * time.Hour}
 	for i, w := range want {
-		if got := retryDelay(i + 1); got != w {
+		if got := (egSubscription{}).retryDelay(i + 1); got != w {
 			t.Errorf("after attempt %d: wait %v, want %v", i+1, got, w)
 		}
 	}

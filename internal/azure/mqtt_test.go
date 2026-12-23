@@ -189,11 +189,7 @@ func suback(t *testing.T, p mqtttest.Packet, code byte) {
 func sent(c *mqtttest.Conn, topic, body string, props ...mqtttest.Prop) byte {
 	c.T.Helper()
 	c.Publish(topic, body, 2, props...)
-	p := c.Next()
-	if p.Type != mqtttest.Puback {
-		c.T.Fatalf("no PUBACK: %+v", p)
-	}
-	return p.Code
+	return c.Reply(mqtttest.Puback).Code
 }
 
 func gets(t *testing.T, c *mqtttest.Conn, topic, body string) mqtttest.Packet {

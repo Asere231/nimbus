@@ -56,6 +56,7 @@ type Conn struct {
 	Version byte
 	r       *bufio.Reader
 	id      uint16
+	early   []Packet // messages Reply read past
 }
 
 func New(t *testing.T, nc net.Conn, version byte) *Conn {
@@ -217,6 +218,23 @@ func (c *Conn) Next() Packet {
 	return p
 }
 
+// Reply is the answer of one type. A message may come before it, since a
+// client that subscribes to what it publishes can get the message first; Next
+// gives that one afterwards.
+func (c *Conn) Reply(typ byte) Packet {
+	c.T.Helper()
+	var early []Packet
+	p := c.Next()
+	for ; p.Type == Publish && typ != Publish; p = c.Next() {
+		early = append(early, p)
+	}
+	c.early = append(early, c.early...)
+	if p.Type != typ {
+		c.T.Fatalf("wanted a packet of type %d: %+v", typ, p)
+	}
+	return p
+}
+
 // Quiet fails when anything but a ping's answer comes, then or a moment after.
 func (c *Conn) Quiet() {
 	c.T.Helper()
@@ -231,6 +249,11 @@ func (c *Conn) Quiet() {
 
 // Within is Next with a wait of its own. ok is false when nothing came.
 func (c *Conn) Within(d time.Duration) (Packet, bool) {
+	if len(c.early) > 0 {
+		p := c.early[0]
+		c.early = c.early[1:]
+		return p, true
+	}
 	c.T.Helper()
 	_ = c.Net.SetReadDeadline(time.Now().Add(d))
 	first, err := c.r.ReadByte()

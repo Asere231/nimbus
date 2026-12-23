@@ -3401,6 +3401,31 @@
       "plane": "arm",
       "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/topics/t/eventSubscriptions/s",
       "action": "Microsoft.EventGrid/namespaces/topics/eventSubscriptions/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.AlertsManagement/alerts",
+      "action": "Microsoft.AlertsManagement/alerts/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.AlertsManagement/alerts/a",
+      "action": "Microsoft.AlertsManagement/alerts/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.AlertsManagement/alerts/a/history",
+      "action": "Microsoft.AlertsManagement/alerts/history/read"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/providers/Microsoft.AlertsManagement/alertsSummary",
+      "action": "Microsoft.AlertsManagement/alertsSummary/read"
+    },
+    {
+      "plane": "arm",
+      "request": "POST /subscriptions/s/providers/Microsoft.AlertsManagement/alerts/a/changestate",
+      "action": "Microsoft.AlertsManagement/alerts/changestate/action"
     }
   ]
 }

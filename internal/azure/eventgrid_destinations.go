@@ -321,7 +321,7 @@ type destinationSet []string
 // a domain; namespaceDestinations those of a namespace topic's push
 // subscription (namespace-topics-event-handlers.md).
 var (
-	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic"}
+	basicDestinations     = destinationSet{"StorageQueue", "WebHook", "AzureFunction", "NamespaceTopic", "MonitorAlert"}
 	namespaceDestinations = destinationSet{"WebHook"}
 )
 
@@ -330,6 +330,7 @@ var destinationNames = map[string]string{
 	"WebHook":        "a webhook on a Nimbus hostname",
 	"AzureFunction":  "an Azure Function",
 	"NamespaceTopic": "an Event Grid namespace topic",
+	"MonitorAlert":   "an Azure Monitor alert",
 }
 
 func (d destinationSet) describe() string {
@@ -429,6 +430,8 @@ func (s *Server) fillDestination(sub *egSubscription, props map[string]any, hold
 				sub.ttl = time.Duration(n) * time.Second
 			}
 		}
+	case "monitoralert":
+		sub.alert = d.props
 	case "webhook":
 		sub.url = secrets[webhookSecret]
 	case "function":

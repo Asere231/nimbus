@@ -267,6 +267,12 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return s.handleJobExecutions(w, r, t)
 	}
 
+	// Azure Monitor alerts are fired by Nimbus and read through an API of
+	// their own (monitor_alerts.go).
+	if note, ok := s.serveAlerts(w, r, t); ok {
+		return note
+	}
+
 	if readOnlyPath(t.Kind, r.Method) {
 		// 405 is Nimbus's choice of refusal, the one it gives everywhere
 		// else a method is not served.
@@ -351,6 +357,9 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 			}
 			if eq(res.Type, "Microsoft.Resources/resourceGroups") {
 				return false // groups are not listed as resources
+			}
+			if eq(res.Type, typeAlert) {
+				return false // read through its own API
 			}
 			if eq(res.Type, typeJobExecution) {
 				return false // history, up to a hundred a job

@@ -166,6 +166,11 @@ func beforeEventSubscriptionPut(s *Server, t target, body, _ map[string]any) *ar
 	if aerr := s.checkDestination(dest, basicDestinations, props); aerr != nil {
 		return aerr
 	}
+	if eq(dest.endpointType, "MonitorAlert") {
+		if aerr := s.checkMonitorAlert(dest.props, str(props["eventDeliverySchema"]), source); aerr != nil {
+			return aerr
+		}
+	}
 	if filt, _ := props["filter"].(map[string]any); filt != nil {
 		if _, err := parseAdvancedFilters(asSlice(filt["advancedFilters"])); err != nil {
 			return badSubscription("filter.advancedFilters: %s.", err)
@@ -370,7 +375,8 @@ type egSubscription struct {
 	arrays                 bool        // enableAdvancedFilteringOnArrays
 	expires                *time.Time
 
-	resource     string // the destination's ARM id
+	alert        map[string]any // a monitor alert's severity, description and action groups
+	resource     string         // the destination's ARM id
 	headers      []egHeader
 	withIdentity bool // delivered as principal, not as Event Grid
 	principal    string

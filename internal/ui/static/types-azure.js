@@ -98,6 +98,7 @@ export const TYPES = {
   "microsoft.eventgrid/systemtopics": ["EGSYS", "#a371f7", "Event Grid system topic"],
   "microsoft.eventgrid/systemtopics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
   "microsoft.eventgrid/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
+  "microsoft.alertsmanagement/alerts": ["ALR", "#f85149", "Azure Monitor alert"],
   "microsoft.eventgrid/namespaces": ["EGN", "#a371f7", "Event Grid namespace"],
   "microsoft.eventgrid/namespaces/topics": ["EGNT", "#b392f0", "Namespace topic"],
   "microsoft.eventgrid/namespaces/topics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],

@@ -39,6 +39,7 @@ at each.
 
 | Type | |
 |---|---|
+| `microsoft.alertsmanagement/alerts` | hook |
 | `microsoft.apimanagement/service` | hook |
 | `microsoft.app/containerapps` | **runs** |
 | `microsoft.app/jobs` | **runs** |

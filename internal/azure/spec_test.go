@@ -385,7 +385,7 @@ func TestEveryHookedTypeHasABadge(t *testing.T) {
 	}
 	s, _ := newTestServerWithGroup(t)
 	types := []string{ // stored with a behaviour that is not a hook
-		strings.ToLower(typeDiagnosticSettings), strings.ToLower(typeEventGridSystemTopic),
+		strings.ToLower(typeDiagnosticSettings), strings.ToLower(typeEventGridSystemTopic), strings.ToLower(typeAlert),
 	}
 	for typ := range s.hooks {
 		types = append(types, typ)

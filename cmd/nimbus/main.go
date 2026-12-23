@@ -24,6 +24,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -425,7 +426,12 @@ func start(args []string) {
 	endpoints := map[string]string{}
 	for _, c := range servers {
 		certNames = append(certNames, c.extras...)
-		endpoints[c.name] = c.url
+		// The visualizer makes a tab for each of these, so a listener that
+		// stands beside a cloud, such as the registry's token realm, is not
+		// one. Its address is in the banner.
+		if slices.Contains(knownClouds, c.name) {
+			endpoints[c.name] = c.url
+		}
 	}
 	certs, err := core.EnsureCerts(filepath.Join(*home, "certs"), certNames...)
 	if err != nil {

@@ -84,34 +84,7 @@ func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs the nimbus binary")
 	}
-	bin := filepath.Join(t.TempDir(), "nimbus")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	// Not t.TempDir: on Windows a directory that is some process's working
-	// directory cannot be deleted, and a killed server -- or a docker CLI
-	// child it started there -- can still hold it when cleanup runs. CI's
-	// Windows leg failed exactly that way ("The process cannot access the
-	// file because it is being used by another process"), so removal is
-	// retried for a while and then only logged: the directory is under the
-	// OS temp directory either way.
-	work, err := os.MkdirTemp("", "nimbus-relhome-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		var err error
-		for i := 0; i < 50; i++ {
-			if err = os.RemoveAll(work); err == nil {
-				return
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-		t.Logf("could not remove %s: %v", work, err)
-	})
+	bin, work := buildNimbus(t), workDir(t)
 	// freePort closes its probe before the binary binds the port, and in
 	// that gap something else can take it: CI's macOS leg, running other
 	// packages' tests at the same time, failed once (run 47606371480) with
@@ -124,7 +97,7 @@ func TestARelativeHomeIsAbsoluteInTheRunningServer(t *testing.T) {
 		DataDir string `json:"dataDir"`
 	}
 	for attempt := 1; ; attempt++ {
-		busy, err := startRelativeHome(t, bin, work, &info)
+		_, busy, err := startServer(t, bin, work, "aws", &info)
 		if err == nil {
 			break
 		}
@@ -167,23 +140,25 @@ func (l *lockedLog) String() string {
 	return l.b.String()
 }
 
-// startRelativeHome starts the binary in work with --home home3 on fresh
-// ports and waits for /api/info to answer into info. The process is left
-// running for the test and stopped at cleanup. busy reports that it exited
-// because one of its ports was taken.
-func startRelativeHome(t *testing.T, bin, work string, info any) (busy bool, err error) {
+// startServer starts the binary in work with --home home3 on fresh ports and
+// waits for /api/info to answer into info. The process is left running for the
+// test and stopped at cleanup. ports is by flag name. busy reports that it
+// exited because one of its ports was taken.
+func startServer(t *testing.T, bin, work, clouds string, info any) (ports map[string]int, busy bool, err error) {
 	t.Helper()
-	ui := freePort(t)
-	args := []string{"start", "--home", "home3", "--persist", "--clouds", "aws",
-		"--ui-port", fmt.Sprint(ui), "--aws-port", fmt.Sprint(freePort(t)),
-		"--aws-tls-port", fmt.Sprint(freePort(t)), "--azure-port", fmt.Sprint(freePort(t)),
-		"--azure-http-port", fmt.Sprint(freePort(t)), "--gcp-port", fmt.Sprint(freePort(t))}
+	ports = map[string]int{}
+	args := []string{"start", "--home", "home3", "--persist", "--clouds", clouds}
+	for _, name := range []string{"ui-port", "aws-port", "aws-tls-port", "azure-port", "azure-http-port", "gcp-port"} {
+		ports[name] = freePort(t)
+		args = append(args, "--"+name, fmt.Sprint(ports[name]))
+	}
+	ui := ports["ui-port"]
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = work
 	log := &lockedLog{}
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
-		return false, err
+		return ports, false, err
 	}
 	exited := make(chan struct{})
 	go func() {
@@ -202,18 +177,56 @@ func startRelativeHome(t *testing.T, bin, work string, info any) (busy bool, err
 			err = json.NewDecoder(resp.Body).Decode(info)
 			resp.Body.Close()
 			if err == nil {
-				return false, nil
+				return ports, false, nil
 			}
 		}
 		select {
 		case <-exited:
 			out := log.String()
-			return strings.Contains(out, "is busy"), fmt.Errorf("the server exited before answering /api/info:\n%s", out)
+			return ports, strings.Contains(out, "is busy"), fmt.Errorf("the server exited before answering /api/info:\n%s", out)
 		default:
 		}
 		if time.Now().After(deadline) {
-			return false, fmt.Errorf("the server never answered /api/info: %v\n%s", err, log.String())
+			return ports, false, fmt.Errorf("the server never answered /api/info: %v\n%s", err, log.String())
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+func buildNimbus(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "nimbus")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func workDir(t *testing.T) string {
+	t.Helper()
+	// Not t.TempDir: on Windows a directory that is some process's working
+	// directory cannot be deleted, and a killed server -- or a docker CLI
+	// child it started there -- can still hold it when cleanup runs. CI's
+	// Windows leg failed exactly that way ("The process cannot access the
+	// file because it is being used by another process"), so removal is
+	// retried for a while and then only logged: the directory is under the
+	// OS temp directory either way.
+	work, err := os.MkdirTemp("", "nimbus-relhome-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for i := 0; i < 50; i++ {
+			if err = os.RemoveAll(work); err == nil {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Logf("could not remove %s: %v", work, err)
+	})
+	return work
 }

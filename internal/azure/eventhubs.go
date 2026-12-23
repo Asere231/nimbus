@@ -52,7 +52,13 @@ func registerEventHubs(s *Server) {
 			s.addConsumerGroup(t)
 		},
 		AfterDelete: func(s *Server, t target, _ map[string]any) { s.hubs.RemoveUnder(t.ID) }})
-	s.registerHook(typeConsumerGroup, Hook{CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true, BeforePut: beforeConsumerGroupPut})
+	s.registerHook(typeConsumerGroup, Hook{CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true, BeforePut: beforeConsumerGroupPut,
+		BeforeDelete: func(s *Server, t target) *armError {
+			if eq(t.Name, defaultGroup) {
+				return badRequest("The consumer group $Default is every event hub's and cannot be deleted.")
+			}
+			return nil
+		}})
 	s.registerMessagingRules(typeEventHubs)
 	s.registerNetworkRuleSet(typeEventHubs)
 }

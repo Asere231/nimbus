@@ -3911,6 +3911,106 @@
       "plane": "arm",
       "request": "POST /subscriptions/s/providers/Microsoft.Relay/checkNameAvailability",
       "action": "Microsoft.Relay/checkNameAvailability/action"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clients/x",
+      "action": "Microsoft.EventGrid/namespaces/clients/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clients/x",
+      "action": "Microsoft.EventGrid/namespaces/clients/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clients/x",
+      "action": "Microsoft.EventGrid/namespaces/clients/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clients/x",
+      "action": "Microsoft.EventGrid/namespaces/clients/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clientGroups/x",
+      "action": "Microsoft.EventGrid/namespaces/clientGroups/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clientGroups/x",
+      "action": "Microsoft.EventGrid/namespaces/clientGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clientGroups/x",
+      "action": "Microsoft.EventGrid/namespaces/clientGroups/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/clientGroups/x",
+      "action": "Microsoft.EventGrid/namespaces/clientGroups/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/topicSpaces/x",
+      "action": "Microsoft.EventGrid/namespaces/topicSpaces/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/topicSpaces/x",
+      "action": "Microsoft.EventGrid/namespaces/topicSpaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/topicSpaces/x",
+      "action": "Microsoft.EventGrid/namespaces/topicSpaces/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/topicSpaces/x",
+      "action": "Microsoft.EventGrid/namespaces/topicSpaces/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/permissionBindings/x",
+      "action": "Microsoft.EventGrid/namespaces/permissionBindings/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/permissionBindings/x",
+      "action": "Microsoft.EventGrid/namespaces/permissionBindings/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/permissionBindings/x",
+      "action": "Microsoft.EventGrid/namespaces/permissionBindings/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/permissionBindings/x",
+      "action": "Microsoft.EventGrid/namespaces/permissionBindings/delete"
+    },
+    {
+      "plane": "arm",
+      "request": "GET /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/caCertificates/x",
+      "action": "Microsoft.EventGrid/namespaces/caCertificates/read"
+    },
+    {
+      "plane": "arm",
+      "request": "PUT /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/caCertificates/x",
+      "action": "Microsoft.EventGrid/namespaces/caCertificates/write"
+    },
+    {
+      "plane": "arm",
+      "request": "PATCH /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/caCertificates/x",
+      "action": "Microsoft.EventGrid/namespaces/caCertificates/write"
+    },
+    {
+      "plane": "arm",
+      "request": "DELETE /subscriptions/s/resourceGroups/g/providers/Microsoft.EventGrid/namespaces/n/caCertificates/x",
+      "action": "Microsoft.EventGrid/namespaces/caCertificates/delete"
     }
   ]
 }

@@ -154,10 +154,10 @@ func beforeEventSubscriptionPut(s *Server, t target, body, _ map[string]any) *ar
 	}
 	source, ok := s.subscriptionSource(t)
 	if !ok {
-		return badSubscription("Nimbus delivers Event Grid events from a custom topic, a Key Vault, a storage account, a resource group or a subscription, "+
+		return badSubscription("Nimbus delivers Event Grid events from a custom topic, a Key Vault, a storage account, an Event Grid namespace, a resource group or a subscription, "+
 			"and %s is not a subscription on one: scope it to one of those, or put it under a system topic whose source is one "+
-			"and whose topicType is %s, %s, %s or %s.", t.ID,
-			keyVaultTopicType, storageTopicType, resourceGroupTopicType, subscriptionTopicType)
+			"and whose topicType is %s, %s, %s, %s or %s.", t.ID,
+			keyVaultTopicType, storageTopicType, namespaceTopicType, resourceGroupTopicType, subscriptionTopicType)
 	}
 	holder := s.identityHolder(t.ID, t.ParentID)
 	if aerr := checkRetryPolicy(props); aerr != nil {

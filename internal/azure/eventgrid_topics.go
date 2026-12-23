@@ -116,13 +116,20 @@ func (s *Server) topicForHost(host string) (*core.Resource, bool) {
 }
 
 // topicRegionDomain reports whether `{region}-1.eventgrid...` belongs to a
-// live topic, domain or namespace, for GetCertificate.
+// live topic, domain or namespace, or `{region}-1.ts.eventgrid...` to a
+// namespace's MQTT broker, for GetCertificate.
 func (s *Server) topicRegionDomain(parent string) bool {
 	for _, r := range s.store.List(func(r *core.Resource) bool {
 		return isPublisherType(r.Type) || eq(r.Type, typeEventGridNamespace)
 	}) {
 		var b map[string]any
-		if json.Unmarshal(r.Body, &b) == nil && topicRegionLabel(b)+"."+EventGridSuffix == parent {
+		if json.Unmarshal(r.Body, &b) != nil {
+			continue
+		}
+		if topicRegionLabel(b)+"."+EventGridSuffix == parent {
+			return true
+		}
+		if _, on := mqttSettings(r); on && topicRegionLabel(b)+mqttLabel+EventGridSuffix == parent {
 			return true
 		}
 	}

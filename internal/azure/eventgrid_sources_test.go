@@ -349,7 +349,7 @@ func TestOtherSourcesAreStillRefused(t *testing.T) {
 		"properties": map[string]any{"source": f.rg, "topicType": "Microsoft.Storage.StorageAccounts"}})
 	for _, id := range []string{vnet + "/providers/Microsoft.EventGrid/eventSubscriptions/s", web + "/eventSubscriptions/s", wrong + "/eventSubscriptions/s"} {
 		code, body := do(t, f.srv, "PUT", id, map[string]any{"properties": map[string]any{"destination": queueDest(f.acct, "kv")}})
-		if code != 400 || !strings.Contains(string(mustJSON(body)), "Key Vault, a storage account, a resource group or a subscription") {
+		if code != 400 || !strings.Contains(string(mustJSON(body)), "Key Vault, a storage account, an Event Grid namespace, a resource group or a subscription") {
 			t.Errorf("PUT %s = %d %v", id, code, body)
 		}
 	}

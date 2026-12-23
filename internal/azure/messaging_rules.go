@@ -38,7 +38,14 @@ var messagingEntityTypes = map[string][]string{
 
 func (s *Server) registerMessagingRules(ns string) {
 	h := Hook{BeforePut: beforeMessagingRulePut, CreateStatus: 200, DeleteStatus: 200, SkipSpecDefaults: true}
-	s.registerHook(ns+"/authorizationRules", h)
+	root := h
+	root.BeforeDelete = func(s *Server, t target) *armError {
+		if eq(t.Name, rootManageRule) { // as Microsoft's list of the provider's operations says
+			return badRequest("The default namespace authorization rule, %s, cannot be deleted.", rootManageRule)
+		}
+		return nil
+	}
+	s.registerHook(ns+"/authorizationRules", root)
 	for _, child := range messagingEntityTypes[strings.ToLower(ns)] {
 		s.registerHook(ns+"/"+child+"/authorizationRules", h)
 	}

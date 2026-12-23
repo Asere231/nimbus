@@ -22,6 +22,8 @@ type Hook struct {
 	BeforePut func(s *Server, t target, body map[string]any, existing map[string]any) *armError
 	// AfterPut runs once the resource is stored.
 	AfterPut func(s *Server, t target, body map[string]any)
+	// BeforeDelete may refuse to delete one that exists.
+	BeforeDelete func(s *Server, t target) *armError
 	// AfterDelete runs once the resource (and its children) are gone. body is
 	// the resource as it was last stored, because a hook cleaning up after a
 	// resource usually needs more than its ID -- a vault's location, say.
@@ -452,6 +454,12 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 	case http.MethodPatch:
 		return s.put(w, r, t, true)
 	case http.MethodDelete:
+		if h := s.hookFor(t.Type); h.BeforeDelete != nil && s.store.Exists(t.ID) {
+			if aerr := h.BeforeDelete(s, t); aerr != nil {
+				writeError(w, aerr.Status, aerr.Code, "%s", aerr.Message)
+				return ""
+			}
+		}
 		if running := s.runningUnder(t.ID); len(running) > 0 {
 			s.deleteRunning(w, t, running)
 			return ""

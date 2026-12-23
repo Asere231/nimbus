@@ -71,10 +71,15 @@ at each.
 | `microsoft.eventgrid/domains/topics` | hook |
 | `microsoft.eventgrid/domains/topics/eventsubscriptions` | hook |
 | `microsoft.eventgrid/eventsubscriptions` | hook |
+| `microsoft.eventgrid/namespaces/cacertificates` | hook |
+| `microsoft.eventgrid/namespaces/clientgroups` | hook |
+| `microsoft.eventgrid/namespaces/clients` | hook |
+| `microsoft.eventgrid/namespaces/permissionbindings` | hook |
 | `microsoft.eventgrid/namespaces` | hook |
 | `microsoft.eventgrid/namespaces/privateendpointconnections` | hook |
 | `microsoft.eventgrid/namespaces/topics` | hook |
 | `microsoft.eventgrid/namespaces/topics/eventsubscriptions` | hook |
+| `microsoft.eventgrid/namespaces/topicspaces` | hook |
 | `microsoft.eventgrid/partnernamespaces` | hook |
 | `microsoft.eventgrid/partnerregistrations` | hook |
 | `microsoft.eventgrid/systemtopics` | hook |

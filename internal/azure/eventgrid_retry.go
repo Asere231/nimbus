@@ -178,11 +178,14 @@ func (q *egRetryQueue) saveLocked() {
 func (s *Server) runEventGridRetries(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	for {
+	for n := 0; ; {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if n++; n%10 == 0 {
+				s.recheckAllMQTT()
+			}
 		case <-s.egRetry.kick:
 		}
 		s.sweepEventGrid(time.Now())

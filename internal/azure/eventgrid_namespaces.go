@@ -35,7 +35,10 @@ const (
 )
 
 func registerEventGridNamespaces(s *Server) {
-	s.registerHook(typeEventGridNamespace, Hook{BeforePut: beforeNamespacePut})
+	s.registerHook(typeEventGridNamespace, Hook{BeforePut: beforeNamespacePut,
+		AfterPut:    func(s *Server, t target, _ map[string]any) { s.mqttNamespaceChanged(t) },
+		AfterDelete: func(s *Server, t target, _ map[string]any) { s.closeMQTT(t.ID, true); s.keepMQTTPort(t.ID) }})
+	registerMQTT(s)
 	s.registerHook(typeNamespaceTopic, Hook{BeforePut: beforeNamespaceTopicPut})
 	s.registerHook(typeNamespaceTopicSub, Hook{
 		BeforePut: beforeNamespaceSubscriptionPut,
@@ -106,6 +109,12 @@ func beforeNamespacePut(s *Server, t target, body, existing map[string]any) *arm
 		return aerr
 	}
 	carryKeyGenerations(body, existing)
+	if aerr := s.checkTopicSpacesConfiguration(t, body); aerr != nil {
+		return aerr
+	}
+	if c, _ := props["topicSpacesConfiguration"].(map[string]any); c != nil && eq(str(c["state"]), "Enabled") {
+		return s.openMQTT()
+	}
 	return nil
 }
 

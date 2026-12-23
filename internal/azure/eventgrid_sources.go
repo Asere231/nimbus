@@ -57,6 +57,8 @@ func sourceTopicType(id string) string {
 		return keyVaultTopicType
 	case n >= 4 && eq(segs[n-4], "providers") && eq(segs[n-3], "Microsoft.EventGrid") && eq(segs[n-2], "topics"):
 		return customTopicType
+	case n >= 4 && eq(segs[n-4], "providers") && eq(segs[n-3], "Microsoft.EventGrid") && eq(segs[n-2], "namespaces"):
+		return namespaceTopicType
 	case isDomainID(id) || isDomainTopicID(id):
 		return domainTopicType
 	case n == 2 && eq(segs[0], "subscriptions"):

@@ -107,6 +107,9 @@ func (s *Server) DataPlaneHosts() []string {
 			var b map[string]any
 			_ = json.Unmarshal(r.Body, &b)
 			add(topicHost(r.Name, b))
+			if _, on := mqttSettings(r); on && eq(r.Type, typeEventGridNamespace) {
+				add(mqttHost(r.Name, b))
+			}
 		case strings.ToLower(typeContainerApp):
 			// Read back rather than recomposed: an app with no ingress
 			// block has no fqdn, as in real Azure, and inventing one

@@ -177,6 +177,8 @@ func start(args []string) {
 	gcpPort := fs.Int("gcp-port", 4703, "Google Cloud port (http)")
 	azAMQPPort := fs.Int("azure-amqp-port", 5671,
 		"port Service Bus and Event Hubs clients connect to (AMQP over TLS); open only while such a namespace exists")
+	azMQTTPort := fs.Int("azure-mqtt-port", 8883,
+		"port Event Grid's MQTT clients connect to (MQTT over TLS); open only while a namespace has a broker")
 	azHTTPPort := fs.Int("azure-http-port", 4705,
 		"Azure port (http), which serves the container registry's token realm")
 	clouds := fs.String("clouds", "azure", "which clouds to run, comma separated: "+strings.Join(knownClouds, ", "))
@@ -287,7 +289,7 @@ func start(args []string) {
 			// registry runs open, as it did before Milestone 27, rather
 			// than verifying tokens nobody can issue.
 			SigningKey: signingKey, RegistryTokenURL: azTokenURL,
-			SSHHostKey: sshHostKey, AMQPPort: *azAMQPPort, PackagesDir: filepath.Join(*home, "packages"),
+			SSHHostKey: sshHostKey, AMQPPort: *azAMQPPort, MQTTPort: *azMQTTPort, PackagesDir: filepath.Join(*home, "packages"),
 			// The CA, which an AKS cluster's webhook kubeconfigs embed.
 			CAFile: core.CACertPath(filepath.Join(*home, "certs"))}
 		if signingKey == nil {

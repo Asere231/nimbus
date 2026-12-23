@@ -29,6 +29,7 @@ import (
 	"github.com/Asere231/nimbus/internal/engines/k3s"
 	"github.com/Asere231/nimbus/internal/engines/run"
 	"github.com/Asere231/nimbus/internal/engines/vm"
+	"github.com/Asere231/nimbus/internal/mqtt"
 )
 
 // Config for the Azure emulator.
@@ -51,6 +52,9 @@ type Config struct {
 	// AMQPPort is where Service Bus and Event Hubs are served while a
 	// namespace of either exists. 0 is 5671, the port their clients use.
 	AMQPPort int
+	// MQTTPort is where Event Grid's MQTT brokers are served while a namespace
+	// has one. Zero is 8883.
+	MQTTPort int
 
 	// K3sImage is the image AKS clusters run. Pinned rather than :latest so a
 	// machine that pre-pulled it stays offline-capable, and so the Kubernetes
@@ -218,6 +222,9 @@ type Server struct {
 	hubs      *eventhubs.Hubs    // Event Hubs' events (eventhubs.go)
 	relay     *relay.Relay       // Relay's listeners (relay.go)
 	amqpLn    tlsPort
+	mqttMu    sync.Mutex
+	mqtt      map[string]*mqtt.Broker // by namespace (mqtt.go)
+	mqttLn    tlsPort
 	tlsCfg    *tls.Config // for the ports that are not HTTP (SetTLS)
 	systemLog systemLog
 	adopted   chan struct{}
@@ -528,7 +535,7 @@ func (s *Server) Start() func() {
 // came from.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.tcp.closeAll()
-	s.amqpLn.close()
+	s.closeMessaging()
 	if s.cfg.KeepClusters {
 		return
 	}
@@ -635,6 +642,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 		if ns := s.namespaceForHost(r.Host); ns != nil {
 			return s.serveNamespace(w, r, ns)
 		}
+	}
+	// The namespace's MQTT broker has a hostname of its own.
+	if isMQTTHost(r.Host) {
+		return s.serveMQTTHost(w, r)
 	}
 	if res, ok := s.topicForHost(r.Host); ok {
 		return s.serveTopic(w, r, res)

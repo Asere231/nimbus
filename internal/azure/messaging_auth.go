@@ -14,6 +14,7 @@ import (
 	"github.com/Asere231/nimbus/internal/amqp"
 	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/mqtt"
 	"github.com/Asere231/nimbus/internal/ws"
 )
 
@@ -115,7 +116,20 @@ func (p *tlsPort) close() {
 // before the server takes requests. Without it no such port is ever opened.
 func (s *Server) SetTLS(cfg *tls.Config) {
 	s.tlsCfg = cfg
+	if cfg != nil && cfg.GetConfigForClient == nil {
+		// Only an MQTT broker's hostname is asked for a client certificate:
+		// a browser would show its user a question for every other one.
+		cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if !isMQTTHost(hello.ServerName) {
+				return nil, nil
+			}
+			c := mqttTLS(cfg)
+			c.NextProtos = []string{"http/1.1"} // a WebSocket is upgraded from it
+			return c, nil
+		}
+	}
 	s.keepAMQPPort("")
+	s.keepMQTTPort("")
 }
 
 // openAMQP opens the port, or says why a namespace that needs it cannot be.
@@ -145,6 +159,19 @@ func (s *Server) keepAMQPPort(except string) {
 		log.Printf("nimbus: %s", aerr.Message)
 		s.bus.Publish(core.Event{Kind: "request", Cloud: "azure", Method: "AMQP", Path: need[0].ID, Status: aerr.Status, Note: aerr.Message})
 	}
+}
+
+// closeMessaging ends every connection to a broker, as Nimbus stops.
+func (s *Server) closeMessaging() {
+	s.mqttMu.Lock()
+	brokers := s.mqtt
+	s.mqtt = map[string]*mqtt.Broker{}
+	s.mqttMu.Unlock()
+	for _, b := range brokers {
+		b.Close()
+	}
+	s.amqpLn.close()
+	s.mqttLn.close()
 }
 
 // serveMessagingHost is a request to {namespace}.servicebus...

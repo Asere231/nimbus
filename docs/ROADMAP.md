@@ -6650,7 +6650,7 @@ cap, and 3.5's four identity fields.
     credential past its own expiry is refused before any policy check, on all
     three clouds.
 
-    **Ten condition keys and twenty-six operators are supported**, and the
+    **Twelve condition keys and twenty-six operators are supported**, and the
     tag keys beside them. The rule is "can the server answer it from the
     request in front of it, or from what it stores". So the caller's ARN, name,
     id, type, account and tags; the region, source address and transport; the

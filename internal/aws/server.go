@@ -169,6 +169,12 @@ type Server struct {
 	// and whose public half the JWKS publishes. nil when no cluster has
 	// needed one.
 	signing *core.SigningKey
+	// queues holds SQS's messages and Lambda's waiting events.
+	queues *messageStore
+	// life ends when Nimbus begins to stop, which is what a request that
+	// waits, and work that runs behind one, look at.
+	life    context.Context
+	endLife context.CancelFunc
 	// lambda runs the functions, and logs holds what they printed.
 	lambda *funcs.Engine
 	logs   *logStore
@@ -238,7 +244,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		streams: newStreamStore(streamsDir(cfg.DataDir)), esm: newPollers(),
 		uploads: newMultipartStore(),
 		logs:    newLogStore(logsDir(cfg.DataDir)), policies: newPolicyCache(),
-		inflight: newInFlight()}
+		inflight: newInFlight(), queues: newMessageStore(cfg.DataDir)}
+	s.life, s.endLife = context.WithCancel(context.Background())
 	s.lambda = funcs.New(funcs.Config{
 		NamePrefix:   "nimbus-lambda",
 		PortBase:     orZero(cfg.FunctionPortBase, DefaultFunctionPortBase),
@@ -293,6 +300,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.k3s = k3s.New(k3sCfg, docker.NewCLI(), store, "aws")
 	s.objects.load()
 	s.items.load()
+	s.queues.load(func(name string) bool { return store.Exists(s.queueARN(name)) })
 	s.ensureAccount()
 	return s
 }
@@ -326,7 +334,8 @@ func (s *Server) Start() func() {
 	go s.startLogFlusher(ctx)
 	// Stream records, on the same shape and cadence.
 	go s.startStreamFlusher(ctx)
-	return cancel
+	go s.startQueueFlusher(ctx)
+	return func() { s.endLife(); cancel() }
 }
 
 // startStreamFlusher writes changed stream records to disk until ctx is
@@ -507,6 +516,8 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// the one mode it was written for.
 	s.logs.flush()
 	s.streams.flush()
+	s.endLife()
+	s.queues.flush()
 
 	// The pollers stop whatever --persist says: they are goroutines in
 	// this process, not containers that outlive it, so there is nothing
@@ -690,6 +701,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		return s.serveLambda(w, r)
 	case "logs":
 		return s.serveLogs(w, r)
+	case "sqs":
+		return s.serveSQS(w, r)
 	default:
 		// A service nobody has built. 400 rather than 501, because
 		// measured against aws-cli a 5xx is retried five times with

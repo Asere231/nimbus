@@ -179,7 +179,7 @@ func accessDenied(service, action string, p authz.Principal, reason string) *api
 	case "ec2":
 		// EC2 has its own code, and the aws provider matches on it.
 		return &apiError{Status: 403, Code: "UnauthorizedOperation", Message: message}
-	case "dynamodb", "lambda", "logs", "eks":
+	case "dynamodb", "lambda", "logs", "eks", "sqs":
 		// The JSON services. DynamoDB qualifies its own type name; see
 		// writeDynamoError, which does that on the way out.
 		return &apiError{Status: 403, Code: "AccessDeniedException", Message: message}
@@ -199,6 +199,8 @@ func (s *Server) writeServiceError(w http.ResponseWriter, service string, e *api
 		writeDynamoError(w, e)
 	case "logs":
 		writeLogsError(w, e)
+	case "sqs":
+		writeSQSError(w, e)
 	case "lambda", "eks":
 		writeJSONError(w, e)
 	default:
@@ -222,6 +224,8 @@ func (s *Server) authzTarget(r *http.Request, service string) (target, bool) {
 		return s.dynamoTarget(r)
 	case "logs":
 		return s.logsTarget(r)
+	case "sqs":
+		return s.sqsTarget(r)
 	case "lambda":
 		return s.lambdaTarget(r)
 	case "eks":
@@ -330,6 +334,7 @@ var explainActions = map[string][]string{
 	typeUser:           {"iam:GetUser", "iam:DeleteUser"},
 	typePolicy:         {"iam:GetPolicy", "iam:DeletePolicy"},
 	typeInstance:       {"ec2:DescribeInstances", "ec2:StopInstances", "ec2:TerminateInstances"},
+	typeQueue:          {"sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:DeleteQueue"},
 	typeLogGroup:       {"logs:DescribeLogStreams", "logs:PutLogEvents", "logs:DeleteLogGroup"},
 }
 

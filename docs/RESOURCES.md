@@ -232,6 +232,7 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::Lambda::Version` | **runs** |
 | `AWS::Logs::LogGroup` | hook |
 | `AWS::S3::Bucket` | hook |
+| `AWS::SQS::Queue` | hook |
 
 ### AWS services and what they answer
 

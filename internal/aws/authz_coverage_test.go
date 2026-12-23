@@ -106,6 +106,7 @@ func TestEveryRoutedJSONActionCanBeAuthorized(t *testing.T) {
 	services := []struct{ service, file, function, prefix string }{
 		{"dynamodb", "dynamodb.go", "(s *Server) serveDynamoDB", "DynamoDB_20120810."},
 		{"logs", "logs.go", "(s *Server) serveLogs", "Logs_20140328."},
+		{"sqs", "sqs.go", "(s *Server) sqsAction", sqsTargetPrefix},
 	}
 
 	for _, svc := range services {
@@ -118,7 +119,12 @@ func TestEveryRoutedJSONActionCanBeAuthorized(t *testing.T) {
 				t.Errorf("%s %s cannot be authorized", svc.service, action)
 				continue
 			}
-			if want := svc.service + ":" + action; got.Action != want {
+			// SQS has no permission for a batch: it is the single call's.
+			want := svc.service + ":" + strings.TrimSuffix(action, "Batch")
+			if svc.service != "sqs" {
+				want = svc.service + ":" + action
+			}
+			if got.Action != want {
 				t.Errorf("%s %s maps to %q, want %q", svc.service, action, got.Action, want)
 			}
 		}
@@ -151,7 +157,7 @@ func TestEveryRoutedServiceHasAClassifier(t *testing.T) {
 // all, as opposed to not being able to classify one particular request.
 func (s *Server) serviceIsClassified(service string) bool {
 	switch service {
-	case "s3", "sts", "ec2", "iam", "dynamodb", "logs", "lambda", "eks":
+	case "s3", "sts", "ec2", "iam", "dynamodb", "logs", "lambda", "eks", "sqs":
 		return true
 	}
 	return false

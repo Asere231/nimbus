@@ -65,7 +65,7 @@ func (c checkedCall) request() *http.Request {
 		return r
 	}
 	body, _ := json.Marshal(c.Body)
-	if c.Service == "dynamodb" || c.Service == "logs" {
+	if c.Service == "dynamodb" || c.Service == "logs" || c.Service == "sqs" {
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
 		r.Header.Set("X-Amz-Target", c.Request)
 		return r
@@ -174,6 +174,7 @@ func TestEveryRoutedActionIsInTheCheckedTable(t *testing.T) {
 		{"iam", "iam.go", "(s *Server) serveIAM"},
 		{"dynamodb", "dynamodb.go", "(s *Server) serveDynamoDB"},
 		{"logs", "logs.go", "(s *Server) serveLogs"},
+		{"sqs", "sqs.go", "(s *Server) sqsAction"},
 	} {
 		for _, action := range routedActions(t, svc.file, svc.function) {
 			if !seen[svc.service+" "+action] {

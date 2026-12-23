@@ -359,7 +359,21 @@ func TestTheRequestContextCarriesEveryAnswerableKey(t *testing.T) {
 	// aws:username is the one key that is legitimately absent for a role.
 	perKind := map[string]bool{"aws:username": true}
 
+	// Two exist only when a service acts for one of its resources.
+	service := s.serviceContext(authz.Principal{ID: "s3.amazonaws.com", Kind: serviceKind}, bucketARN("b"))
+	for _, key := range []string{"aws:sourcearn", "aws:sourceaccount"} {
+		if _, ok := lookupKey(service, key); !ok || !supportedConditionKeys[key] {
+			t.Errorf("%s is not supplied when a service acts", key)
+		}
+		if _, ok := lookupKey(roleCtx, key); ok {
+			t.Errorf("%s is supplied for a role's own request", key)
+		}
+	}
+
 	for key := range supportedConditionKeys {
+		if strings.HasPrefix(key, "aws:source") && key != "aws:sourceip" {
+			continue
+		}
 		if _, ok := lookupKey(userCtx, key); !ok {
 			t.Errorf("%s is listed as supported but the server does not supply it; "+
 				"a policy using it would silently never match", key)

@@ -43,6 +43,12 @@ func (s *Server) resourcePolicies(resource string, p authz.Principal) []policyDo
 	if name := functionOfARN(resource); name != "" {
 		return s.functionPolicyDocs(name)
 	}
+	if name, ok := strings.CutPrefix(resource, s.queueARN("")); ok {
+		if q, aerr := s.loadQueue(name); aerr == nil && q.Attributes["Policy"] != "" {
+			return []policyDocument{{Source: "the queue policy on " + q.QueueArn,
+				Document: q.Attributes["Policy"], Kind: resourcePolicy, Attached: q.QueueArn}}
+		}
+	}
 	return nil
 }
 

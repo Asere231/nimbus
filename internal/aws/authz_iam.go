@@ -457,6 +457,10 @@ var supportedConditionKeys = map[string]bool{
 	"aws:securetransport":  true,
 	"aws:currenttime":      true,
 	"aws:epochtime":        true,
+	// Present only when an AWS service acts for one of its resources, which
+	// is what a queue's or a function's policy uses them to tell apart.
+	"aws:sourcearn":     true,
+	"aws:sourceaccount": true,
 }
 
 // supportedConditionOps are the operators implemented below.

@@ -586,7 +586,9 @@ this file is worth re-measuring before it is believed, including ours.
   proving them: azure-servicebus 7.15.0 detaches links after it has ended their
   session, and Nimbus closed the connection for it; and deleting a hybrid
   connection could tell one end of a joined WebSocket of an ordinary close
-  (1000) instead of the delete (1001).
+  (1000) instead of the delete (1001). A third came from CI: a link's end was
+  confirmed before it had let go of its session, so reopening one at once could
+  be refused.
 - **Event Grid's MQTT broker (2026-12-23).** A namespace whose
   `topicSpacesConfiguration.state` is `Enabled` serves MQTT 3.1.1 and 5.0 at
   `{namespace}.{region}-1.ts.eventgrid.nimbus.localhost`, over TLS on port

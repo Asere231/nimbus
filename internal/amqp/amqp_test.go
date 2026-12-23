@@ -98,6 +98,7 @@ type memory struct {
 	closed   int
 	refuse   bool
 	fail     *Error
+	slow     time.Duration // taken by Close
 }
 
 func (m *memory) Receive(format uint32, p []byte) *Error {
@@ -146,7 +147,7 @@ func (m *memory) Next(ctx context.Context, wait bool) (*Delivery, *Error) {
 	}
 }
 
-func (m *memory) Close() { m.mu.Lock(); m.closed++; m.mu.Unlock() }
+func (m *memory) Close() { time.Sleep(m.slow); m.mu.Lock(); m.closed++; m.mu.Unlock() }
 
 type faulty struct{}
 
@@ -632,5 +633,25 @@ func TestAnEndedSessionIsStillSpokenOf(t *testing.T) {
 	c.send(codeClose, []any{}, nil)
 	if f := c.expect(codeClose); field(f, 0) != nil {
 		t.Errorf("closed with %v", f)
+	}
+}
+
+// A client told that its link has ended may open the next one at once, and
+// what the first one held, a session's lock for one, is free by then.
+func TestALinkHasLetGoWhenItsEndIsAnswered(t *testing.T) {
+	for code, f := range map[int][]any{codeDetach: {uint32(0), true}, codeEnd: {}} {
+		h := newHandler()
+		h.mem.slow = 30 * time.Millisecond
+		c := dial(t, h, "ANONYMOUS", nil)
+		c.open(0)
+		c.attach("rx", 0, true, "mem")
+		c.send(code, f, nil)
+		c.expect(int64(code))
+		h.mem.mu.Lock()
+		n := h.mem.closed
+		h.mem.mu.Unlock()
+		if n != 2 { // a source and a sink
+			t.Errorf("%x was answered with %d of 2 ends closed", code, n)
+		}
 	}
 }

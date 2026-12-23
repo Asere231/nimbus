@@ -18,7 +18,8 @@ Written 2026-12-23 on the Mac. It assumes you have no context from earlier sessi
   - `9741e45`: documentation
   - `6954d79`: the Windows failure under "CI" below
   - `d73893d` and `6487ec4`: this handoff
-  - The last commit: the test ports, under "CI" below, and this handoff again
+  - `60cecf0`: the test ports, under "CI" below
+  - The last commit: a session's lock, under "CI" below, and this handoff again
 
 ## What the job was
 
@@ -100,7 +101,11 @@ The run on `9741e45` (`51391330508`) failed on Windows, in five tests of the new
 
 The run on `d73893d` (`51392447983`): 29 of 30 jobs passed, Windows among them. `test (macos-latest)` was cancelled with `steps=0` in both runs, which is the runner shortage that ROADMAP's "Reading CI" describes. Rerun alone, it passed, so every job of that run is green.
 
-The run on `6487ec4` (`51395877182`), which changed only this file, failed one Azure test on Linux: a namespace's MQTT port was already taken. The test asked the system for a free port, closed it and used it later, and that number comes from the range the system also gives to outgoing connections. Test ports for the messaging services are chosen below that range now, and never twice in a process. The final message reports the run on the commit that did it.
+The run on `6487ec4` (`51395877182`), which changed only this file, failed one Azure test on Linux: a namespace's MQTT port was already taken. The test asked the system for a free port, closed it and used it later, and that number comes from the range the system also gives to outgoing connections. Test ports for the messaging services are chosen below that range now, and never twice in a process.
+
+The run on `60cecf0` (`51399623710`) passed 29 of 30 jobs and failed on macOS, in the step that runs the SSH tests again by a name filter, which also matches some of the new tests. **It was a small fault in Nimbus:** a client's detach was confirmed before the link had let go of what it held, so a client that closed a Service Bus session and opened it again at once could be told that somebody had it. It is fixed with a test that failed first. The AMQP session test failed now and then under load before, and passed 360 times in 360 after. With azure-servicebus 7.15.0, two clients in turn opened one session 60 times and were never refused. CI printed only the last 100 lines of that step, which hid the test's name; it prints every failure first now. That the CI failure was this test is an inference: it is the only one of the step's Azure tests that failed here within that step's two seconds.
+
+The final message reports the run on the last commit.
 
 ## What remains
 

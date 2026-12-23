@@ -1466,6 +1466,8 @@ lived in the reload path and all four were found by hand.
 - **`az eventgrid event-subscription create --endpoint-type monitoralert` crashes inside az 2.90.0** (`UnboundLocalError: destination`) before it sends anything; use `az rest`.
 - **`az eventgrid namespace ca-certificate create --certificate` takes a FILE PATH**, and azurerm's `topic_spaces_configuration` replaces the namespace on any change.
 - **Ask an MQTT client for a certificate only on a broker's own hostname.** Asked for on every hostname, a browser or an SDK with a certificate store may stop to choose one.
+- **Answer a client's detach only when what the link held is free.** The answer is what a client waits for before it opens the next one, so confirming first made a session it had just closed look taken.
+- **A test port comes from below 32768.** What the system gives out it also gives to any outgoing connection, so a port probed there, closed and opened later is sometimes gone; see `freeTestPort`.
 - **Windows deletes and replaces no file that is still open, by anybody.** A test that stands for a restart by making a second server on the same directory must close the first one's files, or a deleted queue's messages come back and every rewrite fails. macOS and Linux never show it.
 - **A role named in an SDK's README is not a role.** "Event Grid Data Receiver" and "Data Contributor" are on none of Microsoft's role pages, so neither is bundled.
 

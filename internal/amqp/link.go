@@ -2,6 +2,7 @@ package amqp
 
 import (
 	"context"
+	"sync"
 )
 
 type session struct {
@@ -30,6 +31,7 @@ type link struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	closed bool
+	left   sync.WaitGroup // the node, while its ends are being closed
 
 	// credit and count are the receiver's: the client's when it receives,
 	// ours when it sends.
@@ -65,15 +67,17 @@ func (l *link) closeLocked() {
 		}
 	}
 	l.s.c.cond.Broadcast()
-	l.closeNode()
+	node := l.node
+	l.left.Add(1)
+	go func() { defer l.left.Done(); node.close() }()
 }
 
-func (l *link) closeNode() {
-	if l.node.Source != nil {
-		go l.node.Source.Close()
+func (n Node) close() {
+	if n.Source != nil {
+		n.Source.Close()
 	}
-	if l.node.Sink != nil {
-		go l.node.Sink.Close()
+	if n.Sink != nil {
+		n.Sink.Close()
 	}
 }
 
@@ -121,14 +125,22 @@ func (c *Conn) frame(code int64, ch uint16, f []any, payload []byte) *Error {
 		}
 		c.mu.Unlock()
 		if l != nil { // otherwise it answers a detach of ours
+			l.left.Wait() // what it held is free before the client hears
 			closed, _ := field(f, 1).(bool)
 			_ = c.write(ch, codeDetach, []any{uint32(h), closed}, nil)
 		}
 	case codeEnd:
 		c.mu.Lock()
+		var ended []*link
+		for _, l := range s.links {
+			ended = append(ended, l)
+		}
 		s.closeLocked()
 		delete(c.sessions, ch)
 		c.mu.Unlock()
+		for _, l := range ended {
+			l.left.Wait()
+		}
 		_ = c.write(ch, codeEnd, []any{}, nil)
 	default:
 		return errorf("amqp:not-implemented", "0x%02x is not a performative", code)
@@ -232,7 +244,7 @@ func (s *session) answerAttach(l *link, f, source []any) {
 	l.node = node
 	if l.closed { // the client left while it waited
 		c.mu.Unlock()
-		l.closeNode()
+		node.close()
 		return
 	}
 	c.mu.Unlock()

@@ -719,6 +719,48 @@ func (s *Server) accessEntryTarget(r *http.Request, parts []string) (target, boo
 	return target{Action: action, Resource: resource}, true
 }
 
+// eksChildTarget classifies the calls about updates, add-ons and Fargate
+// profiles, and a node group's own update.
+func (s *Server) eksChildTarget(r *http.Request, parts []string) (target, bool) {
+	at := func(n int, method string) bool { return len(parts) == n && r.Method == method }
+	cluster, name := parts[1], ""
+	if len(parts) > 3 {
+		name = parts[3]
+	}
+	switch parts[2] {
+	case "updates":
+		// About the node group or the add-on that the query names, if it does.
+		switch {
+		case at(3, http.MethodGet):
+			return target{Action: "eks:ListUpdates", Resource: s.eksUpdated(r, cluster)}, true
+		case at(4, http.MethodGet):
+			return target{Action: "eks:DescribeUpdate", Resource: s.eksUpdated(r, cluster)}, true
+		}
+	case "node-groups":
+		if at(5, http.MethodPost) && parts[4] == "update-config" {
+			return target{Action: "eks:UpdateNodegroupConfig", Resource: s.eksNodegroupARN(cluster, name)}, true
+		}
+	case "addons", "fargate-profiles":
+		noun, list, arn := "Addon", "eks:ListAddons", s.eksAddonARN(cluster, name)
+		if parts[2] == "fargate-profiles" {
+			noun, list, arn = "FargateProfile", "eks:ListFargateProfiles", s.eksFargateARN(cluster, name)
+		}
+		switch {
+		case at(3, http.MethodPost):
+			return target{Action: "eks:Create" + noun, Resource: s.eksClusterARN(cluster), Tagging: bodyTags(r, "tags")}, true
+		case at(3, http.MethodGet):
+			return target{Action: list, Resource: s.eksClusterARN(cluster)}, true
+		case at(4, http.MethodGet):
+			return target{Action: "eks:Describe" + noun, Resource: arn}, true
+		case at(4, http.MethodDelete):
+			return target{Action: "eks:Delete" + noun, Resource: arn}, true
+		case at(5, http.MethodPost) && noun == "Addon" && parts[4] == "update":
+			return target{Action: "eks:UpdateAddon", Resource: arn}, true
+		}
+	}
+	return target{}, false
+}
+
 // eksTarget mirrors serveEKS's switch.
 func (s *Server) eksTarget(r *http.Request) (target, bool) {
 	// The ESCAPED path, as serveEKS splits it: a principal ARN is one
@@ -727,8 +769,31 @@ func (s *Server) eksTarget(r *http.Request) (target, bool) {
 	if len(parts) == 1 && parts[0] == "access-policies" && r.Method == http.MethodGet {
 		return target{Action: "eks:ListAccessPolicies", Resource: "*"}, true
 	}
+	if len(parts) == 2 && parts[0] == "tags" {
+		switch r.Method {
+		case http.MethodGet:
+			return target{Action: "eks:ListTagsForResource", Resource: parts[1]}, true
+		case http.MethodPost:
+			return target{Action: "eks:TagResource", Resource: parts[1], Tagging: bodyTags(r, "tags")}, true
+		case http.MethodDelete:
+			return target{Action: "eks:UntagResource", Resource: parts[1], Tagging: sameTags(tagging{Removes: r.URL.Query()["tagKeys"]})}, true
+		}
+	}
+	if len(parts) == 2 && parts[0] == "addons" && r.Method == http.MethodGet {
+		switch parts[1] {
+		case "supported-versions":
+			return target{Action: "eks:DescribeAddonVersions", Resource: "*"}, true
+		case "configuration-schemas":
+			return target{Action: "eks:DescribeAddonConfiguration", Resource: "*"}, true
+		}
+	}
 	if len(parts) == 0 || parts[0] != "clusters" {
 		return target{}, false
+	}
+	if len(parts) >= 3 {
+		if t, ok := s.eksChildTarget(r, parts); ok {
+			return t, true
+		}
 	}
 	if len(parts) >= 3 && parts[2] == "access-entries" {
 		return s.accessEntryTarget(r, parts)

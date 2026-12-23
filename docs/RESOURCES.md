@@ -218,7 +218,9 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::EC2::Subnet` | hook |
 | `AWS::EC2::VPC` | hook |
 | `AWS::EKS::AccessEntry` | hook |
+| `AWS::EKS::Addon` | **runs** |
 | `AWS::EKS::Cluster` | **runs** |
+| `AWS::EKS::FargateProfile` | **runs** |
 | `AWS::EKS::Nodegroup` | **runs** |
 | `AWS::IAM::InstanceProfile` | hook |
 | `AWS::IAM::OIDCProvider` | hook |
@@ -301,7 +303,7 @@ Stated so you can tell "not built" from "built and broken":
 
 | Not modelled | Why |
 |---|---|
-| SQS, SNS, Secrets Manager, Firestore, Bigtable | nobody has needed them yet; they answer `InvalidAction` naming the service |
+| SNS, Secrets Manager, Firestore, Bigtable | nobody has needed them yet; they answer `InvalidAction` naming the service |
 | Cross-account IAM | Nimbus has one account, so the rule cannot arise |
 | S3 ACLs | refused by name where they grant anything; grant access with a bucket policy |
 | `uniqueString()` matching Azure's | the algorithm is unpublished; Nimbus is deterministic but different |

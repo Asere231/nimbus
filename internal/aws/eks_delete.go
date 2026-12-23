@@ -39,6 +39,9 @@ func (s *Server) deleteEKSCluster(w http.ResponseWriter, name string) *apiError 
 	if aerr != nil {
 		return aerr
 	}
+	if c.DeletionProtection {
+		return errorf(400, "InvalidRequestException", "Cluster %s cannot be deleted: its deletion protection is enabled", name)
+	}
 	s.setEKSClusterFields(c.Arn, map[string]any{"status": eksDeleting})
 	c.Status = eksDeleting // the body this call answers with
 	go func() {
@@ -80,7 +83,7 @@ func (s *Server) deleteNodegroup(w http.ResponseWriter, cluster, name string) *a
 	if aerr != nil {
 		return aerr
 	}
-	s.settleNodegroup(ng.NodegroupArn, eksDeleting)
+	s.setEKSClusterFields(ng.NodegroupArn, map[string]any{"status": eksDeleting, "modifiedAt": epoch()})
 	ng.Status = eksDeleting // the body this call answers with
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), eksDeleteTimeout)
@@ -88,7 +91,7 @@ func (s *Server) deleteNodegroup(w http.ResponseWriter, cluster, name string) *a
 		s.finishNodegroupDelete(ctx, cluster, ng.NodegroupArn)
 	}()
 
-	writeJSON(w, 200, map[string]any{"nodegroup": ng})
+	writeJSON(w, 200, map[string]any{"nodegroup": ng.public()})
 	return nil
 }
 
@@ -97,20 +100,6 @@ func (s *Server) deleteNodegroup(w http.ResponseWriter, cluster, name string) *a
 func (s *Server) finishNodegroupDelete(ctx context.Context, cluster, arn string) {
 	_ = s.scaleEKSCluster(ctx, cluster)
 	_, _ = s.store.Delete(arn)
-}
-
-// settleNodegroup records a node group's status, unless it is being deleted
-// or already gone. An Update rather than a save of the whole group: a save
-// would put back a node group deleted while its nodes were coming up.
-func (s *Server) settleNodegroup(arn, status string) {
-	_ = s.store.Update(arn, func(body map[string]any) error {
-		if body["status"] == eksDeleting {
-			return errEKSDeleting
-		}
-		body["status"] = status
-		body["modifiedAt"] = epoch()
-		return nil
-	})
 }
 
 // finishInterruptedEKSClusterDeletes finishes what a --persist stop cut
@@ -126,20 +115,20 @@ func (s *Server) finishInterruptedEKSClusterDeletes(ctx context.Context) {
 	}
 }
 
-// finishInterruptedNodegroupDeletes is the same for node groups. It must run
-// after the clusters are adopted, since it scales one, and it finishes in
+// finishInterruptedChildDeletes is the same for what clusters have. It must
+// run after the clusters are adopted, since it changes one, and it finishes in
 // the background: a drain can take a minute and the rest of the restart is
 // waiting.
-func (s *Server) finishInterruptedNodegroupDeletes(ctx context.Context) {
-	groups := s.eksBeing(typeEKSNodegroup)
-	if len(groups) == 0 {
+func (s *Server) finishInterruptedChildDeletes(ctx context.Context) {
+	going := append(append(s.eksBeing(typeEKSNodegroup), s.eksBeing(typeEKSFargate)...), s.eksBeing(typeEKSAddon)...)
+	if len(going) == 0 {
 		return
 	}
 	if err := s.k3s.Docker().Available(ctx); err != nil {
-		log.Printf("nimbus: %d node groups were being deleted when Nimbus stopped, and cannot be finished: %v", len(groups), err)
+		log.Printf("nimbus: %d parts of EKS clusters were being deleted when Nimbus stopped, and cannot be finished: %v", len(going), err)
 		return
 	}
-	for _, res := range groups {
+	for _, res := range going {
 		cluster, err := s.store.Get(res.ParentID)
 		if err != nil {
 			_, _ = s.store.Delete(res.ID)
@@ -148,7 +137,16 @@ func (s *Server) finishInterruptedNodegroupDeletes(ctx context.Context) {
 		s.background(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), eksDeleteTimeout)
 			defer cancel()
-			s.finishNodegroupDelete(ctx, cluster.Name, res.ID)
+			switch res.Type {
+			case typeEKSNodegroup:
+				s.finishNodegroupDelete(ctx, cluster.Name, res.ID)
+			case typeEKSFargate:
+				s.finishFargateDelete(ctx, cluster.Name, res.ID)
+			case typeEKSAddon:
+				var a eksAddon
+				_ = json.Unmarshal(res.Body, &a)
+				s.finishAddonDelete(cluster.Name, res.ID, res.Name, a.Preserve)
+			}
 		})
 	}
 }

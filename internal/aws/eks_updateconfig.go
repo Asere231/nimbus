@@ -2,27 +2,275 @@ package aws
 
 import (
 	"fmt"
+	"net"
 	"net/http"
-	"time"
+	"slices"
+	"strings"
 )
 
-// UpdateClusterConfig: changing a cluster's authentication mode.
+// A cluster's own settings, at its create and in UpdateClusterConfig.
 //
-// The three modes already existed and already decided admission, but the
-// mode was validated only at CREATE, so a cluster could never leave the
-// one it was born in. What this adds is the transition and the thing that
-// makes it interesting: it only goes ONE WAY.
+// Four of them decide something: the authentication mode, the service address
+// range, whether CoreDNS is installed, and deletion protection. The others are
+// checked, kept and answered, and change nothing here: the API server listens
+// on this machine whatever its endpoint access says, its logs are not exported
+// to CloudWatch, and there is no KMS key to encrypt secrets with, no zone to
+// shift from and no support to extend. What would make other nodes -- EKS Auto
+// Mode, hybrid nodes and Outposts -- is refused.
 //
-// The shape comes from botocore's own EKS model (2017-11-01): the answer
-// is an Update object with id, status, type, params and createdAt, the
-// type is `AccessConfigUpdate`, and the param type is
-// `AuthenticationMode`. Those are the client's vocabulary.
-//
-// Nimbus answers `Successful` rather than `InProgress`, because by the
-// time the call returns the mode really has changed -- there is nothing
-// asynchronous behind it. Reporting a pending update would send a client
-// polling for something that already happened, which is the mirror of
-// the Cloud Run lesson about an operation that must NOT finish early.
+// An update answers InProgress in real EKS. Here it says Successful at once,
+// because by the time the call returns the setting has changed, and a pending
+// one would send a client polling for something that already happened.
+
+var refusedOfClusters = map[string]string{
+	"computeConfig":             "EKS Auto Mode would start instances, and there are none",
+	"storageConfig":             "EKS Auto Mode would make EBS volumes, and there are none",
+	"zonalShiftConfig":          "there is one zone",
+	"remoteNetworkConfig":       "there are no hybrid nodes",
+	"outpostConfig":             "there are no Outposts",
+	"controlPlaneScalingConfig": "a cluster has one control plane, of one size",
+}
+
+type eksClusterSettings struct {
+	AccessConfig *struct {
+		AuthenticationMode string `json:"authenticationMode"`
+	} `json:"accessConfig"`
+	Vpc *struct {
+		SubnetIds             []string `json:"subnetIds"`
+		SecurityGroupIds      []string `json:"securityGroupIds"`
+		EndpointPublicAccess  *bool    `json:"endpointPublicAccess"`
+		EndpointPrivateAccess *bool    `json:"endpointPrivateAccess"`
+		PublicAccessCidrs     []string `json:"publicAccessCidrs"`
+	} `json:"resourcesVpcConfig"`
+	Logging            *eksLogging       `json:"logging"`
+	UpgradePolicy      *eksUpgradePolicy `json:"upgradePolicy"`
+	DeletionProtection *bool             `json:"deletionProtection"`
+	Network            struct {
+		ServiceIpv4Cidr      string `json:"serviceIpv4Cidr"`
+		IPFamily             string `json:"ipFamily"`
+		ElasticLoadBalancing struct {
+			Enabled bool `json:"enabled"`
+		} `json:"elasticLoadBalancing"`
+	} `json:"kubernetesNetworkConfig"`
+}
+
+// apply puts what was sent over a cluster's settings, and says which update
+// that is. The authentication mode is not here: see setEKSAuthMode.
+func (set eksClusterSettings) apply(c *eksCluster) (*eksUpdate, *apiError) {
+	update := newEKSUpdate("")
+	if set.Network.ElasticLoadBalancing.Enabled {
+		return nil, eksInvalid("Nimbus does not support kubernetesNetworkConfig.elasticLoadBalancing: EKS Auto Mode would make load balancers, and there are none")
+	}
+	is := func(typ string) {
+		if update.Type == "" {
+			update.Type = typ
+		}
+	}
+	if v := set.Vpc; v != nil {
+		vpc := &c.ResourcesVpcConfig
+		if len(v.SubnetIds) > 0 || v.SecurityGroupIds != nil {
+			is("VpcConfigUpdate")
+			update.param("Subnets", v.SubnetIds)
+			update.param("SecurityGroups", v.SecurityGroupIds)
+		}
+		if len(v.SubnetIds) > 0 {
+			vpc.SubnetIds = v.SubnetIds
+		}
+		if v.SecurityGroupIds != nil {
+			vpc.SecurityGroupIds = v.SecurityGroupIds
+		}
+		if v.EndpointPublicAccess != nil || v.EndpointPrivateAccess != nil || len(v.PublicAccessCidrs) > 0 {
+			is("EndpointAccessUpdate")
+		}
+		if v.EndpointPublicAccess != nil {
+			vpc.EndpointPublicAccess = *v.EndpointPublicAccess
+			update.param("EndpointPublicAccess", fmt.Sprint(vpc.EndpointPublicAccess))
+		}
+		if v.EndpointPrivateAccess != nil {
+			vpc.EndpointPrivateAccess = *v.EndpointPrivateAccess
+			update.param("EndpointPrivateAccess", fmt.Sprint(vpc.EndpointPrivateAccess))
+		}
+		if !vpc.EndpointPublicAccess && !vpc.EndpointPrivateAccess {
+			return nil, eksInvalid("Private and public endpoint access cannot be false")
+		}
+		for _, cidr := range v.PublicAccessCidrs {
+			if _, _, err := net.ParseCIDR(cidr); err != nil {
+				return nil, eksInvalid("The following CIDRs are invalid in publicAccessCidrs: [%s]", cidr)
+			}
+		}
+		if len(v.PublicAccessCidrs) > 0 {
+			vpc.PublicAccessCidrs = v.PublicAccessCidrs
+			update.param("PublicAccessCidrs", v.PublicAccessCidrs)
+		}
+	}
+	if set.Logging != nil {
+		is("LoggingUpdate")
+		var aerr *apiError
+		if c.Logging, aerr = c.Logging.with(*set.Logging); aerr != nil {
+			return nil, aerr
+		}
+		update.param("ClusterLogging", set.Logging)
+	}
+	if p := set.UpgradePolicy; p != nil {
+		is("UpgradePolicyUpdate")
+		if p.SupportType != "STANDARD" && p.SupportType != "EXTENDED" {
+			return nil, eksInvalid("upgradePolicy.supportType must be STANDARD or EXTENDED")
+		}
+		c.UpgradePolicy = p
+		update.param("UpgradePolicy", p)
+	}
+	if set.DeletionProtection != nil {
+		is("DeletionProtectionUpdate")
+		c.DeletionProtection = *set.DeletionProtection
+		update.param("DeletionProtection", fmt.Sprint(c.DeletionProtection))
+	}
+	return update, nil
+}
+
+type eksUpgradePolicy struct {
+	SupportType string `json:"supportType"`
+}
+
+type eksEncryption struct {
+	Resources []string `json:"resources"`
+	Provider  struct {
+		KeyArn string `json:"keyArn"`
+	} `json:"provider"`
+}
+
+func checkEncryption(all []eksEncryption) *apiError {
+	for _, e := range all {
+		if len(all) > 1 || !slices.Equal(e.Resources, []string{"secrets"}) || !strings.HasPrefix(e.Provider.KeyArn, "arn:aws:kms:") {
+			return eksInvalid("encryptionConfig must have one entry, for [secrets], with a KMS key's ARN")
+		}
+	}
+	return nil
+}
+
+// eksLogging is which of the control plane's logs are exported. The API gives
+// the types in two lists, those that are and those that are not.
+type eksLogging struct {
+	ClusterLogging []eksLogSetup `json:"clusterLogging,omitempty"`
+}
+
+type eksLogSetup struct {
+	Types   []string `json:"types"`
+	Enabled bool     `json:"enabled"`
+}
+
+var eksLogTypes = []string{"api", "audit", "authenticator", "controllerManager", "scheduler"}
+
+func (l eksLogging) with(change eksLogging) (eksLogging, *apiError) {
+	on := map[string]bool{}
+	for _, setups := range [][]eksLogSetup{l.ClusterLogging, change.ClusterLogging} {
+		for _, setup := range setups {
+			for _, typ := range setup.Types {
+				if !slices.Contains(eksLogTypes, typ) {
+					return l, eksInvalid("%s is not a log type; they are %s", typ, strings.Join(eksLogTypes, ", "))
+				}
+				on[typ] = setup.Enabled
+			}
+		}
+	}
+	var out eksLogging
+	for _, enabled := range []bool{true, false} {
+		setup := eksLogSetup{Enabled: enabled}
+		for _, typ := range eksLogTypes {
+			if on[typ] == enabled {
+				setup.Types = append(setup.Types, typ)
+			}
+		}
+		if len(setup.Types) > 0 {
+			out.ClusterLogging = append(out.ClusterLogging, setup)
+		}
+	}
+	return out, nil
+}
+
+// defaultServiceCIDR is k3s's own, answered because it is what is used.
+const defaultServiceCIDR = "10.43.0.0/16"
+
+// serviceCIDR checks the range a cluster's services get addresses from, by the
+// rules on the API's own page: private, and between /24 and /12.
+func serviceCIDR(cidr, family string) (string, *apiError) {
+	if family != "" && family != "ipv4" {
+		return "", eksInvalid("Nimbus does not support ipFamily %s: a cluster's network here has IPv4 only", family)
+	}
+	if cidr == "" {
+		return defaultServiceCIDR, nil
+	}
+	ip, block, err := net.ParseCIDR(cidr)
+	if err != nil || !ip.Equal(block.IP) || !ip.IsPrivate() || ip.To4() == nil {
+		return "", eksInvalid("Invalid service IPv4 CIDR %s: it must be a block within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16", cidr)
+	}
+	if ones, _ := block.Mask.Size(); ones < 12 || ones > 24 {
+		return "", eksInvalid("Invalid service IPv4 CIDR %s: it must be between /24 and /12", cidr)
+	}
+	if _, pods, _ := net.ParseCIDR("10.42.0.0/16"); pods.Contains(ip) || block.Contains(pods.IP) {
+		return "", eksInvalid("Nimbus gives pods addresses from 10.42.0.0/16, so services cannot have %s", cidr)
+	}
+	return cidr, nil
+}
+
+// networkArgs has k3s use it, with DNS at the block's tenth address, as EKS has.
+func (c *eksCluster) networkArgs() []string {
+	cidr, _ := c.KubernetesNetworkConfig["serviceIpv4Cidr"].(string)
+	ip, _, err := net.ParseCIDR(cidr)
+	if err != nil || cidr == defaultServiceCIDR {
+		return nil
+	}
+	dns := ip.To4()
+	dns[3] += 10
+	return []string{"--service-cidr", cidr, "--cluster-dns", dns.String()}
+}
+
+// updateEKSClusterConfig handles POST /clusters/{name}/update-config.
+func (s *Server) updateEKSClusterConfig(w http.ResponseWriter, r *http.Request, name string) *apiError {
+	var req eksClusterSettings
+	if aerr := readEKS(r, &req, refusedOfClusters); aerr != nil {
+		return aerr
+	}
+	c, aerr := s.loadEKSCluster(name)
+	if aerr != nil {
+		return aerr
+	}
+	mode := ""
+	if req.AccessConfig != nil {
+		if mode = req.AccessConfig.AuthenticationMode; authModeRank(mode) < 0 {
+			return eksInvalid("accessConfig.authenticationMode must be one of API, API_AND_CONFIG_MAP, CONFIG_MAP")
+		}
+	}
+	if req.Network.ServiceIpv4Cidr != "" || req.Network.IPFamily != "" {
+		return eksInvalid("A cluster's service address range and IP family are set when it is created and cannot be changed")
+	}
+	update, aerr := req.apply(c) // a first time, on a copy, to see that it can be
+	if aerr != nil {
+		return aerr
+	}
+	if mode != "" {
+		if aerr := s.setEKSAuthMode(c.Arn, mode); aerr != nil {
+			return aerr
+		}
+		update.Type = orDefault(update.Type, "AccessConfigUpdate")
+		update.param("AuthenticationMode", mode)
+	}
+	if update.Type == "" {
+		return eksInvalid("The type for cluster update was not provided.")
+	}
+	update.Status = "Successful"
+	if err := updateTyped(s, c.Arn, func(c *eksCluster) {
+		if _, aerr = req.apply(c); aerr == nil {
+			c.Updates = update.onto(c.Updates)
+		}
+	}); err != nil {
+		return notFoundJSON("cluster", name)
+	}
+	if aerr != nil {
+		return aerr
+	}
+	writeJSON(w, 200, map[string]any{"update": update})
+	return nil
+}
 
 // authModeRank orders the modes along the one road they may travel:
 // CONFIG_MAP -> API_AND_CONFIG_MAP -> API. A move to a rank at or above
@@ -53,54 +301,6 @@ func authModeRank(mode string) int {
 		return 2
 	}
 	return -1
-}
-
-type updateClusterConfigRequest struct {
-	AccessConfig *struct {
-		AuthenticationMode string `json:"authenticationMode"`
-	} `json:"accessConfig"`
-}
-
-// updateEKSClusterConfig handles POST /clusters/{name}/update-config.
-func (s *Server) updateEKSClusterConfig(w http.ResponseWriter, r *http.Request, name string) *apiError {
-	var req updateClusterConfigRequest
-	if err := readJSON(r, &req); err != nil {
-		return &apiError{Status: 400, Code: "InvalidParameterException", Message: err.Error()}
-	}
-	c, aerr := s.loadEKSCluster(name)
-	if aerr != nil {
-		return aerr
-	}
-	if req.AccessConfig == nil || req.AccessConfig.AuthenticationMode == "" {
-		// Refused rather than read as "change nothing": this call exists to
-		// change something, and the other fields of UpdateClusterConfig
-		// (logging, vpc config, upgrade policy) are not modelled here, so
-		// accepting an empty one would report success for a request Nimbus
-		// did not act on -- the accepted-and-inert shape.
-		return &apiError{Status: 400, Code: "InvalidParameterException",
-			Message: "Nimbus implements UpdateClusterConfig only for accessConfig.authenticationMode"}
-	}
-	want := req.AccessConfig.AuthenticationMode
-	if authModeRank(want) < 0 {
-		return &apiError{Status: 400, Code: "InvalidParameterException",
-			Message: "accessConfig.authenticationMode must be one of API, API_AND_CONFIG_MAP, CONFIG_MAP"}
-	}
-	if aerr := s.setEKSAuthMode(c.Arn, want); aerr != nil {
-		return aerr
-	}
-
-	update := map[string]any{
-		"id":     stableID(c.Arn+"/auth-mode/"+want, 36),
-		"status": "Successful",
-		"type":   "AccessConfigUpdate",
-		"params": []map[string]string{
-			{"type": "AuthenticationMode", "value": want},
-		},
-		"createdAt": float64(time.Now().UnixMilli()) / 1000,
-		"errors":    []any{},
-	}
-	writeJSON(w, 200, map[string]any{"update": update})
-	return nil
 }
 
 // setEKSAuthMode moves a cluster's authentication mode under the store's

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -28,6 +27,8 @@ import (
 const (
 	typeEKSCluster   = "AWS::EKS::Cluster"
 	typeEKSNodegroup = "AWS::EKS::Nodegroup"
+	typeEKSAddon     = "AWS::EKS::Addon"
+	typeEKSFargate   = "AWS::EKS::FargateProfile"
 )
 
 // eksCluster is the stored shape, which is also most of what
@@ -64,6 +65,14 @@ type eksCluster struct {
 	// the block is left out (measured against 5.100.0). See eks_access.go.
 	AccessConfig *eksAccessConfig `json:"accessConfig,omitempty"`
 
+	Logging            eksLogging        `json:"logging"`
+	EncryptionConfig   []eksEncryption   `json:"encryptionConfig,omitempty"`
+	UpgradePolicy      *eksUpgradePolicy `json:"upgradePolicy,omitempty"`
+	DeletionProtection bool              `json:"deletionProtection"`
+	// WithoutAddons is bootstrapSelfManagedAddons false.
+	WithoutAddons bool        `json:"nimbusWithoutAddons,omitempty"`
+	Updates       []eksUpdate `json:"nimbusUpdates,omitempty"`
+
 	// CreatorArn is who called CreateCluster. Not part of the Cluster
 	// shape -- public() strips it -- but it is what the bootstrap
 	// administrator rule needs, and it has to survive a restart.
@@ -73,7 +82,10 @@ type eksCluster struct {
 // public is the cluster as the API returns it: no creator, and the
 // authentication mode spelled out even when it was left to default.
 func (c eksCluster) public() eksCluster {
-	c.CreatorArn = ""
+	c.CreatorArn, c.WithoutAddons, c.Updates = "", false, nil
+	if len(c.Logging.ClusterLogging) == 0 {
+		c.Logging, _ = eksLogging{}.with(eksLogging{})
+	}
 	cfg := eksAccessConfig{AuthenticationMode: c.mode()}
 	if c.AccessConfig != nil {
 		cfg.BootstrapClusterCreatorAdminPermissions = c.AccessConfig.BootstrapClusterCreatorAdminPermissions
@@ -94,31 +106,6 @@ type eksVpcConfig struct {
 
 type eksCertificate struct {
 	Data string `json:"data"`
-}
-
-type eksNodegroup struct {
-	NodegroupName string            `json:"nodegroupName"`
-	NodegroupArn  string            `json:"nodegroupArn"`
-	ClusterName   string            `json:"clusterName"`
-	Status        string            `json:"status"`
-	CreatedAt     float64           `json:"createdAt"`
-	ModifiedAt    float64           `json:"modifiedAt"`
-	NodeRole      string            `json:"nodeRole"`
-	Subnets       []string          `json:"subnets"`
-	InstanceTypes []string          `json:"instanceTypes,omitempty"`
-	AmiType       string            `json:"amiType"`
-	CapacityType  string            `json:"capacityType"`
-	DiskSize      int               `json:"diskSize"`
-	ScalingConfig eksScalingConfig  `json:"scalingConfig"`
-	Labels        map[string]string `json:"labels,omitempty"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Version       string            `json:"version"`
-}
-
-type eksScalingConfig struct {
-	MinSize     int `json:"minSize"`
-	MaxSize     int `json:"maxSize"`
-	DesiredSize int `json:"desiredSize"`
 }
 
 func (s *Server) eksClusterARN(name string) string {
@@ -163,6 +150,24 @@ func (s *Server) serveEKS(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.describeNodegroup(w, parts[1], parts[3])
 	case len(parts) == 4 && parts[0] == "clusters" && parts[2] == "node-groups" && r.Method == http.MethodDelete:
 		aerr = s.deleteNodegroup(w, parts[1], parts[3])
+	case len(parts) == 5 && parts[0] == "clusters" && parts[2] == "node-groups" && parts[4] == "update-config" && r.Method == http.MethodPost:
+		aerr = s.updateNodegroupConfig(w, r, parts[1], parts[3])
+
+	case len(parts) == 3 && parts[0] == "clusters" && parts[2] == "updates" && r.Method == http.MethodGet:
+		aerr = s.listEKSUpdates(w, r, parts[1])
+	case len(parts) == 4 && parts[0] == "clusters" && parts[2] == "updates" && r.Method == http.MethodGet:
+		aerr = s.describeEKSUpdate(w, r, parts[1], parts[3])
+	case len(parts) == 2 && parts[0] == "tags":
+		aerr = s.eksTags(w, r, parts[1])
+
+	case len(parts) == 2 && parts[0] == "addons" && parts[1] == "supported-versions" && r.Method == http.MethodGet:
+		aerr = s.describeAddonVersions(w, r)
+	case len(parts) == 2 && parts[0] == "addons" && parts[1] == "configuration-schemas" && r.Method == http.MethodGet:
+		aerr = s.describeAddonConfiguration(w, r)
+	case len(parts) >= 3 && parts[0] == "clusters" && parts[2] == "addons":
+		aerr = s.serveAddons(w, r, parts)
+	case len(parts) >= 3 && parts[0] == "clusters" && parts[2] == "fargate-profiles":
+		aerr = s.serveFargateProfiles(w, r, parts)
 
 	default:
 		aerr = &apiError{Status: 404, Code: "ResourceNotFoundException",
@@ -233,15 +238,17 @@ func (s *Server) saveEKSCluster(c *eksCluster) *apiError {
 
 func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiError {
 	var req struct {
-		Name               string            `json:"name"`
-		Version            string            `json:"version"`
-		RoleArn            string            `json:"roleArn"`
-		ResourcesVpcConfig eksVpcConfig      `json:"resourcesVpcConfig"`
-		Tags               map[string]string `json:"tags"`
-		AccessConfig       *eksAccessConfig  `json:"accessConfig"`
+		Name             string            `json:"name"`
+		Version          string            `json:"version"`
+		RoleArn          string            `json:"roleArn"`
+		Tags             map[string]string `json:"tags"`
+		AccessConfig     *eksAccessConfig  `json:"accessConfig"`
+		BootstrapAddons  *bool             `json:"bootstrapSelfManagedAddons"`
+		EncryptionConfig []eksEncryption   `json:"encryptionConfig"`
+		eksClusterSettings
 	}
-	if err := readJSON(r, &req); err != nil {
-		return &apiError{Status: 400, Code: "InvalidParameterException", Message: err.Error()}
+	if aerr := readEKS(r, &req, refusedOfClusters); aerr != nil {
+		return aerr
 	}
 	if req.Name == "" {
 		return &apiError{Status: 400, Code: "InvalidParameterException", Message: "name is required"}
@@ -267,7 +274,7 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 		RoleArn:            req.RoleArn,
 		Status:             "CREATING",
 		Tags:               req.Tags,
-		ResourcesVpcConfig: req.ResourcesVpcConfig,
+		ResourcesVpcConfig: eksVpcConfig{EndpointPublicAccess: true, PublicAccessCidrs: []string{"0.0.0.0/0"}},
 		PlatformVersion:    "eks.1",
 		AccessConfig:       req.AccessConfig,
 		// The same resolver IAM uses, so the creator here is the
@@ -277,7 +284,20 @@ func (s *Server) createEKSCluster(w http.ResponseWriter, r *http.Request) *apiEr
 	if issuer := s.IssuerURL(req.Name); issuer != "" {
 		c.Identity = &eksIdentity{OIDC: eksOIDC{Issuer: issuer}}
 	}
-	c.ResourcesVpcConfig.EndpointPublicAccess = true
+	c.WithoutAddons = req.BootstrapAddons != nil && !*req.BootstrapAddons
+	if aerr := checkEncryption(req.EncryptionConfig); aerr != nil {
+		return aerr
+	}
+	c.EncryptionConfig = req.EncryptionConfig
+	cidr, aerr := serviceCIDR(req.Network.ServiceIpv4Cidr, req.Network.IPFamily)
+	if aerr != nil {
+		return aerr
+	}
+	c.KubernetesNetworkConfig = map[string]any{"serviceIpv4Cidr": cidr, "ipFamily": "ipv4"}
+	c.UpgradePolicy = &eksUpgradePolicy{SupportType: "EXTENDED"}
+	if _, aerr := req.eksClusterSettings.apply(c); aerr != nil {
+		return aerr
+	}
 	// The cluster's own two webhooks: who a token belongs to, and what an
 	// access entry lets it do. Per cluster, because nothing in a token or
 	// a SubjectAccessReview says which cluster is asking (eks_auth.go).
@@ -359,6 +379,7 @@ func (s *Server) provisionEKSCluster(name string) {
 	// The webhook files were written by the create handler; see
 	// writeAccessWebhooks for why not here.
 	cl.ServerArgs = append(cl.ServerArgs, accessWebhookArgs(name)...)
+	cl.ServerArgs = append(cl.ServerArgs, c.networkArgs()...)
 	if err := s.k3s.Start(ctx, cl); err != nil {
 		s.k3s.Remove(c.Arn)
 		fail(err.Error())
@@ -385,6 +406,13 @@ func (s *Server) provisionEKSCluster(name string) {
 		})
 	}
 
+	if c.WithoutAddons {
+		if err := s.removeAddonSoftware(ctx, cl, eksAddons["coredns"]); err != nil {
+			fail(err.Error())
+			return
+		}
+	}
+
 	s.setEKSClusterFields(c.Arn, map[string]any{
 		"status":               "ACTIVE",
 		"endpoint":             fmt.Sprintf("https://127.0.0.1:%d", cl.Port),
@@ -407,150 +435,6 @@ func (s *Server) listEKSClusters(w http.ResponseWriter) *apiError {
 		names = append(names, res.Name)
 	}
 	writeJSON(w, 200, map[string]any{"clusters": names})
-	return nil
-}
-
-// --- node groups ----------------------------------------------------------
-
-func (s *Server) loadNodegroup(cluster, name string) (*eksNodegroup, *apiError) {
-	res, err := s.store.Get(s.eksNodegroupARN(cluster, name))
-	if err != nil || res.Type != typeEKSNodegroup {
-		return nil, notFoundJSON("nodegroup", name)
-	}
-	var ng eksNodegroup
-	if err := json.Unmarshal(res.Body, &ng); err != nil {
-		return nil, &apiError{Status: 500, Code: "ServerException", Message: err.Error()}
-	}
-	return &ng, nil
-}
-
-func (s *Server) saveNodegroup(ng *eksNodegroup) *apiError {
-	body, err := json.Marshal(ng)
-	if err != nil {
-		return &apiError{Status: 500, Code: "ServerException", Message: err.Error()}
-	}
-	s.store.Put(&core.Resource{
-		Cloud: "aws", ID: ng.NodegroupArn, Type: typeEKSNodegroup, Name: ng.NodegroupName,
-		ParentID: s.eksClusterARN(ng.ClusterName), Location: s.cfg.Region,
-		Backing: "real", Body: body,
-	})
-	return nil
-}
-
-func (s *Server) createNodegroup(w http.ResponseWriter, r *http.Request, cluster string) *apiError {
-	if _, aerr := s.loadEKSCluster(cluster); aerr != nil {
-		return aerr
-	}
-	var req struct {
-		NodegroupName string            `json:"nodegroupName"`
-		NodeRole      string            `json:"nodeRole"`
-		Subnets       []string          `json:"subnets"`
-		InstanceTypes []string          `json:"instanceTypes"`
-		AmiType       string            `json:"amiType"`
-		CapacityType  string            `json:"capacityType"`
-		DiskSize      int               `json:"diskSize"`
-		ScalingConfig eksScalingConfig  `json:"scalingConfig"`
-		Labels        map[string]string `json:"labels"`
-		Tags          map[string]string `json:"tags"`
-		Version       string            `json:"version"`
-	}
-	if err := readJSON(r, &req); err != nil {
-		return &apiError{Status: 400, Code: "InvalidParameterException", Message: err.Error()}
-	}
-	if req.NodegroupName == "" {
-		return &apiError{Status: 400, Code: "InvalidParameterException", Message: "nodegroupName is required"}
-	}
-	ng := &eksNodegroup{
-		NodegroupName: req.NodegroupName,
-		NodegroupArn:  s.eksNodegroupARN(cluster, req.NodegroupName),
-		ClusterName:   cluster,
-		Status:        "CREATING",
-		CreatedAt:     epoch(),
-		ModifiedAt:    epoch(),
-		NodeRole:      req.NodeRole,
-		Subnets:       req.Subnets,
-		InstanceTypes: req.InstanceTypes,
-		AmiType:       orDefault(req.AmiType, "AL2_x86_64"),
-		CapacityType:  orDefault(req.CapacityType, "ON_DEMAND"),
-		DiskSize:      orZero(req.DiskSize, 20),
-		ScalingConfig: req.ScalingConfig,
-		Labels:        req.Labels,
-		Tags:          req.Tags,
-		Version:       orDefault(req.Version, s.k3s.Version()),
-	}
-	if ng.ScalingConfig.DesiredSize == 0 {
-		ng.ScalingConfig = eksScalingConfig{MinSize: 1, MaxSize: 1, DesiredSize: 1}
-	}
-	if aerr := s.saveNodegroup(ng); aerr != nil {
-		return aerr
-	}
-	s.background(func() { s.provisionNodegroup(cluster, ng.NodegroupName) })
-
-	writeJSON(w, 200, map[string]any{"nodegroup": ng})
-	return nil
-}
-
-// provisionNodegroup grows the cluster to the desired size, waits for the
-// nodes to REGISTER, and then reports ACTIVE.
-//
-// Waiting for registration rather than for containers is the lesson AKS
-// learned: anyone who runs kubectl straight after `terraform apply` would
-// otherwise see fewer nodes than they asked for, or none.
-func (s *Server) provisionNodegroup(cluster, name string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-
-	ng, aerr := s.loadNodegroup(cluster, name)
-	if aerr != nil {
-		return
-	}
-	if err := s.scaleEKSCluster(ctx, cluster); err != nil {
-		s.settleNodegroup(ng.NodegroupArn, "CREATE_FAILED")
-		return
-	}
-	s.settleNodegroup(ng.NodegroupArn, "ACTIVE")
-}
-
-// scaleEKSCluster brings a cluster to the nodes its groups add up to, those
-// being deleted left out. The server node counts towards the total, the way it
-// does for AKS pools: a node group of one on a one-node cluster adds nothing.
-func (s *Server) scaleEKSCluster(ctx context.Context, cluster string) error {
-	arn := s.eksClusterARN(cluster)
-	return s.k3s.Scale(ctx, arn, func() int {
-		total := 0
-		for _, res := range s.store.List(func(r *core.Resource) bool {
-			return r.Type == typeEKSNodegroup && r.ParentID == arn
-		}) {
-			var ng eksNodegroup
-			if json.Unmarshal(res.Body, &ng) == nil && ng.Status != eksDeleting {
-				total += ng.ScalingConfig.DesiredSize
-			}
-		}
-		return total
-	})
-}
-
-func (s *Server) describeNodegroup(w http.ResponseWriter, cluster, name string) *apiError {
-	ng, aerr := s.loadNodegroup(cluster, name)
-	if aerr != nil {
-		return aerr
-	}
-	writeJSON(w, 200, map[string]any{"nodegroup": ng})
-	return nil
-}
-
-func (s *Server) listNodegroups(w http.ResponseWriter, cluster string) *apiError {
-	if _, aerr := s.loadEKSCluster(cluster); aerr != nil {
-		return aerr
-	}
-	names := []string{}
-	prefix := s.eksNodegroupARN(cluster, "")
-	for _, res := range s.store.List(func(r *core.Resource) bool {
-		return r.Type == typeEKSNodegroup && strings.HasPrefix(r.ID, prefix)
-	}) {
-		names = append(names, res.Name)
-	}
-	writeJSON(w, 200, map[string]any{"nodegroups": names})
 	return nil
 }
 

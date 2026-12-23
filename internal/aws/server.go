@@ -466,8 +466,8 @@ func (s *Server) adopt(ctx context.Context, w work) {
 	for _, found := range s.k3s.Reattach(ctx, func(id string) bool { return w.mine(id) && !w.clusters[id] }) {
 		s.setClusterStatus(found.Cluster.ResourceID, found)
 	}
-	s.finishInterruptedNodegroupDeletes(ctx)
-	s.finishNodegroups(w)
+	s.finishInterruptedChildDeletes(ctx)
+	s.finishClusterChildren(w)
 }
 
 // reattachLogGroups rebuilds the in-memory index of log groups from the
@@ -621,6 +621,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 	}
 	if strings.HasPrefix(r.URL.Path, podIdentityPrefix) {
 		return s.servePodIdentity(w, r)
+	}
+	if strings.HasPrefix(r.URL.Path, fargatePrefix) {
+		return s.serveFargate(w, r)
 	}
 	// A cluster's own token-review and authorize webhooks, called by its
 	// API server, which signs nothing. AFTER the pod identity webhook,

@@ -36,11 +36,11 @@ var errNoChange = errors.New("nothing to change")
 // there, and which were unfinished. It is taken before the first request, so
 // nothing this process creates is mistaken for something a restart found.
 type work struct {
-	mine       func(id string) bool
-	instances  map[string]string // id to the action that finishes it
-	functions  []string
-	clusters   map[string]bool // by ARN
-	nodegroups []string
+	mine      func(id string) bool
+	instances map[string]string // id to the action that finishes it
+	functions []string
+	clusters  map[string]bool // by ARN
+	children  []string        // node groups, add-ons and Fargate profiles, of a cluster
 }
 
 func (s *Server) savedWork() work {
@@ -78,9 +78,9 @@ func (s *Server) savedWork() work {
 			if body.Status == "CREATING" {
 				w.clusters[r.ID] = true
 			}
-		case typeEKSNodegroup:
-			if body.Status == "CREATING" {
-				w.nodegroups = append(w.nodegroups, r.ID)
+		case typeEKSNodegroup, typeEKSAddon, typeEKSFargate:
+			if body.Status == "CREATING" || body.Status == "UPDATING" {
+				w.children = append(w.children, r.ID)
 			}
 		}
 	}
@@ -88,7 +88,7 @@ func (s *Server) savedWork() work {
 }
 
 func (w work) unfinished() int {
-	return len(w.instances) + len(w.functions) + len(w.clusters) + len(w.nodegroups)
+	return len(w.instances) + len(w.functions) + len(w.clusters) + len(w.children)
 }
 
 // dockerPoll is how often a restart asks for Docker again when it is not
@@ -168,7 +168,7 @@ func (s *Server) finishFunctions(w work) {
 }
 
 // finishClusters starts again every cluster that was being created, and then
-// its node groups.
+// what it has.
 func (s *Server) finishClusters(w work) {
 	for arn := range w.clusters {
 		r, err := s.store.Get(arn)
@@ -177,22 +177,29 @@ func (s *Server) finishClusters(w work) {
 		}
 		s.background(func() {
 			s.provisionEKSCluster(r.Name)
-			s.finishNodegroupsOf(w, arn, r.Name)
+			s.finishClusterChildrenOf(w, arn, r.Name)
 		})
 	}
 }
 
-// finishNodegroups is for the node groups of clusters that were finished.
-func (s *Server) finishNodegroups(w work) {
+// finishClusterChildren is for what clusters that were finished have.
+func (s *Server) finishClusterChildren(w work) {
 	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Type == typeEKSCluster && !w.clusters[r.ID] }) {
-		s.background(func() { s.finishNodegroupsOf(w, r.ID, r.Name) })
+		s.background(func() { s.finishClusterChildrenOf(w, r.ID, r.Name) })
 	}
 }
 
-func (s *Server) finishNodegroupsOf(w work, clusterARN, cluster string) {
-	for _, id := range w.nodegroups {
+func (s *Server) finishClusterChildrenOf(w work, clusterARN, cluster string) {
+	for _, id := range w.children {
 		if r, err := s.store.Get(id); err == nil && r.ParentID == clusterARN {
-			s.provisionNodegroup(cluster, r.Name)
+			switch r.Type {
+			case typeEKSNodegroup:
+				s.provisionNodegroup(cluster, r.Name)
+			case typeEKSFargate:
+				s.provisionFargateProfile(cluster, r.Name)
+			case typeEKSAddon:
+				s.provisionAddon(cluster, r.Name)
+			}
 		}
 	}
 }

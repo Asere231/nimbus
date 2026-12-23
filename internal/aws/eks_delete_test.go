@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestNothingIsWrittenOverAnEKSDelete(t *testing.T) {
 		t.Errorf("the cluster reads %s, want DELETING", got)
 	}
 	seedNodegroup(t, s, "n", eksDeleting)
-	s.settleNodegroup(s.eksNodegroupARN("c", "n"), "ACTIVE")
+	s.settleNodegroup(s.eksNodegroupARN("c", "n"), nil)
 	if got := nodegroupStatus(s, "n"); got != eksDeleting {
 		t.Errorf("the node group reads %s, want DELETING", got)
 	}
@@ -156,7 +157,7 @@ func TestARestartDropsADeletingNodegroupWithNoCluster(t *testing.T) {
 	res, _ := s.store.Get(arn)
 	_, _ = s.store.Delete(s.eksClusterARN("c"))
 	s.store.Put(res)
-	s.finishInterruptedNodegroupDeletes(context.Background())
+	s.finishInterruptedChildDeletes(context.Background())
 	if s.store.Exists(arn) {
 		t.Error("it is still recorded")
 	}
@@ -166,7 +167,7 @@ func TestARestartDropsADeletingNodegroupWithNoCluster(t *testing.T) {
 // create finishing behind it.
 func TestANodegroupDeletedWhileCreatingStaysDeleted(t *testing.T) {
 	s, _ := seedEKS(t, "ACTIVE")
-	s.settleNodegroup(s.eksNodegroupARN("c", "n"), "CREATE_FAILED")
+	s.settleNodegroup(s.eksNodegroupARN("c", "n"), errors.New("x"))
 	if got := nodegroupStatus(s, "n"); got != "404" {
 		t.Errorf("a settled node group that was never there reads %s", got)
 	}

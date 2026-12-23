@@ -24,6 +24,7 @@ const (
 	LabelRegistry = "nimbus.registry"
 	LabelResource = "nimbus.resource-id"
 	LabelRole     = "nimbus.role"
+	LabelPool     = "nimbus.pool" // which of a cluster's node pools an agent is of
 	LabelFunction = "nimbus.function"
 	LabelService  = "nimbus.service"
 	LabelInstance = "nimbus.instance"

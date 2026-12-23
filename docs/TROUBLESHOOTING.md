@@ -372,6 +372,33 @@ returns changes them.
 
 ## CLIs
 
+### Python's `BlobClient.from_blob_url` answers 403, or writes to the wrong blob
+
+`SAS signature did not match`, and the string-to-sign in the message holds the
+container twice: `/blob/{account}/docs/docs/a.txt`. The SDK sent that path.
+`from_blob_url` (azure-storage-blob 12.31.1, `_from_blob_url` in
+`_blob_client_helpers.py`) takes any hostname containing `localhost` for the
+Azurite emulator, whose URLs begin with an account name, and Nimbus's hostnames
+end in `nimbus.localhost`. Against real Azure the same call is right.
+
+Only a blob directly in its container is affected. `docs/d1/b.txt` goes out
+correctly.
+
+**With a SAS for the whole container nothing fails.** The token covers the
+wrong path too, so an upload succeeds and makes a blob called `docs/a.txt`
+inside `docs`, while `a.txt` keeps its old bytes. A read answers `BlobNotFound`.
+
+Nimbus cannot correct it: `/docs/docs/a.txt` is also the address of a real blob
+of that name. Build the client from its parts instead:
+
+```python
+BlobClient("https://acct.blob.storage.nimbus.localhost:4701", "docs", "a.txt", credential=sas)
+```
+
+The JavaScript SDK, and the Python SDK's `from_container_url`, `from_queue_url`,
+`from_share_url`, `from_file_url`, `from_directory_url` and `from_table_url`
+all build the right URL (measured 2026-12-23).
+
 ### `An error occurred (Unknown) when calling the … operation`
 
 The AWS CLI could not parse the error document. That is a Nimbus bug — the

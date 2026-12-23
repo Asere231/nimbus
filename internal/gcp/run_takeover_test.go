@@ -436,13 +436,18 @@ func TestADeployAlreadyCarriedOutIsNotRepeated(t *testing.T) {
 		if fails {
 			f.FailRun = errors.New("injected")
 		}
-		runs := calledRuns(f)
+		runs, started := calledRuns(f), len(f.AllRuns())
 		lock := s.rolloutLock(regionUC1 + "/services/web")
 		lock.Lock()
 		ops := []string{send(t, s, "nginx:1.27", ""), send(t, s, "nginx:1.29", "")}
 		lock.Unlock()
 		s.waitForStarts()
-		if n := calledRuns(f) - runs; (fails && n != 1) || (!fails && n != 2) {
+		n, want := calledRuns(f)-runs, 1
+		if !fails {
+			// One refused for a port another process took is asked for again.
+			n, want = len(f.AllRuns())-started, 2
+		}
+		if n != want {
 			t.Errorf("fails %v: %d containers asked for, want one deploy's", fails, n)
 		}
 		for _, op := range ops {

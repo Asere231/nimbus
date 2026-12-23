@@ -524,14 +524,9 @@ func TestAConfigChangeReRunsCodeSitesAndFunctionApps(t *testing.T) {
 	fn := webRunSite + "fc"
 	putResource(t, s, fn, `{"location":"eastus","kind":"functionapp,linux","properties":{"siteConfig":{"linuxFxVersion":"PYTHON|3.11"}}}`)
 	s.waitForProvisions()
-	runs := func() (n int) {
-		for _, c := range f.Calls {
-			if strings.HasPrefix(c, "run ") {
-				n++
-			}
-		}
-		return n
-	}
+	// A start refused for a port another process took is tried again, so
+	// what is counted is containers that started.
+	runs := func() int { return startsOf(f) }
 	for _, c := range []struct {
 		what, method, path, body string
 		runs                     int

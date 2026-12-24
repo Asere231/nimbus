@@ -50,10 +50,23 @@ func decodeXML(body []byte, root string, into any) *apiError {
 		if err := dec.DecodeElement(into, &start); err != nil {
 			return malformedXML(err)
 		}
-		if _, err := dec.Token(); err != io.EOF {
+		return nothingAfter(dec, root)
+	}
+}
+
+// nothingAfter lets whitespace and comments follow the root element, as they
+// may: a file from an editor ends in a newline.
+func nothingAfter(dec *xml.Decoder, root string) *apiError {
+	for {
+		token, err := dec.Token()
+		if err == io.EOF {
+			return nil
+		}
+		text, isText := token.(xml.CharData)
+		_, isComment := token.(xml.Comment)
+		if err != nil || !isComment && !(isText && len(bytes.TrimSpace(text)) == 0) {
 			return malformedXML(fmt.Errorf("there is something after the %s", root))
 		}
-		return nil
 	}
 }
 

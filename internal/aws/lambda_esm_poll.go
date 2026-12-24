@@ -74,7 +74,11 @@ func (s *Server) startPoller(uuid string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.esm.stop[uuid] = cancel
-	go s.poll(ctx, uuid)
+	s.asyncWork.Add(1)
+	go func() {
+		defer s.asyncWork.Done()
+		s.poll(ctx, uuid)
+	}()
 }
 
 func (s *Server) stopPoller(uuid string) {

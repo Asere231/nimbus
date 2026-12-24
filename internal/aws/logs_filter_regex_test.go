@@ -63,6 +63,21 @@ func TestARegularExpressionCloudWatchWouldRefuse(t *testing.T) {
 	}
 }
 
+// A class may hold nothing but an escaped bracket or caret.
+func TestARegularExpressionClassOfOneEscapedCharacter(t *testing.T) {
+	for pattern, holds := range map[string]string{`%a[\[]b%`: "a[b", `%a[\^]b%`: "a^b", `%a[\[^]b%`: "a^b", `%a[\]]b%`: "a]b"} {
+		m, err := parseLogFilter(pattern)
+		if err != nil || !m.matches(holds) || m.matches("axb") {
+			t.Errorf("%s: %v", pattern, err)
+		}
+	}
+	for _, pattern := range []string{`%a[]%`, `%a[^]%`} {
+		if _, err := parseLogFilter(pattern); err == nil || !strings.Contains(err.Error(), "empty character class") {
+			t.Errorf("%s: %v", pattern, err)
+		}
+	}
+}
+
 func TestAWildcardSelectorIsMetByAnyValue(t *testing.T) {
 	const message = `{"a":"x","n":5,"list":[{"k":"1"},{"k":"2"}],"empty":[],"deep":{"b":null}}`
 	for pattern, want := range map[string]bool{

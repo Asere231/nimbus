@@ -73,14 +73,17 @@ func (s *Server) addFunctionPermission(w http.ResponseWriter, r *http.Request, n
 			"ArnLike": map[string]any{"AWS:SourceArn": req.SourceArn},
 		}
 	}
-	if fn.NimbusPolicy == nil {
-		fn.NimbusPolicy = map[string]any{"Version": "2012-10-17", "Id": "default", "Statement": []any{}}
-	}
-	existing, _ := fn.NimbusPolicy["Statement"].([]any)
-	fn.NimbusPolicy["Statement"] = append(existing, statement)
-	fn.RevisionId = uuidLike()
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
+	// In one step: Terraform sets a function's permission, its limit and its
+	// asynchronous settings at one moment.
+	if err := updateTyped(s, fn.FunctionArn, func(fn *lambdaFunction) {
+		if fn.NimbusPolicy == nil {
+			fn.NimbusPolicy = map[string]any{"Version": "2012-10-17", "Id": "default", "Statement": []any{}}
+		}
+		existing, _ := fn.NimbusPolicy["Statement"].([]any)
+		fn.NimbusPolicy["Statement"] = append(existing, statement)
+		fn.RevisionId = uuidLike()
+	}); err != nil {
+		return notFoundJSON("function", name)
 	}
 	body, _ := json.Marshal(statement)
 	writeJSON(w, 201, map[string]any{"Statement": string(body)})
@@ -133,7 +136,7 @@ func (s *Server) removeFunctionPermission(w http.ResponseWriter, name, sid strin
 	if aerr != nil {
 		return aerr
 	}
-	if fn.NimbusPolicy != nil {
+	_ = updateTyped(s, fn.FunctionArn, func(fn *lambdaFunction) {
 		existing, _ := fn.NimbusPolicy["Statement"].([]any)
 		kept := []any{}
 		for _, raw := range existing {
@@ -147,11 +150,8 @@ func (s *Server) removeFunctionPermission(w http.ResponseWriter, name, sid strin
 		} else {
 			fn.NimbusPolicy["Statement"] = kept
 		}
-	}
-	fn.RevisionId = uuidLike()
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
-	}
+		fn.RevisionId = uuidLike()
+	})
 	w.WriteHeader(204)
 	return nil
 }

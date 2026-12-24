@@ -156,6 +156,11 @@ func (s *Server) serveWebsite(w http.ResponseWriter, r *http.Request, name strin
 		return ""
 	}
 
+	// Whoever asks is anybody, and asks for a page: this endpoint knows no
+	// credentials and no query, so a versionId in one picks nothing.
+	r = r.Clone(r.Context())
+	r.URL.RawQuery = ""
+	r.Header.Del("Authorization")
 	key := path
 	if key == "" || strings.HasSuffix(key, "/") {
 		key += site.Index

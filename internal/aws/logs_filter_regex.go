@@ -30,6 +30,7 @@ func compileLogRegex(expr string) (*regexp.Regexp, error) {
 	}
 	var out strings.Builder
 	inClass, quantified := false, false
+	class := 0 // where the class under way begins
 	for i := 0; i < len(expr); i++ {
 		c := expr[i]
 		after := false // whether this was a quantifier
@@ -68,11 +69,11 @@ func compileLogRegex(expr string) (*regexp.Regexp, error) {
 			if inClass {
 				return nil, bad("has a [ inside a character class; escape it")
 			}
-			inClass = true
+			inClass, class = true, i+1
 			out.WriteByte(c)
 		case c == ']':
 			// `[]` would open a class whose first member is the bracket.
-			if inClass && (expr[i-1] == '[' || strings.HasSuffix(expr[:i], "[^")) {
+			if inClass && (expr[class:i] == "" || expr[class:i] == "^") {
 				return nil, bad("has an empty character class")
 			}
 			inClass = false

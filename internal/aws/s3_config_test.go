@@ -194,6 +194,15 @@ func TestCORSDecidesWhatABrowserMayDo(t *testing.T) {
 	if w := preflight("https://evil.test", "GET", ""); w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Allow-Credentials") != "" {
 		t.Errorf("any origin: %v", w.Header())
 	}
+	// The browser asks about a presigned URL too, with the URL's whole query,
+	// and has signed nothing itself.
+	for _, query := range []string{"X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=nimbus%2F20261223%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261223T000000Z&X-Amz-Expires=60&X-Amz-Signature=0",
+		"AWSAccessKeyId=nimbus&Signature=x&Expires=1"} {
+		if w := unsigned(s, "OPTIONS", "/demo/k?"+query, "Origin", "https://a.example.com", "Access-Control-Request-Method", "PUT"); w.Code != 200 ||
+			w.Header().Get("Access-Control-Allow-Origin") != "https://a.example.com" {
+			t.Errorf("a presigned URL: %d %s", w.Code, w.Body)
+		}
+	}
 	// An ordinary response carries them too, a refusal included.
 	if w := s3req(t, s, "GET", "/demo/none", "", "Origin", "https://a.example.com"); w.Code != 404 || w.Header().Get("Access-Control-Allow-Origin") != "https://a.example.com" {
 		t.Errorf("a response: %d %v", w.Code, w.Header())

@@ -400,8 +400,12 @@ func (m *messageStore) release() {
 	}
 }
 
-// waitAsync waits for the events being run to be left or finished.
+// waitAsync waits for the events being run, and the mappings' pollers, to be
+// left or finished. Not for long: a first call to a version may be waiting for
+// its container, and the engines still have to stop in the same time.
 func (s *Server) waitAsync(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	done := make(chan struct{})
 	go func() { s.asyncWork.Wait(); close(done) }()
 	select {

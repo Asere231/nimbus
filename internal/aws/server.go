@@ -180,8 +180,8 @@ type Server struct {
 	queues, events *messageStore
 	versionStarts  sync.Map // version ARN to the lock its start holds
 	asyncOnce      sync.Once
-	asyncBusy      sync.Map // the functions whose events are being run
-	asyncWork      sync.WaitGroup
+	asyncBusy      sync.Map       // the functions whose events are being run
+	asyncWork      sync.WaitGroup // events being run, and mappings' pollers
 	// life ends when Nimbus begins to stop, which is what a request that
 	// waits, and work that runs behind one, look at.
 	life    context.Context
@@ -530,18 +530,20 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// it. That early return is the trap `funcs.Engine.Stop` and
 	// `run.Engine.Stop` both fell into -- a check below it never runs in
 	// the one mode it was written for.
+	//
+	// But after what still writes them: Lambda's events and the mappings'
+	// pollers send to queues and log, and what they left after the files were
+	// written was lost. The pollers stop whatever --persist says, being
+	// goroutines of this process and not containers that outlive it.
+	s.endLife()
+	s.stopPollers()
+	s.waitAsync(ctx)
 	s.deliverAccessLogs(time.Now())
 	s.logs.flush()
 	s.streams.flush()
-	s.endLife()
 	s.queues.flush()
-	s.waitAsync(ctx)
 	s.events.flush()
 
-	// The pollers stop whatever --persist says: they are goroutines in
-	// this process, not containers that outlive it, so there is nothing
-	// for KeepClusters to keep.
-	s.stopPollers()
 	if s.cfg.KeepClusters {
 		return
 	}
@@ -646,7 +648,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		return s.serveFunctionURL(w, r)
 	}
 	service := serviceOf(r)
-	if service == "s3" && accessKeyOf(r) == "" && r.Method == http.MethodOptions {
+	if service == "s3" && r.Header.Get("Authorization") == "" && r.Method == http.MethodOptions {
+		// Asked of the header and not of the query: a browser asks about a
+		// presigned URL with the whole of it.
 		return s.s3Preflight(w, r)
 	}
 	if service == "s3" && r.Header.Get("Origin") != "" {

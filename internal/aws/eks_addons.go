@@ -235,8 +235,9 @@ func (s *Server) describeAddon(w http.ResponseWriter, r *http.Request, cluster, 
 	if aerr != nil {
 		return aerr
 	}
-	// Unhealthy is how it was found, and may be over.
-	if cl := s.clusterByName(cluster); a.Status == "DEGRADED" && cl != nil && s.addonHealth(r.Context(), cl, eksAddons[name]) == nil {
+	// Unhealthy is how it was found, and may be over -- unless the cluster
+	// refused the configuration: then what is healthy is the one before.
+	if cl := s.clusterByName(cluster); a.Status == "DEGRADED" && a.Applied == a.ConfigurationValues && cl != nil && s.addonHealth(r.Context(), cl, eksAddons[name]) == nil {
 		s.settleAddon(a.AddonArn, a.Applied, nil)
 		if a, aerr = s.loadAddon(cluster, name); aerr != nil {
 			return aerr

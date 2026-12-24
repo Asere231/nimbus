@@ -146,9 +146,8 @@ func (s *Server) putFunctionConcurrency(w http.ResponseWriter, r *http.Request, 
 		return aerr
 	}
 	limit := *req.ReservedConcurrentExecutions
-	fn.NimbusReserved = &limit
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
+	if err := updateTyped(s, fn.FunctionArn, func(f *lambdaFunction) { f.NimbusReserved = &limit }); err != nil {
+		return notFoundJSON("function", name)
 	}
 	writeJSON(w, 200, map[string]any{"ReservedConcurrentExecutions": limit})
 	return nil
@@ -178,10 +177,7 @@ func (s *Server) deleteFunctionConcurrency(w http.ResponseWriter, name string) *
 		w.WriteHeader(204)
 		return nil
 	}
-	fn.NimbusReserved = nil
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
-	}
+	_ = updateTyped(s, fn.FunctionArn, func(f *lambdaFunction) { f.NimbusReserved = nil })
 	w.WriteHeader(204)
 	return nil
 }

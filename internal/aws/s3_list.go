@@ -133,7 +133,9 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request, bucketName 
 
 	for _, info := range s.objects.list(bucketName, l.prefix) {
 		name, common := l.rolled(info.Key)
-		if name <= after || common && name == l.last {
+		// The marker may be a key inside a folder whose later keys are still to
+		// come, or the folder itself, which is then done with.
+		if info.Key <= after || name == after || common && name == l.last {
 			continue
 		}
 		if l.full() {
@@ -239,11 +241,11 @@ func (s *Server) listObjectVersions(w http.ResponseWriter, r *http.Request, buck
 		seen = info.Key
 		name, common := l.rolled(info.Key)
 		switch {
-		case name < after || common && name == l.last:
+		case info.Key < after || common && (name == after || name == l.last):
 			continue
-		case name == after && (common || afterVersion == ""):
+		case info.Key == after && afterVersion == "":
 			continue
-		case name == after && !passed:
+		case info.Key == after && !passed:
 			passed = info.VersionID == afterVersion
 			continue
 		}

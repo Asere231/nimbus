@@ -4013,10 +4013,15 @@ jobs:
           is small small.txt
 
           # One not served is refused by name and changes nothing.
-          if aws s3api put-object-legal-hold --bucket copy-ci --key small --legal-hold Status=ON 2> err.txt; then
-            echo "::error::a legal hold was accepted"; exit 1
+          if aws s3api restore-object --bucket copy-ci --key small --restore-request Days=1 2> err.txt; then
+            echo "::error::a restore was accepted"; exit 1
           fi
-          grep -q 'legal-hold' err.txt || { cat err.txt; echo "::error::the refusal names nothing"; exit 1; }
+          grep -q 'restore' err.txt || { cat err.txt; echo "::error::the refusal names nothing"; exit 1; }
+          # A legal hold needs Object Lock, which this bucket has not got.
+          if aws s3api put-object-legal-hold --bucket copy-ci --key small --legal-hold Status=ON 2> err.txt; then
+            echo "::error::a legal hold was accepted without Object Lock"; exit 1
+          fi
+          grep -q 'Object Lock' err.txt || { cat err.txt; echo "::error::the refusal names nothing"; exit 1; }
           if aws s3api put-object --bucket copy-ci --key small --body big.bin --if-none-match '*' 2>/dev/null; then
             echo "::error::If-None-Match wrote over an object"; exit 1
           fi

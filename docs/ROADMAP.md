@@ -6871,6 +6871,13 @@ is a finding until shown otherwise.
   its wait accepted any line in the workspace, and an app's system events are
   there first since the same day. It now waits for the console table.
 
+- **The GKE job asked for a name before the cluster had DNS, on 2026-12-24.** Run
+  `51629820472`: a pod answered `bad address 'metadata.google.internal'` within
+  about a second of CoreDNS starting. A cluster's nodes are Ready before its
+  CoreDNS is, on a real one too. The commit changed no GCP or k3s code, and the
+  job had passed on the two runs before it. The check now asks until the name is
+  there, for up to 40 tries. If it still fails, that is a finding.
+
 - **A k3s agent sometimes does not join inside the 5-minute deadline, and
   the log that would say why is never captured.** Seen ONCE, on 2026-12-16
   on run `49962252917`, a DOCS-ONLY commit whose diff holds zero files

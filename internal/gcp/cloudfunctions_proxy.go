@@ -1,11 +1,11 @@
 package gcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/core"
-	"github.com/Asere231/nimbus/internal/engines/run"
 )
 
 // Where a function answers.
@@ -31,48 +31,29 @@ func (s *Server) serveFunctionProxy(w http.ResponseWriter, r *http.Request) stri
 		return "function proxy: no function named"
 	}
 
-	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeFunction && r.Name == name }) {
-		if denial, note := s.mayInvoke(r, res, FunctionProxyPrefix+name); denial != nil {
-			writeError(w, denial)
-			return "function proxy: " + note
-		}
-		break
+	found := s.store.List(func(r *core.Resource) bool { return r.Type == TypeFunction && r.Name == name && !r.Deleting })
+	var body map[string]any
+	if len(found) == 0 || json.Unmarshal(found[0].Body, &body) != nil {
+		writeError(w, notFound("No Cloud Function named %q exists", name))
+		return "function proxy: no such function " + name
 	}
-
-	fn, location := s.findRunningFunction(name)
-	if fn == nil {
-		// The two cases are different and the difference is the answer: a
-		// function nobody deployed, or one whose container is not up.
-		if location == "" {
-			writeError(w, notFound("No Cloud Function named %q exists", name))
-			return "function proxy: no such function " + name
-		}
+	if aerr := s.mayEnter(r, str(mapOf(body["serviceConfig"])["ingressSettings"])); aerr != nil {
+		writeError(w, aerr)
+		return "function proxy: " + aerr.Message
+	}
+	if denial, note := s.mayInvoke(r, found[0], FunctionProxyPrefix+name); denial != nil {
+		writeError(w, denial)
+		return "function proxy: " + note
+	}
+	if body["state"] == "FAILED" || body[functionDeployedField] != true && s.functions.Get(found[0].ID) == nil {
+		// The first deploy has not finished, or has failed.
 		writeError(w, errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
 			"Function %q is not running. It may still be deploying, or its "+
 				"container may have exited -- `docker logs` on it will say which.", name))
 		return "function proxy: not running " + name
 	}
-	if err := s.functions.Proxy(w, r, fn, FunctionProxyPrefix+name); err != nil {
-		writeError(w, errorf(http.StatusBadGateway, "backendError", "UNAVAILABLE", "%v", err))
-		return "function proxy: " + err.Error()
+	if note := s.answer(w, r, s.functionInstances(found[0], body), FunctionProxyPrefix+name); note != "" {
+		return "function proxy: " + note
 	}
 	return ""
-}
-
-// findRunningFunction looks a function up by its short name, returning the
-// engine's record and the location so the caller can tell "no such function"
-// from "not running".
-func (s *Server) findRunningFunction(name string) (fn *run.Service, location string) {
-	for _, res := range s.store.List(func(r *core.Resource) bool {
-		return r.Type == TypeFunction && r.Name == name
-	}) {
-		if running := s.functions.Get(res.ID); running != nil {
-			return running, res.Location
-		}
-		location = res.Location
-		if location == "" {
-			location = s.cfg.Region
-		}
-	}
-	return nil, location
 }

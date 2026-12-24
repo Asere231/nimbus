@@ -262,12 +262,3 @@ func TestKnativeAnswersAnEmptyListForCollectionsNimbusDoesNotModel(t *testing.T)
 		}
 	}
 }
-
-func TestKnativeWritesSayTheyAreNotImplemented(t *testing.T) {
-	s := newRunTestServer(t)
-	rec, _ := call(t, s, http.MethodPost,
-		"/apis/serving.knative.dev/v1/namespaces/nimbus-local/services", `{}`)
-	if rec.Code != http.StatusNotImplemented {
-		t.Errorf("status = %d, want 501", rec.Code)
-	}
-}

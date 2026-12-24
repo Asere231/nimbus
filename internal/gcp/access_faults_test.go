@@ -335,8 +335,9 @@ func TestAPrivateServicesURLAsksWhoCalls(t *testing.T) {
 	put := func(id, kind, name, body string) {
 		s.store.Put(&core.Resource{Cloud: "gcp", ID: id, Type: kind, Name: name, Location: "us-central1", ParentID: s.projectSelfLink(), Body: []byte(body)})
 	}
-	put(s.serviceName("us-central1", "web"), TypeRunService, "web", `{"name":"`+s.serviceName("us-central1", "web")+`","customAudiences":["my-api"]}`)
-	s.services.Put(&run.Service{ResourceID: s.serviceName("us-central1", "web"), Name: "web", Port: port})
+	put(s.serviceName("us-central1", "web"), TypeRunService, "web", `{"name":"`+s.serviceName("us-central1", "web")+`","customAudiences":["my-api"],"trafficStatuses":[{"revision":"web-1","percent":100}]}`)
+	put(s.revisionName("us-central1", "web", "web-1"), TypeRunRevision, "web-1", `{"containers":[{"image":"x"}]}`)
+	s.services.Put(&run.Service{ResourceID: s.revisionName("us-central1", "web", "web-1"), Name: "web", Port: port})
 	put(s.functionName("us-central1", "fn"), TypeFunction, "fn", `{"name":"projects/nimbus-local/locations/us-central1/functions/fn"}`)
 	s.functions.Put(&run.Service{ResourceID: s.functionName("us-central1", "fn"), Name: "fn", Port: port})
 

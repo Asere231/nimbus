@@ -2,11 +2,12 @@ package gcp
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/core"
-	"github.com/Asere231/nimbus/internal/engines/run"
 )
 
 // The address a Cloud Run service answers on.
@@ -43,122 +44,98 @@ func (s *Server) serviceURI(name string) string {
 	return s.base() + RunProxyPrefix + name
 }
 
-// serveRunProxy forwards a request to the service named in the path.
-func (s *Server) serveRunProxy(w http.ResponseWriter, r *http.Request) string {
-	rest := strings.TrimPrefix(r.URL.Path, RunProxyPrefix)
-	name := rest
-	if i := strings.Index(rest, "/"); i >= 0 {
-		name = rest[:i]
+// runHosts is where a service answers under a name of its own, and where a
+// tagged revision does: {tag}---{service}.run.nimbus.localhost. Cloud Run's
+// are {tag}---{service}-{hash}.a.run.app. The names resolve to this machine
+// with nothing installed, as the storage ones do.
+const runHosts = ".run.nimbus.localhost"
+
+// tagURI is where a tagged revision answers.
+func (s *Server) tagURI(tag, name string) string {
+	port := ""
+	if u, err := url.Parse(s.base()); err == nil && u.Port() != "" {
+		port = ":" + u.Port()
 	}
+	return "http://" + tag + "---" + name + runHosts + port
+}
+
+func hostOf(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	return strings.ToLower(host)
+}
+
+// serveRunHost answers a request to one of those names.
+func (s *Server) serveRunHost(w http.ResponseWriter, r *http.Request) string {
+	tag, name, tagged := strings.Cut(strings.TrimSuffix(hostOf(r), runHosts), "---")
+	if !tagged {
+		tag, name = "", tag
+	}
+	return s.serveRunService(w, r, name, tag, "")
+}
+
+func (s *Server) serveRunProxy(w http.ResponseWriter, r *http.Request) string {
+	name, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, RunProxyPrefix), "/")
 	if name == "" {
-		writeError(w, notFound("the URL must name a service: %srun/{service}", RunProxyPrefix))
+		writeError(w, notFound("the URL must name a service: %s{service}", RunProxyPrefix))
 		return "run proxy: no service named"
 	}
+	return s.serveRunService(w, r, name, "", RunProxyPrefix+name)
+}
 
-	// A SPLIT service picks a revision per request, by weight. Tried
-	// first, because a service with one revision at 100% still goes
-	// through here and resolves to that revision's own container -- so
-	// there is one path rather than a special case for "split" that
-	// could drift from the ordinary one.
-	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeRunService && r.Name == name }) {
-		if denial, note := s.mayInvoke(r, res, RunProxyPrefix+name); denial != nil {
-			writeError(w, denial)
-			return "run proxy: " + note
-		}
-		break
-	}
-
-	if svc, location, aerr := s.pickRunningRevision(name); aerr != nil {
+// serveRunService answers a request to a service, or to the revision behind
+// one of its tags. prefix is what the URL has before the service's own path.
+func (s *Server) serveRunService(w http.ResponseWriter, r *http.Request, name, tag, prefix string) string {
+	refuse := func(aerr *apiError) string {
 		writeError(w, aerr)
 		return "run proxy: " + aerr.Message
-	} else if svc != nil {
-		if err := s.services.Proxy(w, r, svc, RunProxyPrefix+name); err != nil {
-			writeError(w, errorf(http.StatusBadGateway, "backendError", "UNAVAILABLE", "%v", err))
-			return "run proxy: " + err.Error()
-		}
-		_ = location
-		return ""
 	}
-
-	svc, location := s.findRunningService(name)
-	if svc == nil {
-		// 404, with the reason, because the two cases are different and
-		// the difference is the whole answer: a service nobody created,
-		// or one whose container is not up.
-		if location == "" {
-			writeError(w, notFound("No Cloud Run service named %q exists", name))
-			return "run proxy: no such service " + name
-		}
-		writeError(w, errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
-			"The service %q exists but its container is not running", name))
-		return "run proxy: " + name + " is not running"
+	found := s.store.List(func(r *core.Resource) bool { return r.Type == TypeRunService && r.Name == name && !r.Deleting })
+	var body map[string]any
+	if len(found) == 0 || json.Unmarshal(found[0].Body, &body) != nil {
+		return refuse(notFound("No Cloud Run service named %q exists", name))
 	}
-
-	if err := s.services.Proxy(w, r, svc, RunProxyPrefix+name); err != nil {
-		writeError(w, errorf(http.StatusBadGateway, "backendError", "UNAVAILABLE",
-			"%v", err))
-		return "run proxy: " + err.Error()
+	res := found[0]
+	if aerr := s.mayEnter(r, str(body["ingress"])); aerr != nil {
+		return refuse(aerr)
+	}
+	if body["defaultUriDisabled"] == true {
+		return refuse(notFound("The default URL of the service %q is disabled", name))
+	}
+	if denial, note := s.mayInvoke(r, res, prefix); denial != nil {
+		writeError(w, denial)
+		return "run proxy: " + note
+	}
+	targets := servedTargets(body)
+	revision := ""
+	if tag != "" {
+		for _, t := range targets {
+			if t.Tag == tag {
+				revision = t.Revision
+			}
+		}
+		if revision == "" {
+			return refuse(notFound("The service %q has no revision tagged %q", name, tag))
+		}
+	} else {
+		revision = pickRevision(targets, rollFor())
+		if revision == "" {
+			return refuse(errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
+				"The service %q exists and is not running: none of its revisions is ready", name))
+		}
+	}
+	g := s.revisionInstances(res, body, revision)
+	if g == nil {
+		return refuse(errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
+			"The service %q routes to revision %q, which is gone (%s)", name, revision, revisionSummary(targets)))
+	}
+	if g.max == 0 {
+		return refuse(errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE", "Service disabled"))
+	}
+	if note := s.answer(w, r, g, prefix); note != "" {
+		return "run proxy: " + note
 	}
 	return ""
-}
-
-// findRunningService looks a service up by its short name. It returns the
-// engine's record and the location, so the caller can tell "no such
-// service" from "not running": a found-but-stopped service returns a nil
-// record and a non-empty location.
-func (s *Server) findRunningService(name string) (svc *run.Service, location string) {
-	for _, res := range s.store.List(func(r *core.Resource) bool {
-		return r.Type == TypeRunService && r.Name == name
-	}) {
-		if running := s.services.Get(res.ID); running != nil {
-			return running, res.Location
-		}
-		location = res.Location
-		if location == "" {
-			location = s.cfg.Region
-		}
-	}
-	return nil, location
-}
-
-// pickRunningRevision chooses a revision for one request and returns its
-// running record.
-//
-// Returns (nil, "", nil) when the service is not one this path can
-// answer -- no such service, or its traffic cannot be read -- so the
-// caller falls back to the plain lookup and keeps its own two error
-// messages. A refusal is returned only when the service EXISTS, the
-// split is legible, and the chosen revision has no container: that is a
-// state worth naming, because the other revisions may be answering
-// perfectly and "the service is not running" would be false.
-func (s *Server) pickRunningRevision(name string) (*run.Service, string, *apiError) {
-	for _, res := range s.store.List(func(r *core.Resource) bool {
-		return r.Type == TypeRunService && r.Name == name
-	}) {
-		var body map[string]any
-		if err := json.Unmarshal(res.Body, &body); err != nil {
-			continue
-		}
-		location := res.Location
-		if location == "" {
-			location = s.cfg.Region
-		}
-		// What is serving, not what was last asked for: see
-		// run_takeover.go. A service nothing has served for yet has none.
-		targets := servedTargets(body)
-		revision := pickRevision(targets, rollFor())
-		if revision == "" {
-			return nil, "", nil
-		}
-		svc := s.services.Get(s.revisionName(location, name, revision))
-		if svc == nil {
-			// Named, legible, and not running. Saying WHICH revision is
-			// the whole value of the message when a canary is half up.
-			return nil, "", errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE",
-				"The service %q routes to revision %q, whose container is not running (%s)",
-				name, revision, revisionSummary(targets))
-		}
-		return svc, location, nil
-	}
-	return nil, "", nil
 }

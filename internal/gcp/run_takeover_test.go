@@ -31,7 +31,7 @@ func webBody(image, traffic string) string {
 	if traffic != "" {
 		traffic = `,"traffic":` + traffic
 	}
-	return `{"template":{"containers":[{"image":"` + image + `"},{"name":"cache","image":"redis:7"}]}` + traffic + `}`
+	return `{"template":{"containers":[{"image":"` + image + `","ports":[{"containerPort":8080}]},{"name":"cache","image":"redis:7"}]}` + traffic + `}`
 }
 
 // send creates or updates the service `web` and returns its operation.
@@ -240,8 +240,9 @@ func TestARevisionWithAShareKeepsItsContainer(t *testing.T) {
 	if c, _ := f.Inspect(context.Background(), containerOf(rev2)); c.Image != "nginx:1.27" {
 		t.Errorf("%s runs %s", rev2, c.Image)
 	}
-	if runsOf(f, containerOf(rev3)) != 0 {
-		t.Error("a revision with no share was given a container")
+	// A new revision with no share is started once, to see that it can be.
+	if n := runsOf(f, containerOf(rev3)); n != 1 {
+		t.Errorf("a new revision with no share was started %d times", n)
 	}
 
 	// One that crashed is not serving, whatever the record says.
@@ -392,16 +393,23 @@ func TestARevisionInUseIsNotDeleted(t *testing.T) {
 
 	// Asked to serve, and it could not.
 	f.FailRun = errors.New("injected")
-	deploy(t, s, "nginx:1.29", "["+share(rev3, "100")+"]")
+	deploy(t, s, "nginx:1.25", "["+share(rev3, "100")+"]")
 	f.FailRun = nil
 	refused(rev3, "traffic")
 
-	// A tag is an address of its own in Cloud Run.
+	// A tag is an address of its own, and "you can delete a revision that is not
+	// serving traffic (0% allocation), even if it has an assigned tag".
 	tagged := strings.Replace(share(rev1, "0"), `"percent"`, `"tag":"old","percent"`, 1)
-	rev4 := deploy(t, s, "nginx:1.29", "["+tagged+","+strings.Replace(latestShare, "10", "100", 1)+"]")
-	refused(rev1, "traffic")
+	rev4 := deploy(t, s, "nginx:1.27", "["+tagged+","+strings.Replace(latestShare, "10", "100", 1)+"]")
+	if got := running(f); got != rev1+"=2 "+rev4+"=2" {
+		t.Errorf("containers %s, want %s and the tagged %s", got, rev4, rev1)
+	}
+	must(t, s, http.MethodDelete, runPath+"/web/revisions/"+rev1, "")
 	if got := running(f); got != rev4+"=2" {
-		t.Errorf("containers %s, want %s alone: a tag is recorded and not served", got, rev4)
+		t.Errorf("containers %s, want %s alone", got, rev4)
+	}
+	if doc := must(t, s, http.MethodGet, runPath+"/web", ""); strings.Contains(sprintf("%v", doc), rev1) {
+		t.Errorf("the service still names the deleted revision: %v", doc)
 	}
 }
 

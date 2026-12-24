@@ -179,6 +179,9 @@ func (s *Server) push(sub string, body map[string]any, q queued, deadline time.D
 		return 0, err
 	}
 	req.Header = headers
+	if s.isRunURL(endpoint) {
+		req.Header.Set(internalCallerHeader, s.internalCaller)
+	}
 	if token := mapOf(cfg["oidcToken"]); token != nil {
 		email := str(token["serviceAccountEmail"])
 		if !s.agentCan("iam.serviceAccounts.getOpenIdToken", email) {

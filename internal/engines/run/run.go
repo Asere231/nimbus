@@ -173,6 +173,15 @@ type Service struct {
 	// should run the first time: App Service's, whose crash is the deploy's
 	// result.
 	ExitIsFailure bool
+	// WorkDir, CPUs and Memory (bytes) are the main container's. EmptyDirs are
+	// paths it gets an empty volume at, new for each replica.
+	WorkDir   string
+	CPUs      float64
+	Memory    int64
+	EmptyDirs []string
+	// Startup, when set, is what has to succeed before the service is ready,
+	// in place of any answer at all.
+	Startup *Probe
 	// Replicas is how many copies of the whole group to run. 0 and 1 both
 	// mean one, so a caller that does not know about replicas is
 	// unchanged.
@@ -224,6 +233,13 @@ type Sidecar struct {
 	Env     map[string]string
 	// Container is the name Nimbus gave it, filled in by Start.
 	Container string
+	WorkDir   string
+	CPUs      float64
+	Memory    int64
+	// EmptyDirs are its own; SharesVolumes gives it the main container's too,
+	// at the same paths.
+	EmptyDirs     []string
+	SharesVolumes bool
 }
 
 // Engine starts, proxies to and stops services for one cloud.
@@ -247,6 +263,7 @@ type Engine struct {
 	// closing and starting: see shutdown.go.
 	closing  bool
 	starting int
+	unready  map[string]bool // containers that asked for no more requests
 }
 
 func New(cfg Config, d docker.Client) *Engine {
@@ -449,6 +466,9 @@ func (e *Engine) waitReady(ctx context.Context, svc *Service) error {
 func (e *Engine) waitAnswer(ctx context.Context, svc *Service, container string, port int) error {
 	if svc.NoPort {
 		return e.waitUp(ctx, svc, container)
+	}
+	if svc.Startup != nil {
+		return e.waitProbe(ctx, svc, container, port)
 	}
 	deadline := time.Now().Add(e.cfg.StartTimeout)
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -717,6 +737,10 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 			env["PORT"] = fmt.Sprintf("%d", svc.ContainerPort)
 		}
 
+		var volumesFrom []string
+		if s.SharesVolumes {
+			volumesFrom = []string{namespaceOwner}
+		}
 		rctx, cancel := e.uncancelled(ctx)
 		_, err := e.docker.Run(rctx, docker.RunOptions{
 			Name:       s.Container,
@@ -725,10 +749,12 @@ func (e *Engine) startSidecars(ctx context.Context, svc *Service, namespaceOwner
 			Args:       commandArgs(s.Command, s.Args),
 			Network:    docker.NamespaceOf(namespaceOwner),
 			Env:        env,
+			WorkDir:    s.WorkDir, CPUs: s.CPUs, Memory: s.Memory, Anonymous: s.EmptyDirs, VolumesFrom: volumesFrom,
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,
 				docker.LabelResource: svc.ResourceID,
 				docker.LabelRole:     "sidecar",
+				labelOwner:           namespaceOwner,
 			},
 		})
 		cancel()

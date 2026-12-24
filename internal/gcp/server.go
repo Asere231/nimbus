@@ -210,6 +210,12 @@ type Server struct {
 	pushStop context.CancelFunc
 	// rollouts holds one lock per Cloud Run service; see rolloutLock.
 	rollouts sync.Map
+	// runWrites keeps two writes of a Cloud Run service apart, and instances
+	// is what is known about the containers behind each URL.
+	runWrites sync.Mutex
+	instances instanceStates
+	// internalCaller marks Nimbus's own requests to a service; see mayEnter.
+	internalCaller string
 }
 
 // New builds the server and makes sure the project exists.
@@ -243,7 +249,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s := &Server{cfg: cfg, store: store, bus: bus, scratch: scratchFor(cfg.DataDir, "gcp"),
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
 		lros: newLROs(), messages: newMessageStore(pubsubDir(cfg.DataDir)),
-		tokens: newTokenRegistry(), signing: cfg.SigningKey, kmsSecret: kmsSecretFrom(cfg.SigningKey)}
+		tokens: newTokenRegistry(), signing: cfg.SigningKey, kmsSecret: kmsSecretFrom(cfg.SigningKey),
+		internalCaller: hexID(32)}
 
 	k3sCfg := k3s.Config{
 		Image:       cfg.K3sImage,
@@ -335,6 +342,7 @@ func (s *Server) Start() func() {
 	// this kind use. See pubsubdisk.go.
 	go s.startBacklogFlusher(ctx)
 	go s.sweepObjects(ctx)
+	go s.tend(ctx)
 	s.resumePushes()
 	return cancel
 }
@@ -363,6 +371,20 @@ func (s *Server) startBacklogFlusher(ctx context.Context) {
 			return
 		case <-t.C:
 			s.messages.flush()
+		}
+	}
+}
+
+// tend looks after the instances behind each URL.
+func (s *Server) tend(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			s.tendInstances(now)
 		}
 	}
 }
@@ -408,6 +430,11 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// readiness probe was left Up after Nimbus exited.
 	s.functions.Shutdown(ctx)
 	s.services.Shutdown(ctx)
+	// And one that failed to start, which is kept for its logs and is in no
+	// engine's registry.
+	mine := s.store.OwnedBy("gcp")
+	s.functions.Leftovers(ctx, mine)
+	s.services.Leftovers(ctx, mine)
 	// Instances LAST: nothing depends on one, removing one is quick, and
 	// the vm engine's wait for boots still in flight then cannot spend the
 	// budget the rest needs. Missing until 2026-12-04, so a SIGTERM left
@@ -599,6 +626,8 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 		return s.serveXML(w, r), true
 	case apiFor(pathParts(r.URL.Path)) == apiStorage && jsonCORS(w, r):
 		return "CORS preflight", true
+	case strings.HasSuffix(hostOf(r), runHosts):
+		return s.serveRunHost(w, r), true
 	case strings.HasPrefix(r.URL.Path, RunProxyPrefix):
 		return s.serveRunProxy(w, r), true
 	case strings.HasPrefix(r.URL.Path, FunctionProxyPrefix):
@@ -639,6 +668,10 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets what a service sends in pieces through to its caller, and a
+// WebSocket take the connection over.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusRecorder) WriteHeader(code int) {
 	w.status = code

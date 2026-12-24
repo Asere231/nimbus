@@ -419,8 +419,9 @@ func start(args []string) {
 			name:  "gcp",
 			label: fmt.Sprintf(`GCP          %s      project = "%s"`, gcpURL, g.ProjectID()),
 			url:   gcpURL,
+			// HTTP/2 without TLS too, for a gRPC client of a Cloud Run service.
 			srv: &http.Server{Addr: fmt.Sprintf(":%d", *gcpPort), Handler: g,
-				ReadHeaderTimeout: 10 * time.Second},
+				ReadHeaderTimeout: 10 * time.Second, Protocols: plainProtocols()},
 			back: g.Start(),
 			stop: g.Shutdown,
 		})
@@ -1025,4 +1026,11 @@ func azRegisterArgs(name, base, kvSuffix, stSuffix string) []string {
 		"--suffix-keyvault-dns", kvSuffix,
 		"--suffix-storage-endpoint", stSuffix,
 	}
+}
+
+func plainProtocols() *http.Protocols {
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	p.SetUnencryptedHTTP2(true)
+	return p
 }

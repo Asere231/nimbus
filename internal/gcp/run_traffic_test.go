@@ -44,7 +44,7 @@ func TestALatestTargetResolvesAndTheStatusNamesTheRevision(t *testing.T) {
 	if targets[0].Revision != "svc-00007-zzz" {
 		t.Errorf("LATEST resolved to %q", targets[0].Revision)
 	}
-	statuses := trafficStatusesOf(targets)
+	statuses := (&Server{}).trafficStatusesOf(targets, "web")
 	entry := statuses[0].(map[string]any)
 	if entry["revision"] != "svc-00007-zzz" {
 		t.Errorf("the status does not name the revision: %v", entry)
@@ -199,7 +199,7 @@ func TestARevisionKeepsTheImageItWasDeployedWith(t *testing.T) {
 	// loadRevisionBody exists to restore: a revision stores the
 	// template's fields one level up, so an unwrapped body yields an
 	// empty image and docker is asked for an image named "".
-	if got := firstImage(body); got != "nginx:1.25" {
+	if got := str(containersOf(mapOf(body["template"]))[0]["image"]); got != "nginx:1.25" {
 		t.Errorf("revision %s reports image %q, want nginx:1.25", rev1, got)
 	}
 }

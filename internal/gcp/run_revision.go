@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
@@ -33,10 +34,14 @@ func (s *Server) putRevision(location, service string, svc map[string]any) *apiE
 		"launchStage": "GA",
 		"etag":        etagOf(resourceName),
 		"conditions": []any{map[string]any{
-			"type": "Ready", "state": "CONDITION_SUCCEEDED",
+			"type": "Ready", "state": "CONDITION_RECONCILING",
 			"lastTransitionTime": timestamp(),
 		}},
 	}
+	if k := mapOf(mapOf(svc[knativeField])["template"]); k != nil {
+		body[knativeField] = map[string]any{"template": k}
+	}
+	body["nimbusTemplate"] = templateKey(svc)
 	for k, v := range tmpl {
 		// The revision IS the template: its containers, scaling and
 		// service account are the template's own fields, one level up.
@@ -65,7 +70,7 @@ func (s *Server) listRevisions(w http.ResponseWriter, location, service string) 
 	}) {
 		var body map[string]any
 		if err := json.Unmarshal(res.Body, &body); err == nil {
-			out = append(out, body)
+			out = append(out, dropPrivate(body))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revisions": out})
@@ -82,11 +87,19 @@ func (s *Server) getRevision(w http.ResponseWriter, location, service, name stri
 	if err := json.Unmarshal(res.Body, &body); err != nil {
 		return internalError(err)
 	}
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, dropPrivate(body))
 	return nil
 }
 
 func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name string) *apiError {
+	if aerr := s.removeRevision(location, service, name); aerr != nil {
+		return aerr
+	}
+	writeJSON(w, http.StatusOK, s.newLRO(location, metadataTypeURL, true))
+	return nil
+}
+
+func (s *Server) removeRevision(location, service, name string) *apiError {
 	id := s.revisionName(location, service, name)
 	if !s.store.Exists(id) {
 		return notFound("Resource 'projects/%s/locations/%s/services/%s/revisions/%s' was not found",
@@ -103,7 +116,7 @@ func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name s
 		asked, _ := trafficTargetsOf(body, latest)
 		why := ""
 		for _, t := range append(asked, servedTargets(body)...) {
-			if t.Revision == name && (t.Percent > 0 || t.Tag != "") {
+			if t.Revision == name && t.Percent > 0 {
 				why = "it is able to receive traffic"
 			}
 		}
@@ -115,6 +128,16 @@ func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name s
 				"Revision '%s' cannot be deleted: %s.", name, why)
 		}
 	}
+	// "When a revision is deleted, Cloud Run automatically attempts to remove
+	// the associated tag from the service's traffic configuration" (the
+	// rollouts page, read 2026-12-24).
+	_ = s.store.Update(s.serviceName(location, service), func(body map[string]any) error {
+		for _, field := range []string{"traffic", "trafficStatuses"} {
+			list, _ := body[field].([]any)
+			body[field] = slices.DeleteFunc(list, func(t any) bool { return lastSegment(str(mapOf(t)["revision"])) == name })
+		}
+		return nil
+	})
 	if _, err := s.store.Delete(id); err != nil {
 		return internalError(err)
 	}
@@ -123,8 +146,6 @@ func (s *Server) deleteRevision(w http.ResponseWriter, location, service, name s
 	ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 	defer cancel()
 	_ = s.services.Delete(ctx, id)
-	op := s.newLRO(location, metadataTypeURL, true)
-	writeJSON(w, http.StatusOK, op)
 	return nil
 }
 

@@ -3,6 +3,7 @@ package gcp
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -26,9 +27,9 @@ import (
 //
 // # What a revision with ZERO percent gets
 //
-// Nothing. No container, because nothing routes to it -- which is what
-// keeps "a redeploy leaves a history" from meaning "every revision you
-// ever deployed is running". A revision is still a record, still listed
+// Nothing, unless it has a tag, which routes to it. That is what keeps "a
+// redeploy leaves a history" from meaning "every revision you ever deployed is
+// running". A revision is still a record, still listed
 // and still readable; it simply has no process behind it until traffic
 // is pointed at it.
 
@@ -38,9 +39,8 @@ import (
 type trafficTarget struct {
 	Revision string
 	Percent  int
-	// Tag is Cloud Run's named endpoint for a revision. Recorded so it
-	// round-trips; Nimbus serves no per-tag hostname, because that would
-	// need DNS the GCP port deliberately does not have.
+	// Tag names a revision, which then answers at a URL of its own whatever
+	// its percent; see tagURI.
 	Tag string
 	// Latest says this target was written as LATEST rather than naming a
 	// revision, which is what `trafficStatuses` has to report back.
@@ -60,6 +60,7 @@ func trafficTargetsOf(body map[string]any, latest string) ([]trafficTarget, *api
 
 	var out []trafficTarget
 	total := 0
+	tags := map[string]bool{}
 	for i, entry := range raw {
 		t, _ := entry.(map[string]any)
 		if t == nil {
@@ -101,6 +102,15 @@ func trafficTargetsOf(body map[string]any, latest string) ([]trafficTarget, *api
 					"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST and "+
 					"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION", i, kind)
 		}
+		if target.Tag != "" {
+			if !runTag.MatchString(target.Tag) || strings.Contains(target.Tag, "---") {
+				return nil, badRequest("Invalid traffic tag %q: it is lowercase letters, digits and hyphens, and begins with a letter", target.Tag)
+			}
+			if tags[target.Tag] {
+				return nil, badRequest("the traffic tag %q is given twice", target.Tag)
+			}
+			tags[target.Tag] = true
+		}
 		total += percent
 		out = append(out, target)
 	}
@@ -121,7 +131,7 @@ func trafficTargetsOf(body map[string]any, latest string) ([]trafficTarget, *api
 // The shape differs from `traffic` in one way that matters: a LATEST
 // target is reported WITH the revision it resolved to, so a client can
 // see which one is actually serving. Real Cloud Run does the same.
-func trafficStatusesOf(targets []trafficTarget) []any {
+func (s *Server) trafficStatusesOf(targets []trafficTarget, name string) []any {
 	out := make([]any, 0, len(targets))
 	for _, t := range targets {
 		entry := map[string]any{
@@ -133,7 +143,7 @@ func trafficStatusesOf(targets []trafficTarget) []any {
 			entry["type"] = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
 		}
 		if t.Tag != "" {
-			entry["tag"] = t.Tag
+			entry["tag"], entry["uri"] = t.Tag, s.tagURI(t.Tag, name)
 		}
 		out = append(out, entry)
 	}
@@ -157,6 +167,18 @@ func servingRevisions(targets []trafficTarget) []string {
 		out = append(out, t.Revision)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// routedRevisions is every revision a request can reach: by its share, or by a
+// tag.
+func routedRevisions(targets []trafficTarget) []string {
+	out := servingRevisions(targets)
+	for _, t := range targets {
+		if t.Tag != "" && !slices.Contains(out, t.Revision) {
+			out = append(out, t.Revision)
+		}
+	}
 	return out
 }
 

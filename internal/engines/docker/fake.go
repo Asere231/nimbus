@@ -83,6 +83,9 @@ type Fake struct {
 	// publishes for as long as it runs, so an engine's readiness probe
 	// succeeds and a start can be driven to its end.
 	Answer bool
+	// Handler, when set, is what a container that answers says instead of
+	// its own name.
+	Handler func(container string) http.Handler
 	// Serving names host addresses a TEST serves itself, playing a
 	// container: a stand-in API server for a cluster, say. A container
 	// publishing one of them is taken to be that server, so its port is not
@@ -305,7 +308,13 @@ func (f *Fake) listen(name string, ports map[string]string) error {
 		}
 		fs := fakeServer{l: l}
 		if f.Answer {
-			fs.Server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name) })}
+			var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name) })
+			if f.Handler != nil {
+				h = f.Handler(name)
+			}
+			fs.Server = &http.Server{Handler: h, Protocols: new(http.Protocols)}
+			fs.Protocols.SetHTTP1(true)
+			fs.Protocols.SetUnencryptedHTTP2(true)
 			go func(srv *http.Server) { _ = srv.Serve(l) }(fs.Server)
 		} else {
 			go func() {

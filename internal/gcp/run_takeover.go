@@ -32,10 +32,13 @@ import (
 // Services" (v2 reference). So those three fields ARE what is serving, here
 // too: the proxy routes by them, and only a takeover writes them.
 //
-// NIMBUS'S CHOICE: the old container goes at once. Cloud Run may keep an idle
-// instance up to 15 minutes and lets a request in progress finish; here a
-// request still running on the old revision is cut. `minInstanceCount` is not
-// looked at.
+// NIMBUS'S CHOICE: the old containers go as soon as they have answered the
+// requests they have, where Cloud Run may keep an idle one up to 15 minutes.
+//
+// A revision's containers come and go after that, with its requests
+// (run_instances.go). A deploy starts one all the same, for every revision
+// that gets traffic and for a new one that gets none: whether it starts is
+// what a deploy has to say.
 //
 // The service reads `reconciling` until the old containers are gone, so a
 // --persist Nimbus killed anywhere in this does it again from the record, the
@@ -89,7 +92,7 @@ func (s *Server) provisionService(location, name, opName string) {
 			s.lros.fail(opName, str(cond["message"]))
 			return
 		}
-		s.lros.finish(opName, serviceTypeURL, body)
+		s.lros.finish(opName, serviceTypeURL, dropPrivate(body))
 		return
 	}
 	latest := lastSegment(str(body["latestCreatedRevision"]))
@@ -98,15 +101,20 @@ func (s *Server) provisionService(location, name, opName string) {
 		s.failRollout(ctx, id, opName, body["generation"], aerr.Message)
 		return
 	}
-	wanted := servingRevisions(targets)
 	served := servingRevisions(servedTargets(body))
+	keep := routedRevisions(targets)
+	// What has to be shown to start: whatever gets traffic, and any other
+	// revision with a tag, or a new one, that has not been.
+	wanted := servingRevisions(targets)
+	for _, rev := range append([]string{latest}, keep...) {
+		if !slices.Contains(wanted, rev) && !s.revisionReady(s.revisionName(location, name, rev)) {
+			wanted = append(wanted, rev)
+		}
+	}
 
-	// ONE CONTAINER PER SERVING REVISION. A split is not honoured by
-	// routing differently to one container: each revision is its own
-	// image, command and environment, so each needs its own process.
-	// Revisions with zero percent get nothing, which is what stops "a
-	// redeploy leaves a history" from meaning "everything you ever
-	// deployed is running".
+	// A CONTAINER FOR EACH REVISION. A split is not honoured by routing
+	// differently to one container: each revision is its own image, command
+	// and environment.
 	//
 	// Keyed on the REVISION's resource id, so the engine holds one
 	// record per revision and the proxy can pick between them.
@@ -114,70 +122,57 @@ func (s *Server) provisionService(location, name, opName string) {
 		if slices.Contains(served, rev) && s.revisionRunning(ctx, s.revisionName(location, name, rev)) {
 			continue // a revision never changes, so this one is already right
 		}
-		revBody := body
-		if rev != latest {
-			// A named revision serves what IT was deployed as, not what
-			// the service looks like now. Reading the current service
-			// instead would make a canary run the new image on both
-			// sides of the split, which is the one thing a canary exists
-			// to avoid.
-			stored, aerr := s.loadRevisionBody(location, name, rev)
-			if aerr != nil {
-				s.failRollout(ctx, id, opName, body["generation"], "traffic names revision "+rev+", which does not exist")
-				return
-			}
-			revBody = stored
+		// A named revision serves what IT was deployed as, not what the
+		// service looks like now.
+		revBody, aerr := s.loadRevisionBody(location, name, rev)
+		if aerr != nil {
+			s.failRollout(ctx, id, opName, body["generation"], "traffic names revision "+rev+", which does not exist")
+			return
 		}
-		svc := &run.Service{
-			ResourceID: s.revisionName(location, name, rev),
-			// The SERVICE's name, not the revision's. `docker.Name`
-			// already hashes the ResourceID into the container name, so
-			// two revisions get two containers without this field
-			// differing -- and `Name` is what the `nimbus.service`
-			// LABEL carries, which is how everything finds a service's
-			// containers: the Log Analytics tailer, `removeGroup`, and
-			// a CI step reading its logs. Putting the revision here
-			// made the label `echo-echo-00001-abc`, so
-			// `--filter label=nimbus.service=echo` matched nothing and
-			// `docker logs ""` reported "invalid container name or ID:
-			// value is empty" -- a regression in a step that had
-			// nothing to do with traffic splitting.
-			Name:          name,
-			Image:         firstImage(revBody),
-			Command:       containerCommand(revBody, "command"),
-			Args:          containerCommand(revBody, "args"),
-			Env:           containerEnv(revBody),
-			ContainerPort: containerPort(revBody),
-			Sidecars:      serviceSidecars(revBody),
+		tmpl := mapOf(revBody["template"])
+		if tmpl["healthCheckDisabled"] == true {
+			s.setRevisionReady(s.revisionName(location, name, rev), "")
+			continue
 		}
-		// Cloud Run tells a container about itself through these, and a
-		// handler written for Cloud Run may read them. K_REVISION is how
-		// a handler reports which side of a split served a request,
-		// which is the only honest way to observe one -- Cloud Run sends
-		// no response header naming the revision, and inventing one
-		// would be a divergence a client could come to depend on.
-		if svc.Env == nil {
-			svc.Env = map[string]string{}
-		}
-		svc.Env["K_SERVICE"] = name
-		svc.Env["K_REVISION"] = rev
-		svc.Env["K_CONFIGURATION"] = name
-
+		svc := s.instanceSpec(s.revisionName(location, name, rev), name, rev, tmpl)
+		began := time.Now()
 		if err := s.services.Start(ctx, svc); err != nil {
 			s.services.Forget(svc.ResourceID)
-			s.failRollout(ctx, id, opName, body["generation"], s.rolloutFailure(ctx, err, svc, len(served) > 0))
+			why := s.rolloutFailure(ctx, err, svc, len(served) > 0)
+			s.setRevisionReady(svc.ResourceID, why)
+			s.failRollout(ctx, id, opName, body["generation"], why)
 			return
+		}
+		s.instances.Lock()
+		st := s.instances.of(svc.ResourceID)
+		st.startup, st.used = time.Since(began), time.Now()
+		s.instances.Unlock()
+		s.setRevisionReady(svc.ResourceID, "")
+		// And then as many as it is to have at the least.
+		percent := 0
+		for _, t := range targets {
+			if t.Revision == rev {
+				percent += t.Percent
+			}
+		}
+		if low := revisionSettings(body, tmpl, percent).min; low > 1 {
+			if err := s.services.Scale(ctx, svc.ResourceID, func(running *run.Service) (*run.Service, int) {
+				return s.instanceSpec(svc.ResourceID, name, rev, tmpl), max(low, running.Count())
+			}); err != nil {
+				s.failRollout(ctx, id, opName, body["generation"], err.Error())
+				return
+			}
 		}
 	}
 
 	// The takeover. One write, and the next request goes to the new ones.
 	_ = s.store.Update(id, func(b map[string]any) error {
-		b["trafficStatuses"] = trafficStatusesOf(targets)
+		b["trafficStatuses"] = s.trafficStatusesOf(targets, name)
 		b["latestReadyRevision"] = body["latestCreatedRevision"]
 		b["observedGeneration"] = body["generation"]
 		return nil
 	})
-	s.retireRevisions(ctx, id, wanted)
+	s.retireRevisions(ctx, id, keep)
 
 	_ = s.store.Update(id, func(b map[string]any) error {
 		if str(b["generation"]) != str(body["generation"]) {
@@ -191,7 +186,7 @@ func (s *Server) provisionService(location, name, opName string) {
 		return nil
 	})
 	if finished, aerr := s.loadService(location, name); aerr == nil {
-		s.lros.finish(opName, serviceTypeURL, finished)
+		s.lros.finish(opName, serviceTypeURL, dropPrivate(finished))
 	} else {
 		s.lros.finish(opName, serviceTypeURL, nil)
 	}
@@ -204,7 +199,7 @@ func (s *Server) failRollout(ctx context.Context, id, opName string, generation 
 	if r, err := s.store.Get(id); err == nil {
 		var body map[string]any
 		if json.Unmarshal(r.Body, &body) == nil {
-			if served := servingRevisions(servedTargets(body)); len(served) > 0 {
+			if served := routedRevisions(servedTargets(body)); len(served) > 0 {
 				s.retireRevisions(ctx, id, served)
 			}
 		}
@@ -272,7 +267,34 @@ func (s *Server) retireRevisions(ctx context.Context, id string, keep []string) 
 	}
 	for rev := range ids {
 		if strings.HasPrefix(rev, prefix) && !slices.Contains(keep, strings.TrimPrefix(rev, prefix)) {
+			// Out of reach first, and gone once its requests are answered.
+			_ = s.services.Scale(ctx, rev, func(running *run.Service) (*run.Service, int) { return running, 0 })
 			_ = s.services.Delete(ctx, rev)
 		}
 	}
+}
+
+// revisionReady reports whether a revision has been seen to start.
+func (s *Server) revisionReady(id string) bool {
+	r, err := s.store.Get(id)
+	if err != nil {
+		return false
+	}
+	var body map[string]any
+	_ = json.Unmarshal(r.Body, &body)
+	conditions, _ := body["conditions"].([]any)
+	return len(conditions) > 0 && str(mapOf(conditions[0])["state"]) == "CONDITION_SUCCEEDED"
+}
+
+// setRevisionReady writes down whether a revision started; why is empty when
+// it did.
+func (s *Server) setRevisionReady(id, why string) {
+	_ = s.store.Update(id, func(b map[string]any) error {
+		cond := map[string]any{"type": "Ready", "state": "CONDITION_SUCCEEDED", "lastTransitionTime": timestamp()}
+		if why != "" {
+			cond["state"], cond["message"] = "CONDITION_FAILED", why
+		}
+		b["conditions"] = []any{cond}
+		return nil
+	})
 }

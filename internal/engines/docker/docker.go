@@ -109,6 +109,15 @@ type RunOptions struct {
 	// the ordinary user Nimbus runs as.
 	VolumesRO map[string]string
 	TmpFS     []string
+	// Anonymous are paths that get a volume of the container's own, which
+	// goes when it goes. VolumesFrom are containers whose volumes this one
+	// has too, at the same paths.
+	Anonymous   []string
+	VolumesFrom []string
+	// CPUs and Memory, in bytes, are what the container may use. 0 is all
+	// there is. Past its memory it is killed.
+	CPUs   float64
+	Memory int64
 
 	// Restart is a docker restart policy ("unless-stopped"), or empty for
 	// none. Opt-in, because a policy on a k3s node or a Lambda container
@@ -485,6 +494,21 @@ func runArgs(opts RunOptions) []string {
 	}
 	if opts.WorkDir != "" {
 		args = append(args, "-w", opts.WorkDir)
+	}
+	for _, path := range opts.Anonymous {
+		args = append(args, "--mount", "type=volume,dst="+path+",volume-nocopy") // empty, whatever the image has there
+	}
+	for _, name := range opts.VolumesFrom {
+		args = append(args, "--volumes-from", name)
+	}
+	if opts.CPUs > 0 {
+		// A quota, and not --cpus, which docker refuses when it asks for more
+		// than the machine has.
+		args = append(args, "--cpu-period", "100000", "--cpu-quota", strconv.Itoa(int(opts.CPUs*100000)))
+	}
+	if opts.Memory > 0 {
+		m := strconv.FormatInt(opts.Memory, 10)
+		args = append(args, "--memory", m, "--memory-swap", m) // no swap besides
 	}
 	args = append(args, opts.Image)
 	args = append(args, opts.Args...)

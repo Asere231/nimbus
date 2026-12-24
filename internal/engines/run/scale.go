@@ -117,13 +117,27 @@ func (e *Engine) addReplicas(ctx context.Context, running, spec *Service, want i
 			e.removeReplica(context.WithoutCancel(ctx), spec, rep.Container, n)
 			return err
 		}
-		more := *running
-		more.Extra = append(append([]Replica{}, running.Extra...), rep)
-		more.Replicas = more.Count()
-		e.Put(&more)
-		running = &more
+		running = e.join(spec, rep)
 	}
 	return nil
+}
+
+// join adds a replica that is ready to what is registered now, which may be
+// less than there was when it was started: one may have been discarded.
+func (e *Engine) join(spec *Service, rep Replica) *Service {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var more Service
+	if now := e.svcs[spec.ResourceID]; now != nil {
+		more = *now
+		more.Extra = append(append([]Replica{}, now.Extra...), rep)
+	} else {
+		more = *spec
+		more.Container, more.Port, more.Sidecars, more.Extra = rep.Container, rep.Port, rep.Sidecars, nil
+	}
+	more.Replicas = more.Count()
+	e.svcs[spec.ResourceID] = &more
+	return &more
 }
 
 // dropReplicas takes replicas away, the last added first, and all of them for
@@ -228,20 +242,19 @@ func (e *Engine) ProxyRunning(w http.ResponseWriter, r *http.Request, resourceID
 }
 
 func forward(w http.ResponseWriter, r *http.Request, name, container string, port int) {
-	p := &httputil.ReverseProxy{
-		Director: func(r *http.Request) {
-			r.URL.Scheme = "http"
-			r.URL.Host = fmt.Sprintf("127.0.0.1:%d", port)
-		},
-		// A dead container must not produce a blank 502 with nothing to
-		// read: say which service and what went wrong, the way every other
-		// error here does.
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			http.Error(w, fmt.Sprintf("nimbus: service %q did not answer: %v\n\n"+
-				"Check `docker logs %s`", name, err, container), http.StatusBadGateway)
-		},
+	p := proxyTo(port)
+	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		http.Error(w, fmt.Sprintf("nimbus: service %q did not answer: %v\n\n"+
+			"Check `docker logs %s`", name, err, container), http.StatusBadGateway)
 	}
 	p.ServeHTTP(w, r)
+}
+
+func proxyTo(port int) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{Director: func(r *http.Request) {
+		r.URL.Scheme = "http"
+		r.URL.Host = fmt.Sprintf("127.0.0.1:%d", port)
+	}}
 }
 
 // env is what the main container of every replica is given.
@@ -269,6 +282,7 @@ func (e *Engine) runMain(ctx context.Context, svc *Service, name string, env map
 			Env:        env,
 			Volumes:    svc.Volumes,
 			Restart:    restartPolicy(svc),
+			WorkDir:    svc.WorkDir, CPUs: svc.CPUs, Memory: svc.Memory, Anonymous: svc.EmptyDirs,
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,
 				docker.LabelResource: svc.ResourceID,

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/funcs"
@@ -239,6 +240,9 @@ func (s *Server) createFunction(w http.ResponseWriter, r *http.Request, location
 		return badRequest("the source archive gs://%s/%s does not exist", bucket, object)
 	}
 
+	if aerr := checkServiceConfig(mapOf(body["serviceConfig"])); aerr != nil {
+		return aerr
+	}
 	s.fillFunction(body, location, name)
 	if aerr := s.saveFunction(location, body); aerr != nil {
 		return aerr
@@ -354,6 +358,9 @@ func (s *Server) patchFunction(w http.ResponseWriter, r *http.Request, location,
 		}
 		existing[field] = value
 	}
+	if aerr := checkServiceConfig(mapOf(existing["serviceConfig"])); aerr != nil {
+		return aerr
+	}
 	s.fillFunction(existing, location, name)
 	delete(existing, functionDeployedField) // until this deploy finishes
 	if aerr := s.saveFunction(location, existing); aerr != nil {
@@ -428,15 +435,8 @@ func (s *Server) provisionFunction(location, name, opName string) {
 		return
 	}
 
-	svc := &run.Service{
-		ResourceID:    id,
-		Name:          name,
-		Image:         functionImageTag(name, id),
-		BuildDir:      dir,
-		BuildBase:     base,
-		ContainerPort: functionPort,
-		Env:           functionEnv(body, name),
-	}
+	svc := s.functionSpec(id, name, body)
+	svc.BuildDir, svc.BuildBase = dir, base
 	if err := s.functions.Start(ctx, svc); err != nil {
 		s.functions.Forget(id)
 		if !s.store.Wanted(id) {
@@ -455,6 +455,9 @@ func (s *Server) provisionFunction(location, name, opName string) {
 		delete(b, "stateMessages") // of a deploy before this one
 		return nil
 	})
+	if low := functionSettings(body).min; low > 1 {
+		s.scaleTo(&instances{engine: s.functions, id: id, spec: func() *run.Service { return s.functionSpec(id, name, body) }}, low)
+	}
 	if finished, aerr := s.loadFunction(location, name); aerr == nil {
 		s.lros.finish(opName, functionTypeURL, finished)
 	} else {
@@ -476,6 +479,80 @@ func (s *Server) failFunction(id, opName, msg string) {
 		return nil
 	})
 	s.lros.fail(opName, msg)
+}
+
+// functionSpec is a function whose image has been built, as the engine runs it.
+func (s *Server) functionSpec(id, name string, body map[string]any) *run.Service {
+	cfg := mapOf(body["serviceConfig"])
+	cpu, _ := quantity(orDefault(cfg["availableCpu"], "1"))
+	memory, _ := quantity(orDefault(cfg["availableMemory"], "256M"))
+	return &run.Service{
+		ResourceID: id, Name: name, Image: functionImageTag(name, id), ContainerPort: functionPort,
+		Env: functionEnv(body, name), CPUs: cpu, Memory: int64(memory),
+	}
+}
+
+// functionSettings is how a function's instances are used. A function answers
+// one request at a time unless it says otherwise.
+func functionSettings(body map[string]any) instanceSettings {
+	cfg := mapOf(body["serviceConfig"])
+	number := func(field string, fallback int) int {
+		if n, _ := wholeNumber(cfg[field]); n > 0 {
+			return n
+		}
+		return fallback
+	}
+	out := instanceSettings{concurrency: number("maxInstanceRequestConcurrency", 1), target: 0.6,
+		min: number("minInstanceCount", 0), max: min(number("maxInstanceCount", 100), run.MaxReplicas),
+		timeout: time.Duration(number("timeoutSeconds", 60)) * time.Second}
+	out.min = min(out.min, out.max)
+	return out
+}
+
+func (s *Server) functionInstances(r *core.Resource, body map[string]any) *instances {
+	return &instances{engine: s.functions, id: r.ID, instanceSettings: functionSettings(body), spec: func() *run.Service {
+		if !s.store.Wanted(r.ID) {
+			return nil
+		}
+		return s.functionSpec(r.ID, r.Name, body)
+	}}
+}
+
+// checkServiceConfig checks what a function asks of its instances.
+func checkServiceConfig(cfg map[string]any) *apiError {
+	if aerr := refuseIfSet(cfg, "serviceConfig.", "there is no Secret Manager", "secretEnvironmentVariables", "secretVolumes"); aerr != nil {
+		return aerr
+	}
+	if aerr := refuseIfSet(cfg, "serviceConfig.", "nothing here attests images", "binaryAuthorizationPolicy"); aerr != nil {
+		return aerr
+	}
+	for field, high := range map[string]int{"timeoutSeconds": 3600, "maxInstanceRequestConcurrency": 1000, "minInstanceCount": 1000, "maxInstanceCount": 1000} {
+		if n, ok := wholeNumber(cfg[field]); !ok || n > high {
+			return badRequest("serviceConfig.%s is a whole number, at most %d", field, high)
+		}
+	}
+	low, _ := wholeNumber(cfg["minInstanceCount"])
+	high, _ := wholeNumber(cfg["maxInstanceCount"])
+	if high > 0 && low > high {
+		return badRequest("serviceConfig.minInstanceCount %d is more than maxInstanceCount %d", low, high)
+	}
+	if aerr := runnable("serviceConfig.minInstanceCount", low); aerr != nil {
+		return aerr
+	}
+	cpu, okC := quantity(orDefault(cfg["availableCpu"], "1"))
+	memory, okM := quantity(orDefault(cfg["availableMemory"], "256M"))
+	if !okC || !okM || cpu < 0.08 || cpu > 8 || memory < 100e6 || memory > 32<<30 {
+		return badRequest("serviceConfig: availableCpu is 0.08 to 8 and availableMemory 128M to 32Gi")
+	}
+	if n, _ := wholeNumber(cfg["maxInstanceRequestConcurrency"]); n > 1 && cpu < 1 {
+		return badRequest("serviceConfig.maxInstanceRequestConcurrency above 1 needs at least 1 CPU")
+	}
+	switch v := str(cfg["ingressSettings"]); v {
+	case "", "INGRESS_SETTINGS_UNSPECIFIED", "ALLOW_ALL", "ALLOW_INTERNAL_ONLY", "ALLOW_INTERNAL_AND_GCLB":
+	default:
+		return badRequest("Invalid serviceConfig.ingressSettings %q", v)
+	}
+	return nil
 }
 
 // functionEnv is what the container is told about itself.

@@ -3,10 +3,10 @@ package gcp
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/Asere231/nimbus/internal/core"
-	"github.com/Asere231/nimbus/internal/engines/run"
 )
 
 // Cloud Run: a container image served over HTTP, for real.
@@ -147,89 +147,157 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, location 
 	if err := readJSON(r, &body); err != nil {
 		return badRequest("%v", err)
 	}
+	_, op, aerr := s.newService(r, location, name, body, r.URL.Query().Get("validateOnly") == "true")
+	if aerr != nil {
+		return aerr
+	}
+	writeJSON(w, http.StatusOK, op)
+	return nil
+}
+
+// newService makes a service and begins its first deploy. With dry it only
+// says whether it could.
+func (s *Server) newService(r *http.Request, location, name string, body map[string]any, dry bool) (map[string]any, *lro, *apiError) {
 	if body == nil {
 		body = map[string]any{}
 	}
+	s.runWrites.Lock()
+	defer s.runWrites.Unlock()
 	if s.store.Exists(s.serviceName(location, name)) {
-		return alreadyExists("service "+name, s.cfg.ProjectID)
+		return nil, nil, alreadyExists("service "+name, s.cfg.ProjectID)
 	}
-	image := firstImage(body)
-	if image == "" {
-		return badRequest("the service's template must name a container image")
+	if aerr := s.mayDeployTemplate(r, mapOf(body["template"]), location); aerr != nil {
+		return nil, nil, aerr
 	}
-
-	// Traffic is validated at SUBMIT time, before anything is stored.
-	// Leaving it to the provisioning goroutine meant an illegible split
-	// was ACCEPTED with a 200 and failed only inside the operation, so a
-	// client reading the response it was already waiting on learned
-	// nothing -- the same rule `resourceGroup()` at subscription scope
-	// needed, and found by a CI step that expected the 400 real Cloud
-	// Run sends. The revision does not exist yet on a create, so the
-	// name is validated against the one about to be made.
-	if aerr := s.checkTraffic(body, revisionID(name, 1)); aerr != nil {
-		return aerr
-	}
-
 	for _, k := range servingFields {
 		delete(body, k)
 	}
-	s.fillService(body, location, name, 1)
+	for _, k := range []string{"createTime", "latestCreatedRevision"} {
+		delete(body, k)
+	}
+	if _, aerr := s.settleService(body, "", nil, location, name, 1); aerr != nil {
+		return nil, nil, aerr
+	}
+	if dry {
+		op := s.newLRO(location, metadataTypeURL, true)
+		return body, op, nil
+	}
 	if aerr := s.saveService(location, body); aerr != nil {
-		return aerr
+		return nil, nil, aerr
 	}
 	if aerr := s.putRevision(location, name, body); aerr != nil {
-		return aerr
+		return nil, nil, aerr
 	}
-
 	// Unfinished on purpose: the provider polls this, and marking it done
 	// before the container answers would report a service as ready while
 	// nothing is listening.
 	op := s.newLRO(location, metadataTypeURL, false)
 	s.background(func() { s.provisionService(location, name, op.Name) })
+	return body, op, nil
+}
 
-	writeJSON(w, http.StatusOK, op)
+// mayDeployTemplate is what a template needs besides the permission to write
+// the service: to act as its service account, and Cloud Run to use its key.
+func (s *Server) mayDeployTemplate(r *http.Request, tmpl map[string]any, location string) *apiError {
+	if email := str(tmpl["serviceAccount"]); email != "" {
+		if aerr := s.mayAlso(r, "iam.serviceAccounts.actAs", email); aerr != nil {
+			return aerr
+		}
+	}
+	if key := str(tmpl["encryptionKey"]); key != "" {
+		if _, aerr := s.sealingVersion(key, location, runAgent()); aerr != nil {
+			return aerr
+		}
+	}
 	return nil
 }
 
-// fillService adds everything a client reads back. All of it derived.
-func (s *Server) fillService(body map[string]any, location, name string, generation int) {
+// runAgent is the account Cloud Run itself uses.
+func runAgent() string {
+	return "service-" + DefaultProjectNumber + "@serverless-robot-prod.iam.gserviceaccount.com"
+}
+
+// templateKey is a service's template, to compare. A name given to the
+// revision is not part of what the revision is.
+func templateKey(body map[string]any) string {
+	tmpl := cloneMap(mapOf(body["template"]))
+	delete(tmpl, "revision")
+	raw, _ := json.Marshal([]any{tmpl, mapOf(body[knativeField])["template"]})
+	return string(raw)
+}
+
+// settleService checks a service as it is about to be stored and fills in the
+// rest. before is templateKey of what is stored now, "" for nothing, and
+// revisions is templateKey of each revision there is, by name. It reports
+// whether there is a new revision: only a change to the template makes one.
+func (s *Server) settleService(body map[string]any, before string, revisions map[string]string, location, name string, generation int) (bool, *apiError) {
+	if aerr := s.checkService(body, name); aerr != nil {
+		return false, aerr
+	}
+	tmpl := mapOf(body["template"])
+	if tmpl == nil {
+		tmpl = map[string]any{}
+	}
+	if aerr := s.settleTemplate(tmpl); aerr != nil {
+		return false, aerr
+	}
+	latest, asked, key := lastSegment(str(body["latestCreatedRevision"])), str(tmpl["revision"]), templateKey(body)
+	isNew := latest == "" || key != before || asked != "" && asked != latest
+	if isNew {
+		latest = asked
+		if latest == "" {
+			latest = revisionID(name, generation)
+		} else if !strings.HasPrefix(latest, name+"-") || !revisionNamed.MatchString(latest) {
+			return false, badRequest("Invalid revision name %q: it is lowercase, begins with %q and has at most 63 characters", latest, name+"-")
+		}
+		if other, taken := revisions[latest]; taken {
+			if other != key {
+				return false, errorf(http.StatusConflict, "alreadyExists", "ALREADY_EXISTS",
+					"Revision named '%s' with different configuration already exists.", latest)
+			}
+			isNew = false
+		}
+	}
+	// At SUBMIT time, before anything is stored: found out while deploying, a
+	// bad split would be accepted with a 200.
+	if aerr := s.checkTraffic(body, latest); aerr != nil {
+		return false, aerr
+	}
+	s.fillService(body, location, name, generation, latest)
+	return isNew, nil
+}
+
+var revisionNamed = regexp.MustCompile(`^[a-z][-a-z0-9]{0,61}[a-z0-9]$`)
+
+// fillService adds everything a client reads back.
+func (s *Server) fillService(body map[string]any, location, name string, generation int, revision string) {
 	resourceName := s.serviceName(location, name)
 	body["name"] = resourceName
-	body["uid"] = hexID(32)
+	body["uid"] = orDefault(body["uid"], hexID(32))
 	// Numbers travel as decimal STRINGS in these APIs; a JSON number
 	// lands in a client's string field as the zero value, silently.
 	body["generation"] = numberOf(generation)
-	body["uri"] = s.serviceURI(name)
+	body["uri"], body["urls"] = s.serviceURI(name), []any{s.serviceURI(name)}
+	if body["defaultUriDisabled"] == true {
+		body["uri"], body["urls"] = "", []any{}
+	}
 	body["createTime"] = orDefault(body["createTime"], timestamp())
 	body["updateTime"] = timestamp()
 	body["creator"] = "nimbus@nimbus.localhost"
 	body["lastModifier"] = "nimbus@nimbus.localhost"
 	body["launchStage"] = orDefault(body["launchStage"], "GA")
-	body["etag"] = etagOf(resourceName)
-
-	revision := revisionID(name, generation)
+	body["ingress"] = orDefault(body["ingress"], ingressAll)
+	body["etag"] = etagOf(resourceName + "@" + numberOf(generation))
 	body["latestCreatedRevision"] = s.revisionName(location, name, revision)
-	if _, ok := body["traffic"]; !ok {
+	if traffic, _ := body["traffic"].([]any); len(traffic) == 0 {
 		body["traffic"] = []any{map[string]any{
 			"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100,
 		}}
 	}
 	// What is serving -- trafficStatuses, latestReadyRevision and
 	// observedGeneration -- is not written here: a write asks, and
-	// provisionService says when it is so. See run_takeover.go.
-	//
-	// RECONCILING on every write, and settled by provisionService when
-	// the containers are really up. It used to say CONDITION_SUCCEEDED
-	// here, which meant the resource claimed to be ready before
-	// anything was running -- on a redeploy as well as a create.
-	//
-	// Harmless for Terraform, which polls the OPERATION rather than the
-	// service (the pair CLAUDE.md warns about getting backwards), and
-	// not harmless for anything that reads the resource: `gcloud run
-	// services describe` would report a finished rollout mid-rollout.
-	// Found by being misled by it -- a measurement of traffic splitting
-	// polled this field after a PATCH, read the previous deploy's
-	// success, and reported one container where two were coming up.
+	// provisionService says when it is so. Until then the service is
+	// RECONCILING, on a redeploy as well as a create. See run_takeover.go.
 	body["terminalCondition"] = map[string]any{
 		"type": "Ready", "state": "CONDITION_RECONCILING",
 		"lastTransitionTime": timestamp(),
@@ -276,53 +344,102 @@ func (s *Server) listServices(w http.ResponseWriter, location string) *apiError 
 	return nil
 }
 
-// patchService redeploys. A new generation means a new revision and a new
-// container, because the image or the environment may have changed and the
-// whole point of applying is that the next request hits the new one.
+// patchService redeploys.
 func (s *Server) patchService(w http.ResponseWriter, r *http.Request, location, name string) *apiError {
 	var patch map[string]any
 	if err := readJSON(r, &patch); err != nil {
 		return badRequest("%v", err)
 	}
-	mask := maskFields(r.URL.Query().Get("updateMask"))
+	q := r.URL.Query()
+	dry := q.Get("validateOnly") == "true"
+	if q.Get("allowMissing") == "true" && !s.store.Exists(s.serviceName(location, name)) {
+		_, op, aerr := s.newService(r, location, name, patch, dry)
+		if aerr == nil {
+			writeJSON(w, http.StatusOK, op)
+		}
+		return aerr
+	}
+	mask := maskFields(q.Get("updateMask"))
+	var tmpl map[string]any
+	if mask.allows("template") {
+		tmpl = mapOf(patch["template"])
+	}
+	_, op, aerr := s.changeService(r, location, name, str(patch["etag"]), tmpl, dry, func(body map[string]any) {
+		for k, v := range patch {
+			if k != "name" && k != "uid" && k != "createTime" && k != "latestCreatedRevision" && mask.allows(k) && !servingField(k) {
+				body[k] = v
+			}
+		}
+	})
+	if aerr != nil {
+		return aerr
+	}
+	writeJSON(w, http.StatusOK, op)
+	return nil
+}
+
+// changeService writes a service that is there, and begins its deploy. etag is
+// the version the caller read, "" for any, and tmpl the template it sends, nil
+// for none.
+func (s *Server) changeService(r *http.Request, location, name, etag string, tmpl map[string]any, dry bool, change func(body map[string]any)) (map[string]any, *lro, *apiError) {
+	if _, aerr := s.loadService(location, name); aerr != nil {
+		return nil, nil, aerr
+	}
+	if aerr := s.mayDeployTemplate(r, tmpl, location); aerr != nil {
+		return nil, nil, aerr
+	}
+	s.runWrites.Lock()
+	defer s.runWrites.Unlock()
+	revisions := map[string]string{}
+	parent := s.serviceName(location, name)
+	for _, rev := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeRunRevision && r.ParentID == parent }) {
+		var body map[string]any
+		_ = json.Unmarshal(rev.Body, &body)
+		revisions[rev.Name] = str(body["nimbusTemplate"])
+	}
 	var current map[string]any
 	var refused *apiError
+	isNew := false
 	// Under the store's lock. A rollout still finishing writes what is
 	// serving into this same body, and a write that had read it earlier would
 	// put back a revision whose container has gone.
-	err := s.store.Update(s.serviceName(location, name), func(body map[string]any) error {
-		generation := atoiOr(str(body["generation"]), 1) + 1
-		for k, v := range patch {
-			if k == "name" || !mask.allows(k) || servingField(k) {
-				continue
-			}
-			body[k] = v
-		}
-		if refused = s.checkTraffic(body, revisionID(name, generation)); refused != nil {
+	err := s.store.Update(parent, func(body map[string]any) error {
+		if etag != "" && etag != str(body["etag"]) {
+			refused = errorf(http.StatusConflict, "conflict", "ABORTED",
+				"Conflict for resource '%s': version '%s' was specified but current version is '%s'.", name, etag, str(body["etag"]))
 			return errNoChange
 		}
-		s.fillService(body, location, name, generation)
+		before := templateKey(body)
+		change(body)
+		if isNew, refused = s.settleService(body, before, revisions, location, name, atoiOr(str(body["generation"]), 1)+1); refused != nil {
+			return errNoChange
+		}
 		current = cloneMap(body)
+		if dry {
+			return errNoChange
+		}
 		return nil
 	})
-	if refused != nil {
-		return refused
-	}
-	if err != nil {
+	switch {
+	case refused != nil:
+		return nil, nil, refused
+	case dry && current != nil:
+		return current, s.newLRO(location, metadataTypeURL, true), nil
+	case err != nil:
 		_, aerr := s.loadService(location, name)
 		if aerr == nil {
 			aerr = internalError(err)
 		}
-		return aerr
+		return nil, nil, aerr
 	}
-	if aerr := s.putRevision(location, name, current); aerr != nil {
-		return aerr
+	if isNew {
+		if aerr := s.putRevision(location, name, current); aerr != nil {
+			return nil, nil, aerr
+		}
 	}
-
 	op := s.newLRO(location, metadataTypeURL, false)
 	s.background(func() { s.provisionService(location, name, op.Name) })
-	writeJSON(w, http.StatusOK, op)
-	return nil
+	return current, op, nil
 }
 
 func (s *Server) deleteService(w http.ResponseWriter, location, name string) *apiError {
@@ -337,7 +454,7 @@ func (s *Server) deleteService(w http.ResponseWriter, location, name string) *ap
 	// the container is already gone. Done immediately is honest here,
 	// where it would not have been for the create.
 	op := s.newLRO(location, metadataTypeURL, true)
-	s.lros.finish(op.Name, serviceTypeURL, body)
+	s.lros.finish(op.Name, serviceTypeURL, dropPrivate(body))
 	writeJSON(w, http.StatusOK, op)
 	return nil
 }
@@ -351,7 +468,12 @@ func (s *Server) serviceVerb(w http.ResponseWriter, r *http.Request, location, n
 	if _, aerr := s.loadService(location, name); aerr != nil {
 		// A function's URL is guarded by the Cloud Run service underneath it,
 		// which Nimbus keeps as the function itself.
-		if _, missing := s.loadFunction(location, name); missing != nil {
+		_, missing := s.loadFunction(location, name)
+		switch {
+		case missing != nil && verb == "testIamPermissions":
+			// gcloud run deploy asks this about a service it is about to
+			// make, and gives up on a 404: what the project grants decides.
+		case missing != nil:
 			return aerr
 		}
 		place = policyPlace{id: s.functionName(location, name), field: runPolicyField}
@@ -362,142 +484,7 @@ func (s *Server) serviceVerb(w http.ResponseWriter, r *http.Request, location, n
 	return notFound("Nimbus does not emulate the Cloud Run %s verb yet", verb)
 }
 
-// --- reading the template -------------------------------------------------
-
-// firstContainer is the container a service runs. Cloud Run allows
-// sidecars; Nimbus runs the first one and ignores the rest, which is a
-// limitation worth stating rather than a silent partial.
-func firstContainer(body map[string]any) map[string]any {
-	tmpl, _ := body["template"].(map[string]any)
-	if tmpl == nil {
-		return nil
-	}
-	containers, _ := tmpl["containers"].([]any)
-	if len(containers) == 0 {
-		return nil
-	}
-	c, _ := containers[0].(map[string]any)
-	return c
-}
-
-func firstImage(body map[string]any) string {
-	if c := firstContainer(body); c != nil {
-		return str(c["image"])
-	}
-	return ""
-}
-
-func containerCommand(body map[string]any, field string) []string {
-	c := firstContainer(body)
-	if c == nil {
-		return nil
-	}
-	return stringList(c[field])
-}
-
-// containerEnv reads the container's environment. Cloud Run's env is a
-// LIST of {name, value} objects rather than a map, so a handler written
-// for it sends them in that shape.
-func containerEnv(body map[string]any) map[string]string {
-	c := firstContainer(body)
-	if c == nil {
-		return nil
-	}
-	items, _ := c["env"].([]any)
-	out := map[string]string{}
-	for _, item := range items {
-		entry, _ := item.(map[string]any)
-		if entry == nil {
-			continue
-		}
-		if name := str(entry["name"]); name != "" {
-			out[name] = str(entry["value"])
-		}
-	}
-	return out
-}
-
-// containerPort reads the port the image listens on, which Cloud Run calls
-// a containerPort inside `ports`.
-func containerPort(body map[string]any) int {
-	c := firstContainer(body)
-	if c == nil {
-		return 0
-	}
-	ports, _ := c["ports"].([]any)
-	for _, item := range ports {
-		p, _ := item.(map[string]any)
-		if p == nil {
-			continue
-		}
-		if n, ok := p["containerPort"].(float64); ok && n > 0 {
-			return int(n)
-		}
-		// It may arrive as a string, like every other number here.
-		if n := atoiOr(str(p["containerPort"]), 0); n > 0 {
-			return n
-		}
-	}
-	return 0
-}
-
 // numberOf writes an int the way these APIs do: as a decimal string.
 func numberOf(n int) string {
 	return strings.TrimSpace(sprintf("%d", n))
-}
-
-// serviceSidecars is every container in the template after the first.
-//
-// Cloud Run defines a service as a GROUP of containers sharing one network
-// namespace, exactly as Azure Container Apps does, so they reach each
-// other on localhost. Only the first one's port is published and only it
-// is reached by the service URL.
-//
-// The engine gained this for Container Apps and Cloud Run shares the
-// engine, so the wiring is the only cloud-specific part -- which is the
-// arrangement internal/engines is for: a plugin supplies the shape, the
-// engine knows no cloud.
-func serviceSidecars(body map[string]any) []run.Sidecar {
-	tmpl, _ := body["template"].(map[string]any)
-	if tmpl == nil {
-		return nil
-	}
-	containers, _ := tmpl["containers"].([]any)
-	if len(containers) < 2 {
-		return nil
-	}
-	var out []run.Sidecar
-	for i, raw := range containers[1:] {
-		c, _ := raw.(map[string]any)
-		image := str(c["image"])
-		if image == "" {
-			continue
-		}
-		name := str(c["name"])
-		if name == "" {
-			// The Docker container name is derived from it, so two
-			// unnamed sidecars would collide. Positional, which is stable
-			// across reads of the same template.
-			name = "sidecar-" + numberOf(i+1)
-		}
-		env := map[string]string{}
-		items, _ := c["env"].([]any)
-		for _, item := range items {
-			entry, _ := item.(map[string]any)
-			if entry == nil {
-				continue
-			}
-			if n := str(entry["name"]); n != "" {
-				env[n] = str(entry["value"])
-			}
-		}
-		out = append(out, run.Sidecar{
-			Name:    name,
-			Image:   image,
-			Command: stringList(c["command"]),
-			Args:    stringList(c["args"]),
-			Env:     env,
-		})
-	}
-	return out
 }

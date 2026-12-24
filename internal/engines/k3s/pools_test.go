@@ -66,6 +66,7 @@ func TestNodesAreInPools(t *testing.T) {
 		{"another", []k3s.Pool{pool("a", 1), pool("b", 2, no)}, "-agent-1:b1 -agent-2:b1 :a0"},
 		{"one with nodes of its own", []k3s.Pool{pool("a", 1), pool("b", 2, no), own}, "-agent-1:b1 -agent-2:b1 -agent-3:own1 :a0"},
 		{"a smaller one", []k3s.Pool{pool("a", 1), pool("b", 1, no), own}, "-agent-1:b1 -agent-3:own1 :a0"},
+		{"named in another order", []k3s.Pool{own, pool("b", 1, no), pool("a", 1)}, "-agent-1:b1 -agent-3:own1 :a0"},
 		{"the server's goes, and it is lent to the next", []k3s.Pool{pool("b", 2, no), own}, "-agent-1:b1 -agent-3:own1 :b1"},
 		{"its settings change", []k3s.Pool{pool("b", 2), own}, "-agent-1:b0 -agent-3:own1 :b0"},
 		{"one of none", []k3s.Pool{pool("b", 0), own}, "-agent-3:own1 :<nil>0"},
@@ -122,5 +123,40 @@ func TestADeletedPoolGoesWithoutTheAPI(t *testing.T) {
 	}
 	if n := len(f.Containers()); n != 1 {
 		t.Errorf("%d containers", n)
+	}
+}
+
+// A refusal of a node's settings is said at once. A conflict, with Kubernetes
+// changing the same node, is tried again.
+func TestANodesSettingsRefused(t *testing.T) {
+	e, api, _, _, nodes := poolCluster(t)
+	scale := func(name string) error {
+		return e.ScalePools(t.Context(), "id", func() []k3s.Pool { return []k3s.Pool{pool(name, 1)} })
+	}
+	tries := 0
+	refuse := func(status, times int) {
+		tries = 0
+		api.Refuse = func(k3stest.Sent) int {
+			if tries++; tries <= times {
+				return status
+			}
+			return 0
+		}
+	}
+	refuse(422, 100)
+	if err := scale("a"); err == nil || !strings.Contains(err.Error(), "no") || tries != 1 {
+		t.Errorf("%v after %d tries", err, tries)
+	}
+	refuse(409, 1)
+	if err := scale("a"); err != nil || tries != 2 || nodes() != ":a0" {
+		t.Errorf("%v after %d tries: %s", err, tries, nodes())
+	}
+	for path, kind := range map[string]string{"/x": "application/merge-patch+json", "/x?patch=strategic": "application/strategic-merge-patch+json"} {
+		if err := e.Call(t.Context(), e.Get("id"), "PATCH", path, map[string]any{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if sent := api.Sent(); sent[len(sent)-1].Kind != kind || sent[len(sent)-1].Path != "/x" {
+			t.Errorf("%s was sent as %+v", path, sent[len(sent)-1])
+		}
 	}
 }

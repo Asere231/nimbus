@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,48 +80,80 @@ func (s *Server) functionURL(arn string) string {
 	return s.cfg.PublicURL + lambdaURLPrefix + urlIDFor(arn)
 }
 
-// createFunctionURL handles POST and PUT alike: the provider sends POST to
-// create and PUT to update, and both write the whole configuration.
-func (s *Server) createFunctionURL(w http.ResponseWriter, r *http.Request, name string) *apiError {
+// putFunctionURL is POST, which makes a function's one URL, and PUT, which
+// changes what it names and keeps the rest.
+func (s *Server) putFunctionURL(w http.ResponseWriter, r *http.Request, name string) *apiError {
 	fn, aerr := s.loadFunction(name)
 	if aerr != nil {
 		return aerr
 	}
-	var req struct {
-		AuthType   string          `json:"AuthType"`
-		InvokeMode string          `json:"InvokeMode"`
-		Cors       json.RawMessage `json:"Cors"`
+	var req struct{ AuthType, InvokeMode, Cors json.RawMessage }
+	if err := readJSON(r, &req); err != nil {
+		return errorf(400, "InvalidParameterValueException", "Could not parse request body into json: %v", err)
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err == nil && len(body) > 0 {
-		_ = json.Unmarshal(body, &req)
+	now, making := lambdaTime(), r.Method == http.MethodPost
+	var made functionURLConfig
+	err := updateTyped(s, fn.FunctionArn, func(fn *lambdaFunction) {
+		switch had := fn.NimbusURLConfig; {
+		case making && had != nil:
+			aerr = errorf(409, "ResourceConflictException", "Failed to create function url config for [functionArn = %s]. Error message:  FunctionUrlConfig exists for this Lambda function", fn.FunctionArn)
+			return
+		case making:
+			// AWS_IAM is recorded; see serveFunctionURL for what it does.
+			made = functionURLConfig{FunctionURL: s.functionURL(fn.FunctionArn) + "/", FunctionArn: fn.FunctionArn,
+				AuthType: "NONE", InvokeMode: "BUFFERED", CreationTime: now}
+		case had == nil:
+			aerr = errorf(404, "ResourceNotFoundException", "The resource you requested does not exist.")
+			return
+		default:
+			made = *had
+		}
+		made.LastModifiedTime = now
+		if aerr = made.apply(req.AuthType, req.InvokeMode, req.Cors); aerr == nil {
+			fn.NimbusURLConfig = &made
+		}
+	})
+	if err != nil {
+		return notFoundJSON("function", name)
 	}
-
-	if _, aerr := urlCORS(req.Cors); aerr != nil {
+	if aerr != nil {
 		return aerr
 	}
-
-	cfg := &functionURLConfig{
-		FunctionURL: s.functionURL(fn.FunctionArn) + "/",
-		FunctionArn: fn.FunctionArn,
-		// NONE is real Lambda's default and what every example uses.
-		// AWS_IAM is accepted and recorded; see serveFunctionURL for what
-		// it does and does not do.
-		AuthType:   strOr(req.AuthType, "NONE"),
-		InvokeMode: strOr(req.InvokeMode, "BUFFERED"),
-		Cors:       req.Cors,
-		// Both times are DERIVED from the function rather than stamped
-		// now, so a refresh reads what it read before.
-		CreationTime:     fn.LastModified,
-		LastModifiedTime: fn.LastModified,
+	status := http.StatusOK
+	if making {
+		status = http.StatusCreated
 	}
-	fn.NimbusURLConfig = cfg
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
-	}
-	writeJSON(w, 201, cfg)
+	writeJSON(w, status, made)
 	return nil
 }
+
+func (c *functionURLConfig) apply(auth, mode, cors json.RawMessage) *apiError {
+	for _, f := range []struct {
+		name string
+		sent json.RawMessage
+		into *string
+		may  []string
+	}{{"AuthType", auth, &c.AuthType, []string{"NONE", "AWS_IAM"}}, {"InvokeMode", mode, &c.InvokeMode, []string{"BUFFERED", "RESPONSE_STREAM"}}} {
+		if !isSentJSON(f.sent) {
+			continue
+		}
+		if json.Unmarshal(f.sent, f.into) != nil || !slices.Contains(f.may, *f.into) {
+			return errorf(400, "ValidationException", "%s is %s; it must be one of %s", f.name, f.sent, strings.Join(f.may, ", "))
+		}
+	}
+	if isSentJSON(cors) {
+		rule, aerr := urlCORS(cors)
+		if aerr != nil {
+			return aerr
+		}
+		if c.Cors = cors; rule == nil {
+			c.Cors = nil // {} takes it away
+		}
+	}
+	return nil
+}
+
+func isSentJSON(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "null" }
 
 func (s *Server) getFunctionURL(w http.ResponseWriter, name string) *apiError {
 	fn, aerr := s.loadFunction(name)
@@ -143,10 +176,7 @@ func (s *Server) deleteFunctionURL(w http.ResponseWriter, name string) *apiError
 	if aerr != nil {
 		return aerr
 	}
-	fn.NimbusURLConfig = nil
-	if aerr := s.saveFunction(fn); aerr != nil {
-		return aerr
-	}
+	_ = updateTyped(s, fn.FunctionArn, func(fn *lambdaFunction) { fn.NimbusURLConfig = nil })
 	w.WriteHeader(204)
 	return nil
 }

@@ -181,13 +181,13 @@ func (s *Server) serveLambda(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.deleteAlias(w, parts[2], parts[4])
 
 	// A function URL: an HTTPS endpoint straight onto the handler. POST
-	// creates and PUT updates, and both write the whole configuration.
+	// creates and PUT changes what it names.
 	// See lambda_url.go, and note the path version is 2021-10-31 where
 	// an invoke is 2015-03-31 -- Lambda versions its paths per operation.
 	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodPost:
-		aerr = s.createFunctionURL(w, r, parts[2])
+		aerr = s.putFunctionURL(w, r, parts[2])
 	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodPut:
-		aerr = s.createFunctionURL(w, r, parts[2])
+		aerr = s.putFunctionURL(w, r, parts[2])
 	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodGet:
 		aerr = s.getFunctionURL(w, parts[2])
 	case len(parts) == 4 && parts[1] == "functions" && parts[3] == "url" && r.Method == http.MethodDelete:

@@ -41,7 +41,8 @@ type API struct {
 	// Objects answers any other GET, by path, and takes every write: a POST
 	// or a PATCH is kept in Sent.
 	Objects sync.Map
-	Down    atomic.Bool // answers nothing but 503
+	Down    atomic.Bool    // answers nothing but 503
+	Refuse  func(Sent) int // the status to refuse a write with, or 0
 	mu      sync.Mutex
 	sent    []Sent
 	patched map[string]map[string]any // what a node was patched with, by name
@@ -51,7 +52,7 @@ type API struct {
 }
 
 // Sent is a write the API server was sent.
-type Sent struct{ Method, Path, Body string }
+type Sent struct{ Method, Path, Body, Kind string }
 
 // Sent is every write so far.
 func (a *API) Sent() []Sent {
@@ -194,7 +195,14 @@ func (a *API) object(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.sent = append(a.sent, Sent{r.Method, r.URL.Path, string(raw)})
+	a.sent = append(a.sent, Sent{r.Method, r.URL.Path, string(raw), r.Header.Get("Content-Type")})
+	if a.Refuse != nil {
+		if status := a.Refuse(a.sent[len(a.sent)-1]); status != 0 {
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"message":"no"}`)
+			return
+		}
+	}
 	if name, ok := strings.CutPrefix(r.URL.Path, "/api/v1/nodes/"); ok {
 		var patch map[string]any
 		if json.Unmarshal(raw, &patch) != nil {

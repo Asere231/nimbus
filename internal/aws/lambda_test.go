@@ -45,6 +45,7 @@ func lambdaServerIn(t *testing.T, storeDir, dataDir string) (*Server, *docker.Fa
 		f.Images[image] = true
 	}
 	s.UseDocker(f)
+	t.Cleanup(s.waitForStarts) // a start writes in dataDir, which goes after this
 	return s, f
 }
 

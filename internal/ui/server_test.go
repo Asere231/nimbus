@@ -533,7 +533,11 @@ func TestTheFeedIsPopulatedAfterARestart(t *testing.T) {
 func TestSystemObjectsAreLeftOutUnlessAskedFor(t *testing.T) {
 	srv, store, _ := newUI(t)
 	seed(store)
+	time.Sleep(30 * time.Millisecond)
 	store.Put(&core.Resource{Cloud: "azure", ID: "/c/kubernetes/pods/kube-system/coredns", Type: "Nimbus.Kubernetes/pods", Name: "coredns", Body: []byte(`{}`), System: true})
+	// The run goes on after the pod came, and by enough that every clock says so.
+	time.Sleep(30 * time.Millisecond)
+	store.Put(&core.Resource{Cloud: "aws", ID: "arn:aws:s3:::bucket", Type: "AWS::S3::Bucket", Name: "bucket", Backing: "state", Body: []byte(`{"name":"bucket","v":2}`)})
 
 	names := func(query string) (out []string) {
 		var list []core.Resource
@@ -584,7 +588,7 @@ func TestSystemObjectsAreLeftOutUnlessAskedFor(t *testing.T) {
 	var plain, full core.Run
 	getJSON(t, srv.URL+"/api/run?id="+runs[0].ID, &plain)
 	getJSON(t, srv.URL+"/api/run?system=1&id="+runs[0].ID, &full)
-	if len(plain.Events) != 3 || len(full.Events) <= len(plain.Events) {
-		t.Errorf("replayed %d events and %d with the system ones", len(plain.Events), len(full.Events))
+	if len(plain.Events) != 4 || len(full.Events) != 5 {
+		t.Errorf("replayed %d events and %d with the system ones, want 4 and 5", len(plain.Events), len(full.Events))
 	}
 }

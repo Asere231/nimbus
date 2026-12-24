@@ -97,7 +97,7 @@ function choose() {
   flight = null; drawn = "";
   if (model && p.shown !== model) setScene();
   // The other picture looks at the same place, so that nobody is lost.
-  if (model && was && cam) { cam.x = was.x; cam.y = was.y; if (!touched) opening(); if (cam.settle) cam.settle(); }
+  if (model && was && cam) { cam.setWorld(model.world); cam.x = was.x; cam.y = was.y; if (!touched) opening(); if (cam.settle) cam.settle(); }
   return true;
 }
 
@@ -474,7 +474,10 @@ function opening() {
 }
 
 function fitAll(animate = false) {
-  moveTo(frameBox(model.frame, 1.1), animate);
+  const f = frameBox(model.frame, 1.1);
+  // Facing north again, by the shortest way round.
+  if (cam.eye) { f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI; f.tilt = 0; }
+  moveTo(f, animate);
 }
 
 function showReach() {

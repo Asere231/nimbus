@@ -220,6 +220,13 @@ void main() {
     m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.look = look; m.matrixAutoUpdate = false;
     return m;
   }
+  // forget frees what is a copy's own. The numbers of its shape are used by
+  // others, and are kept on the graphics card.
+  function forget(o) {
+    if (o.look) for (const k of ["position", "normal", "color", "pat"]) o.geometry.deleteAttribute(k);
+    o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+  }
   const TURNS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   function place(m, i, x, y, z, c, s, k, look) {
     const a = m.instanceMatrix.array, o = i * 16;
@@ -248,7 +255,7 @@ void main() {
   const fixed = [];                      // what a new model replaces
   let town = null, groups = [], life = null, moving = null, smokes = [], stale = true, dim = null;
   const keepFixed = (o) => { fixed.push(o); scene.add(o); return o; };
-  const drop = (o) => { scene.remove(o); if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.shared) o.geometry.dispose(); };
+  const drop = (o) => { scene.remove(o); forget(o); };
 
   function flat(arrays) {
     const g = new T.BufferGeometry();
@@ -408,9 +415,8 @@ void main() {
     if (!life || !cam) return;
     const e = cam.eye, count = { ship: 0, dromon: 0 };
     for (const s of life.ships) {
-      const p = shipAt(s, t), q = shipAt(s, t + 0.05), m = moving[s.picture], d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-      const l = shipAt(s, t - 0.05), k = d > 1e-9 && Math.hypot(p.x - l.x, p.y - l.y) ? d : 1;
-      place(m, count[s.picture]++, p.x * PLOT, SEA + p.bob * 0.12, p.y * PLOT, (q.x - p.x) / k, -(q.y - p.y) / k, 1.5, bare);
+      const p = shipAt(s, t), q = shipAt(s, t + 0.05), m = moving[s.picture], d = Math.hypot(q.x - p.x, q.y - p.y);
+      place(m, count[s.picture]++, p.x * PLOT, SEA + p.bob * 0.12, p.y * PLOT, d > 1e-9 ? (q.x - p.x) / d : 1, d > 1e-9 ? -(q.y - p.y) / d : 0, 1.5, bare);
     }
     moving.ship.count = count.ship; moving.dromon.count = count.dromon; push(moving.ship); push(moving.dromon);
     let n = 0;
@@ -499,7 +505,7 @@ void main() {
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h });
     out.getContext("2d").drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, canvas.width / k, canvas.height / k);
-    m.dispose(); m.geometry.dispose(); day.dispose();
+    forget(m); day.dispose();
     return out;
   }
 

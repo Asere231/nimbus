@@ -196,7 +196,7 @@ function drop(key) {
 const MODES = ["world", "map", "classic"];
 function setMode(mode, keep = true) {
   state.mode = mode;
-  if (keep) { try { localStorage.setItem("nimbus.mode", mode); } catch (_) { /* no storage */ } }
+  if (keep) { try { localStorage.setItem("nimbus.view", mode); } catch (_) { /* no storage */ } }
   document.body.classList.toggle("mode-map", mode !== "classic");
   document.body.classList.toggle("mode-world", mode === "world");
   document.body.classList.toggle("mode-classic", mode === "classic");
@@ -218,7 +218,7 @@ function setMode(mode, keep = true) {
 // What was chosen last time, and otherwise 3D.
 function rememberedMode() {
   let kept = null;
-  try { kept = localStorage.getItem("nimbus.mode"); } catch (_) { /* no storage */ }
+  try { kept = localStorage.getItem("nimbus.view"); } catch (_) { /* no storage */ }
   return MODES.includes(kept) ? kept : MODES[0];
 }
 

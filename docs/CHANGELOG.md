@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The map in 3D (2026-12-24)
+
+- **Added**: a 3D view beside the map and Classic, and the page opens in it.
+  The same empire at the size of a real city: fly over it, come down to a
+  street, walk round Hagia Sophia. The choice of view is remembered.
+- Same resources, facts, connections and riders as the 2D map. Drawn with
+  Three.js r188, vendored, so it works offline.
+
 ### The map (2026-12-24)
 
 - **Added**: the visualizer opens on an animated map of every cloud at once, a

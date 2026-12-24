@@ -212,7 +212,9 @@ framing, which Nimbus decodes.
 ### A bucket's website
 
 `http://{bucket}.s3-website.nimbus.localhost:4702`, over HTTP as in AWS, with
-nothing to install. Under `--enforce-iam` a bucket policy or an ACL has to make
+nothing to install. Terraform's `website_endpoint` is made by the provider and
+names the real AWS host, `{bucket}.s3-website-us-east-1.amazonaws.com`: do not
+open it. Under `--enforce-iam` a bucket policy or an ACL has to make
 its pages public.
 
 ### Your own code

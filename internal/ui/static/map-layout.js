@@ -26,6 +26,8 @@ export const lot = (p) => p + Math.floor(p / BLOCK) * STREET;
 // far larger church, room between the cities for a journey, and a capital
 // with a quarter of its own monuments down which its great avenue runs. The
 // 2D map asks for none of this and is laid out as it always was.
+// How far the aqueduct is seen coming in from the hills, in plots.
+export const AQUEDUCT = 16;
 const GRAND = { church: { w: 12, h: 10 }, gap: 26, country: 9, quarter: 14, avenue: 6, least: 36, small: 12, suburb: 12 };
 
 const isCompound = (n) => n.building && n.children.length > 0;
@@ -168,6 +170,8 @@ function build(n) {
 // suburbs lie before the walls on the land side and thin out into the fields.
 function suburbs(cities, outside, horn) {
   const out = [], R = GRAND.suburb, near = [...cities, ...outside].map((c) => [c.x - 1.2, c.y - 1.2, c.x + c.w + 0.2, c.y + c.h + 0.2]);
+  // Nor in the way of the aqueduct.
+  for (const c of cities) for (const p of c.monuments || []) if (p.kind === "valens") near.push([p.x - AQUEDUCT - 1, p.y - 1.2, p.x, p.y + p.h + 0.2]);
   const seen = new Set();
   for (const c of cities) {
     if (c.absent || !(c.w > 0)) continue;

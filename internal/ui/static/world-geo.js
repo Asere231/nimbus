@@ -263,8 +263,10 @@ export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5
     for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
       const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
       if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
-      // Its next neighbour is asked about as well, hence the closer look.
-      if ([0.35, 0.6, 0.8].every((k) => land.sees(eye, { x, y: 3 + (top - 3) * k, z }, { short: 0.05, step: 1 }))) return { yaw: yaw + turn, tilt };
+      // Its next neighbour is asked about as well, hence the closer look, and
+      // not only its middle has to be seen but something to each side of it.
+      const clear = (k, side) => land.sees(eye, { x: x + Math.cos(a) * side, y: 3 + (top - 3) * k, z: z - Math.sin(a) * side }, { short: 0.05, step: 1 });
+      if ([[0.35, 0], [0.6, 0], [0.8, 0], [0.6, 3], [0.6, -3]].every(([k, side]) => clear(k, side))) return { yaw: yaw + turn, tilt };
     }
   }
   return { yaw, tilt: tilts[tilts.length - 1] };

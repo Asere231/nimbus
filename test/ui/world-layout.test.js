@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap } from "../../internal/ui/static/map-layout.js";
+import { layoutMap, AQUEDUCT } from "../../internal/ui/static/map-layout.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
 import { buildWays } from "../../internal/ui/static/map-ways.js";
 
@@ -48,7 +48,8 @@ test("plain houses and monuments stand on ground that no resource has", () => {
   assert.ok(held > 500, "compared with something: " + held);
   assert.ok(houses > 300, "a city, not a village: " + houses);
   for (const p of capital.monuments) for (const t of [...taken, { ...capital.landmark, name: "Hagia Sophia" }]) assert.ok(!hits(p, t), `${p.kind} stands in ${t.name}`);
-  for (const h of m.suburbs) for (const c of m.empire.children) assert.ok(!hits({ x: h.x, y: h.y, w: 1, h: 1 }, c), "a suburb inside " + c.name);
+  const v = capital.monuments.find((p) => p.kind === "valens"), line = { x: v.x - AQUEDUCT, y: v.y, w: AQUEDUCT, h: 1, name: "the aqueduct" };
+  for (const h of m.suburbs) for (const c of [...m.empire.children, ...[...m.nodes.values()].filter((n) => n.zone === "beyond"), line]) assert.ok(!hits({ x: h.x, y: h.y, w: 1, h: 1 }, c), "a suburb inside " + c.name);
 });
 
 test("the great avenue runs from the church to the shore, and nothing but a forum stands on it", () => {

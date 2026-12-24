@@ -94,6 +94,7 @@ function choose() {
   overlay = overlay || createOverlay($("#map-overlay"));
   measureStage();
   const was = cam;
+  endTour();
   cam = p.cam || null;
   flight = null; drawn = "";
   // The other picture looks at the same place, so that nobody is lost. It is
@@ -123,7 +124,8 @@ function measureStage() {
 // updateMap is what render() calls. It rebuilds only when the resources, the
 // replay or the plan are not the ones already drawn.
 export function updateMap() {
-  if (!onMap() || !choose()) return;
+  if (!onMap()) { endTour(); return; }
+  if (!choose()) return;
   const now = { rev: state.rev, replay: state.replay, plan: state.plan, grand: state.mode === "world" };
   const same = model && now.grand === built.grand && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
   if (!same) {
@@ -216,9 +218,12 @@ function rebuild(now) {
   state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
   setScene();
+  if (state.replay) endTour();
   if (tour) tour.at = tourStops();
   if (!tour && (!touched || first)) opening();
-  if (first && scene.world && !flown() && !still() && !state.replay && !state.selected) startTour();
+  // Not only at the first drawing: a live page is drawn once before it has
+  // heard of any resource, and there is nothing to fly to yet.
+  if (scene.world && !tour && !touched && !flown() && !still() && !state.replay && !state.selected) startTour();
   built = { ...now, at: performance.now(), current: built.current };
   buildCost = performance.now() - t0;
   onTally(tally(model), live);
@@ -288,6 +293,7 @@ function invalidate() {
 
 function frame(t) {
   queued = false;
+  if (!onMap()) endTour();
   if (!scene || !model || !onMap()) return;
   if (tour) tourStep(t);
   if (flight) {
@@ -462,9 +468,14 @@ function flyTo(n, zoom = true) {
   if (n.kind === "empire") return fitAll(true);
   if (cam.eye) {
     const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
-    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale; Object.assign(f, clearView(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw)); }
+    if (n.building && n.spot) {
+      // Also one that holds others: it is looked at itself, from a clear side.
+      const c = project(n.spot.x + 0.5, n.spot.y + 0.5);
+      f.x = c.x; f.y = c.y;
+      if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
+      Object.assign(f, clearView(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw));
     // Walled land is looked down into, over its walls.
-    else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
+    } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);
   }
   const b = boundsOf(n), f = frameBox(b, n.building && !n.children.length ? 1.25 : 1.6);
@@ -663,8 +674,11 @@ function wire() {
     if (ev.key === "Enter") { ev.preventDefault(); nextMatch(ev.shiftKey ? -1 : 1); }
     if (ev.key === "Escape") { ev.target.value = ""; filter.text = ""; updateMap(); }
   });
-  // Whoever takes hold of the world has seen enough of the flight.
-  for (const what of ["pointerdown", "wheel", "keydown"]) el.addEventListener(what, () => { if (tour) { touched = true; endTour(); } }, { capture: true, passive: true });
+  // Whoever takes hold of the world, or presses any key, has seen enough of
+  // the flight. The button that skips it goes on to the first view itself.
+  const enough = (ev) => { if (tour && !(ev.target.closest && ev.target.closest("#map-skip"))) { touched = true; endTour(); } };
+  for (const what of ["pointerdown", "wheel"]) document.addEventListener(what, enough, { capture: true, passive: true });
+  document.addEventListener("keydown", enough, true);
   $("#map-skip").addEventListener("click", () => { opening(); el.focus(); });
   $("#map-tour").addEventListener("click", () => { if (model && cam.eye && !tour) { if (still()) opening(); else startTour(); } });
   $("#map-in").addEventListener("click", () => zoomBy(1.4));

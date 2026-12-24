@@ -5,7 +5,7 @@
 // Plots are plots, as in the layout. Heights are in metres.
 
 import { hash32 } from "./map-geo.js";
-import { BLOCK, STREET } from "./map-layout.js";
+import { BLOCK, STREET, AQUEDUCT } from "./map-layout.js";
 import { tableOf } from "./map-clouds.js";
 import { tierOf } from "./types.js";
 import { buildTerrain, heightsOf, PLOT } from "./world-geo.js";
@@ -107,7 +107,7 @@ export function buildTown(model, ruins = []) {
       const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
       if (p.kind === "valens") {
         // The aqueduct comes in from the hills and ends at the avenue's far side.
-        for (let x = p.x - 16; x < p.x + p.w; x++) {
+        for (let x = p.x - AQUEDUCT; x < p.x + p.w; x++) {
           const over = a && Math.abs(x - a.x) < 0.5, up = Math.max(0, terrain.at(x + 0.5, cy));
           if (terrain.shore(x + 0.5, cy) > 0.1) continue;
           stand(over ? "valensgate" : "valens", x + 0.5, cy, { up: up * 0.4 });

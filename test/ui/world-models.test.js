@@ -50,8 +50,8 @@ test("a roof has its city's colour, however it is written", () => {
   assert.notDeepEqual(modelOf("house", "#6f8fa3").color, modelOf("house", "#c4552d").color);
 });
 
-test("walls are 12 metres, towers 20, and the two walls stand apart", () => {
-  assert.ok(Math.abs(topOf("wall") - 12.4) < 2, "wall " + topOf("wall"));
-  assert.ok(topOf("bastion") > 20 && topOf("tower") > 18);
-  assert.ok(topOf("outer") < topOf("wall"));
+test("walls are as high as eight floors, towers half as high again, and the two walls stand apart", () => {
+  assert.ok(Math.abs(topOf("wall") - 29) < 3, "wall " + topOf("wall"));
+  assert.ok(topOf("bastion") > 55 && topOf("tower") > 42 && topOf("gate") > topOf("wall"));
+  assert.ok(topOf("outer") < topOf("wall") * 0.75);
 });

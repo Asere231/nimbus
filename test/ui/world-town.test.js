@@ -6,17 +6,18 @@ import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js
 import { layoutMap } from "../../internal/ui/static/map-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
+import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { PLOT, worldCamera } from "../../internal/ui/static/world-geo.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
-const worldOf = (rs) => { const m = layoutMap(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])))); return { m, t: buildTown(m) }; };
+const worldOf = (rs) => { const m = layoutMap(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r]))), { grand: true }); return { m, t: buildTown(m) }; };
 const { m, t } = worldOf(list);
 
 test("every resource that is a building stands once, and nothing else is a building", () => {
   const want = everyBuilding(m).filter((n) => !n.absent).map((n) => n.key).sort();
   assert.ok(want.length > 30);
   assert.deepEqual(t.items.filter((i) => i.main).map((i) => i.node.key).sort(), want);
-  assert.ok(t.items.filter((i) => !i.node).every((i) => ["tree", "olive", "pine", "fountain", "bollard", "colonnade", "standard"].includes(i.kind)), "scenery only");
+  assert.ok(t.items.filter((i) => !i.node).every((i) => ["tree", "olive", "pine", "fountain", "bollard", "colonnade", "standard"].includes(i.kind) || i.kind in SCENERY), "scenery only");
 });
 
 test("the same resources in another order make the same world", () => {

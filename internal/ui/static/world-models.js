@@ -7,6 +7,8 @@
 
 import { mesh, COL, PAT, tone } from "./world-mesh.js";
 import { sophia } from "./world-sophia.js";
+import { SCENERY } from "./world-scenery.js";
+import { hash32 } from "./map-geo.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, purple, red, blue, green, cream, leaf, cypress, olive, trunk, skin, rope } = COL;
 const { brick: B, ashlar: A, window: W, water: SEA, gold: G, plaster: P, tile: T } = PAT;
@@ -122,13 +124,33 @@ export const MODELS = {
   sophia: (m, r) => sophia(m, r),
 
   // ---- walls. Each piece runs along x for one plot ----
-  wall(m) { m.box(0, 0, 0, 24, 12, 4.4, stone, B, stone, A); m.box(0, 12, 0, 24, 0.4, 5, marble, 0, stone, A); teeth(m, 0, 12.4, 2.1, 24, 0.8, stone, 9); teeth(m, 0, 12.4, -2.1, 24, 0.8, stone, 9); if (m.fine) for (let i = 0; i < 4; i++) { m.win(-9 + i * 6, 6.6, 2.2, 0, 0.9, 2.4, dark, 0); m.win(-9 + i * 6, 6.6, -2.2, 2, 0.9, 2.4, dark, 0); } },
-  outer(m) { m.box(0, 0, 0, 24, 6.4, 2, stone, B, stone, A); teeth(m, 0, 6.4, 0.5, 24, 0.7, stone, 9); m.box(0, 0, 0, 5, 9, 5, stone, B, stone, A); crown(m, 0, 9, 0, 5, 5, stone); },
-  tower(m, r) { m.box(0, 0, 0, 9, 1.2, 9, stone, A); tower(m, 0, 0, 8, 18.4, { roof: 0 }); m.win(0, 14, 4, 0, 1.4, 3); m.win(4, 14, 0, 1, 1.4, 3); },
-  bastion(m, r) { m.box(0, 0, 0, 11, 1.4, 11, stone, A); tower(m, 0, 0, 9.6, 20, { roof: r }); m.at(0, 26, 0, 0, () => { m.box(0, 0, 0, 0.16, 5, 0.16, wood); m.box(1.3, 3, 0, 2.4, 1.7, 0.06, purple); m.box(1.3, 3.1, 0, 0.3, 1.5, 0.1, gold, G); m.box(1.3, 3.8, 0, 1.2, 0.3, 0.1, gold, G); }); },
-  // The great gate, after the Golden Gate: three arches in marble between two
-  // square towers, the middle one the emperor's, its doors plated with gold.
-  gate(m, r) { for (const x of [-9, 9]) { m.box(x, 0, 0, 6.4, 19, 11, marble, A, marble, A); m.box(x, 19, 0, 7, 0.6, 11.6, marble, 0, marble, A); crown(m, x, 19.6, 0, 7, 11.6, marble); m.win(x, 9, 5.5, 0, 1.2, 3); m.win(x, 14, 5.5, 0, 1.2, 3); } m.arch(0, 0, 0, 11.6, 14, 6, 5.4, 9, marble); m.box(0, 14, 0, 11.6, 1, 7, gold, G, marble, A); teeth(m, 0, 15, 3, 11.6, 0.7, marble, 5); for (const x of [-4.3, 4.3]) { m.win(x, 0, 3, 0, 1.7, 5, gold, G); m.win(x, 0, -3, 2, 1.7, 5, gold, G); m.col(x > 0 ? 3.3 : -3.3, 0, 3.7, 9.6, 0.4, verd); } for (const s of [-1, 1]) m.at(s * 2.7, 0, 1.6, 0, () => { m.box(s * 0.12, 0, 2, 0.24, 7, 2.6, gold, G); }); m.sign(0, 10.4, 3, 0, 1.4); m.at(0, 15, 0, 0, () => { m.box(0, 0, 0, 3, 1.2, 3, marble); horse(m, 0, 0.9, 3, gold); horse(m, -0, -0.9, 3, gold); }); },
+// They are two and a half times the real ones, as the church is: 30 metres
+  // to the top of the inner wall.
+  wall(m) {
+    m.box(0, 0, 0, 24, 2.4, 8.4, stone, A, marble, A); m.box(0, 2.4, 0, 24, 25.6, 7, stone, B, stone, A); m.box(0, 28, 0, 24, 0.7, 8, marble, 0, stone, A);
+    teeth(m, 0, 28.7, 3.5, 24, 1, stone, 7); teeth(m, 0, 28.7, -3.5, 24, 1, stone, 7);
+    // Tall blind arches, which are what makes a wall this high look it.
+    if (m.fine) for (let i = 0; i < 3; i++) for (const f of [0, 2]) { const z = f ? -3.5 : 3.5, o = f ? -0.12 : 0.12; m.win(-8 + i * 8, 2.4, z, f, 5.6, 17, tone(stone, -0.2), B, 0.06); m.win(-8 + i * 8, 13, z + o, f, 1, 2.8, dark, 0); m.win(-8 + i * 8, 22.6, z, f, 1, 2.6, dark, 0); }
+  },
+  outer(m) { m.box(0, 0, 0, 24, 13, 3, stone, B, stone, A); m.box(0, 13, 0, 24, 0.5, 3.6, marble, 0, stone, A); teeth(m, 0, 13.5, 1.2, 24, 0.8, stone, 8); m.box(0, 0, 0, 8, 19, 7.4, stone, B, stone, A); crown(m, 0, 19, 0, 8.4, 7.8, stone); if (m.fine) for (const x of [-7.6, 0, 7.6]) m.win(x, 7, x ? 1.5 : 3.7, 0, 0.9, 2.4, dark, 0); },
+  tower(m, r) {
+    m.box(0, 0, 0, 16, 3, 16, stone, A, marble, A); m.box(0, 3, 0, 14, 40, 14, stone, B, stone, A); for (const y of [16, 30]) m.box(0, y, 0, 14.5, 0.7, 14.5, marble); m.box(0, 43, 0, 15, 0.8, 15, marble, 0, stone, A); crown(m, 0, 43.8, 0, 15, 15, stone);
+    if (m.fine) for (const [f, X, Z] of [[0, 0, 7], [1, 7, 0], [2, 0, -7], [3, -7, 0]]) { for (const y of [9, 21]) m.row(X, y, Z, f, 2, 5, 1.1, 3, dark, 0); m.row(X, 34, Z, f, 3, 4, 1.8, 4.4); }
+  },
+  bastion(m, r) {
+    m.box(0, 0, 0, 20, 4, 20, stone, A, marble, A); m.box(0, 4, 0, 17.4, 40, 17.4, stone, B, stone, A); for (const y of [17, 31]) m.box(0, y, 0, 18, 0.7, 18, marble); m.box(0, 44, 0, 18.8, 0.9, 18.8, marble, 0, stone, A); m.hip(0, 44.9, 0, 19.4, 10, 19.4, r);
+    if (m.fine) for (const [f, X, Z] of [[0, 0, 8.7], [1, 8.7, 0], [2, 0, -8.7], [3, -8.7, 0]]) { for (const y of [10, 22]) m.row(X, y, Z, f, 2, 6, 1.2, 3.2, dark, 0); m.row(X, 34, Z, f, 3, 4.6, 2, 5); }
+    m.at(0, 54, 0, 0, () => { m.box(0, 0, 0, 0.3, 9, 0.3, wood); m.box(2.5, 5, 0, 4.6, 3.4, 0.1, purple); m.box(2.5, 5.3, 0, 0.55, 2.8, 0.16, gold, G); m.box(2.5, 6.7, 0, 2.2, 0.55, 0.16, gold, G); });
+  },
+  // The great gate, after the Golden Gate: marble between two square towers,
+  // the emperor's way through the middle and its doors plated with gold.
+  gate(m, r) {
+    for (const x of [-9.4, 9.4]) { m.box(x, 0, 0, 7.6, 41, 17, marble, A, marble, A); m.box(x, 41, 0, 8.4, 0.9, 17.8, marble, 0, marble, A); crown(m, x, 41.9, 0, 8.4, 17.8, marble); m.row(x, 26, 8.5, 0, 2, 3, 1.4, 5); m.win(x, 12, 8.5, 0, 1.4, 5); m.row(x, 26, -8.5, 2, 2, 3, 1.4, 5); }
+    m.arch(0, 0, 0, 11.4, 30, 10, 8, 17, marble); m.box(0, 30, 0, 11.4, 1.6, 11, gold, G, marble, A); teeth(m, 0, 31.6, 5, 11.4, 0.9, marble, 4);
+    for (const s of [-1, 1]) { m.col(s * 4.9, 0, 5.7, 17, 0.7, verd); m.col(s * 4.9, 0, -5.7, 17, 0.7, verd); m.at(s * 4, 0, 3, 0, () => m.box(s * -0.1, 0, 3, 0.36, 13.5, 4, gold, G)); }
+    m.sign(0, 19.4, 5, 0, 2.4); m.sign(0, 19.4, -5, 2, 2.4);
+    m.at(0, 31.6, 0, 0, () => { m.box(0, 0, 0, 6, 2, 6, marble); m.at(0, 2, 0, 0, () => { horse(m, 0, 1, 3, gold); horse(m, 0, -1, 3, gold); }); });
+  },
 
   // ---- scenery ----
   colonnade(m, r) { m.box(0, 0, -2, 24, 5.2, 0.6, rose, P); for (let i = 0; i < 7; i++) m.col(-10.3 + i * 3.43, 0, 2, 4.8, 0.4); m.box(0, 4.8, 0, 24, 0.4, 5, marble); m.quad([-12, 5.2, 2.7], [12, 5.2, 2.7], [12, 6.6, -2.6], [-12, 6.6, -2.6], [0, 0.97, 0.25], r, T); m.row(0, 0, -1.7, 0, 5, 4.6, 2.4, 3.6, porphyry, 0); },
@@ -146,6 +168,7 @@ export const MODELS = {
   ship(m) { hull(m, 0, -0.6, 0, 19, 6.4, 3.2, 0x8a4a2a); sail(m, 0, 2, 0, 9, 9, cream); m.box(-7, 2.4, 0, 3, 2, 3, wood); },
   dromon(m) { hull(m, 0, -0.6, 0, 30, 5.6, 2.6, 0x5a3426); sail(m, 3, 1.6, 0, 9, 9, purple); sail(m, -6, 1.6, 0, 7, 7, purple); if (m.fine) for (let i = 0; i < 11; i++) for (const s of [-1, 1]) m.quad([-10 + i * 2, 1.2, s * 2.6], [-9.7 + i * 2, 1.2, s * 2.6], [-9.7 + i * 2, -0.6, s * 7], [-10 + i * 2, -0.6, s * 7], [0, 0.9, s * 0.4], wood); m.box(13.6, 2.6, 0, 1, 2, 1, gold, G); },
   rider(m) { horse(m, 0, 0, 0); m.at(-0.1, 1.5, 0, 0, () => person(m, 0, 0, purple)); m.box(0.5, 2.3, 0.4, 0.5, 0.4, 0.1, cream); m.box(0.5, 2.4, 0.46, 0.16, 0.16, 0.04, red); },
+  ...SCENERY,
   ...Object.fromEntries([red, blue, green, cream, purple].map((c, i) => ["citizen" + i, (m) => person(m, 0, 0, c)])),
 };
 
@@ -169,3 +192,14 @@ export function modelOf(kind, roof, v = 0, fine = true) {
 // How high a kind stands, for the camera, for clicks and for its name.
 const tops = new Map();
 export function topOf(kind) { if (!tops.has(kind)) tops.set(kind, modelOf(kind, 0x888888, 0, false).top); return tops.get(kind); }
+
+// ---- how large a resource's building is made -------------------------------
+// It stands on a stone foot, over the plain houses round it, and halls are
+// built higher than in the models. A dome is only a little: drawn out, it would
+// be an onion and not a dome of this city.
+export const FOOT = 4;
+const AFLOAT = /^(jetty|harbour|bridge|causeway|shipyard)$/;
+const DOMED = /^(monastery|church|cell|treasury|baths|milion|hospital|palace|customs|kiln|hippodrome|forum|dovecote|seal|mint|ally|fountain)$/;
+export const footOf = (n) => (AFLOAT.test(n.kind) || n.zone === "shore" ? 0 : FOOT);
+export const tallOf = (n) => (footOf(n) ? (DOMED.test(n.kind) ? 1.12 : 1.4) + (hash32(n.key, 5) % 100) / 600 : 1);
+export const roofOf = (n) => footOf(n) + topOf(n.kind) * tallOf(n);

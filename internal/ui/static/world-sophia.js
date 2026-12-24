@@ -12,6 +12,10 @@ import { COL, PAT, tone } from "./world-mesh.js";
 
 const { rose, stone, marble, verd, porphyry, gold, lit } = COL, { brick: B, ashlar: A, gold: G } = PAT;
 
+// How much larger than the real one she stands. Bryan's choice: at her true
+// size she would be only twice as high as the houses round her.
+export const SOPHIA_SCALE = 2.5;
+
 export function sophia(m, lead) {
   const roof = tone(lead, 0.06), H = Math.PI / 2;
   // The pavement, two steps up.
@@ -86,7 +90,7 @@ export function sophia(m, lead) {
       ring(8, 0, 16.6, 42.7, 40, 0, 4 * H, 1.35, 3.9, 0.14);
       for (let i = 0; i < 40; i++) { const a = (i / 40) * 4 * H, c = Math.cos(a), s = Math.sin(a), R = 17.7, r = 16.4, w = 0.38, P = (q, u, v) => [8 + c * q - s * u, v, s * q + c * u]; m.quad(P(R, -w, 42.2), P(R, w, 42.2), P(R - 0.7, w, 48.2), P(R - 0.7, -w, 48.2), [c, 0.12, s], lead); m.quad(P(r, w, 42.2), P(R, w, 42.2), P(R - 0.7, w, 48.2), P(r, w, 48.2), [-s, 0, c], lead); m.quad(P(r, -w, 42.2), P(R, -w, 42.2), P(R - 0.7, -w, 48.2), P(r, -w, 48.2), [s, 0, -c], lead); }
     }
-    m.cyl(8, 47.4, 0, 17.2, 0.7, marble, { n: 40, cap: false }); m.dome(8, 47.9, 0, 17, 6.6, lead, { n: 40, rings: 7 });
+    m.cyl(8, 47.2, 0, 17.4, 1, gold, { n: 40, k: G, cap: false }); m.dome(8, 47.9, 0, 17, 6.6, lead, { n: 40, rings: 7 });
     m.dome(8, 54.2, 0, 1.1, 1.2, gold, { n: 10, rings: 3, k: G, ribs: false }); m.cross(8, 55.1, 0, 2.3);
   });
 }

@@ -43,8 +43,8 @@ test("the viewer is never under the ground or inside a house", () => {
 });
 
 test("close to the ground the view is level, and high up it looks down", () => {
-  const low = cam({ scale: 20 }), high = cam({ scale: 0.15 });
-  assert.ok(low.pitch < 0.25, "street " + low.pitch); assert.ok(high.pitch > 0.5, "empire " + high.pitch);
+  const low = cam({ scale: 20 }), high = cam({ scale: 0.05 });
+  assert.ok(low.pitch < 0.1, "street " + low.pitch); assert.ok(high.pitch > 0.35 && high.pitch > low.pitch * 5, "empire " + high.pitch);
   assert.ok(low.eye.y < 12, "about as high as a rider: " + low.eye.y);
 });
 

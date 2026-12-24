@@ -14,9 +14,10 @@ import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
 
-const SUN = [-0.5, 0.42, 0.78], HAZE = 0xf3cd97, GOLD = 0xffc93c, PAPER = 0xfbf3dc, INK = 0x2a0b2e;
-const NEAR = 280;                       // metres within which a building has its windows
-const PROPS = { bollard: 350, stele: 700, colonnade: 2200, fountain: 1200, standard: 2600, tree: 3200, olive: 3200, pine: 3600 };
+const SUN = [-0.84, 0.25, 0.46], HAZE = 0xf0c48e, GOLD = 0xffc93c, PAPER = 0xfbf3dc, INK = 0x2a0b2e;
+const NEAR = 260;                       // metres within which a building has its windows
+const PROPS = { bollard: 300, stele: 700, stoa: 3000, stall: 520, crane: 1500, fountain: 1200, standard: 2600, standards: 1500, tree: 3000, olive: 2400, pine: 3400, plinth: 2600 };
+const MASS = 900;                       // metres past which a plain house is two boxes
 const PUFFS = 4, MOST_SMOKES = 60;
 
 // Said twice, once for each step of the shader.
@@ -42,8 +43,8 @@ export async function createWorldScene(host) {
 
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 1, 30000);
   scene.fog = new T.Fog(HAZE, 500, 9000);
-  scene.add(new T.HemisphereLight(0xcfd9f2, 0xc29a68, 1.85));
-  const sun = new T.SunLight(0xffdca6, 3.5);
+  scene.add(new T.HemisphereLight(0xb9c6ee, 0xb98350, 1.5));
+  const sun = new T.SunLight(0xffc27c, 4.7);
   sun.position.set(...SUN).multiplyScalar(1000);
   sun.castShadow = true; sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
   scene.add(sun);
@@ -56,19 +57,22 @@ export async function createWorldScene(host) {
   stone.onBeforeCompile = (s) => {
     s.uniforms.uSun = sunAt; s.uniforms.uTime = clock;
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
-attribute float pat; attribute vec4 look; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vN; varying vec3 vW;`)
+attribute float pat; attribute vec4 look; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-vPat = pat; vLook = look; vP = position; vN = normal; vec4 wp = vec4(position, 1.);
+vPat = pat; vLook = look; vP = vQ = position; vN = normal; vec4 wp = vec4(position, 1.);
 #ifdef USE_INSTANCING
 wp = instanceMatrix * wp;
+// A brick is as large as a brick, however large the building is made.
+vP *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
 #endif
 vW = wp.xyz;`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vN; varying vec3 vW;${NOISE}`)
+uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW;${NOISE}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   // A pale thing lets some of what is behind it through, as a fine sieve.
-  float solid = vLook.z * (1. - .5 * vLook.x);
+  // Plain houses are only washed out: through a sieve they would be a fog.
+  float solid = vLook.z * (1. - .5 * step(.9, vLook.x));
   if (solid < .99 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) > solid) discard;
   float px = length(fwidth(vP)), fine = 1. - smoothstep(.12, .7, px), rough = 1. - smoothstep(.5, 2.4, px);
   float along = abs(vN.x) > abs(vN.z) ? vP.z : vP.x;
@@ -89,6 +93,19 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
     vec2 e = abs(fract(q) - .5);
     c *= 1. - rough * .26 * max(smoothstep(.44, .49, e.x), smoothstep(.41, .48, e.y));
     c *= .9 + .2 * mix(.5, hash21(floor(q)), rough);
+  } else if (vPat > 7.5 && abs(vN.y) < .5) {
+    // The front of a plain house: shops below, arched windows above. They
+    // are painted here, so a whole city of them is a few boxes.
+    float a = abs(vN.x) > abs(vN.z) ? vQ.z : vQ.x, shop = 1. - step(4.2, vQ.y);
+    vec2 size = mix(vec2(3., 3.3), vec2(4., 4.2), shop), q = vec2(a, vQ.y - 4.2 * (1. - shop)) / size, id = floor(q);
+    vec2 m = (fract(q) - vec2(.5, 0.)) * size; float R = mix(.52, 1.15, shop), foot = mix(.85, -1., shop), top = mix(1.95, 2.35, shop), h = hash21(id + floor(vW.xz / 40.) * 3.1);
+    float s = m.y > top ? length(vec2(m.x, m.y - top)) - R : max(abs(m.x) - R, foot - m.y), e = max(px, .02);
+    c *= .90 + .18 * soft(vec2(a, vP.y) * .45); c *= 1. - .12 * soft(vec2(a * 2.2, vP.y * .18));
+    c = mix(c, c * 1.16, (1. - smoothstep(.16, .16 + e, s)) * rough * .8);
+    vec3 hole = h < .62 ? vec3(.030, .020, .018) + .02 * h : h < .8 ? vec3(.10, .055, .03) : vec3(.05, .075, .055);
+    c = mix(mix(c, hole, .30), mix(c, hole, 1. - smoothstep(-e, e, s)), 1. - smoothstep(.35, 1.6, px));
+    // Little light comes down into a street.
+    c *= .62 + .38 * smoothstep(-2., 15., vQ.y);
   } else if (vPat > 6.5) c *= .92 + .16 * soft(vec2(along, vP.y) * .8);
   else if (vPat < .5 && abs(vN.y) > .9) c *= .92 + .16 * soft(vW.xz * .35);
   c = mix(c, vec3(.055, .045, .05), vLook.w);
@@ -112,14 +129,30 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
     float w = soft(vW.xz * .35 + uTime * .25) + soft(vW.zx * .6 - uTime * .2);
     totalEmissiveRadiance += mix(vec3(.015, .06, .07), vec3(.42, .36, .26), smoothstep(1.25, 1.75, w) * (1. - smoothstep(.3, 2.5, length(fwidth(vW.xz))))) * keep;
   }
-}`);
+}`)
+      .replace("#include <fog_fragment>", HAZY);
+  };
+
+  // The haze is golden towards the sun and cool away from it.
+  const HAZY = `#ifdef USE_FOG
+  float hazy = smoothstep(fogNear, fogFar, vFogDepth), sunny = max(dot(normalize(vW - cameraPosition), uSun), 0.);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(.93, .97, 1.06), vec3(1.16, 1.02, .80), pow(sunny, 3.)), hazy);
+#endif`;
+  // Smoke is thin at its edges.
+  const mist = new T.MeshLambertMaterial({ transparent: true, depthWrite: false });
+  mist.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 look; varying vec4 vLook; varying float vEdge;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLook = look; vEdge = abs(dot(normalize((modelViewMatrix * instanceMatrix * vec4(position, 1.)).xyz), normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal)));");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vLook; varying float vEdge;")
+      .replace("#include <color_fragment>", "diffuseColor = vec4(mix(vec3(.78, .74, .70), vec3(.05, .045, .05), vLook.w), vLook.z * smoothstep(.05, .85, vEdge));");
   };
 
   const land = new T.MeshLambertMaterial({ color: 0xffffff });
   land.onBeforeCompile = (s) => {
+    s.uniforms.uSun = sunAt;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float wild; varying float vWild; varying vec3 vW; varying vec3 vN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWild = wild; vW = position; vN = normal;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vWild; varying vec3 vW; varying vec3 vN;${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uSun; varying float vWild; varying vec3 vW; varying vec3 vN;${NOISE}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   vec2 p = vW.xz / ${PLOT}.;
@@ -145,7 +178,8 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
   c = mix(c, vec3(.46, .38, .29), smoothstep(.1, .34, 1. - vN.y) * smoothstep(4., 30., vW.y));
   c = mix(vec3(.72, .56, .33), c, smoothstep(-.5, .25, vW.y));
   diffuseColor.rgb = c;
-}`);
+}`)
+      .replace("#include <fog_fragment>", HAZY);
   };
 
   const sky = new T.Mesh(new T.SphereGeometry(1, 32, 20), new T.ShaderMaterial({
@@ -160,7 +194,7 @@ void main() {
   // Long low clouds, lit from below.
   vec2 q = v.xz / (h + .16);
   float k = soft(q * vec2(1.1, 2.6) + uTime * .004) * .6 + soft(q * vec2(3., 7.) + uTime * .006) * .4;
-  c = mix(c, mix(vec3(1.05, .74, .48), vec3(.62, .47, .50), smoothstep(.0, .5, h)), smoothstep(.55, .86, k) * smoothstep(.015, .10, h) * .62);
+  c = mix(c, mix(vec3(1.05, .74, .48), vec3(.62, .47, .50), smoothstep(.0, .5, h)), smoothstep(.47, .80, k) * smoothstep(.015, .10, h) * .72);
   gl_FragColor = vec4(c, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -185,7 +219,8 @@ void main() {
   vec3 deep = mix(vec3(.012, .085, .135), vec3(.02, .15, .19), patch_);
   vec3 body = mix(vec3(.13, .42, .40), deep, smoothstep(.15, 3.2, vOff + (patch_ - .5)));
   vec3 c = mix(body, up, min(f, .82));
-  c += vec3(2.4, 1.5, .65) * pow(max(dot(r, uSun), 0.), 180.) * (.35 + calm);
+  float glint = max(dot(r, uSun), 0.);
+  c += vec3(2.8, 1.65, .65) * pow(glint, 160.) * (.4 + calm) + vec3(1.1, .56, .18) * pow(glint, 14.) * (.18 + .25 * calm);
   // Foam runs up the shore and back.
   float wash = vOff * 24. - 1.5 - 2. * sin(uTime * .6 + soft(vW.xz * .05) * 9.), lace = soft(vW.xz * .5 + uTime * .1);
   float foam = (1. - smoothstep(0., 4.5, abs(wash - 3.))) * smoothstep(.35, .7, lace) + (1. - smoothstep(.0, 2., wash)) * .75;
@@ -228,9 +263,9 @@ void main() {
     if (o.isInstancedMesh) o.dispose();
   }
   const TURNS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-  function place(m, i, x, y, z, c, s, k, look) {
+  function place(m, i, x, y, z, c, s, k, look, tall = 1) {
     const a = m.instanceMatrix.array, o = i * 16;
-    a[o] = c * k; a[o + 1] = 0; a[o + 2] = -s * k; a[o + 3] = 0; a[o + 4] = 0; a[o + 5] = k; a[o + 6] = 0; a[o + 7] = 0;
+    a[o] = c * k; a[o + 1] = 0; a[o + 2] = -s * k; a[o + 3] = 0; a[o + 4] = 0; a[o + 5] = k * tall; a[o + 6] = 0; a[o + 7] = 0;
     a[o + 8] = s * k; a[o + 9] = 0; a[o + 10] = c * k; a[o + 11] = 0; a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1;
     m.look.array.set(look, i * 4);
   }
@@ -245,15 +280,27 @@ void main() {
       // It glows a little of itself, as gold ground does in a dark church.
       icon = new T.MeshLambertMaterial({ map: paint, emissive: 0xffffff, emissiveMap: paint, emissiveIntensity: 0.34 });
     }
-    const x = it.x * PLOT + APSE.x, z = it.y * PLOT, w = APSE.w / 2, y0 = APSE.y, y1 = y0 + APSE.h;
+    const k = it.scale, x = it.x * PLOT + APSE.x * k, z = it.y * PLOT, w = (APSE.w * k) / 2, y0 = APSE.y * k, y1 = y0 + APSE.h * k;
     const g = flat([["position", 3, [x, y0, z + w, x, y0, z - w, x, y1, z - w, x, y0, z + w, x, y1, z - w, x, y1, z + w]], ["normal", 3, Array(6).fill([1, 0, 0]).flat()], ["uv", 2, [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]]]);
     const m = new T.Mesh(g, icon); m.receiveShadow = true;
     return m;
   }
 
+  // ---- the lighthouse's beam ----
+  const glow = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+  function beamMesh(it) {
+    const p = [], c = [], near = [0.032, 0.022, 0.009], L = 1000;
+    for (const way of [1, -1]) for (const [a, b] of [[1, 0], [0, 1]]) for (const s of [1, -1]) {
+      p.push(way * 3, 0, 0, way * L, a * s * 26, b * s * 46, way * L, 0, 0); c.push(...near, 0, 0, 0, 0.002, 0.001, 0);
+    }
+    const m = new T.Mesh(flat([["position", 3, p], ["color", 3, c]]), glow);
+    m.position.set(it.x * PLOT, 52, it.y * PLOT); m.frustumCulled = false; m.renderOrder = 6;
+    return m;
+  }
+
   // ---- the world ----
   const fixed = [];                      // what a new model replaces
-  let town = null, groups = [], life = null, moving = null, smokes = [], stale = true, dim = null;
+  let town = null, groups = [], life = null, moving = null, smokes = [], stale = true, dim = null, beam = null;
   const keepFixed = (o) => { fixed.push(o); scene.add(o); return o; };
   const drop = (o) => { scene.remove(o); forget(o); };
 
@@ -324,14 +371,16 @@ void main() {
     }
     groups = [...byShape.values()].map((list) => {
       const { kind, roof, v } = list[0], far = shape(kind, roof, v, false), near = shape(kind, roof, v, true), same = near.geometry.attributes.position.count - far.geometry.attributes.position.count < 60;
-      const g = { kind, list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 1500 : NEAR, until: PROPS[kind] || Infinity };
+      const g = { kind, list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 2600 : list[0].monument ? 750 : /^(tower|bastion|gate)$/.test(kind) ? 420 : NEAR, mass: kind === "tenement" ? keepFixed(many(shape("mass", 0, v, false), list.length)) : null, until: PROPS[kind] || Infinity };
       for (const it of list) { [it.c, it.s] = TURNS[it.turn]; it.X = it.x * PLOT; it.Z = it.y * PLOT; it.look = [0, it.lit, it.alpha, it.grime]; }
       return g;
     });
+    for (const g of groups) if (g.mass) g.mass.castShadow = false;
     life = lifeOf(model);
     const mk = (kind, n) => keepFixed(many(shape(kind, 0, 0, true), n));
-    moving = { ship: mk("ship", 8), dromon: mk("dromon", 8), gull: mk("gull", 40), citizens: [0, 1, 2, 3, 4].map((i) => mk("citizen" + i, life.people.length)), rider: mk("rider", 48), puff: mk("puff", MOST_SMOKES * PUFFS) };
-    moving.puff.castShadow = moving.gull.castShadow = false;
+    beam = null; for (const it of town.items) if (it.beam) beam = keepFixed(beamMesh(it));
+    moving = { ship: mk("ship", 24), dromon: mk("dromon", 16), gull: mk("gull", 5 * life.gulls.length), citizens: [0, 1, 2, 3, 4].map((i) => mk("citizen" + i, life.people.length)), rider: mk("rider", 48), puff: mk("puff", MOST_SMOKES * PUFFS) };
+    moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
     renderer.shadowMap.needsUpdate = stale = true;
     look(dim, null);
@@ -341,7 +390,7 @@ void main() {
   // look says what is bright: everything, or only what is asked for.
   function look(bright) {
     dim = bright; stale = true;
-    if (town) for (const it of town.items) it.look[0] = it.node && bright && !bright(it.node) ? 1 : 0;
+    if (town) for (const it of town.items) it.look[0] = !bright ? 0 : it.node ? (bright(it.node) ? 0 : 1) : 0.62;
   }
 
   // ---- ways and the mark on what is selected ----
@@ -413,16 +462,18 @@ void main() {
   function alive(t, cam) {
     clock.value = t;
     if (!life || !cam) return;
+    const e0 = cam.eye;
+    if (beam) { beam.rotation.y = t * 0.35; beam.visible = !dim && Math.hypot(e0.x - beam.position.x, e0.z - beam.position.z) > 700; }
     const e = cam.eye, count = { ship: 0, dromon: 0 };
     for (const s of life.ships) {
       const p = shipAt(s, t), q = shipAt(s, t + 0.05), m = moving[s.picture], d = Math.hypot(q.x - p.x, q.y - p.y);
-      place(m, count[s.picture]++, p.x * PLOT, SEA + p.bob * 0.12, p.y * PLOT, d > 1e-9 ? (q.x - p.x) / d : 1, d > 1e-9 ? -(q.y - p.y) / d : 0, 1.5, bare);
+      place(m, count[s.picture]++, p.x * PLOT, SEA + p.bob * 0.12, p.y * PLOT, d > 1e-9 ? (q.x - p.x) / d : 1, d > 1e-9 ? -(q.y - p.y) / d : 0, 1.9, bare);
     }
     moving.ship.count = count.ship; moving.dromon.count = count.dromon; push(moving.ship); push(moving.dromon);
     let n = 0;
     for (let f = 0; f < 5; f++) for (const g of life.gulls) { const T0 = t + f * 1.7 + g.r, p = gullAt(g, T0), q = gullAt(g, T0 + 0.1), d = Math.hypot(q.x - p.x, q.y - p.y) || 1; place(moving.gull, n++, p.x * PLOT + f * 7, 16 + p.up * 0.25 + f * 2, p.y * PLOT, (q.x - p.x) / d, -(q.y - p.y) / d, 1.1, bare); }
     moving.gull.count = n; push(moving.gull);
-    const many5 = [0, 0, 0, 0, 0], close = cam.dist < 700;
+    const many5 = [0, 0, 0, 0, 0], close = e.y < 320;
     if (close) for (const h of life.people) {
       const p = personAt(h, t), X = p.x * PLOT, Z = p.y * PLOT;
       if ((X - e.x) ** 2 + (Z - e.z) ** 2 > 360 * 360) continue;
@@ -433,7 +484,7 @@ void main() {
     for (const s of smokes) {
       if (n >= MOST_SMOKES * PUFFS) break;
       const X = s.x * PLOT, Z = s.y * PLOT, d2 = (X - e.x) ** 2 + (Z - e.z) ** 2;
-      if (d2 > (s.dark ? 1800 : 500) ** 2 || (dim && !dim(s.node))) continue;
+      if (d2 > (s.dark ? 1800 : 500) ** 2 || (dim && !(s.node && dim(s.node)))) continue;
       for (let i = 0; i < PUFFS; i++) {
         const k = ((((t / (s.dark ? 7 : 5) + i / PUFFS + s.x * 0.37) % 1) + 1) % 1), size = (s.dark ? 2.2 : 0.8) * (0.5 + k * 1.7);
         place(moving.puff, n++, X + Math.sin(k * 4 + i) * 0.8 + k * (s.dark ? 9 : 4), s.up + k * (s.dark ? 24 : 9), Z - k * 3, 1, 0, size, [0, 1, (s.dark ? 0.75 : 0.42) * (1 - k) * Math.min(1, k * 8), s.dark ? 0.82 : 0.05]);
@@ -459,18 +510,20 @@ void main() {
     const e = cam.eye;
     for (const g of groups) {
       // From very high up the shadow of a tree is less than a pixel.
-      if (PROPS[g.kind]) g.far.castShadow = cam.dist < 1800 && PROPS[g.kind] > 800;
-      let a = 0, b = 0;
+      if (PROPS[g.kind]) g.far.castShadow = cam.dist < 1800 && PROPS[g.kind] > 1000;
+      let a = 0, b = 0, c = 0;
       const room = g.near ? g.near.instanceMatrix.count : 0;
       for (const it of g.list) {
         const dx = it.X - e.x, dz = it.Z - e.z, dy = it.up - e.y, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d > g.until) continue;
-        ball.center.set(it.X, it.up, it.Z); ball.radius = g.reach * it.scale + (d < 500 ? 60 : 0); // the shadow of what is just outside still falls inside
+        ball.center.set(it.X, it.up, it.Z); ball.radius = g.reach * it.scale * Math.max(1, it.tall) + (d < 700 ? 90 : 0); // the shadow of what is just outside still falls inside
         if (!frustum.intersectsSphere(ball)) continue;
-        if (g.near && d < g.within && a < room) place(g.near, a++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look);
-        else place(g.far, b++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look);
+        if (g.near && d < g.within && a < room) place(g.near, a++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
+        else if (g.mass && d > MASS) place(g.mass, c++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
+        else place(g.far, b++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
       }
       if (g.near) { g.near.count = a; if (a) push(g.near); }
+      if (g.mass) { g.mass.count = c; if (c) push(g.mass); }
       g.far.count = b; if (b) push(g.far);
     }
   }
@@ -484,7 +537,7 @@ void main() {
     camera.updateProjectionMatrix();
     camera.projectionMatrix.elements[8] = (-2 * cam.shift) / view.width; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
-    scene.fog.near = 350 + dist * 1.1; scene.fog.far = 6500 + dist * 4.5; sea.uniforms.uFog.value.set(scene.fog.near, scene.fog.far, 0);
+    scene.fog.near = 120 + dist * 0.75; scene.fog.far = 4800 + dist * 3; sea.uniforms.uFog.value.set(scene.fog.near, scene.fog.far, 0);
     sun.shadow.camera.far = Math.min(4200, 420 + dist * 2.4);
     sort(cam);
     renderer.info.reset();

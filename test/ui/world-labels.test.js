@@ -10,7 +10,7 @@ import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
 import { chooseWorldLabels, NAMES_TO } from "../../internal/ui/static/world-labels.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
-const model = layoutMap(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));
+const model = layoutMap(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))), { grand: true });
 const town = buildTown(model), view = { width: 1200, height: 780 };
 const measure = (t, role) => t.length * (role === "badge" ? 6 : 7);
 const badgeOf = (n) => (n.r ? n.r.type.split("/").pop().slice(0, 4) : "out");
@@ -43,7 +43,7 @@ test("what is selected is always named in full, and so is what it is connected t
 });
 
 test("a name is written near by and not from far, and is larger the nearer it is", () => {
-  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60)).find((l) => l.node === n), mid = choose(camAt(n, 460)).find((l) => l.node === n);
+  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60)).find((l) => l.node === n), mid = choose(camAt(n, 240)).find((l) => l.node === n);
   assert.ok(near && near.lines.length, "near"); assert.ok(mid && near.size > mid.size);
   assert.equal(choose(camAt(n, NAMES_TO * 3)).some((l) => l.kind === "building"), false);
 });

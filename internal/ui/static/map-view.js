@@ -18,8 +18,8 @@ import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
-import { worldCamera, clearYaw, PLOT } from "./world-geo.js";
-import { topOf } from "./world-models.js";
+import { worldCamera, clearView, PLOT } from "./world-geo.js";
+import { roofOf } from "./world-models.js";
 import { createOverlay } from "./map-overlay.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
 
@@ -38,7 +38,7 @@ let scene = null, overlay = null, cam = null;
 let model = null, links = null, built = {}, buildCost = 0, rebuildTimer = null;
 let here = null;               // the place the list is showing
 let touched = false;           // the viewer has moved the camera themself
-let queued = false, flight = null;
+let queued = false, flight = null, tour = null;
 let ways = null, drawn = "";     // the streets, and which ways are painted on them
 let clock = 0, tick = 0;         // the scenery's own time, which stops with it
 let couriers = [], pulses = [], ruins = [];
@@ -95,9 +95,9 @@ function choose() {
   const was = cam;
   cam = p.cam || null;
   flight = null; drawn = "";
-  if (model && p.shown !== model) setScene();
-  // The other picture looks at the same place, so that nobody is lost.
-  if (model && was && cam) { cam.setWorld(model.world); cam.x = was.x; cam.y = was.y; if (!touched) opening(); if (cam.settle) cam.settle(); }
+  // The other picture looks at the same place, so that nobody is lost. It is
+  // laid out in its own way, and rebuild() moves the camera with the place.
+  if (model && was && cam) { cam.setWorld(model.world); cam.x = was.x; cam.y = was.y; if (cam.settle) cam.settle(); }
   return true;
 }
 
@@ -123,15 +123,15 @@ function measureStage() {
 // replay or the plan are not the ones already drawn.
 export function updateMap() {
   if (!onMap() || !choose()) return;
-  const now = { rev: state.rev, replay: state.replay, plan: state.plan };
-  const same = model && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
+  const now = { rev: state.rev, replay: state.replay, plan: state.plan, grand: state.mode === "world" };
+  const same = model && now.grand === built.grand && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
   if (!same) {
     // A big map takes a while to lay out, so a busy apply does not get a new
     // one for every event.
-    if (model && buildCost > 60 && !rebuildTimer && performance.now() - built.at < buildCost * 6) {
+    if (model && now.grand === built.grand && buildCost > 60 && !rebuildTimer && performance.now() - built.at < buildCost * 6) {
       rebuildTimer = setTimeout(() => { rebuildTimer = null; updateMap(); }, buildCost * 6);
     }
-    if (!rebuildTimer) rebuild(now);
+    if (!rebuildTimer || now.grand !== built.grand) rebuild(now);
   }
   if (!model) return;
   for (const [set, color] of [[state.entered, "#2f7d5b"], [state.flashed, "#d9a521"]]) {
@@ -188,7 +188,7 @@ function rebuild(now) {
   const old = model;
   model = buildModel(all, note ? { present: (key) => live.has(key) } : {});
   model.replaying = Boolean(note);
-  layoutMap(model);
+  layoutMap(model, { grand: now.grand });
   links = buildLinks(model);
   ways = buildWays(model);
   drawn = "";
@@ -215,7 +215,9 @@ function rebuild(now) {
   state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
   setScene();
-  if (!touched || first) opening();
+  if (tour) tour.at = tourStops();
+  if (!tour && (!touched || first)) opening();
+  if (first && scene.world && !flown() && !still() && !state.replay && !state.selected) startTour();
   built = { ...now, at: performance.now(), current: built.current };
   buildCost = performance.now() - t0;
   onTally(tally(model), live);
@@ -286,6 +288,7 @@ function invalidate() {
 function frame(t) {
   queued = false;
   if (!scene || !model || !onMap()) return;
+  if (tour) tourStep(t);
   if (flight) {
     const k = Math.min(1, (t - flight.t0) / flight.ms), e = 1 - (1 - k) ** 3;
     // In 3D a long way is flown in a bow, up and down again.
@@ -321,7 +324,7 @@ function frame(t) {
     couriers: riding, sees: cam.land && cam.land.sees,
   });
   drawMinimap();
-  if (flight || gliding || pulses.length || couriers.length || searching) invalidate();
+  if (flight || tour || gliding || pulses.length || couriers.length || searching) invalidate();
   else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
 }
 
@@ -432,6 +435,7 @@ function inView(n) {
 }
 
 function moveTo(target, far) {
+  endTour();
   const b = { x: target.x, y: target.y, scale: Math.min(cam.max, Math.max(cam.min, target.scale)) };
   if (target.yaw !== undefined) { b.yaw = target.yaw; b.tilt = target.tilt; }
   if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale, yaw: cam.yaw, tilt: cam.tilt }, b, turn: b.yaw !== undefined, t0: performance.now(), ms: 650 };
@@ -457,8 +461,9 @@ function flyTo(n, zoom = true) {
   if (n.kind === "empire") return fitAll(true);
   if (cam.eye) {
     const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
-    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.7, Math.min(cam.scale, 3)) : cam.scale; f.tilt = 0;
-      f.yaw = clearYaw(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, topOf(n.kind), cam.distAt(f.scale), cam.yaw); }
+    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale; Object.assign(f, clearView(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw)); }
+    // Walled land is looked down into, over its walls.
+    else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);
   }
   const b = boundsOf(n), f = frameBox(b, n.building && !n.children.length ? 1.25 : 1.6);
@@ -470,7 +475,56 @@ function flyTo(n, zoom = true) {
 // too small to read, the city of the cloud that is chosen.
 function opening() {
   const city = view.width < 620 && model.empire.children.find((c) => c.cloud === state.cloud && !c.absent);
-  if (city && !state.replay) moveTo(frameBox(boundsOf(city), 1.1), false); else fitAll();
+  if (cam.eye && heroView()) moveTo(heroView(), false);
+  else if (city && !state.replay) moveTo(frameBox(boundsOf(city), 1.1), false); else fitAll();
+}
+
+// heroView is where the 3D world is first seen from: over the quay, looking
+// up the avenue and across the roofs to the great church. Fit shows it all.
+const capitalOf = () => model.empire.children.find((c) => c.landmark && !c.absent);
+const spotOf = (x, y, dist, yaw = 0, tilt = 0) => ({ ...project(x, y), scale: cam.distAt(1) / dist, yaw, tilt });
+function heroView() {
+  const c = capitalOf();
+  if (!c) return null;
+  const narrow = view.width < 620 ? 1.3 : 1, a = c.avenue, m = c.landmark;
+  cam.shift = sideWidth() / 2;
+  return spotOf(a.x + 1.6, m.y + m.h + 13, 390 * narrow, -0.64, -0.07);
+}
+
+// The flight that opens the 3D world, once in a visit: in from the sea past
+// the lighthouse, over the quay, up the great avenue to the church, and out
+// again to the first view. Any key, click or turn of the wheel ends it, and
+// with reduced motion it is not flown at all.
+const flown = () => { try { return Boolean(sessionStorage.getItem("nimbus.flown")); } catch (_) { return true; } };
+function tourStops() {
+  const c = capitalOf();
+  if (!c || !c.avenue) return null;
+  const a = c.avenue, m = c.landmark, end = a.y + a.h, hero = heroView();
+  const stops = [spotOf(26, 26, 1500, 0.3, -0.12), spotOf(5, 5, 520, 0.12, -0.1), spotOf(a.x + 6, 1, 300, -0.35, -0.09), spotOf(a.x + 0.5, end - 6, 190, -0.76, -0.02), spotOf(a.x + 0.5, a.y + 9, 210, -0.8, -0.03), spotOf(m.x + m.w / 2, m.y + m.h * 0.6, 400, -0.55, -0.09), hero];
+  return stops;
+}
+const TOUR_MS = 17000;
+function startTour() {
+  const at = tourStops();
+  if (!at) return;
+  try { sessionStorage.setItem("nimbus.flown", "1"); } catch (_) { /* no storage */ }
+  flight = null; tour = { at, t0: performance.now() };
+  $("#map-skip").hidden = false;
+  tourTo(0); invalidate();
+}
+function endTour() { if (!tour) return; tour = null; $("#map-skip").hidden = true; }
+function tourStep(t) {
+  const k = (t - tour.t0) / TOUR_MS;
+  if (still() || k >= 1 || !tour.at) { if (tour.at) tourTo(1); endTour(); return; }
+  tourTo(k);
+}
+// tourTo goes to a part of the way, from 0 to 1, on a smooth curve.
+function tourTo(k) {
+  const at = tour ? tour.at : tourStops(), e = k * k * (3 - 2 * k) * 0.55 + k * 0.45, n = at.length - 1, i = Math.min(n - 1, Math.floor(e * n)), u = e * n - i;
+  const curve = (get) => { const [a, b, c, d] = [-1, 0, 1, 2].map((o) => get(at[Math.max(0, Math.min(n, i + o))])); return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a))); };
+  cam.scale = Math.exp(curve((s) => Math.log(s.scale)));
+  cam.x = curve((s) => s.x); cam.y = curve((s) => s.y); cam.yaw = curve((s) => s.yaw); cam.tilt = curve((s) => s.tilt);
+  cam.settle();
 }
 
 function fitAll(animate = false) {
@@ -625,9 +679,13 @@ function wire() {
     if (ev.key === "Enter") { ev.preventDefault(); nextMatch(ev.shiftKey ? -1 : 1); }
     if (ev.key === "Escape") { ev.target.value = ""; filter.text = ""; updateMap(); }
   });
+  // Whoever takes hold of the world has seen enough of the flight.
+  for (const what of ["pointerdown", "wheel", "keydown"]) el.addEventListener(what, () => { if (tour) { touched = true; endTour(); } }, { capture: true, passive: true });
+  $("#map-skip").addEventListener("click", () => { opening(); el.focus(); });
+  $("#map-tour").addEventListener("click", () => { if (model && cam.eye && !tour) { if (still()) opening(); else startTour(); } });
   $("#map-in").addEventListener("click", () => zoomBy(1.4));
   $("#map-out").addEventListener("click", () => zoomBy(1 / 1.4));
-  $("#map-fit").addEventListener("click", () => { if (model) { touched = false; fitAll(true); } });
+  $("#map-fit").addEventListener("click", () => { if (model) { touched = Boolean(cam.eye); fitAll(true); } });
   for (const [id, d] of [["#map-left", -1], ["#map-right", 1]]) $(id).addEventListener("click", () => { if (model && cam.turn) { touched = true; flight = null; cam.turn((d * Math.PI) / 4 / 0.005, 0); invalidate(); } });
   const flag = (id, key, after) => {
     const b = $(id); b.setAttribute("aria-pressed", String(options[key]));
@@ -653,7 +711,7 @@ function wire() {
   };
   mini.addEventListener("pointerdown", (ev) => { mini.setPointerCapture(ev.pointerId); jump(ev); });
   mini.addEventListener("pointermove", jump);
-  new ResizeObserver(() => { if (scene && onMap()) { measureStage(); if (model && cam) { cam.setWorld(model.world); if (!touched) opening(); invalidate(); } } }).observe($("#map-stage"));
+  new ResizeObserver(() => { if (scene && onMap()) { measureStage(); if (model && cam) { cam.setWorld(model.world); if (tour) tour.at = tourStops(); else if (!touched) opening(); invalidate(); } } }).observe($("#map-stage"));
   showTraffic();
 }
 
@@ -746,5 +804,5 @@ export function exportMap() {
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({
   tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, moving: Boolean(flight || couriers.length || pulses.length),
-  buildMs: buildCost, renderer: scene && scene.renderer(), cost: scene && scene.cost && scene.cost(), cam, scene,
+  buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene,
 });

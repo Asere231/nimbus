@@ -194,6 +194,7 @@ export function drawLegend(model, links, picture, solid = false) {
   box.innerHTML = "";
   make("h3", "", "Reading the map", box);
   make("p", "", "A city is a subscription, an account or a project. Walls with a moat are a network, the coloured quarters inside them are subnets, and the open quarters outside hold what names no subnet. Every building is one resource, under its real name. Roofs tell the clouds apart: grey-blue lead for Azure, red tile for AWS, green copper for GCP. A pale building on a dashed plot is kept on record with nothing running behind it. Hagia Sophia, the great church of the capital, stands for the Azure subscription itself.", box);
+  if (solid) make("p", "", "The plain houses with red-brown roofs and dark windows are only scenery. So are the monuments along the great avenue, the suburbs, the aqueduct, the market stalls and the lighthouse. They stand for nothing, have no name, cannot be selected and are not counted. A resource stands on a stone foot, under its cloud's roof, with a name when you come near.", box);
   const here = new Set(everyBuilding(model).map((n) => n.kind));
   const list = make("ul", "legend-kinds", undefined, box);
   for (const [k, v] of Object.entries(KINDS)) {

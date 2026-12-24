@@ -9,7 +9,7 @@ import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseLabels } from "./map-labels.js";
-import { chooseWorldLabels } from "./world-labels.js";
+import { chooseWorldLabels, churchBox } from "./world-labels.js";
 import { MARKS } from "./plan.js";
 
 const SANS = 'ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -222,8 +222,9 @@ export function createOverlay(canvas) {
       g.clearRect(0, 0, cam.view.width, cam.view.height);
       const sel = model.nodes.get(o.selected);
       if (sel && !sel.building && !cam.eye) outline(cam, sel);
-      const words = [...(edges(cam, o.roads, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0, panels: o.panels, sees: o.sees }) || []),
-        ...(edges(cam, o.lines, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines, panels: o.panels, sees: o.sees }) || [])];
+      const church = cam.eye && churchBox(model, cam, cam.view), kept = church ? [...(o.panels || []), church] : o.panels, close = cam.eye ? cam.dist < 1000 : cam.scale > 0.15;
+      const words = [...(edges(cam, o.roads, { labels: close && !o.lines.length, faint: o.lines.length > 0, panels: kept, sees: o.sees }) || []),
+        ...(edges(cam, o.lines, { labels: o.nameLines && (cam.eye ? cam.dist < 2600 : cam.scale > 0.16), faint: !o.nameLines, panels: kept, sees: o.sees }) || [])];
       const labels = (cam.eye ? chooseWorldLabels : chooseLabels)(model, cam, cam.view, { sees: o.sees, bright: o.bright, measure, badgeOf: signed, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, blocked: [...(o.panels || []), ...words] });
       for (const l of labels) if (l.lead) { g.globalAlpha = o.bright && !o.bright(l.node) ? 0.28 : 1; leader(l); }
       g.globalAlpha = 1;

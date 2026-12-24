@@ -9,9 +9,10 @@ import { project, unproject, hash32 } from "./map-geo.js";
 
 export const PLOT = 24;
 export const EYE = 1.7;              // how high a viewer's eyes are
-const FOV = (50 * Math.PI) / 180;
+const FOV = (60 * Math.PI) / 180;
 // Map pixels to a metre: a plot's diagonal is 128 pixels.
 const PX = 128 / (PLOT * Math.SQRT2);
+const NARROW = 130;                  // nearer than this the eye keeps to the street
 const CLOSEST = 14;                  // metres from what is looked at
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -51,7 +52,7 @@ export function worldCamera(view, world, land) {
       const p = pitchAt(goal.dist);
       goal.tilt = clamp(goal.tilt, 0.02 - p, 1.45 - p);
     },
-    setWorld(next) { cam.world = next; cam.min = Math.min(0.12, 0.35 * Math.min(view.width / next.w, view.height / next.h) * 3); cam.clamp(); },
+    setWorld(next) { cam.world = next; cam.min = Math.min(0.09, 0.8 * Math.min(view.width / next.w, view.height / next.h)); cam.clamp(); },
     // settle is there at once; step follows, and says whether it is moving.
     settle() { cam.clamp(); Object.assign(now, goal); place(); },
     step(dt) {
@@ -115,8 +116,14 @@ export function worldCamera(view, world, land) {
     const up = 3 + Math.min(3, now.dist * 0.02), base = Math.max(0, cam.land.ground ? cam.land.ground(now.x / PLOT, now.z / PLOT) : 0);
     const L = cam.look, E = cam.eye;
     L.x = now.x; L.z = now.z; L.y = base + up;
-    const h = Math.cos(p) * now.dist;
-    E.x = L.x + Math.sin(a) * h; E.z = L.z + Math.cos(a) * h; E.y = L.y + Math.sin(p) * now.dist;
+    const at = (d) => { const h = Math.cos(p) * d; E.x = L.x + Math.sin(a) * h; E.z = L.z + Math.cos(a) * h; E.y = L.y + Math.sin(p) * d; return cam.land.floor(E.x / PLOT, E.z / PLOT) + EYE <= E.y; };
+    // In a street the eye comes closer rather than go up on a roof, as long as
+    // there is a street to stand in.
+    if (!at(now.dist) && now.dist < NARROW) {
+      let d = 6, free = 0;
+      while (d < now.dist && at(d)) { free = d; d += 1.5; }
+      at(free >= 6 ? free : now.dist);
+    }
     E.y = Math.max(E.y, cam.land.floor(E.x / PLOT, E.z / PLOT) + EYE);
     const dx = L.x - E.x, dy = L.y - E.y, dz = L.z - E.z, n = Math.hypot(dx, dy, dz) || 1;
     F.x = dx / n; F.y = dy / n; F.z = dz / n;
@@ -130,7 +137,8 @@ export function worldCamera(view, world, land) {
   return cam;
 }
 // How steeply the camera looks down from a distance, in radians.
-const pitchAt = (d) => 0.1 + 0.46 * smooth(Math.log(20), Math.log(900), Math.log(d));
+// It stays low: a city is looked across, and only from the sky looked down on.
+const pitchAt = (d) => 0.05 + 0.27 * smooth(Math.log(30), Math.log(1500), Math.log(d)) + 0.3 * smooth(Math.log(1500), Math.log(6000), Math.log(d));
 
 // ---- the ground ------------------------------------------------------------
 // value noise, the same every time
@@ -141,6 +149,7 @@ function noise(x, y, s) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
+const FAR_SHORE = 74;                  // plots across the strait
 export const SEA = -1.3;               // how far below the quays the water is
 
 // buildTerrain lays the land out on a grid whose lines are close together
@@ -152,6 +161,7 @@ export function buildTerrain(model) {
   for (const c of cities) for (const k of c.children) if (k.zone === "beyond") taken.push([k.x - 0.6, k.y - 0.6, k.w + 1.2, k.h + 1.2]);
   const away = (x, y) => { let d = 1e9; for (const [a, b, w, h] of taken) d = Math.min(d, Math.hypot(Math.max(a - x, 0, x - a - w), Math.max(b - y, 0, y - b - h))); return d; };
   // The coast is straight in front of a city and wanders between them.
+  const capital = cities.find((c) => c.landmark), horn = capital && model.horn;
   const coastAt = (axis, a) => {
     let near = 9;
     for (const c of cities) {
@@ -164,21 +174,32 @@ export function buildTerrain(model) {
     return 0.42 + wild * (Math.sin(a * 0.4) * 1.1 + Math.sin(a * 0.13 + 1) * 2.6 - 1.2);
   };
   // shore is how far a point is out at sea, in plots; negative on land.
-  const shore = (x, y) => Math.max(y - coastAt("y", Math.min(x, 0.42)), x - coastAt("x", Math.min(y, 0.42)));
+  // The Golden Horn runs up into the land and narrows; across the strait lies
+  // another shore, with hills of its own.
+  const inlet = (x, y) => {
+    if (!horn || y > 1.5) return -1e3;
+    const t = -y / horn.deep, mid = horn.x + Math.sin(y * 0.16) * 1.2 * Math.min(1, -y / 6);
+    return t < 1 ? horn.half * Math.sqrt(1 - Math.max(0, t)) - Math.abs(x - mid) : -Math.hypot((t - 1) * horn.deep, x - mid);
+  };
+  const strait = (x, y) => { const u = (x + y) * Math.SQRT1_2, v = (x - y) * Math.SQRT1_2; return FAR_SHORE + 9 * Math.sin(v * 0.045 + 1) + 5 * Math.sin(v * 0.13) + Math.max(0, Math.abs(v) - 70) * 0.35 - u; };
+  const shore = (x, y) => Math.min(strait(x, y), Math.max(y - coastAt("y", Math.min(x, 0.42)), x - coastAt("x", Math.min(y, 0.42)), inlet(x, y)));
   const raw = (x, y) => {
     const s = shore(x, y), d = away(x, y);
     if (d <= 1.01) return s > 0.05 ? -6 : 0;
     const beach = s > 0 ? -Math.min(9, 0.6 + s * 6) : Math.min(0, -(s + 0.35) * 0) - (s > -0.5 ? 1.2 * (s + 0.5) * 2 : 0);
     if (s > -0.5) return beach;
-    const rise = smooth(1.5, 16, d) * smooth(0.5, 9, -s);
+    // Here and there the land ends in a cliff and not on a beach.
+    const cliff = smooth(2.5, 5, d) * smooth(0.5, 0.62, noise(x / 9 + 40, y / 9, 6)) * smooth(0.5, 1.3, -s);
+    const rise = Math.max(smooth(3, 20, d) * smooth(0.5, 9, -s), cliff * 0.55);
     const small = noise(x / 7, y / 7, 1) * 0.35 + noise(x / 17, y / 17, 2) * 0.65;
     const big = noise(x / 45, y / 45, 3);
     const back = smooth(30, 150, d);
-    return rise * (2 + 26 * small * small + back * (30 + 230 * big * big));
+    return rise * (2 + 58 * small * small + back * (30 + 250 * big * big)) + cliff * 9;
   };
   const lines = (from) => {
     const out = [];
     for (let v = 6; v > from; v -= 1) out.unshift(v);
+    for (let v = 6, s = 1.3; v < 260; s = Math.min(9, s * 1.2)) { v += s; out.push(v); }
     for (let v = out[0], s = 1.4; v > from - 330; s *= 1.13) { v -= s; out.unshift(v); }
     return out;
   };
@@ -197,9 +218,9 @@ export function buildTerrain(model) {
 // ---- what stands on it -----------------------------------------------------
 // heightsOf knows how high everything is. `boxes` are in plots, with `top` in
 // metres.
-const SLOPE = 0.2; // of a plot, over which a roof comes down to the street
+const SLOPE = 0.09; // of a plot, over which a roof comes down to the street
 export function heightsOf(boxes, terrain) {
-  const grid = new Map(), key = (i, j) => i + "," + j;
+  const grid = new Map(), key = (i, j) => i + "," + j, tallest = boxes.reduce((h, b) => Math.max(h, b.top), 0);
   for (const b of boxes) for (let i = Math.floor(b.x - SLOPE); i <= Math.floor(b.x + b.w + SLOPE); i++) for (let j = Math.floor(b.y - SLOPE); j <= Math.floor(b.y + b.h + SLOPE); j++) {
     const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);
   }
@@ -213,15 +234,16 @@ export function heightsOf(boxes, terrain) {
     return Math.max(top, terrain.at(x, y), 0);
   };
   // sees walks from the eye towards a point and asks whether a house is in
-  // the way. It stops a plot short: nothing hides behind its own walls.
-  const sees = (eye, to) => {
-    const dx = to.x - eye.x, dy = to.y - eye.y, dz = to.z - eye.z, far = Math.hypot(dx, dz), n = Math.min(160, Math.ceil(far / 6)), stop = 1 - (PLOT * 0.75) / Math.max(far, 1);
+  // the way. It stops a plot short, and the house the point is in does not
+  // count: nothing hides behind its own walls.
+  const sees = (eye, to, { short = 0.75, step = 6 } = {}) => {
+    const dx = to.x - eye.x, dy = to.y - eye.y, dz = to.z - eye.z, far = Math.hypot(dx, dz), n = Math.min(160, Math.ceil(far / step)), stop = 1 - (PLOT * short) / Math.max(far, 1), tx = to.x / PLOT, ty = to.z / PLOT;
     for (let i = 1; i < n; i++) {
       const k = i / n;
       if (k > stop) break;
       const x = (eye.x + dx * k) / PLOT, y = (eye.z + dz * k) / PLOT, h = eye.y + dy * k;
-      if (h > 60) { if (dy >= 0) break; continue; }
-      for (const b of grid.get(key(Math.floor(x), Math.floor(y))) || []) if (h < b.top - 1 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return false;
+      if (h > tallest) { if (dy >= 0) break; continue; }
+      for (const b of grid.get(key(Math.floor(x), Math.floor(y))) || []) if (h < b.top - 1 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !(tx > b.x && tx < b.x + b.w && ty > b.y && ty < b.y + b.h)) return false;
     }
     return true;
   };
@@ -231,14 +253,21 @@ export function heightsOf(boxes, terrain) {
 // clearYaw is the way to face a house so that no other stands before it: the
 // way the viewer faces already if that will do, and otherwise the smallest
 // turn from it.
-export function clearYaw(land, x, z, top, dist, yaw) {
-  const p = pitchAt(dist);
-  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
-    const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: 4.5 + Math.sin(p) * dist, z: z + Math.cos(a) * h };
-    if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
-    if (land.sees(eye, { x, y: top * 0.35, z }) && land.sees(eye, { x, y: top * 0.8, z })) return yaw + turn;
+export function clearYaw(land, x, z, top, dist, yaw) { return clearView(land, x, z, top, dist, yaw, [0]).yaw; }
+
+// clearView does the same, and where no way round is clear it goes up over the
+// roofs, no higher than it has to.
+export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5, 0.75]) {
+  for (const tilt of tilts) {
+    const p = pitchAt(dist) + tilt;
+    for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+      const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
+      if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
+      // Its next neighbour is asked about as well, hence the closer look.
+      if ([0.35, 0.6, 0.8].every((k) => land.sees(eye, { x, y: 3 + (top - 3) * k, z }, { short: 0.05, step: 1 }))) return { yaw: yaw + turn, tilt };
+    }
   }
-  return yaw;
+  return { yaw, tilt: tilts[tilts.length - 1] };
 }
 
 // hitBox is how far along a ray a box on the ground is met.

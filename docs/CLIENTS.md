@@ -249,6 +249,9 @@ provider "google" {
 }
 ```
 
+[RESOURCES.md](RESOURCES.md#endpoint-overrides) lists the rest: Pub/Sub, Cloud
+Run, Cloud Functions, Cloud KMS and workload identity pools.
+
 **The version belongs to the client, not the service.** `compute` and
 `storage` carry `/v1/` because the provider does not append it; `iam`,
 `container` and `cloudresourcemanager` are the bare origin because it does.

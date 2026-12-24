@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **183 entries under Shipped** (each saying what it
+three subsections: **192 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -195,9 +195,10 @@ table would still drift the
 way this project's other hand-maintained tables have, and every real
 client asks for `cloud-platform` anyway, so it would mostly be a no-op
 that looked like a feature. **Impersonation (`generateAccessToken`) and
-workload identity federation** are not implemented: WIF's credential
-config is a different file format that has not been measured, and an
-unmeasured unknown inside a milestone is how one stops finishing.
+workload identity federation** were left out then: WIF's credential
+config is a different file format that had not been measured, and an
+unmeasured unknown inside a milestone is how one stops finishing. Both were
+built on 2026-12-24.
 
 **0.25.0 cleared the "Later" backlog of everything that was not a milestone
 in its own right.**
@@ -565,6 +566,114 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **GCP: a policy decides on what it was set on, and nothing else
+  (2026-12-24).** A role granted on one service account used to replace the
+  project's whole policy, so the member held it on everything. Each policy
+  stays on its own resource now, refuses a role or a member that cannot exist,
+  and refuses a stale etag. `publicAccessPrevention` refuses a public binding
+  and stops one made before it. A signed URL reads only what its account may
+  read. Changing or disabling a service account no longer deletes its keys.
+  With `--enforce-iam`, a Cloud Run or function URL asks for
+  `run.routes.invoke` from an ID token made for that URL. 28 predefined roles
+  were added from Google's pages. This entry and the eight below were measured
+  with gcloud 592.0.0 and the google provider 6.50.0.
+  - **Leaves out:** nothing known. Where no page of Google's gives a refusal its
+    status, the status is Nimbus's choice.
+- **GCP: conditions on bindings are evaluated (2026-12-24).** `internal/cel`
+  reads the part of the Common Expression Language that Google documents for
+  IAM: the resource's name, type and service, the time with its date functions,
+  a request's path and host, `extract()`, and
+  `api.getAttribute` with `modifiedGrantsByRole`. An attribute a request does
+  not have grants nothing. `nimbus can` and the inspector see conditions too.
+  - **Leaves out**, refused by name when the policy is set: tags, access
+    levels, destination addresses and ports, and forwarding rules.
+- **Cloud Storage: preconditions, holds, ACLs, copies, lifecycle, notifications,
+  CORS and signed writes (2026-12-24).** `ifGenerationMatch` and its siblings
+  were ignored, so a write that must only create overwrote; they are checked in
+  the step that writes. Holds, retention policies and per-object retention stop
+  a delete, and soft delete keeps an object until its date. ACLs decide beside
+  IAM until uniform access is on, each generation by its own. `copyTo`,
+  `rewriteTo` and `moveTo` work, all twelve lifecycle conditions act, and a
+  bucket's events reach a Pub/Sub topic. A signed URL may be for a PUT, a DELETE
+  or the start of a resumable upload, in either signature version.
+  - **Leaves out:** soft delete of a bucket itself; managed folders, of which
+    the list is always empty; an object over 512 MiB, which is refused; the XML
+    API for buckets. A resumable upload does not survive a restart. A rewrite
+    ends in one request. A storage class and Autoclass are kept and move
+    nothing.
+- **Cloud KMS: symmetric keys, and objects encrypted with them (2026-12-24).**
+  Key rings, software keys, versions and their states, rotation, encrypt and
+  decrypt, and IAM on a ring or a key. An object is encrypted with the key its
+  request names, the bucket's default, or one the client sends in headers.
+  Disable the version, or take Cloud Storage's agent off the key, and the object
+  cannot be read or copied.
+  - **Leaves out**, refused by name: asymmetric, MAC, raw, imported, HSM and
+    external keys. Lists take no filter and no order. The object's bytes on
+    Nimbus's own disk are not encrypted: the key decides who may read, not what
+    a file looks like. A client's own key is accepted over plain HTTP.
+- **Pub/Sub: filters, ordering, retry, retention, seek, snapshots and push
+  tokens (2026-12-24).** A subscription's settings decide. A push waits in the
+  subscription and is tried until the endpoint takes it; it was sent three times
+  and then lost. It can carry an ID token of a service account, and go without
+  Pub/Sub's envelope. A subscription can be detached, and a stale
+  acknowledgement is refused with exactly-once delivery.
+  - **Leaves out**, refused by name: schemas, transforms, and BigQuery and Cloud
+    Storage subscriptions. There is no StreamingPull, which is gRPC. An
+    expiration policy is kept and expires nothing. A push whose endpoint is off
+    this machine stays queued.
+- **GCP OAuth: impersonation and workload identity federation (2026-12-24).**
+  `generateAccessToken`, `generateIdToken`, `signBlob` and `signJwt` are served,
+  with delegation chains, and what is signed verifies against the account's
+  published keys. Pools and OpenID Connect providers are served, and the
+  Security Token Service exchanges a provider's token for an access token, after
+  its signature, issuer, audience, times, mapping and condition.
+  - **Leaves out:** AWS, SAML and X.509 providers, refused by name; actor
+    tokens; a token for longer than an hour; and an issuer that is not on this
+    machine, unless its keys are given in `jwksJson`, because asking it is the
+    network. Without `--enforce-iam` nothing refuses an impersonation.
+- **Cloud Run services: instances, limits, probes, tags and gcloud deploys
+  (2026-12-24).** A revision has between its minimum and its maximum number of
+  instances, down to none. Each takes as many requests as its concurrency; one
+  that nobody can take waits ten seconds and is a 429. CPU and memory limits,
+  the request timeout, session affinity, startup order, the three probes, shared
+  volumes and h2c decide. A tag has a URL,
+  `http://{tag}---{service}.run.nimbus.localhost:4703`. `gcloud run deploy`,
+  `services update`, `replace`, `update-traffic` and `delete` work. Cloud
+  Functions have the same instances and settings.
+  - **Leaves out**, refused by name: more than 8 instances of a revision, Secret
+    Manager values, Cloud SQL, GCS FUSE and NFS volumes, GPUs, service mesh, IAP,
+    Binary Authorization and building from source. CPU use does not start an
+    instance. The last one goes after five idle minutes, where Google says up to
+    fifteen. CPU boost, idle CPU, VPC access and the execution environment are
+    kept and change nothing. A tag's hostname does not resolve inside a
+    container.
+- **Cloud Run jobs (2026-12-24).** A job is made, changed, run, cancelled and
+  deleted, by Terraform and by gcloud. An execution has up to 10,000 tasks, each
+  with its index, attempt and count, a timeout for each attempt and
+  `maxRetries`. Overrides and execution tokens work, and sidecars start in
+  the order `dependsOn` says. What was running when Nimbus stopped is finished by
+  the next one.
+  - **Leaves out:** at most 8 tasks run at once. A task ends when its first
+    container does, which is Nimbus's choice; Google does not say. Probes have no
+    effect in a job. The newest ended execution alone keeps its containers, and
+    100 ended ones are kept. Cloud Scheduler is not served. An operation from
+    before a restart is 404.
+- **GKE: workload identity, and a metadata server for every container
+  (2026-12-24).** A pod of a cluster with a workload pool asks
+  `169.254.169.254` or `metadata.google.internal` and is told who its Kubernetes
+  service account is: a federated principal, or the Google account it is
+  annotated with, if that account's policy allows it. Cloud Run services, jobs
+  and functions have a metadata server as well. A cluster or node pool update
+  now changes what a client reads. CI checks a pod on each node.
+  - **Leaves out:** Autopilot, private clusters and release channels, whose
+    fields are kept and change nothing, since a k3s container has none of them.
+    All of a cluster's pools share its nodes, so the setting is the cluster's
+    unless every pool says `GCE_METADATA`. A pod still has to be told where the
+    API is, `http://host.docker.internal:4703`. A pod whose account is not
+    linked to a Google one gets no ID token, and a brand-new pod's first request
+    may wait about a second. A cluster without a workload pool has no metadata
+    server in its pods.
 
 - **SQS standard queues (2026-12-23).** Create, read, change, list, purge, tag
   and delete a queue; send, receive, delete and change visibility, one message
@@ -2444,7 +2553,8 @@ this file is worth re-measuring before it is believed, including ours.
   GCP port deliberately does not have. There is no scale-to-zero, no
   concurrency limit, no CPU or memory limit, and no Cloud Run jobs.
   `gcloud run deploy` is not implemented — the Knative API is served
-  read-only, for `list` and `describe`.
+  read-only, for `list` and `describe`. (All of these were built on 2026-12-24,
+  and a tag's hostname needs no DNS: `*.localhost` resolves by itself.)
 - **Pub/Sub messages are bounded and SURVIVE a restart** with `--persist`,
   as CloudWatch Logs' events, Log Analytics' rows and DynamoDB's stream
   records do. This entry used to
@@ -2462,7 +2572,8 @@ this file is worth re-measuring before it is believed, including ours.
   message rather than dropping it. There is no ordering guarantee, no
   `seek` and no snapshots;
   an `oidcToken` on a push subscription is recorded and never minted or
-  verified. Push only reaches endpoints on this machine, by design.
+  verified. Push only reaches endpoints on this machine, by design. (All
+  three, and the token, were built on 2026-12-24.)
 - **An AKS cluster's node resource group dies with its cluster** — this
   entry used to say it outlived one, and that stopped being true when
   `deleteNodeResourceGroup` was written. The group is parented to the
@@ -2485,7 +2596,8 @@ this file is worth re-measuring before it is believed, including ours.
   -- and there are still no customer-managed keys. A composite object
   reports its `componentCount` and has NO `md5Hash`, because real GCS
   cannot compute one for a composition and omits it; the 1024-component
-  ceiling on a RESULT is counted but not enforced.
+  ceiling on a RESULT is counted but not enforced. (Lifecycle rules and
+  customer-managed keys were built on 2026-12-24.)
 
   **Signed URLs are VERIFIED, signature and all.**
   A URL `gcloud storage sign-url` produced with a Nimbus-ISSUED
@@ -2523,7 +2635,7 @@ this file is worth re-measuring before it is believed, including ours.
 
   What is NOT implemented: a signed URL for a PUT, DELETE or resumable
   upload, refused by name rather than ignoring the verb it was signed
-  for; and the V2 signing scheme.
+  for; and the V2 signing scheme. (The first was built on 2026-12-24.)
 
   Worth knowing why this one CAN be verified where S3's cannot: an S3
   presigned URL is HMAC'd with a secret Nimbus does not hold, so only its
@@ -2540,7 +2652,8 @@ this file is worth re-measuring before it is believed, including ours.
   they were recorded and never checked.
 
   Not implemented: `gcloud auth login` (needs a browser and real Google),
-  `generateAccessToken` impersonation, and workload identity federation.
+  `generateAccessToken` impersonation, and workload identity federation (both
+  built on 2026-12-24).
   Google's older `/oauth2/v1/certs` document is not served either; the JWKS
   lives at `/oauth2/v3/certs`, and nothing in either measured client flow
   fetches the v1 shape.
@@ -4041,7 +4154,8 @@ this file is worth re-measuring before it is believed, including ours.
     (2026-12-09, see below); the basic `roles/editor` DOES hold them in
     Google's own rows, so it is unchanged. Leaves out: Google Groups as
     RBAC subjects; IAM deny policies;
-    Autopilot, workload identity and private clusters. A cluster started
+    Autopilot, workload identity (built on 2026-12-24) and private clusters.
+    A cluster started
     before this change keeps the shared webhook, `system:masters` for
     every token, until it is recreated.
 
@@ -4313,8 +4427,8 @@ this file is worth re-measuring before it is believed, including ours.
     and update custom roles. **Two were live through ordinary requests**:
     a Network Admin could write firewalls, and an Owner or Editor could
     delete objects, both of which Nimbus serves. The other four were
-    latent -- Nimbus serves none of the impersonation verbs, derives no
-    `actAs`, and has no custom-role or project-delete endpoint -- but
+    latent -- Nimbus served none of the impersonation verbs until 2026-12-24,
+    derived no `actAs`, and has no custom-role or project-delete endpoint -- but
     `nimbus can` and `/api/authz` said yes to them, and they would have gone
     live the moment such an endpoint existed. Proven with
     `nimbus can` against a scratch `--enforce-iam` server: Compute Admin
@@ -4538,7 +4652,8 @@ this file is worth re-measuring before it is believed, including ours.
   - **What it leaves out.** A store that a restart before this fix
     already rewrote keeps the foreign fields: nothing removes them (by
     reading, not measured). Cloud Run was created through its Admin API, because
-    `gcloud run deploy` speaks Knative, which Nimbus serves read-only.
+    `gcloud run deploy` speaks Knative, which Nimbus served read-only until
+    2026-12-24.
 
 - **Shutting down without `--persist` removes Azure function apps, their
   built images and the deploy root (2026-12-04).** Azure's `Shutdown`
@@ -6667,23 +6782,19 @@ cap, and 3.5's four identity fields.
     on a function app). The two gaps this bullet used to name were closed
     on 2026-12-15: the lifecycle verbs act, and the explicit-null clear is
     now a Known limit with its measurement.
-  - **Cloud Run**: scale-to-zero, concurrency/CPU/memory limits, jobs,
-    `gcloud run deploy`, per-tag hostnames (Cloud Run SPLITS TRAFFIC).
-  - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push
-    `oidcToken` (Pub/Sub messages SURVIVE a restart; a dead-letter policy
-    DECIDES since 2026-12-08).
+  - **Cloud Run**: nothing outstanding. Scaling, limits, jobs, `gcloud run
+    deploy` and per-tag hostnames were built on 2026-12-24; see Shipped.
+  - **Pub/Sub**: nothing outstanding. Ordering, `seek`, snapshots and the push
+    ID token were built on 2026-12-24; see Shipped.
   - **S3**: nothing outstanding. The settings that were accepted and forgotten,
     and the 5 MiB minimum for a part, were built on 2026-12-23; see Shipped,
     which lists what is refused by name.
-  - **Cloud Storage**: `rewriteTo` and `copyTo` are refused with 400 and store
-    nothing (measured 2026-12-13), lifecycle rules round-trip and expire nothing,
-    customer-managed keys, and signed URLs for PUT/DELETE/resumable
-    uploads (GCS object versioning; S3 lifecycle). `x-goog-signedheaders`
-    beyond `host` was built on 2026-12-08. V2 signing was decided on
+  - **Cloud Storage**: nothing outstanding. Copies, lifecycle rules,
+    customer-managed keys and signed writes were built on 2026-12-24, with a
+    small Cloud KMS behind the keys; see Shipped. V2 signing was decided on
     2026-12-08 and is a Known limit.
-  - **GCP OAuth**: `generateAccessToken` impersonation and workload
-    identity federation (OAuth works; a token's SCOPE decides since
-    2026-12-08).
+  - **GCP OAuth**: nothing outstanding. Impersonation and workload identity
+    federation were built on 2026-12-24; see Shipped.
   - **Lambda**: nothing outstanding. Asynchronous invocation with retries and
     destinations, and the options of an event source mapping, were built on
     2026-12-23; see Shipped. A mapping still reads DynamoDB streams only.
@@ -6698,29 +6809,18 @@ cap, and 3.5's four identity fields.
     cluster can have were built on 2026-12-23; see Shipped. Access entry types
     other than STANDARD and AmazonEKSClusterInsightsPolicy are Known limits
     above, each because building it would grant something nothing consults.
-  - **GKE**: one item, moved here from Known limits on 2026-12-18.
-    - **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
-      workload identity, no private clusters, no release channels, no
-      autoscaling: those fields round-trip and nothing acts on them.
-      **Workload identity is the work**, since a pod already assumes an AWS role
-      on the same k3s (IRSA). Autopilot, private clusters and release channels
-      stay out: a k3s container has none of them to act on. Who may
-      do what inside a cluster follows Google IAM under `--enforce-iam`
-      (Shipped, 2026-12-04), as EKS's access entries do. A node pool's
-      nodes are agent containers, not VM instances, so nothing answers
-      `instances.list`; the instance group manager behind a pool is derived
-      on demand purely so the provider can compute a node count.
+  - **GKE**: nothing outstanding. Workload identity was built on 2026-12-24; see
+    Shipped. Autopilot, private clusters and release channels stay out: a k3s
+    container has none of them to act on. A node pool's nodes are agent
+    containers, not VM instances, so nothing answers `instances.list`; the
+    instance group manager behind a pool is derived on demand, so that the
+    provider can compute a node count.
   - **Nimbus itself**: nothing outstanding. Runs are inferred from gaps unless
     `nimbus run` marks them, which was built on 2026-12-23; see Shipped.
-  - **Policy evaluation**: one item. What was here until 2026-12-19 --
-    storage `dataActions`, boundaries and session policies, tag keys -- was
-    built that day (see Shipped), and this is what it left.
-    - **A condition on a GCP binding is not evaluated.** The grant it sits on
-      is refused when it is what a request needs, so the direction is safe and
-      an apply that depends on one is refused where the cloud would allow it.
-      The language is CEL over `request.time` and `resource.name`. Azure's
-      conditions were the other half of this item and were built on 2026-12-23.
-    S3 ACLs, the other item, were built on 2026-12-23; see Shipped.
+  - **Policy evaluation**: nothing outstanding. Conditions on GCP bindings were
+    built on 2026-12-24, on Azure role assignments and S3 ACLs on 2026-12-23,
+    and storage `dataActions`, boundaries, session policies and tag keys on
+    2026-12-19; see Shipped.
 
     Key Vault access policies and a token's audience on ARM and Key Vault,
     the other two, were built on 2026-12-20; see Shipped.

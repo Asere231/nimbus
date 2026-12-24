@@ -296,6 +296,8 @@ prefix and without it, and does not pretend there is a rule.
 | `cloudfunctions2_custom_endpoint` | `http://localhost:4703/v2/` (the same `/v2` Cloud Run uses; they are told apart by the collection) |
 | `container_custom_endpoint` | `http://localhost:4703/` |
 | `resource_manager_custom_endpoint` | `http://localhost:4703/v1/` |
+| `kms_custom_endpoint` | `http://localhost:4703/v1/` |
+| `iam_beta_custom_endpoint` | `http://localhost:4703/v1/` (workload identity pools) |
 
 ## Kubernetes
 

@@ -319,7 +319,8 @@ The deliberate exceptions, where a signature really decides, are the ones
 where Nimbus itself issued the key. Among them: Azure storage's **Shared
 Key** and **SAS**, a Log Analytics **Data Collector** upload, the deadline in
 an AWS **session token**, an AWS **projected service-account token** (IRSA),
-a **GCP service-account assertion**, and a **GCS signed URL**. The asymmetry is the rule: an emulator can honestly
+a **GCP service-account assertion**, and a **GCS signed URL**. A workload
+identity provider's token is checked too, against the keys the provider was given. The asymmetry is the rule: an emulator can honestly
 check what it issued and nothing else — which is why an **S3 presigned
 URL**'s signature is NOT checked, only its expiry. It is HMAC'd with a
 secret access key Nimbus holds no copy of, so there is nothing to
@@ -350,6 +351,7 @@ survived because nothing failed when it was false.
 | "Azure storage's RBAC `dataActions` cannot be enforced" | Shared Key carries no principal, and the blob data plane also takes an Entra bearer token, which does. Measured 2026-12-18 under `--enforce-iam`: a token with no role read, wrote and deleted a blob. Enforced since 2026-12-19, with Shared Key untouched |
 | "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number, and both are enforced since 2026-12-19 |
 | "The stdlib has no PKCS#12 encoder" | True of the package, wrong about the consequence: every primitive is present |
+| "A Cloud Run tag cannot have a hostname, because the GCP port has no DNS" | Nested `*.localhost` names resolve to this machine with nothing installed, which this project had measured long before. Built 2026-12-24 |
 | "Nimbus cannot implement an SSH server" | Every primitive is present; `internal/sshd` was built on them (2026-12-04) |
 | "Still unfixed: `operations/{op}/wait` gives `compute.wait.create`, and a bucket's `/iam` gives `storage.iam.list`" | Both were fixed on 2026-12-11, a day after the note was written, and CLAUDE.md said otherwise for five days |
 | "The stdlib lacks post-quantum key exchange at this module's Go floor, so OpenSSH warns" | True at Go 1.22. The floor moved to 1.24 on 2026-12-08 for exactly this, `mlkem768x25519-sha256` was built, and the warning is gone. This file went on saying otherwise for two weeks |

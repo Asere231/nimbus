@@ -23,14 +23,16 @@ gcloud config set auth/disable_credentials true
 gcloud config set api_endpoint_overrides/compute http://localhost:4703/compute/v1/
 gcloud config set api_endpoint_overrides/storage http://localhost:4703/storage/v1/
 gcloud config set api_endpoint_overrides/iam http://localhost:4703/
+gcloud config set api_endpoint_overrides/iamcredentials http://localhost:4703/
+gcloud config set api_endpoint_overrides/cloudkms http://localhost:4703/
 gcloud config set api_endpoint_overrides/cloudresourcemanager http://localhost:4703/
 gcloud config set api_endpoint_overrides/container http://localhost:4703/
 gcloud config set api_endpoint_overrides/pubsub http://localhost:4703/
 gcloud config set api_endpoint_overrides/run http://run.nimbus.localhost:4703/
 ```
 
-Or let Nimbus print them: `nimbus gcp register`, or `nimbus gcp register
---run` to execute them.
+Or let Nimbus print them, with the few that Cloud Functions needs as well:
+`nimbus gcp register`, or `nimbus gcp register --run` to execute them.
 
 The trailing slash matters: `gcloud` joins paths onto these. Some services
 carry their version in the override and some do not — `compute` and
@@ -154,7 +156,13 @@ gcloud pubsub subscriptions pull puller --auto-ack --limit 5
 
 gcloud run services list --region us-central1
 gcloud run services describe nimbus-echo --region us-central1
+gcloud run deploy web --image nginx:alpine --port 80 --region us-central1 --allow-unauthenticated
+gcloud run services update-traffic web --region us-central1 --set-tags canary=LATEST
+gcloud run jobs create batch --image alpine --region us-central1 --tasks 3 --command echo --args hi
+gcloud run jobs execute batch --region us-central1 --wait
 ```
+
+A tag answers at `http://canary---web.run.nimbus.localhost:4703`.
 
 Publishing to a topic with a **push** subscription really POSTs the
 message to its endpoint, so a Cloud Run service subscribed to a topic is
@@ -162,11 +170,24 @@ invoked for real — see `examples/terraform/gcp-run-pubsub`. Nimbus only
 pushes to endpoints on this machine; anything else is recorded in the
 activity feed and not called.
 
-`gcloud run` is served through a read-only projection of the **Knative**
-API, which is what it speaks — the Terraform provider uses the Cloud Run
-Admin v2 API instead, and the two are different documents for the same
-resource. Deploying through `gcloud run deploy` is not implemented; use
-Terraform or the Admin API.
+`gcloud run` speaks the **Knative** API, where the Terraform provider uses the
+Cloud Run Admin v2 API. The two are different documents for the same resource,
+and Nimbus serves both. Deploy an image: building from source is refused.
+
+### Keys and impersonation
+
+```bash
+gcloud kms keyrings create ring --location us
+gcloud kms keys create k --keyring ring --location us --purpose encryption
+gcloud storage buckets create gs://sealed --default-encryption-key projects/nimbus-local/locations/us/keyRings/ring/cryptoKeys/k
+
+gcloud pubsub topics list --impersonate-service-account app@nimbus-local.iam.gserviceaccount.com
+```
+
+Cloud Storage's own agent has to be allowed to use the key first, as on Google
+Cloud: give it `roles/cloudkms.cryptoKeyEncrypterDecrypter`.
+Impersonation needs `gcloud` signed in as a service account, so turn
+`auth/disable_credentials` off for it.
 
 `gcloud storage cp` uploads as `multipart/related` with its boundary in
 single quotes, which is not what RFC 2045 allows — Nimbus reads it anyway,
@@ -189,7 +210,10 @@ verified, and the token it buys is looked up, expires and carries scopes. See
   `disable_credentials` or `activate-service-account` is the substitute.
 - **`gke-gcloud-auth-plugin` on its own.** It needs a Google credential, so
   the shim above (or `nimbus gcp kubeconfig`) is the way in.
-- **`gcloud run deploy`.** The Knative API is served read-only.
+- **`gcloud run services logs read`** and the other log commands. They ask Google
+  Cloud Logging, which Nimbus does not have, and so they leave this machine. Use
+  `docker logs`.
+- **`gcloud run deploy --source`**, which builds in Cloud Build.
 - **Anything Nimbus does not emulate.** The activity feed at
   <http://localhost:4700> flags every 4xx with the path that caused it, so
   an unimplemented call shows up there as the next thing to build rather

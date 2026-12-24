@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### The GCP tier: Cloud Run, Pub/Sub, Cloud Storage, KMS, OAuth, GKE and IAM (2026-12-24)
+
+- **Added**: Cloud Run services scale between their minimum and maximum, down to
+  none, and honour concurrency, CPU and memory limits, timeouts, probes and
+  ingress. A tag has a URL. `gcloud run deploy` works.
+- **Added**: Cloud Run jobs, with tasks, retries, overrides and sidecars.
+- **Added**: Pub/Sub filters, ordering keys, retry policies, retention, seek,
+  snapshots, detaching, and ID tokens on a push.
+- **Added**: Cloud Storage ACLs, `copyTo`, `rewriteTo` and `moveTo`, lifecycle
+  rules, notifications, CORS, holds, retention, soft delete, and signed URLs that
+  write.
+- **Added**: Cloud KMS symmetric keys, and objects encrypted with them or with a
+  key the client sends.
+- **Added**: service account impersonation and signing, and workload identity
+  federation with OpenID Connect.
+- **Added**: GKE workload identity, and a metadata server in Cloud Run and
+  function containers.
+- **Added**: conditions on GCP bindings are evaluated, and 28 predefined roles.
+- **Changed**: with `--enforce-iam` a Cloud Run or function URL needs an ID token
+  of somebody who may invoke it, and an object's own URL
+  (`/{bucket}/{object}`) without a credential is a request from nobody.
+- **Changed**: a new bucket carries Google's own default bindings, and the basic
+  roles reach it through them.
+- **Fixed**: a role granted on one service account applied to the whole project.
+- **Fixed**: a signed URL read an object its account may not read.
+- **Fixed**: `publicAccessPrevention` prevented nothing.
+- **Fixed**: `ifGenerationMatch` and the other preconditions were ignored, so a
+  write that must only create overwrote.
+- **Fixed**: changing or disabling a service account deleted its keys.
+- **Fixed**: a push message was lost after three failures.
+- **Fixed**: `gcloud storage rm -r` removed nothing.
+- `docs/SHORTCOMINGS.md` counts 38, from 55. Nothing is deferred.
+
 ### SQS, and what S3, Lambda, CloudWatch Logs and EKS still owed (2026-12-23)
 
 - **Added**: SQS standard queues, with dead-letter queues, long polling and

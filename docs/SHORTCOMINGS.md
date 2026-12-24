@@ -1,6 +1,6 @@
 # Shortcomings
 
-**55 things are wrong with Nimbus, or chosen to stay wrong.** 17 pieces of
+**38 things are wrong with Nimbus, or chosen to stay wrong.** 0 pieces of
 deferred work, **36 Known limits**, and 2 findings reported and not fixed.
 
 This page is the index. It does not restate
@@ -34,14 +34,13 @@ written in the present tense that quietly stopped being true. Read a
 "cannot" here sceptically, including ours. The documentation pass of
 2026-12-22 found dozens more of that shape.
 
-**How the 55 was counted.** 36 is the count of top-level bullets under
+**How the 38 was counted.** 36 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
-`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 17 counts a *listed
-group* as one item — Cloud Run's concurrency, CPU and memory limits are one,
-not three — because the group is what somebody would pick up as a job;
-counted as individual API surfaces it would be more. The grouping is written down
-per area in the table below, and `TestTheDeferredWorkTableAddsUp` sums
-it. 2 is enumerated in full below. The three numbers measure different
+`TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 0 is the deferred work:
+every area is closed. When an area opens again it gets a row in a table, where a
+*listed group* counts as one item because the group is what somebody would pick
+up as a job, and `TestTheDeferredWorkTableAddsUp` sums it. 2 is enumerated in
+full below. The three numbers measure different
 kinds of thing and adding them gives a size, not a score.
 
 ---
@@ -49,7 +48,7 @@ kinds of thing and adding them gives a size, not a score.
 ## 1. Deferred work
 
 ROADMAP's Intake section, which is one entry with 21 sub-bullets by area.
-**6 areas still defer work; fifteen are closed.** Intake is built only when a
+**0 areas still defer work; all twenty-one are closed.** Intake is built only when a
 study design needs one of its items — it is not a backlog to grind
 through, and an empty-looking milestone is not a reason to start on it.
 
@@ -57,7 +56,7 @@ through, and an empty-looking milestone is not a reason to start on it.
 2026-12-18. Deferred work is what a design might need and could be built
 offline when chosen. A Known limit is a decision not to, with a reason
 that still holds. Every limit was read against it that day and sixteen
-moved here; they are marked ◆. Six of those had a recorded reason that was
+moved here. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
 was built that day, so the total did not change. Twelve of the sixteen were
 built, and most of a thirteenth, on 2026-12-19; what they left is limits 33 to 36 and the four Policy
@@ -71,29 +70,23 @@ day the `nimbus run` wrapper was built, which closed Nimbus itself: 63.
 Conditions on Azure role assignments were built with it; they were half of an
 item, whose other half is GCP's. The same evening the AWS tier was built, which
 closed S3, Lambda, CloudWatch Logs and EKS and left Policy evaluation with
-GCP's half alone: 55. **What is deferred now is GCP's, all of it.**
-
-| area | items | what is deferred |
-|---|---|---|
-| **Cloud Run** | 5 | Scale-to-zero, concurrency/CPU/memory limits, jobs, `gcloud run deploy`, per-tag hostnames |
-| **Pub/Sub** | 4 | Ordering, `seek`, snapshots, and minting the push `oidcToken` |
-| **Cloud Storage** | 4 | `rewriteTo` and `copyTo` refused with 400 storing nothing; lifecycle rules round-trip and expire nothing; customer-managed keys; signed URLs for PUT, DELETE and resumable uploads |
-| **GCP OAuth** | 2 | `generateAccessToken` impersonation, workload identity federation |
-| **GKE** | 1 | ◆ Workload identity round-trips and nothing acts on it; Autopilot, private clusters and release channels would stay out |
-| **Policy evaluation** | 1 | Conditions on GCP bindings are stored and not evaluated, so the grant is refused |
+GCP's half alone: 55. On 2026-12-24 the GCP tier was built, which closed the
+last six areas: 38. **Nothing is deferred now.** What each area still leaves out
+is in its Shipped entry in ROADMAP.
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
 **DynamoDB indexes**, **Storage tables**, **SAS**, **ADLS Gen2**, **Key
 Vault**, **Container Apps**, **Blob storage**, **Event Grid**, **Nimbus
-itself**, **S3**, **Lambda**, **CloudWatch Logs** and **EKS** have nothing
-outstanding.
+itself**, **S3**, **Lambda**, **CloudWatch Logs**, **EKS**, **Cloud Run**,
+**Pub/Sub**, **Cloud Storage**, **GCP OAuth**, **GKE**, **Policy evaluation** and
+**File service** have nothing outstanding.
 
 **Sizing is outside this repository.** `~/workspace/nimbus-triage/intake-measurement-report.md`
 (61,988 bytes, dated 8 December 2026) counted 60 sub-items at 21.5–34
 sessions if every one were built, of which ROADMAP records 14 closed —
 seven by deciding, on 2026-12-08, and seven by building, on 2026-12-09.
 Those figures are cited as ROADMAP states them and were **not re-counted
-here**. They cover neither Event Grid nor the sixteen marked ◆.
+here**. They cover neither Event Grid nor the sixteen that moved here on 2026-12-18.
 
 ---
 
@@ -261,7 +254,7 @@ a page giving the number. None is invented, and none is a promise.
 ## 3. Reported and not fixed
 
 Two findings a session surfaced and deliberately left, open as of
-2026-12-23. The second is not a defect in Nimbus at all and says so.
+2026-12-24. The second is not a defect in Nimbus at all and says so.
 
 One left on 2026-12-23: a Kubernetes cluster whose container died at start was
 waited on for five minutes and its nodes were blamed. Every wait looks at its
@@ -307,8 +300,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 183 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 55: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 192 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 38: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

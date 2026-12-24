@@ -306,13 +306,14 @@ name becomes a hostname and there is nothing to trust.
 |---|---|
 | Resource Manager | Projects over v1 and v3, project IAM policy get/set — and **enforced** with `--enforce-iam`: bindings decide, and `testIamPermissions` answers truthfully |
 | Compute | VPC networks (auto and custom mode), subnetworks with secondary ranges, firewalls, routes, Cloud Routers, regions and zones, and operations |
-| IAM | Service accounts, with a derived email that never drifts between reads |
-| Cloud Storage | Buckets and objects with real bytes, all three upload protocols — media, multipart/related and resumable — plus `md5Hash`, `crc32c` and delimiter listings |
+| IAM | Service accounts and their keys, impersonation, signing, and workload identity federation with OpenID Connect |
+| Cloud Storage | Buckets and objects with real bytes, all three upload protocols — media, multipart/related and resumable — plus versions, holds, ACLs, copies, lifecycle rules, notifications and signed URLs |
+| Cloud KMS | Symmetric keys, their versions and rotation, and objects encrypted with them |
 | Compute instances | Machines that **really boot**, with the image chosen from the GCE image name — `debian-cloud/debian-12` runs real Debian. Startup scripts from metadata, stop/start/reset, and GCE-shaped metadata including a nested recursive query |
-| GKE | Clusters and node pools as **real Kubernetes** (k3s in Docker), scaled by node count. `nimbus gcp kubeconfig CLUSTER` — or `gcloud container clusters get-credentials` after `nimbus gcp install-auth-plugin` — then `kubectl get nodes` |
-| Pub/Sub | Topics and subscriptions, publish, pull, acknowledge, ack deadlines with redelivery, and **push delivery** that really POSTs to a local endpoint |
+| GKE | Clusters and node pools as **real Kubernetes** (k3s in Docker), scaled by node count. `nimbus gcp kubeconfig CLUSTER` — or `gcloud container clusters get-credentials` after `nimbus gcp install-auth-plugin` — then `kubectl get nodes`. Workload identity gives a pod an identity in IAM |
+| Pub/Sub | Topics and subscriptions, publish, pull, acknowledge, ack deadlines with redelivery, and **push delivery** that really POSTs to a local endpoint, with an ID token. Filters, ordering, seek and snapshots |
 | Cloud Functions | Gen 2 functions **built from source and running**, deployed by Terraform or `gcloud functions deploy --gen2` |
-| Cloud Run | Services from any image the Docker daemon can pull, **running for real** with `PORT` set and every request proxied through. Revisions, a stable URL, and IAM recorded |
+| Cloud Run | Services from any image the Docker daemon can pull, **running for real** with `PORT` set and every request proxied through. Revisions, tags, scaling down to none, limits and probes, and **jobs**. `gcloud run deploy` works |
 
 ```bash
 curl http://localhost:4703/compute/v1/projects/nimbus-local/global/networks
@@ -375,10 +376,9 @@ case the policy still says `*` and the bucket is not public. Azure's
 can delete a vault and cannot read a secret out of it.
 
 Permissions boundaries, session policies, policy variables and tags decide
-on AWS, and role assignments decide on Azure **storage's** data plane for a
-bearer token, conditions included. What is still not evaluated: conditions on
-GCP bindings, which make the grant refuse instead, SCPs and Azure deny
-assignments.
+on AWS, role assignments decide on Azure **storage's** data plane for a
+bearer token, and conditions decide on Azure assignments and GCP bindings. What
+is not evaluated: SCPs and Azure deny assignments.
 And nothing is *authenticated* — the
 credential is the claim of identity, so this answers "would these
 permissions work", never "is this caller genuine". See

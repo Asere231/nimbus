@@ -54,7 +54,7 @@ claim:
 |---|---|
 | AWS | the access key id — a role's derived key maps back to the role, and a key that is literally a role or user name maps to that entity |
 | Azure | `client_id` in the token request, echoed into the JWT as `oid` |
-| GCP | the bearer token, which *is* the member string (`serviceAccount:...`) |
+| GCP | the bearer token: one Nimbus issued is looked up, and otherwise it *is* the member string (`serviceAccount:...`) |
 
 `--principal ID` on `nimbus start` overrides all of it, which is the quickest
 way to see a denial.
@@ -170,6 +170,21 @@ the permissions Google lists for them on the services Nimbus has. Writing
 over an object needs `storage.objects.delete` as well as `create`, so
 **Storage Object Creator adds objects and never replaces one**. `testIamPermissions` tells the truth and itself needs no
 permission.
+
+- **Conditions** on a binding are evaluated: the resource's name, type and
+  service, the time, a request's path and host, and which roles a caller may
+  hand out. Tags, access levels, destinations and forwarding rules are refused
+  when the policy is set. A policy with a condition must say version 3.
+- **A Cloud Run or function URL** needs `run.routes.invoke`, from an ID token
+  whose audience is that URL. A request with no token is anonymous, so a service
+  that is not public answers 403. The API itself, called with no token, stays
+  unrestricted.
+- **An object's own URL**, `/{bucket}/{object}`, with no credential is anonymous
+  too. Access control lists decide there, and in the API, until the bucket turns
+  uniform access on.
+- **Impersonation** needs `iam.serviceAccounts.getAccessToken` on the account,
+  as `roles/iam.serviceAccountTokenCreator` gives. **A federated identity** and a
+  **GKE pod** are named by `principal://` and `principalSet://` members.
 
 ## An expired credential stops working
 
@@ -441,24 +456,21 @@ when Nimbus moves away from it:
 |---|---|---|
 | AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
 | Azure | `internal/azure/testdata/iam_checked.json` | 478 requests with their action; the 54 roles |
-| GCP | `internal/gcp/testdata/iam_checked.json` | 186 requests with their permission and resource; which bundled role Google gives each of 483 permissions |
+| GCP | `internal/gcp/testdata/iam_checked.json` | 292 requests with their permission and resource; which bundled role Google gives each of 545 permissions |
 
 No test can notice a provider changing a page. Read the page again and change
 the table.
 
 **Where Nimbus differs, on purpose:**
 
-- **GCP's Owner, Editor and Viewer reach buckets and objects.** In Google
-  Cloud a new bucket carries bindings that give them this, and the bindings
-  can be taken away. Nimbus has no such bindings, so the roles hold it and it
-  cannot be taken away.
 - **Azure's Key Vault Crypto User and Key Vault Secrets User can also read the
   vault itself.** Microsoft's roles cannot.
 - **An EKS node group's ARN has no UUID at its end**, so a policy naming one
   exactly, copied from AWS, does not match.
 
 **Checks the providers make and Nimbus does not:** `iam:PassRole`; `actAs` on
-a service account; using a subnet from another resource (Azure's join actions
+a service account, except for a push token and a Cloud Run service's identity,
+where Nimbus does ask; using a subnet from another resource (Azure's join actions
 and Google's `compute.subnetworks.use`); the tagging permission for tags sent with a create
 (`ec2:CreateTags`, `iam:TagRole`, `dynamodb:TagResource` and the like). Google's `instances.insert` and its writes to firewalls and subnets
 need more than one permission, and Nimbus asks for the first. So an apply that
@@ -475,10 +487,6 @@ grants. Those answers are Nimbus's own.
   `arn:aws:iam::123:root` in a `Principal` is refused rather than
   approximated, because honouring half of it would be silently too
   generous.
-- **Conditions on a GCP binding.** Stored and
-  read back, not evaluated. Such a grant never allows anything by itself: a
-  request that needs it is refused, naming the condition, and one that
-  another grant allows goes through.
 - **S3 ACLs** decide where Object Ownership switches them on
   (`BucketOwnerPreferred` or `ObjectWriter`), beside the policies: an explicit
   Deny still wins, and a public access block still blocks. With the default

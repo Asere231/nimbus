@@ -1823,6 +1823,15 @@ jobs:
             exit 1
           fi
 
+      # gcloud signs version 4 only. Google's own library signs version 2
+      # unless it is told otherwise, so it is what checks that one.
+      - name: Signed URLs made by google-cloud-storage, versions 2 and 4
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/gcs
+          /tmp/gcs/bin/pip install -q --disable-pip-version-check -r test/gcs-sdk/requirements.txt
+          /tmp/gcs/bin/python test/gcs-sdk/check.py http://localhost:4703
+
   # Milestone 11's GCE example, beside the EC2 one.
   gce-instance:
     name: terraform gcp-instance (GCE on the vm engine)

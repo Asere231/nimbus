@@ -197,7 +197,7 @@ func (s *Server) verifyAssertion(raw string) (*assertionClaims, *apiError) {
 
 // publicKeyFor finds the public half of one key of one service account.
 func (s *Server) publicKeyFor(email, kid string) (*rsa.PublicKey, *apiError) {
-	keys, aerr := s.serviceAccountKeys(email)
+	keys, aerr := s.publicKeysOf(email)
 	if aerr != nil {
 		return nil, badRequest("no service account %s", email)
 	}
@@ -207,14 +207,7 @@ func (s *Server) publicKeyFor(email, kid string) (*rsa.PublicKey, *apiError) {
 	if kid == "" {
 		return nil, badRequest("the assertion header names no key (kid)")
 	}
-	for _, k := range keys {
-		if k.ID != kid {
-			continue
-		}
-		pub, err := rsaPublicFromPEM(k.PublicKey)
-		if err != nil {
-			return nil, internalError(fmt.Errorf("key %s: %w", kid, err))
-		}
+	if pub := keys[kid]; pub != nil {
 		return pub, nil
 	}
 	return nil, badRequest("%s has no key %s; it may have been deleted", email, kid)

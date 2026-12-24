@@ -18,11 +18,6 @@ import (
 // seconds before it will use it -- a client-side sleep for IAM propagation
 // that nothing Nimbus returns can shorten, exactly like azurerm's twenty
 // silent seconds on a resource group. Don't chase it.
-//
-// Recorded, never enforced. No request is refused for lacking a role, so a
-// local apply cannot prove a deployment's permissions are right -- the same
-// honest limitation Azure RBAC and AWS IAM have here.
-
 type serviceAccount struct {
 	Name           string `json:"name"`
 	ProjectID      string `json:"projectId"`
@@ -47,6 +42,13 @@ func (s *Server) serveIAM(w http.ResponseWriter, r *http.Request, parts []string
 	// The colon-verb form again: .../serviceAccounts/{email}:signJwt.
 	if len(rest) == 1 && strings.Contains(rest[0], ":") {
 		email, verb, _ := strings.Cut(rest[0], ":")
+		if impersonationVerbs[verb] != "" && r.Method == http.MethodPost && i > 0 {
+			if aerr := s.impersonate(w, r, parts[i-1], email, verb); aerr != nil {
+				writeError(w, aerr)
+				return "iam " + verb + ": " + aerr.Message
+			}
+			return ""
+		}
 		return s.serviceAccountVerb(w, r, email, verb)
 	}
 

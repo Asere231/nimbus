@@ -246,7 +246,11 @@
     {"request": "GET /v1/projects/p/snapshots/n:getIamPolicy", "permission": "pubsub.snapshots.getIamPolicy", "resource": "n"},
     {"request": "POST /v1/projects/p/snapshots/n:setIamPolicy", "permission": "pubsub.snapshots.setIamPolicy", "resource": "n"},
     {"request": "POST /v1/projects/p/subscriptions/s:seek", "permission": "pubsub.subscriptions.consume", "resource": "s"},
-    {"request": "POST /v1/projects/p/subscriptions/s:detach", "permission": "pubsub.topics.detachSubscription", "resource": "s"}
+    {"request": "POST /v1/projects/p/subscriptions/s:detach", "permission": "pubsub.topics.detachSubscription", "resource": "s"},
+    {"request": "POST /v1/projects/-/serviceAccounts/e:generateAccessToken", "permission": "iam.serviceAccounts.getAccessToken", "resource": "e"},
+    {"request": "POST /v1/projects/-/serviceAccounts/e:generateIdToken", "permission": "iam.serviceAccounts.getOpenIdToken", "resource": "e"},
+    {"request": "POST /v1/projects/-/serviceAccounts/e:signBlob", "permission": "iam.serviceAccounts.signBlob", "resource": "e"},
+    {"request": "POST /v1/projects/-/serviceAccounts/e:signJwt", "permission": "iam.serviceAccounts.signJwt", "resource": "e"}
   ],
   "permissions": [
     {"permission": "cloudbuild.builds.get", "roles": ["roles/cloudfunctions.admin", "roles/cloudfunctions.developer", "roles/cloudfunctions.viewer", "roles/editor", "roles/owner", "roles/viewer"]},
@@ -688,7 +692,10 @@
     {"permission": "iam.serviceAccounts.disable", "roles": ["roles/editor", "roles/iam.serviceAccountAdmin", "roles/owner"]},
     {"permission": "iam.serviceAccounts.enable", "roles": ["roles/editor", "roles/iam.serviceAccountAdmin", "roles/owner"]},
     {"permission": "iam.serviceAccounts.get", "roles": ["roles/editor", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountKeyAdmin", "roles/iam.serviceAccountTokenCreator", "roles/iam.serviceAccountUser", "roles/iam.workloadIdentityUser", "roles/owner", "roles/viewer"]},
+    {"permission": "iam.serviceAccounts.getAccessToken", "roles": ["roles/iam.serviceAccountTokenCreator", "roles/iam.workloadIdentityUser"]},
     {"permission": "iam.serviceAccounts.getIamPolicy", "roles": ["roles/editor", "roles/iam.serviceAccountAdmin", "roles/owner", "roles/viewer"]},
+    {"permission": "iam.serviceAccounts.getOpenIdToken", "roles": ["roles/iam.serviceAccountOpenIdTokenCreator", "roles/iam.serviceAccountTokenCreator", "roles/iam.workloadIdentityUser"]},
+    {"permission": "iam.serviceAccounts.implicitDelegation", "roles": ["roles/iam.serviceAccountTokenCreator"]},
     {"permission": "iam.serviceAccounts.list", "roles": ["roles/editor", "roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountKeyAdmin", "roles/iam.serviceAccountTokenCreator", "roles/iam.serviceAccountUser", "roles/iam.workloadIdentityUser", "roles/owner", "roles/viewer"]},
     {"permission": "iam.serviceAccounts.setIamPolicy", "roles": ["roles/iam.serviceAccountAdmin", "roles/owner"]},
     {"permission": "iam.serviceAccounts.signBlob", "roles": ["roles/iam.serviceAccountTokenCreator"]},

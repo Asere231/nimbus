@@ -394,6 +394,7 @@ func gcpRegister(args []string) {
 		// endpoint ending in /v1/ produces /v1/v1/. Measured.
 		{"config", "set", "api_endpoint_overrides/container", base + "/"},
 		{"config", "set", "api_endpoint_overrides/iam", base + "/"},
+		{"config", "set", "api_endpoint_overrides/iamcredentials", base + "/"},
 		// These carry their version.
 		{"config", "set", "api_endpoint_overrides/compute", base + "/compute/v1/"},
 		{"config", "set", "api_endpoint_overrides/storage", base + "/storage/v1/"},

@@ -82,25 +82,23 @@ func (t *tokenRegistry) get(token string) (mintedToken, bool) {
 }
 
 // mintAccessToken issues an opaque token for a service account.
-//
-// The member string is composed here rather than stored on the token's
-// behalf, so the registry holds exactly what a binding names and
-// `resolvePrincipal` needs no translation table of its own.
 func (s *Server) mintAccessToken(email, scope string) string {
+	return s.mintToken(mintedToken{Member: "serviceAccount:" + email, Scope: scope, Expires: time.Now().Add(tokenLifetime)})
+}
+
+// mintToken issues an opaque token. The registry holds the member exactly as
+// a binding names it, so resolvePrincipal needs no translation of its own.
+func (s *Server) mintToken(v mintedToken) string {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		// Derived rather than random, so a failure degrades to something
 		// usable instead of to an empty token that would resolve to the
 		// unrestricted default.
-		sum := sha256.Sum256([]byte(email + scope + time.Now().String()))
+		sum := sha256.Sum256([]byte(v.Member + v.Scope + time.Now().String()))
 		raw = sum[:]
 	}
 	token := accessTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	s.tokens.put(token, mintedToken{
-		Member:  "serviceAccount:" + email,
-		Scope:   scope,
-		Expires: time.Now().Add(tokenLifetime),
-	})
+	s.tokens.put(token, v)
 	return token
 }
 
@@ -125,6 +123,12 @@ func (s *Server) memberForToken(token string) (string, bool) {
 // is also what real GCP does: an ID token is signed by Google, not by the
 // account it describes.
 func (s *Server) mintIDToken(email, audience string) string {
+	return s.signIDToken(email, audience, true)
+}
+
+// signIDToken leaves the account's address out unless it is asked for, as
+// generateIdToken does. The subject names the account either way.
+func (s *Server) signIDToken(email, audience string, withEmail bool) string {
 	if s.signing == nil {
 		return ""
 	}
@@ -138,13 +142,15 @@ func (s *Server) mintIDToken(email, audience string) string {
 		// Real Google uses https://accounts.google.com. Nimbus names
 		// itself, because an issuer is a claim about who signed and
 		// borrowing Google's would be a false one.
-		"iss":            s.base(),
-		"aud":            audience,
-		"sub":            string(numericID("oauth/" + email)),
-		"email":          email,
-		"email_verified": true,
-		"iat":            now.Unix(),
-		"exp":            now.Add(tokenLifetime).Unix(),
+		"iss": s.base(),
+		"aud": audience,
+		"sub": string(numericID(email)), // the account's unique id
+		"azp": string(numericID(email)),
+		"iat": now.Unix(),
+		"exp": now.Add(tokenLifetime).Unix(),
+	}
+	if withEmail {
+		claims["email"], claims["email_verified"] = email, true
 	}
 	si := b64(header) + "." + b64(claims)
 	sig, err := s.signing.SignRS256([]byte(si))
@@ -171,6 +177,7 @@ func (s *Server) verifyIDToken(raw string, audience func(string) bool) (email, w
 	var claims struct {
 		Audience string `json:"aud"`
 		Email    string `json:"email"`
+		Subject  string `json:"sub"`
 		Expires  int64  `json:"exp"`
 	}
 	if decodeJWTPart(parts[0], &header) != nil || decodeJWTPart(parts[1], &claims) != nil {
@@ -187,6 +194,13 @@ func (s *Server) verifyIDToken(raw string, audience func(string) bool) (email, w
 	}
 	if !audience(claims.Audience) {
 		return "", "the ID token is for " + claims.Audience + " and not for this service"
+	}
+	if claims.Email == "" {
+		sa, aerr := s.loadServiceAccount(claims.Subject)
+		if aerr != nil {
+			return "", "the ID token names no account that exists"
+		}
+		return sa.Email, ""
 	}
 	return claims.Email, ""
 }

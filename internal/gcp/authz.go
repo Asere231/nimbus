@@ -209,6 +209,16 @@ func (s *Server) authorize(r *http.Request, parts []string) (*apiError, string) 
 		sub, _ := s.loadPubSub("subscriptions", resource)
 		resource = lastSegment(str(sub["topic"]))
 	}
+	if _, verb := impersonationOf(parts); verb != "" {
+		// Through a chain, the caller needs its first account and not the
+		// one at its end. mayPassAlong checks the rest.
+		if delegates := delegatesOf(r); len(delegates) > 0 {
+			permission, resource = implicitDelegation, delegates[0]
+		}
+		if sa, aerr := s.loadServiceAccount(resource); aerr == nil {
+			resource = sa.Email // it may be named by its unique id
+		}
+	}
 	// testIamPermissions needs NO permission, as GetCallerIdentity does on
 	// AWS: it is the call you make to find out what you may do, and a
 	// setup where you cannot ask that until you already have access is one

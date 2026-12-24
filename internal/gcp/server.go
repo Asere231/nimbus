@@ -578,6 +578,8 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 		return s.serveToken(w, r), true
 	case r.URL.Path == JWKSPath:
 		return s.serveJWKS(w, r), true
+	case isCertsPath(r.URL.Path):
+		return s.serveCerts(w, r), true
 	case r.URL.Path == TokenReviewPath:
 		return s.serveTokenReview(w, r), true
 	case strings.HasPrefix(r.URL.Path, gkeWebhookPrefix):

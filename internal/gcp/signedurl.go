@@ -420,7 +420,7 @@ func goog4Escape(s string) string {
 // signature mismatch -- which would send somebody to check the wrong
 // thing entirely.
 func (s *Server) signingKeysFor(email string) ([]*rsa.PublicKey, *apiError) {
-	keys, aerr := s.serviceAccountKeys(email)
+	keys, aerr := s.publicKeysOf(email)
 	if aerr != nil {
 		return nil, forbidden("the signed URL names %s, which is not a service account here", email)
 	}
@@ -432,13 +432,8 @@ func (s *Server) signingKeysFor(email string) ([]*rsa.PublicKey, *apiError) {
 			"Create one with serviceAccounts.keys.create", email)
 	}
 	var pubs []*rsa.PublicKey
-	for _, k := range keys {
-		if pub, err := rsaPublicFromPEM(k.PublicKey); err == nil {
-			pubs = append(pubs, pub)
-		}
-	}
-	if len(pubs) == 0 {
-		return nil, forbidden("none of %s's keys could be read", email)
+	for _, pub := range keys {
+		pubs = append(pubs, pub)
 	}
 	return pubs, nil
 }

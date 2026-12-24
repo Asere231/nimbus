@@ -59,6 +59,7 @@ var gcpRoles = map[string]gcpRole{
 			"cloudkms.cryptoKeyVersions.useTo*",
 			"cloudkms.locations.optOutKeyDeletionMsa",
 			"iam.serviceAccounts.undelete",
+			"pubsub.snapshots.getIamPolicy",
 			"pubsub.subscriptions.getIamPolicy",
 			"pubsub.topics.getIamPolicy",
 			"resourcemanager.projects.delete",
@@ -89,6 +90,7 @@ var gcpRoles = map[string]gcpRole{
 		},
 		Excluded: append([]string{
 			"container.secrets.{get,list}",
+			"pubsub.snapshots.getIamPolicy",
 			"pubsub.subscriptions.getIamPolicy",
 			"pubsub.topics.getIamPolicy",
 		}, bucketsOwn...),

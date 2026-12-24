@@ -195,6 +195,15 @@ type Server struct {
 	instanceWork func(func())
 	// pubsubMu keeps a subscription's create and its topic's delete apart.
 	pubsubMu sync.Mutex
+	// publishMu keeps messages in one order on every subscription.
+	publishMu sync.Mutex
+	// The workers that send push subscriptions their messages, by
+	// subscription, and what ends them.
+	pushMu   sync.Mutex
+	pushers  map[string]chan struct{}
+	pushing  sync.WaitGroup
+	pushCtx  context.Context
+	pushStop context.CancelFunc
 	// rollouts holds one lock per Cloud Run service; see rolloutLock.
 	rollouts sync.Map
 }
@@ -297,6 +306,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// so this reads the store -- which core.NewStore has already loaded by
 	// the time a cloud is built. See messageStore.load.
 	s.messages.load(store)
+	s.pushers = map[string]chan struct{}{}
+	s.pushCtx, s.pushStop = context.WithCancel(context.Background())
 	s.ensureProject()
 	s.objects.notify = s.notifyObject
 	return s
@@ -320,6 +331,7 @@ func (s *Server) Start() func() {
 	// this kind use. See pubsubdisk.go.
 	go s.startBacklogFlusher(ctx)
 	go s.sweepObjects(ctx)
+	s.resumePushes()
 	return cancel
 }
 
@@ -363,6 +375,7 @@ func (s *Server) sweepObjects(ctx context.Context) {
 			s.objects.purge(now)
 			s.sweepLifecycle(now)
 			s.sweepKMS(now)
+			s.sweepPubSub(now)
 		}
 	}
 }
@@ -374,6 +387,8 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// it. That early return is the trap `funcs.Engine.Stop` and
 	// `run.Engine.Stop` both fell into -- a check below it never runs in
 	// the one mode it was written for.
+	s.pushStop()
+	s.pushing.Wait()
 	s.messages.flush()
 
 	if s.cfg.KeepClusters {

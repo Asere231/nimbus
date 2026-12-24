@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -23,78 +27,251 @@ import (
 //  1. **The endpoint must be local.** A push URL is configuration, and a
 //     local emulator has no business reaching the internet on its own --
 //     it is the same line "never call real cloud endpoints" draws. A
-//     non-local endpoint is recorded and reported in the activity feed
-//     instead of being called.
-//  2. **Retries are bounded**, with a short timeout. Real Pub/Sub retries
-//     for days; a local apply that hangs on a dead endpoint teaches
-//     nothing, so this gives up and says so.
+//     message for a non-local endpoint stays in the backlog, and the
+//     activity feed says why.
+//  2. **A push is a pull that Nimbus makes itself.** The message waits in
+//     the subscription's queue like any other, is acknowledged when the
+//     endpoint answers a success and is tried again when it does not, for
+//     as long as the subscription keeps it. Until 2026-12-24 it was sent
+//     three times and then lost.
 //  3. **A delivery is an event on the bus**, so the feed shows the whole
 //     chain: the publish, the POST to the service, and the service's own
 //     request. That is the thing a visualizer can show and a log cannot.
-//
-// The envelope is Pub/Sub's own, which is what any handler written for
-// real Pub/Sub expects:
-//
-//	{"message": {"data": "<base64>", "messageId": "...",
-//	             "publishTime": "...", "attributes": {...}},
-//	 "subscription": "projects/p/subscriptions/s"}
-//
-// An `oidcToken` in the push config is recorded and never minted or
-// verified, like every other credential here.
 
 const (
-	pushTimeout  = 10 * time.Second
-	pushAttempts = 3
+	pushBatch      = 10 // sent side by side
+	minPushBackoff = 100 * time.Millisecond
+	maxPushBackoff = time.Minute
 )
 
-// deliverPush posts one message to a push endpoint, retrying a few times.
-func (s *Server) deliverPush(subscription, endpoint string, msg message) {
-	if err := localEndpoint(endpoint); err != nil {
-		s.notePush(subscription, endpoint, 0, err)
+// wakePusher has a subscription's messages sent, starting its worker if it has
+// none.
+func (s *Server) wakePusher(sub string) {
+	s.pushMu.Lock()
+	defer s.pushMu.Unlock()
+	if s.pushCtx.Err() != nil {
 		return
 	}
-	envelope, err := json.Marshal(map[string]any{
-		"message":      msg,
-		"subscription": subscription,
-	})
-	if err != nil {
-		s.notePush(subscription, endpoint, 0, err)
-		return
-	}
-
-	client := &http.Client{Timeout: pushTimeout}
-	var lastErr error
-	for attempt := 1; attempt <= pushAttempts; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(envelope))
-		if err != nil {
-			cancel()
-			s.notePush(subscription, endpoint, 0, err)
-			return
+	if wake, ok := s.pushers[sub]; ok {
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
-		req.Header.Set("Content-Type", "application/json")
-		// Real Pub/Sub identifies itself, and a handler may log it.
-		req.Header.Set("User-Agent", "APIs-Google; (+https://developers.google.com/webmasters/APIs-Google.html)")
-		resp, err := client.Do(req)
-		cancel()
-		if err != nil {
-			lastErr = err
-		} else {
-			status := resp.StatusCode
-			resp.Body.Close()
-			// 2xx means delivered and acknowledged, which for a push
-			// subscription is the same thing.
-			if status >= 200 && status < 300 {
-				s.notePush(subscription, endpoint, status, nil)
+		return
+	}
+	wake := make(chan struct{}, 1)
+	s.pushers[sub] = wake
+	s.pushing.Add(1)
+	go s.runPusher(sub, wake)
+}
+
+// runPusher sends a subscription's messages until it has none left to send, or
+// is no longer a push subscription.
+func (s *Server) runPusher(sub string, wake chan struct{}) {
+	defer s.pushing.Done()
+	backoff := time.Duration(0)
+	for {
+		select {
+		case <-wake: // whatever it was for, this round sees it
+		default:
+		}
+		sent, failed := s.pushSome(sub)
+		if failed {
+			// Applies to all of the subscription's messages, whichever failed
+			// (docs.cloud.google.com/pubsub/docs/push).
+			backoff = min(max(2*backoff, minPushBackoff), maxPushBackoff)
+		} else if sent {
+			backoff = 0
+		}
+		wait := backoff
+		if !sent {
+			next := s.messages.wakeAt(sub)
+			s.pushMu.Lock()
+			if len(wake) == 0 && (next.IsZero() || !s.isPushed(sub)) {
+				delete(s.pushers, sub) // under the lock wakePusher takes
+				s.pushMu.Unlock()
 				return
 			}
-			lastErr = fmt.Errorf("the endpoint answered %d", status)
+			s.pushMu.Unlock()
+			wait = max(wait, time.Until(next))
 		}
-		if attempt < pushAttempts {
-			time.Sleep(time.Duration(attempt) * time.Second)
+		if wait <= 0 {
+			if s.pushCtx.Err() != nil {
+				return
+			}
+			continue
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-s.pushCtx.Done():
+			timer.Stop()
+			return
+		case <-wake:
+			timer.Stop()
+			if failed {
+				// A new message does not end the wait after a failure.
+				select {
+				case <-s.pushCtx.Done():
+					return
+				case <-time.After(backoff):
+				}
+			}
+		case <-timer.C:
 		}
 	}
-	s.notePush(subscription, endpoint, 0, lastErr)
+}
+
+func (s *Server) isPushed(sub string) bool {
+	body, aerr := s.loadPubSub("subscriptions", lastSegment(sub))
+	return aerr == nil && pushEndpoint(body) != "" && body["detached"] != true
+}
+
+// pushSome sends one batch and waits for the answers.
+func (s *Server) pushSome(sub string) (sent, failed bool) {
+	body, aerr := s.loadPubSub("subscriptions", lastSegment(sub))
+	if aerr != nil || pushEndpoint(body) == "" || body["detached"] == true {
+		return false, false
+	}
+	p := policyOf(body)
+	batch := s.lease(sub, body, pushBatch, true)
+	refused := make([]bool, len(batch))
+	var wg sync.WaitGroup
+	for i, q := range batch {
+		wg.Add(1)
+		go func(i int, q queued) {
+			defer wg.Done()
+			status, err := s.push(sub, body, q, p.deadline)
+			if s.pushCtx.Err() != nil {
+				return // Nimbus is stopping; the message is still there
+			}
+			s.notePush(sub, pushEndpoint(body), status, err)
+			if err == nil {
+				s.messages.ack(sub, []string{q.ackID}, p)
+				return
+			}
+			refused[i] = true
+			s.messages.modifyAckDeadline(sub, []string{q.ackID}, 0, p)
+		}(i, q)
+	}
+	wg.Wait()
+	for _, r := range refused {
+		failed = failed || r
+	}
+	return len(batch) > 0, failed
+}
+
+// push sends one message and answers what the endpoint said.
+func (s *Server) push(sub string, body map[string]any, q queued, deadline time.Duration) (int, error) {
+	cfg := mapOf(body["pushConfig"])
+	endpoint := str(cfg["pushEndpoint"])
+	if err := localEndpoint(endpoint); err != nil {
+		return 0, err
+	}
+	if aerr := s.topicKeyWorks(s.topicBody(body), "useToDecrypt"); aerr != nil {
+		return 0, errors.New(aerr.Message)
+	}
+	content, headers := pushRequest(sub, body, cfg, q)
+	// The endpoint has the acknowledgement deadline to answer.
+	ctx, cancel := context.WithTimeout(s.pushCtx, deadline)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(content))
+	if err != nil {
+		return 0, err
+	}
+	req.Header = headers
+	if token := mapOf(cfg["oidcToken"]); token != nil {
+		email := str(token["serviceAccountEmail"])
+		if !s.agentCan("iam.serviceAccounts.getOpenIdToken", email) {
+			return 0, fmt.Errorf("%s may not create tokens for %s", pubsubAgent(), email)
+		}
+		req.Header.Set("Authorization", "Bearer "+s.mintIDToken(email, orDefaultString(str(token["audience"]), endpoint)))
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse // it could lead off this machine
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusProcessing, http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusNoContent:
+		return resp.StatusCode, nil
+	}
+	return resp.StatusCode, fmt.Errorf("the endpoint answered %d", resp.StatusCode)
+}
+
+// pushRequest is a message as an endpoint receives it: in Pub/Sub's envelope,
+// or bare with its description in headers
+// (docs.cloud.google.com/pubsub/docs/payload-unwrapping, read 2026-12-24).
+func pushRequest(sub string, body, cfg map[string]any, q queued) ([]byte, http.Header) {
+	h := http.Header{}
+	bare := mapOf(cfg["noWrapper"])
+	if bare == nil {
+		msg := map[string]any{"messageId": q.msg.ID, "message_id": q.msg.ID, "publishTime": q.msg.PublishTime, "publish_time": q.msg.PublishTime}
+		if q.msg.Data != "" {
+			msg["data"] = q.msg.Data
+		}
+		if len(q.msg.Attributes) > 0 {
+			msg["attributes"] = q.msg.Attributes
+		}
+		if q.msg.OrderingKey != "" {
+			msg["orderingKey"] = q.msg.OrderingKey
+		}
+		envelope := map[string]any{"message": msg, "subscription": sub}
+		if mapOf(body["deadLetterPolicy"]) != nil {
+			envelope["deliveryAttempt"] = q.deliveries
+		}
+		content, _ := json.Marshal(envelope)
+		h.Set("Content-Type", "application/json")
+		// Real Pub/Sub identifies itself, and a handler may log it.
+		h.Set("User-Agent", "APIs-Google; (+https://developers.google.com/webmasters/APIs-Google.html)")
+		return content, h
+	}
+	content, _ := decodeData(q.msg.Data)
+	if bare["writeMetadata"] == true {
+		for k, v := range q.msg.Attributes {
+			if httpguts(k, v) {
+				h.Set(k, v)
+			}
+		}
+		h.Set("X-Goog-Pubsub-Subscription-Name", sub)
+		h.Set("X-Goog-Pubsub-Message-Id", q.msg.ID)
+		h.Set("X-Goog-Pubsub-Publish-Time", q.msg.PublishTime)
+		if q.msg.OrderingKey != "" && httpguts("x", q.msg.OrderingKey) {
+			h.Set("X-Goog-Pubsub-Ordering-Key", q.msg.OrderingKey)
+		}
+		if mapOf(body["deadLetterPolicy"]) != nil {
+			h.Set("X-Goog-Pubsub-Delivery-Attempt", strconv.Itoa(q.deliveries))
+		}
+	}
+	h.Set("User-Agent", "CloudPubSub-Google")
+	return content, h
+}
+
+// httpguts reports whether an attribute can be a header. One that cannot
+// would fail the whole request, every time.
+func httpguts(name, value string) bool {
+	for _, c := range name {
+		if c <= ' ' || c >= 0x7f || strings.ContainsRune(`()<>@,;:\"/[]?={}`, c) {
+			return false
+		}
+	}
+	for _, c := range value {
+		if c < ' ' && c != '\t' || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// resumePushes starts sending what a restart found waiting.
+func (s *Server) resumePushes() {
+	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeSubscription }) {
+		if s.isPushed(res.ID) {
+			s.wakePusher(res.ID)
+		}
+	}
 }
 
 // notePush records a delivery on the event bus so the activity feed shows
@@ -102,8 +279,7 @@ func (s *Server) deliverPush(subscription, endpoint string, msg message) {
 func (s *Server) notePush(subscription, endpoint string, status int, err error) {
 	note := "push to " + endpoint
 	if err != nil {
-		note = "push to " + endpoint + " failed: " + err.Error()
-		status = 0
+		note = "push to " + endpoint + " failed, and will be tried again: " + err.Error()
 	}
 	s.bus.Publish(core.Event{
 		Kind:   "request",
@@ -143,7 +319,7 @@ func localEndpoint(endpoint string) error {
 		ip := net.ParseIP(a)
 		if ip == nil || !ip.IsLoopback() {
 			return fmt.Errorf("Nimbus only pushes to endpoints on this machine, and %q "+
-				"resolves to %s. The subscription is recorded; nothing was sent", endpoint, a)
+				"resolves to %s. The message stays in the subscription", endpoint, a)
 		}
 	}
 	return nil

@@ -308,7 +308,7 @@ func (s *Server) acceptsConditions(place policyPlace) string {
 		return ""
 	}
 	switch res.Type {
-	case TypeTopic, TypeSubscription, TypeFunction:
+	case TypeTopic, TypeSubscription, TypeSnapshot, TypeFunction:
 		if place.field != runPolicyField {
 			return "a policy on this kind of resource does not accept conditions; grant it on the project"
 		}

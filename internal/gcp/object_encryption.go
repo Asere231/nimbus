@@ -95,7 +95,7 @@ func (s *Server) sealWith(r *http.Request, b *bucketRules, kmsKey string) *apiEr
 			kmsKey = str(b.encryption["defaultKmsKeyName"])
 		}
 		if kmsKey != "" {
-			if b.seal.kms, aerr = s.sealingVersion(kmsKey, b.location); aerr != nil {
+			if b.seal.kms, aerr = s.sealingVersion(kmsKey, b.location, storageAgent()); aerr != nil {
 				return aerr
 			}
 		}
@@ -104,8 +104,8 @@ func (s *Server) sealWith(r *http.Request, b *bucketRules, kmsKey string) *apiEr
 }
 
 // sealingVersion is the version of a Cloud KMS key that encrypts now, if the
-// key is where the bucket is and Cloud Storage may use it.
-func (s *Server) sealingVersion(name, location string) (string, *apiError) {
+// key is where it has to be and the service's agent may use it.
+func (s *Server) sealingVersion(name, location, agent string) (string, *apiError) {
 	p, ok := kmsPathOf(append([]string{"v1"}, strings.Split(name, "/")...))
 	if !ok || p.collection != "cryptoKeys" || p.id == "" || p.verb != "" {
 		return "", badRequest("%q is not the name of a Cloud KMS key: projects/{project}/locations/{location}/keyRings/{ring}/cryptoKeys/{key}", name)
@@ -114,10 +114,10 @@ func (s *Server) sealingVersion(name, location string) (string, *apiError) {
 	if aerr != nil {
 		return "", aerr
 	}
-	if !eqFold(p.location, location) {
+	if location != "" && !eqFold(p.location, location) {
 		return "", badRequest("The Cloud KMS key %s is in %s and the bucket is in %s; they must be in the same location", name, p.location, strings.ToLower(location))
 	}
-	if aerr := s.agentMay("useToEncrypt", name); aerr != nil {
+	if aerr := s.agentMay(agent, "useToEncrypt", name); aerr != nil {
 		return "", aerr
 	}
 	id := str(key["nimbusPrimary"])
@@ -127,14 +127,14 @@ func (s *Server) sealingVersion(name, location string) (string, *apiError) {
 	return name + "/cryptoKeyVersions/" + id, nil
 }
 
-// agentMay is whether Cloud Storage's own agent may use a key.
-func (s *Server) agentMay(use, key string) *apiError {
+// agentMay is whether a service's own agent may use a key.
+func (s *Server) agentMay(agent, use, key string) *apiError {
 	permission := "cloudkms.cryptoKeyVersions." + use
 	if !s.cfg.EnforceIAM {
 		return nil
 	}
-	if denial, _ := s.decide("serviceAccount:"+storageAgent(), permission, key, resourceAttributes(permission, key, key)); denial != nil {
-		return forbidden("Permission denied on Cloud KMS key. Please ensure that your Cloud Storage service account has been authorized to use this key: %s", denial.Message)
+	if denial, _ := s.decide("serviceAccount:"+agent, permission, key, resourceAttributes(permission, key, key)); denial != nil {
+		return forbidden("Permission denied on Cloud KMS key. Please ensure that "+agent+" has been authorized to use this key: %s", denial.Message)
 	}
 	return nil
 }
@@ -167,7 +167,7 @@ func (s *Server) unseal(r *http.Request, headers string, meta map[string]any) *a
 	if _, aerr := usableVersion(key, id); aerr != nil {
 		return aerr
 	}
-	return s.agentMay("useToDecrypt", name)
+	return s.agentMay(storageAgent(), "useToDecrypt", name)
 }
 
 func withoutHashes(doc map[string]any) {
@@ -216,6 +216,6 @@ func (s *Server) mayDefaultTo(change map[string]any, location string) *apiError 
 	if key == "" {
 		return nil
 	}
-	_, aerr := s.sealingVersion(key, orDefaultString(location, "US"))
+	_, aerr := s.sealingVersion(key, orDefaultString(location, "US"), storageAgent())
 	return aerr
 }

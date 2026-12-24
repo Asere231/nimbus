@@ -48,7 +48,7 @@ func TestAMessageIsDeadLetteredAfterItsAttemptsRunOut(t *testing.T) {
 		"topic": "projects/nimbus-local/topics/nimbus-events",
 		"deadLetterPolicy": {
 			"deadLetterTopic": "projects/nimbus-local/topics/dead-letters",
-			"maxDeliveryAttempts": 3
+			"maxDeliveryAttempts": 5
 		}}`)
 	// A subscription ON the dead-letter topic, or the forwarded message
 	// has nowhere to be seen: a publish to a topic with no subscription
@@ -59,8 +59,8 @@ func TestAMessageIsDeadLetteredAfterItsAttemptsRunOut(t *testing.T) {
 	must(t, s, http.MethodPost, topicPath+":publish",
 		`{"messages":[{"data":"aGVsbG8="}]}`)
 
-	// Three attempts, each nacked.
-	for i := 1; i <= 3; i++ {
+	// Five attempts, each nacked.
+	for i := 1; i <= 5; i++ {
 		got := deliverOnce(t, s, subPath)
 		if len(got) != 1 {
 			t.Fatalf("attempt %d: got %d messages, want 1", i, len(got))
@@ -71,7 +71,7 @@ func TestAMessageIsDeadLetteredAfterItsAttemptsRunOut(t *testing.T) {
 		}
 	}
 
-	// The fourth pull does not deliver it: the attempts are spent.
+	// The sixth pull does not deliver it: the attempts are spent.
 	if got := deliverOnce(t, s, subPath); len(got) != 0 {
 		t.Errorf("a message past maxDeliveryAttempts was delivered again: %v", got)
 	}
@@ -84,6 +84,9 @@ func TestAMessageIsDeadLetteredAfterItsAttemptsRunOut(t *testing.T) {
 	}
 	e, _ := msgs[0].(map[string]any)
 	m, _ := e["message"].(map[string]any)
+	if a := mapOf(m["attributes"]); a["CloudPubSubDeadLetterSourceDeliveryCount"] != "5" || a["CloudPubSubDeadLetterSourceSubscription"] != "nimbus-sub" || a["CloudPubSubDeadLetterSourceSubscriptionProject"] != "nimbus-local" || a["CloudPubSubDeadLetterSourceTopicPublishTime"] == nil {
+		t.Errorf("where it came from: %v", a)
+	}
 	if str(m["data"]) != "aGVsbG8=" {
 		t.Errorf("the forwarded payload changed: %v", m)
 	}
@@ -148,15 +151,16 @@ func TestWithNoDeadLetterPolicyAMessageIsRetriedForEver(t *testing.T) {
 func TestADeadLetterTopicThatDoesNotExistKeepsTheMessage(t *testing.T) {
 	s := newTestServer(t)
 	must(t, s, http.MethodPut, topicPath, `{}`)
+	must(t, s, http.MethodPut, dlTopic, `{}`)
 	must(t, s, http.MethodPut, subPath, `{
 		"topic": "projects/nimbus-local/topics/nimbus-events",
 		"deadLetterPolicy": {
-			"deadLetterTopic": "projects/nimbus-local/topics/missing",
-			"maxDeliveryAttempts": 2
+			"deadLetterTopic": "projects/nimbus-local/topics/dead-letters"
 		}}`)
+	must(t, s, http.MethodDelete, dlTopic, "")
 	must(t, s, http.MethodPost, topicPath+":publish", `{"messages":[{"data":"aGk="}]}`)
 
-	for i := 1; i <= 2; i++ {
+	for i := 1; i <= 5; i++ {
 		deliverOnce(t, s, subPath)
 	}
 	// Still there, rather than gone: the attempts ran out and there was

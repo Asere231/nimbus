@@ -104,7 +104,7 @@ func (s *Server) notifyObject(e objectEvent) {
 		default:
 			attrs["overwrittenByGeneration"] = e.other
 		}
-		msg := message{ID: s.messages.nextID("msg"), Attributes: attrs, PublishTime: timestamp()}
+		msg := message{Attributes: attrs}
 		if attrs["payloadFormat"] == "JSON_API_V1" {
 			shown := dropPrivate(cloneMap(e.meta))
 			delete(shown, "acl")
@@ -117,7 +117,7 @@ func (s *Server) notifyObject(e objectEvent) {
 			s.noteNotification(b.name, topic)
 			continue
 		}
-		s.fanOut(s.topicName(topic), msg)
+		s.fanOut(s.topicName(topic), msg, "")
 	}
 }
 

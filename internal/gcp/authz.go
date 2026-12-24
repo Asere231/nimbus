@@ -204,6 +204,11 @@ func (s *Server) authorize(r *http.Request, parts []string) (*apiError, string) 
 	}
 
 	permission, resource := permissionFor(r, parts)
+	if permission == "pubsub.topics.detachSubscription" {
+		// It is the topic's to allow, and the path names the subscription.
+		sub, _ := s.loadPubSub("subscriptions", resource)
+		resource = lastSegment(str(sub["topic"]))
+	}
 	// testIamPermissions needs NO permission, as GetCallerIdentity does on
 	// AWS: it is the call you make to find out what you may do, and a
 	// setup where you cannot ask that until you already have access is one

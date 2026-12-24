@@ -1,13 +1,10 @@
 package gcp
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
@@ -61,11 +58,16 @@ func (s *Server) servePubSub(w http.ResponseWriter, r *http.Request, parts []str
 	var e *apiError
 	switch {
 	case name == "" && r.Method == http.MethodGet:
-		e = s.listPubSub(w, collection)
+		e = s.listPubSub(w, r, collection)
+	case collection == "topics" && r.Method == http.MethodGet && strings.HasSuffix(name, "/subscriptions"), collection == "topics" && r.Method == http.MethodGet && strings.HasSuffix(name, "/snapshots"):
+		topic, of, _ := strings.Cut(name, "/")
+		e = s.listOfTopic(w, r, topic, of)
 
 	case verb != "":
 		e = s.pubsubVerb(w, r, collection, name, verb)
 
+	case r.Method == http.MethodPut && collection == "snapshots":
+		e = s.createSnapshot(w, r, name)
 	case r.Method == http.MethodPut:
 		e = s.putPubSub(w, r, collection, name)
 	case r.Method == http.MethodGet:
@@ -92,6 +94,8 @@ func (s *Server) pubsubKind(collection string) (resourceType string, nameFor fun
 		return TypeTopic, s.topicName, true
 	case "subscriptions":
 		return TypeSubscription, s.subscriptionName, true
+	case "snapshots":
+		return TypeSnapshot, s.snapshotName, true
 	}
 	return "", nil, false
 }
@@ -146,10 +150,16 @@ func (s *Server) putPubSub(w http.ResponseWriter, r *http.Request, collection, n
 	// The name comes from the PATH. A client that also put one in the body
 	// agrees with it; one that did not still gets the right answer.
 	body["name"] = resourceName
+	delete(body, "detached")
+	delete(body, "topicMessageRetentionDuration")
 
 	parent := s.projectSelfLink()
-	if resourceType == TypeSubscription {
-		if aerr := s.fillSubscription(body, name); aerr != nil {
+	if resourceType == TypeTopic {
+		if aerr := s.settleTopic(body); aerr != nil {
+			return aerr
+		}
+	} else {
+		if aerr := s.checkSubscription(r, body); aerr != nil {
 			return aerr
 		}
 		// A subscription nests under its topic, so the graph shows what
@@ -171,11 +181,10 @@ func (s *Server) putPubSub(w http.ResponseWriter, r *http.Request, collection, n
 	return nil
 }
 
-// fillSubscription applies the defaults a client reads back, and refuses a
-// subscription to a topic that does not exist -- as Pub/Sub does, and
-// because a subscription on a mistyped topic is silence that looks like a
-// broken publisher.
-func (s *Server) fillSubscription(body map[string]any, name string) *apiError {
+// checkSubscription refuses a subscription to a topic that does not exist --
+// as Pub/Sub does, and because a subscription on a mistyped topic is silence
+// that looks like a broken publisher -- and settles the rest of it.
+func (s *Server) checkSubscription(r *http.Request, body map[string]any) *apiError {
 	topic := str(body["topic"])
 	if topic == "" {
 		return badRequest("subscription.topic is required")
@@ -183,16 +192,22 @@ func (s *Server) fillSubscription(body map[string]any, name string) *apiError {
 	if !s.store.Exists(topic) {
 		return notFound("Resource not found (resource=%s).", lastSegment(topic))
 	}
-	if _, ok := body["ackDeadlineSeconds"].(float64); !ok {
-		body["ackDeadlineSeconds"] = defaultAckDeadline
+	if aerr := settleSubscription(body); aerr != nil {
+		return aerr
 	}
-	if str(body["messageRetentionDuration"]) == "" {
-		body["messageRetentionDuration"] = "604800s"
+	if aerr := s.mayDeadLetterTo(r, body); aerr != nil {
+		return aerr
 	}
-	if _, ok := body["expirationPolicy"]; !ok {
-		body["expirationPolicy"] = map[string]any{"ttl": "2678400s"}
+	return s.mayPushAs(r, mapOf(body["pushConfig"]))
+}
+
+// shownPubSub is a resource as a client reads it.
+func (s *Server) shownPubSub(body map[string]any) map[string]any {
+	out := dropPrivate(cloneMap(body))
+	if kept := str(s.topicBody(body)["messageRetentionDuration"]); kept != "" {
+		out["topicMessageRetentionDuration"] = kept
 	}
-	return nil
+	return out
 }
 
 func (s *Server) getPubSub(w http.ResponseWriter, collection, name string) *apiError {
@@ -200,24 +215,57 @@ func (s *Server) getPubSub(w http.ResponseWriter, collection, name string) *apiE
 	if aerr != nil {
 		return aerr
 	}
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, s.shownPubSub(body))
 	return nil
 }
 
-func (s *Server) listPubSub(w http.ResponseWriter, collection string) *apiError {
+func (s *Server) listPubSub(w http.ResponseWriter, r *http.Request, collection string) *apiError {
 	resourceType, _, ok := s.pubsubKind(collection)
 	if !ok {
 		return notFound("Nimbus does not emulate Pub/Sub %s yet", collection)
 	}
-	out := []any{}
+	return s.pagePubSub(w, r, collection, resourceType, "")
+}
+
+// listOfTopic is the names of a topic's subscriptions or snapshots.
+func (s *Server) listOfTopic(w http.ResponseWriter, r *http.Request, topic, of string) *apiError {
+	if _, aerr := s.loadPubSub("topics", topic); aerr != nil {
+		return aerr
+	}
+	resourceType, _, _ := s.pubsubKind(of)
+	return s.pagePubSub(w, r, of, resourceType, s.topicName(topic))
+}
+
+// pagePubSub answers a page of one type: the resources, or with a topic the
+// names of the ones attached to it.
+func (s *Server) pagePubSub(w http.ResponseWriter, r *http.Request, collection, resourceType, topic string) *apiError {
+	var entries []listEntry
 	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == resourceType }) {
 		var body map[string]any
-		if err := json.Unmarshal(res.Body, &body); err == nil {
-			out = append(out, body)
+		if json.Unmarshal(res.Body, &body) != nil || topic != "" && (str(body["topic"]) != topic || body["detached"] == true) {
+			continue
 		}
+		entries = append(entries, listEntry{key: res.ID, meta: body})
+	}
+	q := r.URL.Query()
+	page, next, aerr := objectPage(entries, q.Get("pageSize"), q.Get("pageToken"))
+	if aerr != nil {
+		return aerr
+	}
+	items := []any{}
+	for _, e := range page {
+		if topic != "" {
+			items = append(items, e.key)
+			continue
+		}
+		items = append(items, s.shownPubSub(e.meta))
 	}
 	// The field is named after the collection: `topics`, `subscriptions`.
-	writeJSON(w, http.StatusOK, map[string]any{collection: out})
+	out := map[string]any{collection: items}
+	if next != "" {
+		out["nextPageToken"] = next
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -239,25 +287,75 @@ func (s *Server) patchPubSub(w http.ResponseWriter, r *http.Request, collection,
 	if patch == nil {
 		patch = req
 	}
-	mask := maskFields(str(req["updateMask"]))
-
-	var updated map[string]any
-	err := s.store.Update(nameFor(name), func(body map[string]any) error {
-		for k, v := range patch {
-			if k == "name" || !mask.allows(k) {
-				continue
-			}
-			body[k] = v
+	// gcloud sends the mask beside the resource, and a query may carry it.
+	given := orDefaultString(str(req["updateMask"]), r.URL.Query().Get("updateMask"))
+	if given == "" {
+		return badRequest("The update_mask in the request must be set, and must contain a valid field")
+	}
+	mask := maskFields(given)
+	for field := range mask.fields {
+		if !contains(pubsubMutable[resourceType], field) {
+			return badRequest("Invalid update_mask provided in the request: the field %s of a %s cannot be changed", field, singular)
 		}
+	}
+	id := nameFor(name)
+	merged, aerr := s.loadPubSub(collection, name)
+	if aerr != nil {
+		return aerr
+	}
+	apply := func(body map[string]any) *apiError {
+		for field := range mask.fields {
+			delete(body, field)
+			if patch[field] != nil {
+				body[field] = patch[field]
+			}
+		}
+		switch resourceType {
+		case TypeSubscription:
+			return settleSubscription(body)
+		case TypeSnapshot:
+			if _, ok := parsedTime(body["expireTime"]); !ok {
+				return badRequest("Invalid expireTime %q", str(body["expireTime"]))
+			}
+		}
+		return nil
+	}
+	// What asks the store something is checked before the store is locked.
+	aerr = apply(merged)
+	if aerr == nil && resourceType == TypeTopic {
+		aerr = s.settleTopic(merged)
+	}
+	if aerr == nil && mask.fields["deadLetterPolicy"] {
+		aerr = s.mayDeadLetterTo(r, merged)
+	}
+	if aerr == nil && mask.fields["pushConfig"] {
+		aerr = s.mayPushAs(r, mapOf(merged["pushConfig"]))
+	}
+	if aerr != nil {
+		return aerr
+	}
+	var updated map[string]any
+	if err := s.store.Update(id, func(body map[string]any) error {
+		_ = apply(body)
 		updated = cloneMap(body)
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return notFound("Resource not found (resource=%s).", name)
 	}
-	_ = resourceType
-	writeJSON(w, http.StatusOK, updated)
+	if resourceType == TypeSubscription {
+		s.wakePusher(id)
+	}
+	writeJSON(w, http.StatusOK, s.shownPubSub(updated))
 	return nil
+}
+
+// pubsubMutable is what an update may name. A subscription's topic, its
+// filter and its ordering are fixed when it is made.
+var pubsubMutable = map[string][]string{
+	TypeTopic: {"labels", "messageStoragePolicy", "kmsKeyName", "messageRetentionDuration", "schemaSettings", "ingestionDataSourceSettings", "messageTransforms"},
+	TypeSubscription: {"labels", "pushConfig", "bigqueryConfig", "cloudStorageConfig", "bigtableConfig", "ackDeadlineSeconds", "retainAckedMessages",
+		"messageRetentionDuration", "expirationPolicy", "deadLetterPolicy", "retryPolicy", "enableExactlyOnceDelivery", "messageTransforms"},
+	TypeSnapshot: {"labels", "expireTime"},
 }
 
 func (s *Server) deletePubSub(w http.ResponseWriter, collection, name string) *apiError {
@@ -275,9 +373,7 @@ func (s *Server) deletePubSub(w http.ResponseWriter, collection, name string) *a
 	if err != nil {
 		return internalError(err)
 	}
-	if collection == "subscriptions" {
-		s.messages.drop(resourceName)
-	}
+	s.messages.drop(resourceName)
 	writeJSON(w, http.StatusOK, map[string]any{})
 	return nil
 }
@@ -285,7 +381,7 @@ func (s *Server) deletePubSub(w http.ResponseWriter, collection, name string) *a
 // deletedTopic is what a subscription's topic reads once the topic is gone.
 const deletedTopic = "_deleted-topic_"
 
-// releaseSubscription keeps a subscription when its topic is deleted.
+// releaseSubscription keeps a subscription, and a snapshot, when its topic is deleted.
 //
 // Google's reference for projects.topics.delete (read 2026-12-12): "Existing
 // subscriptions to this topic are not deleted, but their `topic` field is set
@@ -296,7 +392,7 @@ const deletedTopic = "_deleted-topic_"
 // The graph nested it under the topic, so it moves to the project.
 func (s *Server) releaseSubscription(r *core.Resource) bool {
 	var body map[string]any
-	if r.Type != TypeSubscription || json.Unmarshal(r.Body, &body) != nil {
+	if r.Type != TypeSubscription && r.Type != TypeSnapshot || json.Unmarshal(r.Body, &body) != nil {
 		return false
 	}
 	body["topic"] = deletedTopic
@@ -306,262 +402,6 @@ func (s *Server) releaseSubscription(r *core.Resource) bool {
 	}
 	r.Body, r.ParentID = raw, s.projectSelfLink()
 	return true
-}
-
-// --- the verbs ------------------------------------------------------------
-
-func (s *Server) pubsubVerb(w http.ResponseWriter, r *http.Request, collection, name, verb string) *apiError {
-	if _, aerr := s.loadPubSub(collection, name); aerr != nil {
-		return aerr
-	}
-	var req map[string]any
-	if err := readJSON(r, &req); err != nil {
-		return badRequest("%v", err)
-	}
-
-	switch verb {
-	case "publish":
-		return s.publish(w, name, req)
-	case "pull":
-		return s.pull(w, name, req)
-	case "acknowledge":
-		s.messages.ack(s.subscriptionName(name), stringList(req["ackIds"]))
-		writeJSON(w, http.StatusOK, map[string]any{})
-		return nil
-	case "modifyAckDeadline":
-		seconds := 0
-		if n, ok := req["ackDeadlineSeconds"].(float64); ok {
-			seconds = int(n)
-		}
-		s.messages.modifyAckDeadline(s.subscriptionName(name), stringList(req["ackIds"]), seconds)
-		writeJSON(w, http.StatusOK, map[string]any{})
-		return nil
-	case "modifyPushConfig":
-		return s.modifyPushConfig(w, name, req)
-	case "getIamPolicy", "setIamPolicy", "testIamPermissions":
-		// The body was read above; hand it on.
-		raw, _ := json.Marshal(req)
-		r.Body = io.NopCloser(bytes.NewReader(raw))
-		aerr, _ := s.serveIAMVerb(w, r, resourcePolicyPlace(s.pubsubID(collection, name)), name, verb)
-		return aerr
-	default:
-		// Refused with the construct named, rather than silently doing
-		// nothing: a `seek` that appeared to work and rewound nothing is
-		// worse than one that says it is not built.
-		return notFound("Nimbus does not emulate the Pub/Sub %s verb yet", verb)
-	}
-}
-
-// publish accepts messages and fans them out to every subscription of the
-// topic. A topic with no subscriptions accepts and discards, exactly as
-// Pub/Sub does -- there is nowhere for the message to go.
-func (s *Server) publish(w http.ResponseWriter, topic string, req map[string]any) *apiError {
-	raw, _ := req["messages"].([]any)
-	if len(raw) == 0 {
-		return badRequest("at least one message is required")
-	}
-	topicName := s.topicName(topic)
-
-	ids := make([]string, 0, len(raw))
-	for _, item := range raw {
-		sent, _ := item.(map[string]any)
-		if sent == nil {
-			return badRequest("a message must be an object")
-		}
-		msg := message{
-			ID: s.messages.nextID("msg"),
-			// The payload is base64 on the wire and is stored exactly as
-			// it arrived. Nothing decodes and re-encodes it, for the
-			// reason DynamoDB's numbers taught: a round trip through a
-			// different representation is where values change silently.
-			Data:        str(sent["data"]),
-			Attributes:  stringMap(sent["attributes"]),
-			PublishTime: timestamp(),
-			OrderingKey: str(sent["orderingKey"]),
-		}
-		ids = append(ids, msg.ID)
-		s.fanOut(topicName, msg)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"messageIds": ids})
-	return nil
-}
-
-// fanOut gives every subscription of a topic its own copy of a message.
-func (s *Server) fanOut(topicName string, msg message) {
-	for _, sub := range s.subscriptionsOf(topicName) {
-		if endpoint := pushEndpoint(sub.body); endpoint != "" {
-			go s.deliverPush(sub.name, endpoint, msg)
-			continue
-		}
-		s.messages.publish(sub.name, msg)
-	}
-}
-
-type subRef struct {
-	name string
-	body map[string]any
-}
-
-func (s *Server) subscriptionsOf(topicName string) []subRef {
-	var out []subRef
-	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeSubscription }) {
-		var body map[string]any
-		if err := json.Unmarshal(res.Body, &body); err != nil {
-			continue
-		}
-		if str(body["topic"]) == topicName {
-			out = append(out, subRef{name: res.ID, body: body})
-		}
-	}
-	return out
-}
-
-// pushEndpoint reads a subscription's push URL, tolerating the explicit
-// null the provider sends for a pull subscription.
-func pushEndpoint(body map[string]any) string {
-	cfg, _ := body["pushConfig"].(map[string]any)
-	if cfg == nil {
-		return ""
-	}
-	return str(cfg["pushEndpoint"])
-}
-
-func (s *Server) pull(w http.ResponseWriter, sub string, req map[string]any) *apiError {
-	max := 1
-	if n, ok := req["maxMessages"].(float64); ok {
-		max = int(n)
-	}
-	body, aerr := s.loadPubSub("subscriptions", sub)
-	if aerr != nil {
-		return aerr
-	}
-	deadline := defaultAckDeadline
-	if n, ok := body["ackDeadlineSeconds"].(float64); ok && n > 0 {
-		deadline = int(n)
-	}
-	leased := s.messages.pull(s.subscriptionName(sub), max, time.Duration(deadline)*time.Second)
-	leased = s.deadLetter(s.subscriptionName(sub), body, leased)
-
-	received := make([]any, 0, len(leased))
-	for _, q := range leased {
-		received = append(received, map[string]any{
-			"ackId":           q.ackID,
-			"message":         q.msg,
-			"deliveryAttempt": q.deliveries,
-		})
-	}
-	// Always present, even when empty: a client reads the field before
-	// checking it, which is the lesson DynamoDB's UnprocessedItems taught.
-	writeJSON(w, http.StatusOK, map[string]any{"receivedMessages": received})
-	return nil
-}
-
-// deadLetter forwards whatever has used up its delivery attempts and
-// returns the rest, so a message past the limit is never delivered again.
-//
-// `deadLetterPolicy` round-tripped through the resource body from the day
-// subscriptions existed and no delivery consulted it, so a subscription
-// configured to give up after three attempts retried for ever and its
-// dead-letter topic stayed empty -- the configuration saying one thing
-// while the emulator did another, with nothing erroring.
-//
-// Google's wording is that after maxDeliveryAttempts attempts the message
-// is FORWARDED to the dead-letter topic. So the count is attempts already
-// made, the forward is an ordinary publish, and the message LEAVES this
-// subscription: one that was both dead-lettered and still pending would
-// be delivered twice over.
-//
-// Done at pull time rather than in messageStore.pull, which knows about
-// queues and not about subscriptions or topics -- the same separation that
-// keeps the engines free of any cloud's vocabulary.
-func (s *Server) deadLetter(subName string, body map[string]any, leased []*queued) []*queued {
-	// A nil policy needs no branch of its own, and an injection proved it:
-	// reading maxDeliveryAttempts out of a nil map yields the zero value,
-	// so the limit check below already returns everything. The guard that
-	// was here first was deleted rather than propped up with an
-	// assertion -- the same answer the az CA-bundle newline and the
-	// traffic-split zero-share guard got. It also covers the provider's
-	// explicit JSON null, since a failed type assertion lands here too.
-	policy, _ := body["deadLetterPolicy"].(map[string]any)
-	maxAttempts := 0
-	if n, ok := policy["maxDeliveryAttempts"].(float64); ok {
-		maxAttempts = int(n)
-	}
-	target := str(policy["deadLetterTopic"])
-	if maxAttempts <= 0 || target == "" {
-		// No policy at all, or one that names no topic or no limit:
-		// nothing is ever given up on, which is what every subscription
-		// in every example here relies on. A policy that cannot say when
-		// to give up is ignored rather than given a default, because
-		// inventing a limit is how messages disappear.
-		return leased
-	}
-
-	kept := make([]*queued, 0, len(leased))
-	for _, q := range leased {
-		if q.deliveries <= maxAttempts {
-			kept = append(kept, q)
-			continue
-		}
-		if !s.forwardToDeadLetter(subName, target, q) {
-			// Nowhere to forward it to. Dropping the message is the one
-			// outcome a dead-letter policy exists to PREVENT, so it stays
-			// on the subscription where it can still be seen.
-			kept = append(kept, q)
-			continue
-		}
-		s.messages.ack(subName, []string{q.ackID})
-	}
-	return kept
-}
-
-// forwardToDeadLetter publishes a message to the dead-letter topic,
-// reporting whether it got there.
-//
-// The topic has to EXIST: a publish to a name nothing created would
-// silently drop the message, which is the opposite of the point. The
-// failure is published to the bus rather than swallowed, because an
-// unreachable dead-letter topic is a configuration error somebody needs
-// to see and no client is asking a question it could be the answer to.
-func (s *Server) forwardToDeadLetter(subName, target string, q *queued) bool {
-	if _, err := s.store.Get(target); err != nil {
-		s.bus.Publish(core.Event{
-			Kind:   "request",
-			Action: "call",
-			Cloud:  "gcp",
-			Status: 404,
-			Note: "dead-letter topic " + target + " does not exist, so a message from " +
-				subName + " that used up its delivery attempts was kept rather than dropped",
-		})
-		return false
-	}
-	subs := s.subscriptionsOf(target)
-	for _, dst := range subs {
-		if dst.name == subName {
-			// A subscription whose dead-letter topic feeds itself would
-			// loop for ever, resetting the attempt count each time round.
-			continue
-		}
-		if endpoint := pushEndpoint(dst.body); endpoint != "" {
-			go s.deliverPush(dst.name, endpoint, q.msg)
-			continue
-		}
-		s.messages.publish(dst.name, q.msg)
-	}
-	return true
-}
-
-func (s *Server) modifyPushConfig(w http.ResponseWriter, sub string, req map[string]any) *apiError {
-	cfg, _ := req["pushConfig"].(map[string]any)
-	err := s.store.Update(s.subscriptionName(sub), func(body map[string]any) error {
-		body["pushConfig"] = cfg
-		return nil
-	})
-	if err != nil {
-		return notFound("Resource not found (resource=%s).", sub)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{})
-	return nil
 }
 
 func stringList(v any) []string {
@@ -587,8 +427,8 @@ func stringMap(v any) map[string]string {
 	return out
 }
 
-// atoiOr parses a number a client sent as a string, which Pub/Sub's
-// durations are ("604800s").
+// atoiOr parses a number a client sent as a string, which Google's numbers
+// often are.
 func atoiOr(s string, fallback int) int {
 	n, err := strconv.Atoi(strings.TrimSuffix(s, "s"))
 	if err != nil {

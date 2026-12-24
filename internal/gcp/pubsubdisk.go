@@ -75,6 +75,7 @@ type storedMessage struct {
 	Msg        message `json:"message"`
 	AckID      string  `json:"ackId"`
 	Deliveries int     `json:"deliveries"`
+	Acked      bool    `json:"acked,omitempty"`
 }
 
 // flush writes every subscription whose backlog has changed.
@@ -98,7 +99,7 @@ func (m *messageStore) flush() {
 		out := make([]storedMessage, 0, len(q))
 		for _, item := range q {
 			out = append(out, storedMessage{
-				Msg: item.msg, AckID: item.ackID, Deliveries: item.deliveries,
+				Msg: item.msg, AckID: item.ackID, Deliveries: item.deliveries, Acked: item.acked,
 			})
 		}
 		work[sub] = out
@@ -161,7 +162,7 @@ func (m *messageStore) load(store *core.Store) {
 
 	known := map[string]string{}
 	for _, res := range store.List(func(r *core.Resource) bool {
-		return r.Cloud == "gcp" && r.Type == TypeSubscription
+		return r.Type == TypeSubscription || r.Type == TypeTopic || r.Type == TypeSnapshot
 	}) {
 		if name, ok := subFileName(res.ID); ok {
 			known[name] = res.ID
@@ -206,7 +207,7 @@ func (m *messageStore) load(store *core.Store) {
 		q := make([]*queued, 0, len(msgs))
 		for _, sm := range msgs {
 			q = append(q, &queued{
-				msg: sm.Msg, ackID: sm.AckID, deliveries: sm.Deliveries,
+				msg: sm.Msg, ackID: sm.AckID, deliveries: sm.Deliveries, acked: sm.Acked,
 				// leaseUntil deliberately left ZERO: see the note at the
 				// top of this file. Nobody is holding a delivery after a
 				// restart, so every message loads available.

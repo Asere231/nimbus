@@ -256,8 +256,8 @@ func TestPublishDeliversThePubSubEnvelopeToAPushEndpoint(t *testing.T) {
 	}
 }
 
-// A push subscription queues nothing: delivery IS the acknowledgement.
-func TestAPushSubscriptionDoesNotAlsoQueue(t *testing.T) {
+// A delivery the endpoint accepts is the acknowledgement: nothing stays.
+func TestAPushedMessageLeavesTheSubscription(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -271,9 +271,9 @@ func TestAPushSubscriptionDoesNotAlsoQueue(t *testing.T) {
 	}`)
 	must(t, s, http.MethodPost, topicPath+":publish", `{"messages": [{"data": "aGk="}]}`)
 
-	if depth := s.messages.depth("projects/nimbus-local/subscriptions/nimbus-sub"); depth != 0 {
-		t.Errorf("a push subscription queued %d messages as well as pushing them", depth)
-	}
+	until(t, "the pushed message is acknowledged", func() bool {
+		return s.messages.depth("projects/nimbus-local/subscriptions/nimbus-sub") == 0
+	})
 }
 
 // Nimbus is an HTTP client here, against a URL that came out of a config.

@@ -360,6 +360,7 @@ func (s *Server) bindingNames(b map[string]any, caller string, noPublic bool) bo
 var policyScope = map[string][]string{
 	TypeTopic:          {"pubsub.topics."},
 	TypeSubscription:   {"pubsub.subscriptions."},
+	TypeSnapshot:       {"pubsub.snapshots."},
 	TypeBucket:         {"storage."},
 	TypeRunService:     {"run."},
 	TypeFunction:       {"cloudfunctions."},

@@ -22,6 +22,7 @@ export const TYPES = {
   "container.googleapis.com/nodepool": ["POOL", "#669df6", "Node pool"],
   "pubsub.googleapis.com/topic": ["TOPIC", "#fbbc04", "Pub/Sub topic"],
   "pubsub.googleapis.com/subscription": ["SUB", "#fdd663", "Subscription"],
+  "pubsub.googleapis.com/snapshot": ["SNAP", "#fde293", "Pub/Sub snapshot"],
   "cloudfunctions.googleapis.com/function": ["FN", "#1a73e8", "Cloud Function"],
   "run.googleapis.com/service": ["RUN", "#34a853", "Cloud Run service"],
   "run.googleapis.com/revision": ["REV", "#81c995", "Revision"],
@@ -30,7 +31,7 @@ export const TYPES = {
 // Siblings read the way a stack is built: the network first, then what sits
 // in it, then the things that merely belong to the project.
 export const ORDER = ["project", "network", "subnetwork", "instance", "firewall", "route",
-  "router", "cluster", "nodepool", "service", "revision", "topic", "subscription",
+  "router", "cluster", "nodepool", "service", "revision", "topic", "subscription", "snapshot",
   "bucket", "keyring", "cryptokey", "serviceaccount"];
 
 // GCP has no addressing-only types to hide, unlike ARM's blobServices.

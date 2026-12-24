@@ -278,7 +278,16 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 				return "pubsub.subscriptions.consume", last
 			case "modifyPushConfig":
 				return "pubsub.subscriptions.update", last
+			case "seek":
+				return "pubsub.subscriptions.consume", last
+			case "detach":
+				return "pubsub.topics.detachSubscription", last // of the topic: see authorize
 			}
+		}
+		// The names of a topic's subscriptions or snapshots. Google's table
+		// has no row for these two, so the permission is Nimbus's choice.
+		if n == 6 && parts[3] == "topics" && read {
+			return "pubsub.topics.get", parts[4]
 		}
 	case apiKnative:
 		// /apis/serving.knative.dev/v1/namespaces/{p}/{collection}[/{name}],
@@ -363,6 +372,10 @@ func (s *Server) alsoNeeds(r *http.Request, parts []string) []authz.Request {
 		if partAt(parts, 3) == "subscriptions" && len(parts) == 5 && r.Method == http.MethodPut {
 			_ = json.Unmarshal(peekBody(r), &body)
 			need(lastSegment(str(body["topic"])), "pubsub.topics.attachSubscription")
+		}
+		if partAt(parts, 3) == "snapshots" && len(parts) == 5 && r.Method == http.MethodPut {
+			_ = json.Unmarshal(peekBody(r), &body)
+			need(lastSegment(str(body["subscription"])), "pubsub.subscriptions.consume")
 		}
 	}
 	return needs

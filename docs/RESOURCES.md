@@ -269,6 +269,7 @@ A resource's id **is its self link**, so ids embed the port.
 | `container.googleapis.com/Cluster` | **runs** |
 | `container.googleapis.com/NodePool` | **runs** |
 | `iam.googleapis.com/ServiceAccount` | hook |
+| `pubsub.googleapis.com/Snapshot` | hook |
 | `pubsub.googleapis.com/Subscription` | hook |
 | `pubsub.googleapis.com/Topic` | hook |
 | `run.googleapis.com/Revision` | hook |

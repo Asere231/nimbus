@@ -158,7 +158,10 @@ type Server struct {
 	// kmsSecret is what Cloud KMS key material is worked out from, and kmsMu
 	// keeps two creates of one name apart.
 	kmsSecret []byte
-	kmsMu     sync.Mutex
+
+	// identities is the metadata servers of pods; see gke_identity.go.
+	identities *podIdentities
+	kmsMu      sync.Mutex
 	// operations are kept here rather than in the store; see
 	// operations.go for why. lros are the other kind -- see lro.go.
 	operations *operations
@@ -255,7 +258,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
 		lros: newLROs(), messages: newMessageStore(pubsubDir(cfg.DataDir)),
 		tokens: newTokenRegistry(), signing: cfg.SigningKey, kmsSecret: kmsSecretFrom(cfg.SigningKey),
-		internalCaller: hexID(32)}
+		internalCaller: hexID(32), identities: newPodIdentities()}
 
 	k3sCfg := k3s.Config{
 		Image:       cfg.K3sImage,
@@ -350,6 +353,7 @@ func (s *Server) Start() func() {
 	go s.startBacklogFlusher(ctx)
 	go s.sweepObjects(ctx)
 	go s.tend(ctx)
+	go s.watchIdentities(ctx)
 	s.resumePushes()
 	return cancel
 }
@@ -620,6 +624,9 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 	// what tells a client where to go -- see sakeys.go.
 	case r.URL.Path == TokenPath:
 		return s.serveToken(w, r), true
+	// A container asking who it is, which is not a request of an API.
+	case strings.HasSuffix(hostOf(r), metadataHosts):
+		return s.serveMetadataHost(w, r), true
 	case r.URL.Path == JWKSPath:
 		return s.serveJWKS(w, r), true
 	// The Security Token Service's caller has no Google credential yet either.

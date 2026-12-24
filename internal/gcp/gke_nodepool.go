@@ -54,6 +54,8 @@ func (s *Server) serveNodePools(w http.ResponseWriter, r *http.Request, location
 
 	case len(rest) == 1 && r.Method == http.MethodGet:
 		e = s.getNodePool(w, location, cluster, rest[0])
+	case len(rest) == 1 && r.Method == http.MethodPut:
+		e = s.nodePoolVerb(w, r, location, cluster, rest[0], "update")
 	case len(rest) == 1 && r.Method == http.MethodDelete:
 		e = s.deleteNodePool(w, location, cluster, rest[0])
 
@@ -115,7 +117,8 @@ func (s *Server) createNodePool(w http.ResponseWriter, r *http.Request, location
 	if name == "" {
 		return badRequest("nodePool.name is required")
 	}
-	if _, aerr := s.loadCluster(location, cluster); aerr != nil {
+	owner, aerr := s.loadCluster(location, cluster)
+	if aerr != nil {
 		return aerr
 	}
 	if s.store.Exists(s.nodePoolLink(location, cluster, name)) {
@@ -140,6 +143,7 @@ func (s *Server) createNodePool(w http.ResponseWriter, r *http.Request, location
 	if body["config"] == nil {
 		body["config"] = map[string]any{}
 	}
+	defaultMetadata(owner, body)
 	if aerr := s.saveNodePool(location, cluster, body); aerr != nil {
 		return aerr
 	}
@@ -277,7 +281,11 @@ func (s *Server) nodePoolVerb(w http.ResponseWriter, r *http.Request, location, 
 		if aerr := s.setPoolSize(location, cluster, name, int(count)); aerr != nil {
 			return aerr
 		}
-	case "update", "setManagement", "setAutoscaling", "rollback":
+	case "update":
+		if aerr := s.changePool(location, cluster, name, req); aerr != nil {
+			return aerr
+		}
+	case "setManagement", "setAutoscaling", "rollback":
 		// Stored as sent. Nothing here autoscales or upgrades, so the
 		// honest thing is to round-trip the setting and run nothing.
 		if aerr := s.patchPool(location, cluster, name, req); aerr != nil {
@@ -319,6 +327,13 @@ func (s *Server) patchPool(location, cluster, name string, patch map[string]any)
 	var updated map[string]any
 	err := s.store.Update(id, func(body map[string]any) error {
 		for k, v := range patch {
+			if k == "config" {
+				merged := cloneMap(mapOf(body[k]))
+				for field, value := range mapOf(v) {
+					merged[field] = value
+				}
+				v = merged
+			}
 			body[k] = v
 		}
 		updated = cloneMap(body)

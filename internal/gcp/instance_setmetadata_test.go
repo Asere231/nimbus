@@ -88,7 +88,7 @@ func TestSetMetadataReplacesTheItems(t *testing.T) {
 
 	// What reads the metadata sees the new keys at once: the instance's
 	// own metadata server, and the SSH login that trusts ssh-keys.
-	rec, _ := serveMetadata(s.instanceMetadata(s.instanceLink("zones/us-central1-a", "web")),
+	rec, _ := askMetadata(s.instanceMetadata(s.instanceLink("zones/us-central1-a", "web")),
 		"/computeMetadata/v1/instance/attributes/ssh-keys")
 	if strings.TrimSpace(rec) != newKeys {
 		t.Errorf("the metadata server still answers %q", rec)

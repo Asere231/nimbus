@@ -485,7 +485,7 @@ func (s *Server) bootInstanceLocked(link string, body map[string]any) error {
 			// GCE_METADATA_HOST is host:port with NO scheme, where AWS's
 			// endpoint variable is a full URL. The plugin decides, which is
 			// why the engine hands over both forms.
-			return map[string]string{"GCE_METADATA_HOST": hostPort}
+			return metadataVariables(hostPort)
 		},
 	}
 	if err := s.vms.Start(ctx, m); err != nil {

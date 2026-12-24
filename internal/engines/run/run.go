@@ -175,10 +175,12 @@ type Service struct {
 	ExitIsFailure bool
 	// WorkDir, CPUs and Memory (bytes) are the main container's. EmptyDirs are
 	// paths it gets an empty volume at, new for each replica.
-	WorkDir   string
-	CPUs      float64
-	Memory    int64
-	EmptyDirs []string
+	WorkDir string
+	// HostAliases are names its containers resolve to this machine.
+	HostAliases []string
+	CPUs        float64
+	Memory      int64
+	EmptyDirs   []string
 	// Startup, when set, is what has to succeed before the service is ready,
 	// in place of any answer at all.
 	Startup *Probe

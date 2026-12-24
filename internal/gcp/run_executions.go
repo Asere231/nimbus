@@ -241,7 +241,7 @@ func (s *Server) carryOut(id string, ended func(batch.Result)) {
 		retries, _ := wholeNumber(task["maxRetries"])
 		timeout, _ := secondsOf(task["timeout"])
 		result, err := s.jobs.Run(context.Background(), batch.Execution{
-			ID: id, Job: jobName, Containers: taskContainers(task), MainEnds: true,
+			ID: id, Job: jobName, Containers: s.taskContainers(task, regionOf(id)), MainEnds: true,
 			Completions: tasks, Retries: retries, Timeout: timeout, EachAttempt: true,
 			// "The actual number of tasks running" may be less.
 			Parallel: min(parallel, batch.MaxReplicas),
@@ -284,7 +284,8 @@ func (s *Server) carryOut(id string, ended func(batch.Result)) {
 
 // taskContainers is a task template as the engine runs it: the main container,
 // then the others in the order they start.
-func taskContainers(task map[string]any) []batch.Container {
+func (s *Server) taskContainers(task map[string]any, region string) []batch.Container {
+	meta, alias := s.metadataEnv(str(task["serviceAccount"]), region)
 	containers := containersOf(task)
 	order, _ := sidecarOrder(containers, 0)
 	mounted, _ := mountsOf(task, true)
@@ -296,7 +297,7 @@ func taskContainers(task map[string]any) []batch.Container {
 		c := containers[i]
 		cpu, memory, _ := limitsOf(c)
 		spec := batch.Container{Name: orDefaultString(str(c["name"]), "job"), Image: str(c["image"]), Command: stringList(c["command"]), Args: stringList(c["args"]),
-			Env: envOf(c), WorkDir: str(c["workingDir"]), CPUs: cpu, Memory: int64(memory), EmptyDirs: mounted[i].own}
+			Env: withMetadata(envOf(c), meta), HostAliases: []string{alias}, WorkDir: str(c["workingDir"]), CPUs: cpu, Memory: int64(memory), EmptyDirs: mounted[i].own}
 		for _, from := range mounted[i].from {
 			spec.VolumesFrom = append(spec.VolumesFrom, str(containers[from]["name"]))
 		}

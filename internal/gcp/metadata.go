@@ -42,9 +42,6 @@ import (
 // JSON, which is what the client libraries actually ask for.
 func (s *Server) instanceMetadata(link string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Real GCE sends this on every answer and clients check it.
-		w.Header().Set("Metadata-Flavor", "Google")
-
 		res, err := s.store.Get(link)
 		if err != nil {
 			http.NotFound(w, r)
@@ -56,39 +53,7 @@ func (s *Server) instanceMetadata(link string) http.Handler {
 			return
 		}
 
-		path := strings.TrimPrefix(r.URL.Path, "/computeMetadata/v1/")
-		path = strings.TrimPrefix(path, "computeMetadata/v1/")
-
-		// Service accounts are answered BEFORE the flat document, and
-		// deliberately are not part of it. Two reasons: a token has to be
-		// MINTED, so it cannot be a value in a map built on every read --
-		// a recursive dump would hand out tokens nobody asked for, and
-		// put a live credential in a blob a client logs -- and
-		// `identity` takes an `audience` query parameter, which a flat
-		// path -> value map cannot express.
-		if rest, ok := strings.CutPrefix(path, saMetadataPrefix); ok {
-			s.serveMetadataServiceAccounts(w, r, body, rest)
-			return
-		}
-
-		doc := s.metadataDocument(body)
-
-		// ?recursive=true answers JSON, and real GCE NESTS it: the path
-		// segments are object keys, not a flat map with slashes in the
-		// keys. A client walking `instance.attributes["startup-script"]`
-		// finds nothing in the flat shape, and nothing says why.
-		if r.URL.Query().Get("recursive") == "true" {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(nestMetadata(doc, path))
-			return
-		}
-		value, ok := metadataLookup(doc, path)
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, value)
+		serveMetadata(w, r, s.metadataDocument(body), s.instanceAccount(body))
 	})
 }
 
@@ -103,7 +68,7 @@ func (s *Server) metadataDocument(body map[string]any) map[string]string {
 		"instance/machine-type":      "projects/" + s.cfg.ProjectID + "/zones/" + zone + "/machineTypes/" + lastSegment(str(body["machineType"])),
 		"instance/cpu-platform":      str(body["cpuPlatform"]),
 		"project/project-id":         s.cfg.ProjectID,
-		"project/numeric-project-id": string(numericID(s.cfg.ProjectID)),
+		"project/numeric-project-id": DefaultProjectNumber,
 	}
 	if nics, ok := body["networkInterfaces"].([]any); ok && len(nics) > 0 {
 		if nic, ok := nics[0].(map[string]any); ok {
@@ -226,52 +191,90 @@ func instanceServiceAccount(body map[string]any) (email string, scopes []string,
 	return email, scopes, true
 }
 
-// serveMetadataServiceAccounts answers everything under
-// instance/service-accounts/.
-func (s *Server) serveMetadataServiceAccounts(w http.ResponseWriter, r *http.Request, body map[string]any, rest string) {
+// metadataAccount is the service account behind a metadata server: an
+// instance's, a container's or a pod's. Nil is none.
+type metadataAccount struct {
+	email  string
+	scopes []string
+	// token and identity mint for it, or say why not.
+	token    func() (string, *apiError)
+	identity func(audience string) (string, *apiError)
+}
+
+// accountNamed is an account whose metadata server may mint for it: where one
+// is reachable from is the credential.
+func (s *Server) accountNamed(email string, scopes []string) *metadataAccount {
+	return &metadataAccount{email: email, scopes: scopes,
+		token: func() (string, *apiError) { return s.mintAccessToken(email, strings.Join(scopes, " ")), nil },
+		identity: func(audience string) (string, *apiError) {
+			if token := s.mintIDToken(email, audience); token != "" {
+				return token, nil
+			}
+			return "", notFound("Nimbus has no ID-token signing key")
+		}}
+}
+
+func (s *Server) instanceAccount(body map[string]any) *metadataAccount {
 	email, scopes, ok := instanceServiceAccount(body)
 	if !ok {
+		return nil
+	}
+	return s.accountNamed(email, scopes)
+}
+
+// serve answers everything under instance/service-accounts/.
+func (a *metadataAccount) serve(w http.ResponseWriter, r *http.Request, rest string) {
+	if a == nil {
 		http.NotFound(w, r)
 		return
 	}
+	say := func(text string) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, text)
+	}
+	refuse := func(e *apiError) { http.Error(w, e.Message, e.Status) }
 
 	// The listing: the alias and the email, each a directory.
 	if rest == "" {
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, "default/\n"+email+"/\n")
+		say("default/\n" + a.email + "/\n")
 		return
 	}
 
-	// `default` is an alias for the instance's account; so is its own
-	// email, which is what a client reading the listing above and
-	// following a name uses.
+	// `default` is an alias for the account; so is its own email, which is
+	// what a client reading the listing above and following a name uses.
 	account, field, _ := strings.Cut(rest, "/")
-	if account != "default" && account != email {
+	if account != "default" && account != a.email {
 		http.NotFound(w, r)
 		return
 	}
 
 	switch field {
 	case "":
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, "aliases\nemail\nidentity\nscopes\ntoken\n")
+		if r.URL.Query().Get("recursive") == "true" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"aliases": []string{"default"}, "email": a.email, "scopes": a.scopes})
+			return
+		}
+		say("aliases\nemail\nidentity\nscopes\ntoken\n")
 	case "email":
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, email)
+		say(a.email)
 	case "aliases":
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, "default")
+		say("default")
 	case "scopes":
 		// NEWLINE-separated plain text, not JSON: a client splits on
 		// lines, and a JSON array would read as one very long scope.
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, strings.Join(scopes, "\n")+"\n")
+		say(strings.Join(a.scopes, "\n") + "\n")
 	case "token":
 		// The only metadata value that is a JSON document. Minted here
 		// and now, so its hour starts when it is asked for.
+		token, aerr := a.token()
+		if aerr != nil {
+			refuse(aerr)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token": s.mintAccessToken(email, strings.Join(scopes, " ")),
+			"access_token": token,
 			"expires_in":   int(tokenLifetime.Seconds()),
 			"token_type":   "Bearer",
 		})
@@ -284,16 +287,57 @@ func (s *Server) serveMetadataServiceAccounts(w http.ResponseWriter, r *http.Req
 			http.Error(w, "non-empty audience parameter required", http.StatusBadRequest)
 			return
 		}
-		token := s.mintIDToken(email, audience)
-		if token == "" {
-			http.Error(w, "Nimbus has no ID-token signing key", http.StatusNotFound)
+		token, aerr := a.identity(audience)
+		if aerr != nil {
+			refuse(aerr)
 			return
 		}
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, token)
+		say(token)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// serveMetadata answers a metadata request from a flat document and an
+// account.
+func serveMetadata(w http.ResponseWriter, r *http.Request, doc map[string]string, account *metadataAccount) {
+	w.Header().Set("Metadata-Flavor", "Google")
+	path, ok := strings.CutPrefix(r.URL.Path, "/computeMetadata/v1/")
+	if r.URL.Path == "/computeMetadata/v1" {
+		path, ok = "", true
+	}
+	if !ok {
+		if r.URL.Path != "/" { // which a client asks to find out whether this is one
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, "computeMetadata/\n")
+		return
+	}
+	// Service accounts are answered BEFORE the flat document, and are not
+	// part of it. A token has to be MINTED, so it cannot be a value in a map
+	// built on every read: a recursive dump would hand out tokens nobody
+	// asked for, and put a live credential in a blob a client logs. And
+	// `identity` takes a query parameter.
+	if rest, ok := strings.CutPrefix(path, saMetadataPrefix); ok {
+		account.serve(w, r, rest)
+		return
+	}
+	// ?recursive=true answers JSON, and real GCE NESTS it: the path segments
+	// are object keys. A client walking instance.attributes["startup-script"]
+	// finds nothing in the flat shape, and nothing says why.
+	if r.URL.Query().Get("recursive") == "true" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(nestMetadata(doc, path))
+		return
+	}
+	value, ok := metadataLookup(doc, path)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = io.WriteString(w, value)
 }
 
 // Keeping an instance's metadata port across a restart.

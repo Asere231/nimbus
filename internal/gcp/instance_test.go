@@ -310,7 +310,7 @@ func TestTheMetadataServerAnswersGCEsShape(t *testing.T) {
 
 	text := func(path string) string {
 		t.Helper()
-		rec, _ := serveMetadata(handler, path)
+		rec, _ := askMetadata(handler, path)
 		return strings.TrimSpace(rec)
 	}
 	if v := text("/computeMetadata/v1/instance/name"); v != "web" {
@@ -325,7 +325,7 @@ func TestTheMetadataServerAnswersGCEsShape(t *testing.T) {
 	}
 	// Real GCE NESTS a recursive answer. A flat map with slashes in the
 	// keys would make a client walking instance.attributes find nothing.
-	_, doc := serveMetadata(handler, "/computeMetadata/v1/?recursive=true")
+	_, doc := askMetadata(handler, "/computeMetadata/v1/?recursive=true")
 	inst, ok := doc["instance"].(map[string]any)
 	if !ok {
 		t.Fatalf("recursive metadata is not nested: %v", doc)
@@ -359,7 +359,7 @@ func waitForInstanceStatus(t *testing.T, s *Server, name, want string) {
 
 // serveMetadata drives the metadata handler directly, which is simpler than
 // finding the port it was published on and tells us the same thing.
-func serveMetadata(h http.Handler, path string) (string, map[string]any) {
+func askMetadata(h http.Handler, path string) (string, map[string]any) {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

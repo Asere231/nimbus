@@ -190,6 +190,9 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, location 
 	if s.store.Exists(s.clusterLink(location, name)) {
 		return alreadyExists("cluster "+name, s.cfg.ProjectID)
 	}
+	if aerr := s.checkWorkloadPool(body); aerr != nil {
+		return aerr
+	}
 
 	s.fillCluster(body, location, name)
 
@@ -306,6 +309,9 @@ func (s *Server) fillCluster(body map[string]any, location, name string) {
 // `initial_node_count` expects to read back.
 func (s *Server) initialNodePools(body map[string]any, location, name string) []any {
 	if pools, ok := body["nodePools"].([]any); ok && len(pools) > 0 {
+		for _, p := range pools {
+			defaultMetadata(body, mapOf(p))
+		}
 		return pools
 	}
 	count := gkeDefaultNodeCount
@@ -324,6 +330,7 @@ func (s *Server) initialNodePools(body map[string]any, location, name string) []
 		// instanceGroupURLs in gke_nodepool.go.
 		"instanceGroupUrls": s.instanceGroupURLs(location, name, "default-pool"),
 	}
+	defaultMetadata(body, pool)
 	return []any{pool}
 }
 
@@ -540,10 +547,17 @@ func (s *Server) updateCluster(w http.ResponseWriter, r *http.Request, location,
 	if patch == nil {
 		patch = req.Cluster
 	}
+	patch = clusterChange(patch)
+	if aerr := s.checkWorkloadPool(patch); aerr != nil {
+		return aerr
+	}
 	id := s.clusterLink(location, name)
 	if err := s.store.Update(id, func(body map[string]any) error {
 		for k, v := range patch {
 			body[k] = v
+		}
+		if v, set := patch["workloadIdentityConfig"]; set && str(mapOf(v)["workloadPool"]) == "" {
+			delete(body, "workloadIdentityConfig") // which is how it is turned off
 		}
 		return nil
 	}); err != nil {

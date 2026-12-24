@@ -120,6 +120,10 @@ type Engine struct {
 	// scales is the changes of size asked for, one at a time per cluster.
 	scales  inflight.Group
 	working int
+
+	// routes is the metadata routes each node has; see routes.go.
+	routesMu sync.Mutex
+	routes   map[string]string
 }
 
 // New builds an engine. cloud is "azure" or "aws".

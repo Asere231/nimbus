@@ -53,7 +53,8 @@ type Container struct {
 	Command, Args []string // the image's ENTRYPOINT and CMD, replaced
 	Env           map[string]string
 	WorkDir       string
-	CPUs          float64 // 0 is no limit, and so for Memory, in bytes
+	HostAliases   []string // names it resolves to this machine
+	CPUs          float64  // 0 is no limit, and so for Memory, in bytes
 	Memory        int64
 	// EmptyDirs are paths with a volume of the attempt's own. VolumesFrom
 	// names containers started before this one, whose volumes it has too.
@@ -358,7 +359,7 @@ func (e *Engine) ensure(ctx context.Context, name string, c Container, labels ma
 		}
 	}
 	opts := docker.RunOptions{Name: name, Image: c.Image, Env: c.Env, Labels: labels, Args: c.Args,
-		WorkDir: c.WorkDir, CPUs: c.CPUs, Memory: c.Memory, Anonymous: c.EmptyDirs, VolumesFrom: volumesFrom}
+		WorkDir: c.WorkDir, CPUs: c.CPUs, Memory: c.Memory, Anonymous: c.EmptyDirs, VolumesFrom: volumesFrom, HostAliases: c.HostAliases}
 	if len(c.Command) > 0 {
 		opts.Entrypoint = c.Command[0]
 		opts.Args = append(append([]string(nil), c.Command[1:]...), c.Args...)

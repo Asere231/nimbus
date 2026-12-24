@@ -429,6 +429,9 @@ func (s *Server) poolWorks(caller string) bool {
 		return true
 	}
 	pool, _, _ := strings.Cut(rest, "/")
+	if pool == s.workloadPool() {
+		return true // GKE's own (gke_identity.go)
+	}
 	body, aerr := s.loadPool(poolParent + pool)
 	return aerr == nil && body["state"] == "ACTIVE" && body["disabled"] != true
 }

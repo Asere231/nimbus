@@ -642,6 +642,9 @@ func (s *Server) instanceSpec(id, service, revision string, tmpl map[string]any)
 	// A container is told about itself through these. K_REVISION is the only
 	// honest way to see which side of a split served a request: Cloud Run
 	// sends no header that says so.
+	meta, alias := s.metadataEnv(str(tmpl["serviceAccount"]), regionOf(id))
+	svc.HostAliases = []string{alias}
+	svc.Env = withMetadata(svc.Env, meta)
 	svc.Env["K_SERVICE"], svc.Env["K_REVISION"], svc.Env["K_CONFIGURATION"] = service, revision, service
 
 	order, aerr := sidecarOrder(containers, at)
@@ -651,7 +654,7 @@ func (s *Server) instanceSpec(id, service, revision string, tmpl map[string]any)
 	for _, i := range order {
 		c := containers[i]
 		cpu, memory, _ := limitsOf(c)
-		env := envOf(c)
+		env := withMetadata(envOf(c), meta)
 		env["K_SERVICE"], env["K_REVISION"], env["K_CONFIGURATION"] = service, revision, service
 		svc.Sidecars = append(svc.Sidecars, run.Sidecar{
 			Name: orDefaultString(str(c["name"]), "sidecar-"+numberOf(i)), Image: str(c["image"]),

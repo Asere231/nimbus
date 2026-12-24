@@ -282,7 +282,7 @@ func (e *Engine) runMain(ctx context.Context, svc *Service, name string, env map
 			Env:        env,
 			Volumes:    svc.Volumes,
 			Restart:    restartPolicy(svc),
-			WorkDir:    svc.WorkDir, CPUs: svc.CPUs, Memory: svc.Memory, Anonymous: svc.EmptyDirs,
+			WorkDir:    svc.WorkDir, CPUs: svc.CPUs, Memory: svc.Memory, Anonymous: svc.EmptyDirs, HostAliases: svc.HostAliases,
 			Labels: map[string]string{
 				docker.LabelService:  svc.Name,
 				docker.LabelResource: svc.ResourceID,

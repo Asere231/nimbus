@@ -143,6 +143,7 @@
     {"request": "GET /v1/projects/p/locations/l/clusters/c/nodePools", "permission": "container.clusters.get", "resource": "c"},
     {"request": "POST /v1/projects/p/locations/l/clusters/c/nodePools", "permission": "container.clusters.update", "resource": "c"},
     {"request": "GET /v1/projects/p/locations/l/clusters/c/nodePools/n", "permission": "container.clusters.get", "resource": "c"},
+    {"request": "PUT /v1/projects/p/locations/l/clusters/c/nodePools/n", "permission": "container.clusters.update", "resource": "c"},
     {"request": "PATCH /v1/projects/p/locations/l/clusters/c/nodePools/n", "permission": "container.clusters.update", "resource": "c"},
     {"request": "DELETE /v1/projects/p/locations/l/clusters/c/nodePools/n", "permission": "container.clusters.update", "resource": "c"},
     {"request": "POST /v1/projects/p/locations/l/clusters/c/nodePools/n:setSize", "permission": "container.clusters.update", "resource": "c"},

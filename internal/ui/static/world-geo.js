@@ -40,6 +40,7 @@ export function worldCamera(view, world, land) {
     get yaw() { return goal.yaw; }, set yaw(v) { goal.yaw = v; },
     get tilt() { return goal.tilt; }, set tilt(v) { goal.tilt = v; },
     get dist() { return now.dist; },
+    distAt: (scale) => focal() / (PX * scale),
     get nowScale() { return focal() / (PX * now.dist); },
     clamp() {
       cam.max = focal() / (PX * CLOSEST);
@@ -225,6 +226,19 @@ export function heightsOf(boxes, terrain) {
     return true;
   };
   return { floor, ground, sees };
+}
+
+// clearYaw is the way to face a house so that no other stands before it: the
+// way the viewer faces already if that will do, and otherwise the smallest
+// turn from it.
+export function clearYaw(land, x, z, top, dist, yaw) {
+  const p = pitchAt(dist);
+  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+    const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: 4.5 + Math.sin(p) * dist, z: z + Math.cos(a) * h };
+    if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
+    if (land.sees(eye, { x, y: top * 0.35, z }) && land.sees(eye, { x, y: top * 0.8, z })) return yaw + turn;
+  }
+  return yaw;
 }
 
 // hitBox is how far along a ray a box on the ground is met.

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { project } from "../../internal/ui/static/map-geo.js";
-import { worldCamera, buildTerrain, heightsOf, hitBox, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
+import { worldCamera, buildTerrain, heightsOf, hitBox, clearYaw, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
 
 const near = (a, b, e = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= e, `${m} ${a} is not ${b}`);
 const view = { width: 1200, height: 800 };
@@ -112,4 +112,13 @@ test("a click hits the nearest box on its ray", () => {
   assert.equal(hitBox(o, d, a), 20); assert.equal(hitBox(o, d, b), 50);
   assert.equal(hitBox(o, d, { ...a, top: 8 }), Infinity, "over a low roof");
   assert.equal(hitBox(o, { x: -1, y: 0, z: 0 }, a), Infinity, "behind");
+});
+
+test("flying to a house, the camera turns until no other stands before it", () => {
+  const house = { x: 0, y: 0, w: 1, h: 1, top: 10 }, mid = PLOT / 2;
+  assert.equal(clearYaw(heightsOf([house], { at: () => 0 }), mid, mid, 10, 90, 0.3), 0.3, "it stays where it is when that will do");
+  const land = heightsOf([house, { x: 1, y: 1, w: 1, h: 1, top: 40 }, { x: 1.2, y: -0.3, w: 1, h: 1.2, top: 40 }], { at: () => 0 });
+  const yaw = clearYaw(land, mid, mid, 10, 90, 0), a = yaw + Math.PI / 4;
+  assert.notEqual(yaw, 0);
+  assert.ok(land.sees({ x: mid + Math.sin(a) * 80, y: 35, z: mid + Math.cos(a) * 80 }, { x: mid, y: 5, z: mid }));
 });

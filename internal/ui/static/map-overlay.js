@@ -225,7 +225,8 @@ export function createOverlay(canvas) {
       const words = [...(edges(cam, o.roads, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0, panels: o.panels, sees: o.sees }) || []),
         ...(edges(cam, o.lines, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines, panels: o.panels, sees: o.sees }) || [])];
       const labels = (cam.eye ? chooseWorldLabels : chooseLabels)(model, cam, cam.view, { sees: o.sees, bright: o.bright, measure, badgeOf: signed, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, blocked: [...(o.panels || []), ...words] });
-      for (const l of labels) if (l.lead) leader(l);
+      for (const l of labels) if (l.lead) { g.globalAlpha = o.bright && !o.bright(l.node) ? 0.28 : 1; leader(l); }
+      g.globalAlpha = 1;
       for (const l of labels) {
         g.globalAlpha = (o.bright && !o.bright(l.node) ? 0.28 : 1) * (l.fade === undefined ? 1 : l.fade);
         scaled(l, l.kind === "building" ? (x) => buildingLabel(x, o) : (x) => placeLabel(x, o));

@@ -18,7 +18,8 @@ import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
-import { worldCamera } from "./world-geo.js";
+import { worldCamera, clearYaw, PLOT } from "./world-geo.js";
+import { topOf } from "./world-models.js";
 import { createOverlay } from "./map-overlay.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
 
@@ -292,7 +293,7 @@ function frame(t) {
     cam.x = flight.a.x + (flight.b.x - flight.a.x) * e;
     cam.y = flight.a.y + (flight.b.y - flight.a.y) * e;
     cam.clamp();
-    if (flight.turn) cam.yaw = flight.a.yaw + (flight.b.yaw - flight.a.yaw) * e;
+    if (flight.turn) { cam.yaw = flight.a.yaw + (flight.b.yaw - flight.a.yaw) * e; cam.tilt = flight.a.tilt + (flight.b.tilt - flight.a.tilt) * e; }
     if (cam.settle) cam.settle();
     if (k >= 1) flight = null;
   }
@@ -431,7 +432,8 @@ function inView(n) {
 
 function moveTo(target, far) {
   const b = { x: target.x, y: target.y, scale: Math.min(cam.max, Math.max(cam.min, target.scale)) };
-  if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale }, b, t0: performance.now(), ms: 650 };
+  if (target.yaw !== undefined) { b.yaw = target.yaw; b.tilt = target.tilt; }
+  if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale, yaw: cam.yaw, tilt: cam.tilt }, b, turn: b.yaw !== undefined, t0: performance.now(), ms: 650 };
   if (flight && cam.eye) {
     const long = Math.hypot(b.x - cam.x, b.y - cam.y) * Math.min(cam.scale, b.scale) / view.width;
     flight.bow = Math.min(1.1, long * 0.5); flight.ms = 900 + Math.min(1100, long * 700);
@@ -454,7 +456,8 @@ function flyTo(n, zoom = true) {
   if (n.kind === "empire") return fitAll(true);
   if (cam.eye) {
     const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
-    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.7, Math.min(cam.scale, 3)) : cam.scale; }
+    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.7, Math.min(cam.scale, 3)) : cam.scale; f.tilt = 0;
+      f.yaw = clearYaw(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, topOf(n.kind), cam.distAt(f.scale), cam.yaw); }
     return moveTo(f, true);
   }
   const b = boundsOf(n), f = frameBox(b, n.building && !n.children.length ? 1.25 : 1.6);
@@ -716,7 +719,7 @@ function legend() {
     c.getContext("2d").drawImage(f.canvas, f.x + (f.w - w) / 2, f.y + f.h - h, w, h, 0, 0, 96, 110);
     c.setAttribute("aria-hidden", "true");
     return c;
-  });
+  }, Boolean(scene.world));
 }
 
 // exportMap is the map as it is on the screen, names included.

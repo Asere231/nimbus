@@ -189,7 +189,7 @@ export function drawFilters(model, filter, changed) {
 }
 
 // ---- the legend ------------------------------------------------------------
-export function drawLegend(model, links, picture) {
+export function drawLegend(model, links, picture, solid = false) {
   const box = $("#map-legend-body");
   box.innerHTML = "";
   make("h3", "", "Reading the map", box);
@@ -217,5 +217,6 @@ export function drawLegend(model, links, picture) {
   make("h4", "", "What moves", box);
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);
   make("h4", "", "Keys", box);
-  make("p", "", "Arrows move, + and - zoom, 0 shows everything, / searches, N and P step through what stands here, Escape clears the selection.", box);
+  make("p", "", "Arrows move, + and - zoom, 0 shows everything," + (solid ? " Q and E turn, R and F tilt," : "") + " / searches, N and P step through what stands here, Escape clears the selection.", box);
+  if (solid) make("p", "", "With a mouse, drag to move, drag with the right button (or with Shift) to turn and tilt, and roll the wheel to come down to the street. With two fingers, pinch to zoom, twist to turn, and slide both up or down to tilt.", box);
 }

@@ -204,7 +204,7 @@ void main() {
     if (!shapes.has(id)) {
       const g = modelOf(kind, roof, v, fine), b = new T.BufferGeometry();
       for (const [name, size] of [["position", 3], ["normal", 3], ["color", 3], ["pat", 1]]) b.setAttribute(name, new T.BufferAttribute(g[name], size));
-      shapes.set(id, { geometry: b, reach: Math.hypot(g.reach, g.top), top: g.top });
+      shapes.set(id, { geometry: b, reach: Math.hypot(g.reach, g.top), wide: g.reach, top: g.top });
     }
     return shapes.get(id);
   }
@@ -317,8 +317,7 @@ void main() {
     }
     groups = [...byShape.values()].map((list) => {
       const { kind, roof, v } = list[0], far = shape(kind, roof, v, false), near = shape(kind, roof, v, true), same = near.geometry.attributes.position.count - far.geometry.attributes.position.count < 60;
-      const g = { list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 1500 : NEAR, until: PROPS[kind] || Infinity };
-      if (kind === "bollard" || kind === "stele") g.far.castShadow = false;
+      const g = { kind, list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 1500 : NEAR, until: PROPS[kind] || Infinity };
       for (const it of list) { [it.c, it.s] = TURNS[it.turn]; it.X = it.x * PLOT; it.Z = it.y * PLOT; it.look = [0, it.lit, it.alpha, it.grime]; }
       return g;
     });
@@ -453,6 +452,8 @@ void main() {
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
     const e = cam.eye;
     for (const g of groups) {
+      // From very high up the shadow of a tree is less than a pixel.
+      if (PROPS[g.kind]) g.far.castShadow = cam.dist < 1800 && PROPS[g.kind] > 800;
       let a = 0, b = 0;
       const room = g.near ? g.near.instanceMatrix.count : 0;
       for (const it of g.list) {
@@ -487,7 +488,7 @@ void main() {
   // portrait draws one building for the legend, in a corner of the canvas
   // that the next picture covers again.
   function portrait(kind, roof, w = 192, h = 220) {
-    const s = shape(kind, roof, 0, true), stage = new T.Scene(), m = many(s, 1), c = new T.PerspectiveCamera(24, w / h, 1, 2000), r = Math.max(9, Math.max(s.top, 14) * 0.62);
+    const s = shape(kind, roof, 0, true), stage = new T.Scene(), m = many(s, 1), c = new T.PerspectiveCamera(24, w / h, 1, 2000), r = Math.max(9, s.top * 0.62, s.wide * 0.98);
     place(m, 0, 0, 0, 0, 1, 0, 1, bare); m.count = 1; push(m);
     const day = new T.SunLight(0xffdca6, 3.4); day.position.set(...SUN);
     stage.background = new T.Color(0xdcb964); stage.add(m, day, new T.HemisphereLight(0xcfd9f2, 0xb08a5c, 1.6));

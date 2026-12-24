@@ -38,7 +38,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
   function building({ n, x, y, z, far, rank }) {
     if (out.length > MOST && rank === 2) return;
     const p = cam.see(x, y, z);
-    if (p.behind || p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height + 40) return;
+    if (p.behind || (rank && (p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height + 40))) return;
     if (rank === 2 && !sees(e, { x, y, z })) return;
     const size = rank < 2 ? 1 : Math.max(0.78, Math.min(1.12, 1.18 - far / 1100)), full = rank < 2 || far < NAMES_TO;
     const badge = badgeOf(n), bw = measure(badge, "badge") + 20, greek = full && (rank === 0 || far < 170);
@@ -49,6 +49,8 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
       const w = f.w * size, h = f.h * size;
       const l = { node: n, kind: "building", badge, bw, ...f, size, x: p.x - w / 2, y: p.y - h - up, w, h, fade: rank < 2 ? 1 : Math.min(1, (BADGES_TO - far) / 180 + 0.25) };
       if (up) l.lead = { x: p.x, y: p.y };
+      // What is selected keeps its name on the screen even when its roof is not.
+      if (!rank) { l.x = Math.max(4, Math.min(view.width - w - 4, l.x)); l.y = Math.max(4, Math.min(view.height - h - 4, l.y)); }
       if (whole(l) && clear(l)) { put(l); return; }
       if (!full) break;
     }

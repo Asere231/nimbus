@@ -505,6 +505,15 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 		return s.putAccessPolicies(w, t, body)
 	}
 
+	// Nothing here is a Managed HSM, and one was stored as though it were:
+	// Succeeded, with no hsmUri. Asked before the parent check, which would
+	// blame a missing parent for a child of one.
+	if lt := strings.ToLower(t.Type) + "/"; strings.HasPrefix(lt, "microsoft.keyvault/managedhsms/") {
+		writeError(w, 400, "InvalidRequest", "Nimbus has no Managed HSM: a key in one claims hardware that is not here. "+
+			"A key vault (Microsoft.KeyVault/vaults) holds software keys, and Nimbus serves those.")
+		return "a Managed HSM is refused"
+	}
+
 	// The parent must exist (a VNet needs its resource group, a subnet its VNet).
 	// One parent never does: a role assignment at an AKS cluster's
 	// {cluster}/namespaces/{ns} -- Microsoft's own documented scope for a

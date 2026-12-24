@@ -31,6 +31,7 @@
     <section class="canvas-wrap" aria-label="Resource topology">
       <div class="canvas-toolbar">
         <nav class="views" id="modes" aria-label="Style">
+          <button class="view" data-mode="world">3D</button>
           <button class="view" data-mode="map">Map</button>
           <button class="view" data-mode="classic">Classic</button>
         </nav>
@@ -80,6 +81,8 @@
             <button class="btn" id="map-reads" title="Send a rider for reads as well as for changes">Show reads</button>
             <button class="btn" id="map-pause" title="Stop everything that moves: riders, people, ships and the camera">Pause motion</button>
             <button class="btn" id="map-help" aria-expanded="false" aria-controls="map-legend">Legend</button>
+            <button class="btn square world-only" id="map-left" aria-label="Turn left">&#8634;</button>
+            <button class="btn square world-only" id="map-right" aria-label="Turn right">&#8635;</button>
             <button class="btn square" id="map-out" aria-label="Zoom out">&minus;</button>
             <button class="btn square" id="map-in" aria-label="Zoom in">+</button>
             <button class="btn" id="map-fit" title="Show everything">Fit</button>
@@ -91,7 +94,7 @@
           <div class="empty" id="map-failed" hidden>
             <h2>The map cannot be drawn in this browser</h2>
             <p id="map-failed-why"></p>
-            <p>Classic shows the same resources and needs no graphics support.</p>
+            <p><span id="map-failed-2d">The 2D map may still work. </span>Classic shows the same resources and needs no graphics support.</p>
           </div>
         </div>
         <div class="empty" id="empty">

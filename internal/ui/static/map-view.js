@@ -5,7 +5,7 @@
 // changed and is otherwise still.
 
 import { $ } from "./dom.js";
-import { state } from "./state.js";
+import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
 import { camera, hash32, project, unproject } from "./map-geo.js";
@@ -17,6 +17,8 @@ import { courierFor, gateOf } from "./map-traffic.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
 import { createScene } from "./map-scene.js";
+import { createWorldScene } from "./world-scene.js";
+import { worldCamera } from "./world-geo.js";
 import { createOverlay } from "./map-overlay.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
 
@@ -28,7 +30,10 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 const MOST_COURIERS = 40;
 const RUINS_MS = 15000;
 
-let scene = null, overlay = null, cam = null, starting = null, failed = null;
+// There are two pictures of the empire, the 3D world and the 2D map. Each has
+// a scene and a camera of its own; everything else in this file is for both.
+const pictures = { world: { make: createWorldScene }, map: { make: createScene } };
+let scene = null, overlay = null, cam = null;
 let model = null, links = null, built = {}, buildCost = 0, rebuildTimer = null;
 let here = null;               // the place the list is showing
 let touched = false;           // the viewer has moved the camera themself
@@ -54,22 +59,54 @@ export function initMap(handlers) {
 const remember = () => { try { localStorage.setItem("nimbus.map", JSON.stringify(options)); } catch (_) { /* no storage */ } };
 const still = () => calm.matches || options.paused;
 
-// start loads the renderer, once. A browser that has none gets told so, and
+// start loads a renderer, once. A browser that has none gets told so, and
 // Classic, which needs nothing, is one click away.
-function start() {
-  if (!starting) {
-    starting = createScene($("#map-stage")).then((s) => {
-      scene = s;
-      overlay = createOverlay($("#map-overlay"));
-      measureStage();
+function start(p) {
+  if (!p.starting) {
+    p.starting = p.make($("#map-stage")).then((s) => {
+      p.scene = s;
+      s.canvas.style.display = "none";
+      s.onRestored = invalidate;
       updateMap();
     }).catch((err) => {
-      failed = err;
-      $("#map-failed").hidden = false;
-      $("#map-failed-why").textContent = String((err && err.message) || err);
+      p.failed = String((err && err.message) || err);
+      updateMap();
     });
   }
-  return starting;
+}
+
+// choose makes the picture that is asked for the one that is drawn.
+function choose() {
+  const p = pictures[state.mode];
+  $("#map-failed").hidden = !p.failed;
+  if (p.failed) { $("#map-failed-why").textContent = p.failed; $("#map-failed-2d").hidden = state.mode !== "world"; }
+  for (const q of Object.values(pictures)) if (q.scene) q.scene.canvas.style.display = q === p ? "" : "none";
+  if (!p.scene) {
+    scene = null;
+    if (overlay) overlay.clear();
+    if (!p.failed) start(p);
+    return false;
+  }
+  if (scene === p.scene) return true;
+  scene = p.scene;
+  overlay = overlay || createOverlay($("#map-overlay"));
+  measureStage();
+  const was = cam;
+  cam = p.cam || null;
+  flight = null; drawn = "";
+  if (model && p.shown !== model) setScene();
+  // The other picture looks at the same place, so that nobody is lost.
+  if (model && was && cam) { cam.x = was.x; cam.y = was.y; if (!touched) opening(); if (cam.settle) cam.settle(); }
+  return true;
+}
+
+// setScene gives the picture its model, and the camera its ground.
+function setScene() {
+  const p = pictures[state.mode], town = scene.setModel(model, ruins);
+  p.shown = model;
+  if (!cam) cam = p.cam = scene.world ? worldCamera(view, model.world, town.heights) : camera(view, model.world);
+  if (scene.world) cam.land = town.heights;
+  drawn = "";
 }
 
 function measureStage() {
@@ -84,7 +121,7 @@ function measureStage() {
 // updateMap is what render() calls. It rebuilds only when the resources, the
 // replay or the plan are not the ones already drawn.
 export function updateMap() {
-  if (!scene) { if (!failed) start(); return; }
+  if (!onMap() || !choose()) return;
   const now = { rev: state.rev, replay: state.replay, plan: state.plan };
   const same = model && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
   if (!same) {
@@ -159,12 +196,12 @@ function rebuild(now) {
   // there even when its city has been pushed along by another.
   const oldHere = here && here.key;
   here = (oldHere && model.nodes.get(oldHere)) || model.empire;
-  if (!cam) { cam = camera(view, model.world); }
-  const anchor = old && anchorOf(old);
-  cam.setWorld(model.world);
+  const anchor = old && cam && anchorOf(old), first = !cam;
+  if (cam) cam.setWorld(model.world);
   if (anchor) {
     const n = model.nodes.get(anchor.key), a = centreOf(anchor), b = centreOf(n);
     cam.x += b.x - a.x; cam.y += b.y - a.y; cam.clamp();
+    if (cam.settle && (b.x !== a.x || b.y !== a.y)) cam.settle();
   }
   if (note) {
     ruins = [];
@@ -176,8 +213,8 @@ function rebuild(now) {
   else ruins = [];
   state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
-  if (!touched) opening();
-  scene.setModel(model, ruins);
+  setScene();
+  if (!touched || first) opening();
   built = { ...now, at: performance.now(), current: built.current };
   buildCost = performance.now() - t0;
   onTally(tally(model), live);
@@ -206,7 +243,7 @@ function clearRuins() {
   const left = ruins.filter((r) => performance.now() - r.from < RUINS_MS);
   if (left.length === ruins.length) return;
   ruins = left;
-  scene.setModel(model, ruins);
+  if (scene) setScene();
   relook();
   invalidate();
 }
@@ -230,6 +267,7 @@ function relook() {
   const on = filtering();
   bright = !lit && !on ? null : (n) => (!lit || lit.has(n.key)) && (!on || !n.building || matches(n));
   scene.look(bright, sel);
+  drawn = "";
   const all = everyBuilding(model).filter((n) => n.r);
   $("#map-matches").textContent = on ? `${all.filter(matches).length} of ${all.length} buildings match` : "";
 }
@@ -246,20 +284,26 @@ function invalidate() {
 
 function frame(t) {
   queued = false;
-  if (!scene || !model || state.mode !== "map") return;
+  if (!scene || !model || !onMap()) return;
   if (flight) {
     const k = Math.min(1, (t - flight.t0) / flight.ms), e = 1 - (1 - k) ** 3;
-    cam.scale = flight.a.scale * (flight.b.scale / flight.a.scale) ** e;
+    // In 3D a long way is flown in a bow, up and down again.
+    cam.scale = flight.a.scale * (flight.b.scale / flight.a.scale) ** e * Math.exp(-(flight.bow || 0) * Math.sin(Math.PI * e));
     cam.x = flight.a.x + (flight.b.x - flight.a.x) * e;
     cam.y = flight.a.y + (flight.b.y - flight.a.y) * e;
     cam.clamp();
+    if (flight.turn) cam.yaw = flight.a.yaw + (flight.b.yaw - flight.a.yaw) * e;
+    if (cam.settle) cam.settle();
     if (k >= 1) flight = null;
   }
+  const gliding = cam.step ? (still() ? (cam.settle(), false) : cam.step(Math.min(0.1, Math.max(0.001, (t - tick) / 1000)))) : false;
   searching = false;
   pulses = pulses.filter((p) => t - p.from < 1100 && model.nodes.has(p.node.key));
   couriers = couriers.filter((c) => t - c.t0 < c.ms + 700);
   if (moves()) { clock += Math.min(0.1, Math.max(0, (t - tick) / 1000)); }
   tick = t;
+  const riding = couriers.map((c) => ride(c, t)).filter(Boolean);
+  if (scene.riders) { scene.riders(riding); for (const r of riding) r.solid = true; }
   scene.alive(clock, cam);
   const mine = lit && state.selected ? (links.byKey.get(state.selected) || []).filter((e) => !e.containment) : [];
   const roads = links.edges.filter(isRoad);
@@ -273,11 +317,11 @@ function frame(t) {
     roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
     guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
-    couriers: couriers.map((c) => ride(c, t)).filter(Boolean),
+    couriers: riding, sees: cam.land && cam.land.sees,
   });
   drawMinimap();
-  if (flight || pulses.length || couriers.length || searching) invalidate();
-  else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, 45); }
+  if (flight || gliding || pulses.length || couriers.length || searching) invalidate();
+  else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
 }
 
 // The sea and the streets move at about twenty pictures a second, and only
@@ -304,10 +348,10 @@ function walked(list) {
 function paintWays(roads, lines, chosen) {
   // Widths are in the ground's own measure but never thinner than can be
   // seen, so they are painted again when the scale has changed enough.
-  const key = [Math.round(Math.log(cam.scale) * 7), roads.length, lines.length, state.selected, options.lines, chosen].join();
+  const key = [Math.round(Math.log(cam.nowScale || cam.scale) * (cam.eye ? 4 : 7)), roads.length, lines.length, state.selected, options.lines, chosen].join();
   if (key === drawn) return;
   drawn = key;
-  scene.setWays([...roads.map((w) => ({ ...w, points: w.trace.points, faint: lines.length > 0 && chosen })), ...lines.map((w) => ({ ...w, points: w.trace.points, faint: !chosen }))], cam.scale);
+  scene.setWays([...roads.map((w) => ({ ...w, points: w.trace.points, faint: lines.length > 0 && chosen })), ...lines.map((w) => ({ ...w, points: w.trace.points, faint: !chosen, chosen }))], cam.nowScale || cam.scale, model.nodes.get(state.selected));
 }
 
 // panels are the parts of the view that something of the page covers.
@@ -333,7 +377,7 @@ function guardedSet() {
 // mapEvent is called for every live event. Only a recorded call or delivery
 // becomes a rider.
 export function mapEvent(e) {
-  if (!model || state.mode !== "map" || state.replay) return;
+  if (!model || !onMap() || state.replay) return;
   const c = courierFor(e, model);
   if (!c) return;
   calls.seen++;
@@ -368,7 +412,7 @@ function ride(c, t) {
   }
   if (!c.path) return null;
   const k = still() ? 1 : Math.min(1, (t - c.t0) / c.ms), p = c.path.at(c.path.length * (k * (2 - k)));
-  return { ...c, x: p.x, y: p.y, left: Math.cos(p.angle) < 0 };
+  return { ...c, x: p.x, y: p.y, angle: p.angle, left: Math.cos(p.angle) < 0 };
 }
 
 function showTraffic() {
@@ -388,6 +432,10 @@ function inView(n) {
 function moveTo(target, far) {
   const b = { x: target.x, y: target.y, scale: Math.min(cam.max, Math.max(cam.min, target.scale)) };
   if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale }, b, t0: performance.now(), ms: 650 };
+  if (flight && cam.eye) {
+    const long = Math.hypot(b.x - cam.x, b.y - cam.y) * Math.min(cam.scale, b.scale) / view.width;
+    flight.bow = Math.min(1.1, long * 0.5); flight.ms = 900 + Math.min(1100, long * 700);
+  } else if (cam.settle && !flight) cam.settle();
   invalidate();
 }
 
@@ -395,6 +443,8 @@ function moveTo(target, far) {
 function frameBox(b, most = 1.6) {
   const cover = sideWidth();
   const scale = Math.min(most, Math.min((view.width - cover) / b.w, view.height / b.h) * 0.86);
+  // In 3D the middle of the picture itself is moved, not what is looked at.
+  if (cam.eye) { cam.shift = cover / 2; return { x: b.x + b.w / 2, y: b.y + b.h / 2, scale }; }
   return { x: b.x + b.w / 2 - cover / 2 / scale, y: b.y + b.h / 2, scale };
 }
 const sideWidth = () => ($("#map-side").classList.contains("closed") || view.width < 700 ? 0 : 264);
@@ -402,6 +452,11 @@ const sideWidth = () => ($("#map-side").classList.contains("closed") || view.wid
 function flyTo(n, zoom = true) {
   touched = true;
   if (n.kind === "empire") return fitAll(true);
+  if (cam.eye) {
+    const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
+    if (alone) { const c = centreOf(n); f.x = c.x; f.y = c.y; f.scale = zoom ? Math.max(1.7, Math.min(cam.scale, 3)) : cam.scale; }
+    return moveTo(f, true);
+  }
   const b = boundsOf(n), f = frameBox(b, n.building && !n.children.length ? 1.25 : 1.6);
   if (n.building && !n.children.length) { const c = centreOf(n); f.x = c.x - sideWidth() / 2 / Math.max(1.15, f.scale); f.y = c.y; f.scale = zoom ? Math.max(1.15, Math.min(cam.scale, 1.6)) : cam.scale; }
   moveTo(f, true);
@@ -451,11 +506,15 @@ const within = (n, x, y) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n
 // ground a little below the point is asked too, nearest the viewer first.
 function at(sx, sy) {
   const w = cam.toWorld(sx, sy);
+  if (scene.pick) return scene.pick(cam, sx, sy) || landAt(w);
   for (let d = 84; d >= 0; d -= 7) {
     const p = unproject(w.x, w.y + d), n = standing(p.x, p.y);
     if (n && Math.abs(w.x - centreOf(n).x) < 46) return n;
   }
   for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
+  return landAt(w);
+}
+function landAt(w) {
   const p = unproject(w.x, w.y);
   let n = null, next = model.empire.children.find((c) => !c.absent && within(c, p.x, p.y));
   while (next) { n = next; next = n.children.find((c) => !c.zone && !c.absent && within(c, p.x, p.y)); }
@@ -474,7 +533,7 @@ function standing(x, y) {
 
 function wire() {
   const el = $("#map-overlay"), pointers = new Map();
-  let moved = 0, pinch = 0;
+  let moved = 0, pinch = 0, twist = 0, middle = 0;
   const local = (ev) => { const r = el.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
   el.addEventListener("pointerdown", (ev) => {
     el.setPointerCapture(ev.pointerId);
@@ -495,13 +554,19 @@ function wire() {
     }
     if (pointers.size === 1) {
       moved += Math.abs(p.x - was.x) + Math.abs(p.y - was.y);
-      if (moved > 5) { flight = null; touched = true; el.style.cursor = "grabbing"; cam.pan(p.x - was.x, p.y - was.y); invalidate(); }
+      if (moved > 5) { flight = null; touched = true; el.style.cursor = "grabbing"; if (cam.turn && ((ev.buttons & 2) || ev.shiftKey || ev.ctrlKey)) cam.turn(p.x - was.x, p.y - was.y); else cam.pan(p.x - was.x, p.y - was.y); invalidate(); }
     }
     pointers.set(ev.pointerId, p);
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) { touched = true; cam.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch); invalidate(); }
-      pinch = d; moved = 99;
+      const angle = Math.atan2(b.y - a.y, b.x - a.x), mid = (a.y + b.y) / 2;
+      if (pinch) {
+        touched = true; flight = null; cam.zoomAt((a.x + b.x) / 2, mid, d / pinch);
+        // Two fingers turning turn the world, and moving up or down tilt it.
+        if (cam.turn) { let r = angle - twist; if (r > Math.PI) r -= 2 * Math.PI; if (r < -Math.PI) r += 2 * Math.PI; cam.turn(r * 200, mid - middle); }
+        invalidate();
+      }
+      pinch = d; twist = angle; middle = mid; moved = 99;
     }
   });
   const up = (ev) => {
@@ -515,6 +580,7 @@ function wire() {
   };
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
+  el.addEventListener("contextmenu", (ev) => ev.preventDefault());
   el.addEventListener("pointerleave", () => { hover = null; drawHover(null); });
   el.addEventListener("dblclick", (ev) => { if (!model) return; const p = local(ev), n = at(p.x, p.y); if (n) flyTo(n); });
   el.addEventListener("wheel", (ev) => {
@@ -530,7 +596,9 @@ function wire() {
   el.addEventListener("keydown", (ev) => {
     if (!model || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const step = 90, keys = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
-    if (keys[ev.key]) { touched = true; flight = null; cam.pan(...keys[ev.key]); invalidate(); }
+    const turns = { q: [-60, 0], e: [60, 0], r: [0, 40], f: [0, -40], ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -40], ArrowDown: [0, 40] };
+    if (cam.turn && turns[ev.key] && (ev.shiftKey || ev.key.length === 1)) { touched = true; flight = null; cam.turn(...turns[ev.key]); invalidate(); }
+    else if (keys[ev.key]) { touched = true; flight = null; cam.pan(...keys[ev.key]); invalidate(); }
     else if (ev.key === "+" || ev.key === "=") zoomBy(1.3);
     else if (ev.key === "-") zoomBy(1 / 1.3);
     else if (ev.key === "0") { touched = false; fitAll(true); }
@@ -540,19 +608,20 @@ function wire() {
     ev.preventDefault();
   });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "/" || state.mode !== "map" || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    if (ev.key !== "/" || !onMap() || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
     ev.preventDefault(); $("#filter").focus();
   });
 
-  $("#filter").addEventListener("input", (ev) => { filter.text = lower(ev.target.value.trim()); searchAt = -1; if (state.mode === "map" && model) updateMap(); });
+  $("#filter").addEventListener("input", (ev) => { filter.text = lower(ev.target.value.trim()); searchAt = -1; if (onMap() && model) updateMap(); });
   $("#filter").addEventListener("keydown", (ev) => {
-    if (state.mode !== "map" || !model) return;
+    if (!onMap() || !model) return;
     if (ev.key === "Enter") { ev.preventDefault(); nextMatch(ev.shiftKey ? -1 : 1); }
     if (ev.key === "Escape") { ev.target.value = ""; filter.text = ""; updateMap(); }
   });
   $("#map-in").addEventListener("click", () => zoomBy(1.4));
   $("#map-out").addEventListener("click", () => zoomBy(1 / 1.4));
   $("#map-fit").addEventListener("click", () => { if (model) { touched = false; fitAll(true); } });
+  for (const [id, d] of [["#map-left", -1], ["#map-right", 1]]) $(id).addEventListener("click", () => { if (model && cam.turn) { touched = true; flight = null; cam.turn((d * Math.PI) / 4 / 0.005, 0); invalidate(); } });
   const flag = (id, key, after) => {
     const b = $(id); b.setAttribute("aria-pressed", String(options[key]));
     b.addEventListener("click", () => { options[key] = !options[key]; b.setAttribute("aria-pressed", String(options[key])); remember(); after(); });
@@ -577,11 +646,11 @@ function wire() {
   };
   mini.addEventListener("pointerdown", (ev) => { mini.setPointerCapture(ev.pointerId); jump(ev); });
   mini.addEventListener("pointermove", jump);
-  new ResizeObserver(() => { if (scene && state.mode === "map") { measureStage(); if (model) { cam.setWorld(model.world); if (!touched) opening(); invalidate(); } } }).observe($("#map-stage"));
+  new ResizeObserver(() => { if (scene && onMap()) { measureStage(); if (model && cam) { cam.setWorld(model.world); if (!touched) opening(); invalidate(); } } }).observe($("#map-stage"));
   showTraffic();
 }
 
-function zoomBy(f) { if (!model) return; touched = true; flight = null; cam.zoomAt(view.width / 2, view.height / 2, f); invalidate(); }
+function zoomBy(f) { if (!model || !cam) return; touched = true; flight = null; cam.zoomAt(view.width / 2, view.height / 2, f); invalidate(); }
 
 function stepBy(d) {
   const list = here.children.length ? here.children : (here.parent || here).children;
@@ -627,6 +696,11 @@ function drawMinimap() {
   }
   const sel = model.nodes.get(state.selected);
   if (sel) { const p = centreOf(sel); g.beginPath(); g.arc(p.x * m.k + m.x, p.y * m.k + m.y, 4, 0, 7); g.fillStyle = "#f5d77a"; g.fill(); g.strokeStyle = "#2a0b2e"; g.lineWidth = 1.5; g.stroke(); }
+  if (cam.footprint) {
+    g.beginPath(); for (const p of cam.footprint()) g.lineTo(p.x * m.k + m.x, p.y * m.k + m.y); g.closePath();
+    g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.stroke();
+    return;
+  }
   const a = cam.toWorld(0, 0), b = cam.toWorld(view.width, view.height);
   g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
   g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
@@ -635,6 +709,7 @@ function drawMinimap() {
 // ---- the legend and the picture --------------------------------------------
 function legend() {
   drawLegend(model, links, (kind) => {
+    if (scene.portrait) { const c = scene.portrait(kind, tableOf(state.cloud).ROOF); c.setAttribute("aria-hidden", "true"); invalidate(); return c; }
     const c = Object.assign(document.createElement("canvas"), { width: 96, height: 110 }), f = scene.picture(kind, { roof: tableOf(state.cloud).ROOF, lit: true, real: true });
     // The building stands in the lower part of its cell.
     const w = f.w * 0.72, h = (w * 110) / 96;
@@ -664,5 +739,5 @@ export function exportMap() {
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({
   tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, moving: Boolean(flight || couriers.length || pulses.length),
-  buildMs: buildCost, renderer: scene && scene.renderer(),
+  buildMs: buildCost, renderer: scene && scene.renderer(), cost: scene && scene.cost && scene.cost(), cam, scene,
 });

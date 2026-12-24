@@ -23,6 +23,7 @@
 // and the map, which is what the page opens on:
 //
 //   map-view.js     the camera, the pointer, and what is drawn when
+//   world-*.js      the 3D world: camera and ground, models, scene, labels
 //   map-scene.js    ground, walls and buildings, with PixiJS
 //   map-overlay.js  names, connections and riders
 //   map-panel.js    the list of places, connections, filters and legend
@@ -38,7 +39,7 @@
 // The pure modules are unit tested by node, in test/ui.
 
 import { $, switchTab } from "./dom.js";
-import { state } from "./state.js";
+import { state, onMap } from "./state.js";
 import * as api from "./api.js";
 import { addToFeed, clearFeed, setShowReads } from "./feed.js";
 import { render, scheduleRender, select, viewsFor, setMapRenderer } from "./render.js";
@@ -138,7 +139,7 @@ function showSnippet() {
 }
 
 async function selectCloud(name) {
-  if (state.mode === "map") {
+  if (onMap()) {
     // One empire holds every cloud, so a tab is a place to go to.
     state.cloud = name;
     useCloud();
@@ -192,16 +193,18 @@ function drop(key) {
 }
 
 // ---- the map and Classic --------------------------------------------------
+const MODES = ["world", "map", "classic"];
 function setMode(mode, keep = true) {
   state.mode = mode;
   if (keep) { try { localStorage.setItem("nimbus.mode", mode); } catch (_) { /* no storage */ } }
-  document.body.classList.toggle("mode-map", mode === "map");
-  document.body.classList.toggle("mode-classic", mode !== "map");
+  document.body.classList.toggle("mode-map", mode !== "classic");
+  document.body.classList.toggle("mode-world", mode === "world");
+  document.body.classList.toggle("mode-classic", mode === "classic");
   for (const b of document.querySelectorAll("#modes .view")) {
     b.classList.toggle("active", b.dataset.mode === mode);
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
   }
-  $("#filter").placeholder = mode === "map" ? "Find a resource (press /)" : "Filter by name or type";
+  $("#filter").placeholder = mode !== "classic" ? "Find a resource (press /)" : "Filter by name or type";
   const sel = state.all.get(state.selected);
   if (mode === "classic") {
     $("#inspect-place").hidden = true;
@@ -212,11 +215,19 @@ function setMode(mode, keep = true) {
   render();
 }
 
+// What was chosen last time, and otherwise 3D.
+function rememberedMode() {
+  let kept = null;
+  try { kept = localStorage.getItem("nimbus.mode"); } catch (_) { /* no storage */ }
+  return MODES.includes(kept) ? kept : MODES[0];
+}
+
 function firstMode() {
   const asked = new URLSearchParams(location.search);
   if (asked.has("classic")) return "classic";
   if (asked.has("map")) return "map";
-  try { return localStorage.getItem("nimbus.mode") === "classic" ? "classic" : "map"; } catch (_) { return "map"; }
+  if (asked.has("3d")) return "world";
+  return rememberedMode();
 }
 
 // The tabs follow what is chosen on the map.
@@ -228,7 +239,7 @@ function selectOnMap(key) {
 
 // A choice from the feed also goes there; one made on the map already has.
 function selectFromFeed(key) {
-  if (state.mode === "map") flyToKey(key);
+  if (onMap()) flyToKey(key);
   select(key);
 }
 
@@ -316,8 +327,8 @@ function connect() {
 // ---- wiring ---------------------------------------------------------------
 document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => switchTab(t.dataset.tab)));
-$("#filter").addEventListener("input", () => { if (state.mode !== "map") scheduleRender(); });
-window.addEventListener("resize", () => { if (state.mode !== "map") scheduleRender(); });
+$("#filter").addEventListener("input", () => { if (!onMap()) scheduleRender(); });
+window.addEventListener("resize", () => { if (!onMap()) scheduleRender(); });
 for (const b of document.querySelectorAll("#modes .view")) b.addEventListener("click", () => setMode(b.dataset.mode));
 $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
@@ -340,7 +351,7 @@ $("#show-system").addEventListener("change", (ev) => {
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));
-$("#export-png").addEventListener("click", () => (state.mode === "map" ? exportMap() : downloadPNG($("#graph"))));
+$("#export-png").addEventListener("click", () => (onMap() ? exportMap() : downloadPNG($("#graph"))));
 $("#copy-json").addEventListener("click", () => {
   const r = state.all.get(state.selected);
   if (r && navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(r.body, null, 2));

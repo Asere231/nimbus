@@ -4,7 +4,7 @@
 // is in this file; the others have their own modules.
 
 import { $, el, fit, switchTab } from "./dom.js";
-import { state } from "./state.js";
+import { state, onMap } from "./state.js";
 import { typeStyle, tierOf, displayName, rootLabel, identityLinks, exposure } from "./types.js";
 import { buildForest, layout, extent, label, W, H } from "./graph.js";
 import { showInspector } from "./inspector.js";
@@ -61,7 +61,7 @@ let drawMap = null;
 export function setMapRenderer(fn) { drawMap = fn; }
 
 export function render() {
-  if (state.mode === "map" && drawMap) {
+  if (onMap() && drawMap) {
     const shown = state.replay || state.all;
     $("#empty").hidden = shown.size > 0 || state.replay !== null;
     $("#empty-view").hidden = true;

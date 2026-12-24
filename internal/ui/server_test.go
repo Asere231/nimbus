@@ -294,6 +294,9 @@ func TestEveryModuleImportResolves(t *testing.T) {
 	if !seen["vendor/pixi.min.js"] {
 		t.Error("the walk never reached PixiJS, which the map imports when it opens")
 	}
+	if !seen["vendor/three.min.js"] {
+		t.Error("the walk never reached Three.js, which the 3D view imports when it opens")
+	}
 	if len(seen) < 5 {
 		t.Errorf("walked only %d modules (%v); the app should be split into more than that", len(seen), seen)
 	}

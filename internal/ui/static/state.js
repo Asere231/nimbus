@@ -3,7 +3,7 @@
 
 export const state = {
   cloud: "azure",
-  mode: "map",          // "map" or "classic"
+  mode: "world",        // "world" (3D), "map" (2D) or "classic"
   view: "topology", // which canvas view is showing: see render.js
   resources: new Map(), // the current cloud's: lowercased id -> resource
   all: new Map(),       // every cloud's, which is what the map shows
@@ -22,3 +22,7 @@ export const state = {
   // change, drawn over the graph before it does.
   plan: null,
 };
+
+// The 3D world and the 2D map are two pictures of one thing, and share their
+// panels, their choices and their rules.
+export const onMap = () => state.mode !== "classic";

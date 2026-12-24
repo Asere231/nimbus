@@ -1,6 +1,7 @@
 /* The map. Classic keeps style.css as it was; everything here is under
    .mode-map or belongs to an element only the map has. */
 .mode-map .classic-only, .mode-classic .map-only { display: none !important; }
+.mode-map:not(.mode-world) .world-only { display: none; }
 
 .mode-map {
   --bg: #1d0a21; --bg-2: #280f2d; --panel: #35163a; --line: #4f2a52; --line-2: #6d4169;

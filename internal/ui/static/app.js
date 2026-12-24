@@ -20,13 +20,29 @@
 //   replay.js     rebuilding the graph partway through a run  (pure)
 //   timeline.js   the replay bar under the canvas
 //
+// and the map, which is what the page opens on:
+//
+//   map-view.js     the camera, the pointer, and what is drawn when
+//   map-scene.js    ground, walls and buildings, with PixiJS
+//   map-overlay.js  names, connections and riders
+//   map-panel.js    the list of places, connections, filters and legend
+//   map-art.js      every picture, drawn in code
+//   map-model.js    from resources to cities, walls and districts (pure)
+//   map-layout.js, map-geo.js   where things stand               (pure)
+//   map-links.js    what is connected, and which field says so    (pure)
+//   map-labels.js   which names are written at a zoom             (pure)
+//   map-traffic.js  which events may move, and where              (pure)
+//   map-clouds.js   dispatch to map-azure.js, map-aws.js, map-gcp.js
+//   map-kinds.js    the buildings, their Greek and their filters
+//
 // The pure modules are unit tested by node, in test/ui.
 
 import { $, switchTab } from "./dom.js";
 import { state } from "./state.js";
 import * as api from "./api.js";
 import { addToFeed, clearFeed, setShowReads } from "./feed.js";
-import { render, scheduleRender, select, viewsFor } from "./render.js";
+import { render, scheduleRender, select, viewsFor, setMapRenderer } from "./render.js";
+import { initMap, updateMap, mapEvent, flyToCloud, flyToKey, exportMap, mapState } from "./map-view.js";
 import { downloadSVG, downloadPNG } from "./export.js";
 import { initTimeline, refreshRuns, isReplaying } from "./timeline.js";
 import { summarise as summarisePlan } from "./plan.js";
@@ -122,6 +138,14 @@ function showSnippet() {
 }
 
 async function selectCloud(name) {
+  if (state.mode === "map") {
+    // One empire holds every cloud, so a tab is a place to go to.
+    state.cloud = name;
+    useCloud();
+    renderCloudTabs();
+    flyToCloud(name);
+    return;
+  }
   if (name === state.cloud) return;
   state.cloud = name;
   state.selected = null;
@@ -139,10 +163,72 @@ async function loadInfo() {
 }
 
 async function loadAll() {
-  const list = await api.getResources(state.cloud);
-  state.resources.clear();
-  for (const r of list) state.resources.set(r.id.toLowerCase(), r);
+  const list = await api.getResources("");
+  state.all = new Map(list.map((r) => [r.id.toLowerCase(), r]));
+  state.rev++;
+  useCloud();
   render();
+}
+
+// useCloud fills `resources` with the current cloud's share of everything.
+function useCloud() {
+  state.resources.clear();
+  for (const [key, r] of state.all) if (r.cloud === state.cloud) state.resources.set(key, r);
+}
+
+function hold(r) {
+  const key = r.id.toLowerCase();
+  state.all.set(key, r);
+  state.rev++;
+  if (r.cloud === state.cloud) state.resources.set(key, r);
+}
+
+function drop(key) {
+  state.all.delete(key);
+  state.resources.delete(key);
+  state.rev++;
+  if (state.selected === key) state.selected = null;
+}
+
+// ---- the map and Classic --------------------------------------------------
+function setMode(mode, keep = true) {
+  state.mode = mode;
+  if (keep) { try { localStorage.setItem("nimbus.mode", mode); } catch (_) { /* no storage */ } }
+  document.body.classList.toggle("mode-map", mode === "map");
+  document.body.classList.toggle("mode-classic", mode !== "map");
+  for (const b of document.querySelectorAll("#modes .view")) {
+    b.classList.toggle("active", b.dataset.mode === mode);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  }
+  $("#filter").placeholder = mode === "map" ? "Find a resource (press /)" : "Filter by name or type";
+  const sel = state.all.get(state.selected);
+  if (mode === "classic") {
+    $("#inspect-place").hidden = true;
+    if (sel && sel.cloud !== state.cloud) { state.cloud = sel.cloud; useCloud(); }
+    if (!sel) { state.selected = null; $("#inspect-empty").hidden = false; $("#inspect").hidden = true; }
+    renderCloudTabs();
+  }
+  render();
+}
+
+function firstMode() {
+  const asked = new URLSearchParams(location.search);
+  if (asked.has("classic")) return "classic";
+  if (asked.has("map")) return "map";
+  try { return localStorage.getItem("nimbus.mode") === "classic" ? "classic" : "map"; } catch (_) { return "map"; }
+}
+
+// The tabs follow what is chosen on the map.
+function selectOnMap(key) {
+  const r = state.all.get(key);
+  if (r && r.cloud !== state.cloud) { state.cloud = r.cloud; useCloud(); renderCloudTabs(); }
+  select(key);
+}
+
+// A choice from the feed also goes there; one made on the map already has.
+function selectFromFeed(key) {
+  if (state.mode === "map") flyToKey(key);
+  select(key);
 }
 
 // The run list is rebuilt a moment after activity stops, rather than on every
@@ -154,10 +240,20 @@ function runsSoon() {
   runsTimer = setTimeout(refreshRuns, 6000);
 }
 
+// The same total the API gives, and what became of each one of them.
+function showTally(t, live) {
+  const real = [...live.values()].filter((r) => r.backing === "real").length;
+  $("#counts").textContent = `${t.total} resources · ${real} running locally`;
+  $("#counts").title = `${t.buildings} buildings and ${t.land} cities, networks, subnets and groups` +
+    (t.unseen ? `, and ${t.unseen} that only give the API something to address and are not drawn` : "") +
+    (t.planned ? `. ${t.planned} more are planned and not counted` : "") +
+    (t.outside ? `. ${t.outside} outside services are drawn and not counted` : "");
+}
+
 async function refreshOne(id) {
   const r = await api.getResource(id);
   if (!r) return;
-  state.resources.set(r.id.toLowerCase(), r);
+  hold(r);
   if (!isReplaying()) scheduleRender();
 }
 
@@ -180,17 +276,17 @@ async function loadPlan() {
 const pageLoadedAt = Date.now();
 function onEvent(e) {
   const isReplay = new Date(e.time).getTime() < pageLoadedAt;
-  addToFeed(e, !isReplay, select);
+  addToFeed(e, !isReplay, selectFromFeed);
   if (isReplay) return;
+  mapEvent(e);
   // A marked run says it is over, so there is no quiet spell to wait for.
   if (e.kind === "run" && e.action === "end") refreshRuns();
   runsSoon();
-  if (e.kind === "reset") { state.resources.clear(); state.selected = null; if (!isReplaying()) scheduleRender(); return; }
-  if (e.kind !== "resource" || (e.cloud && e.cloud !== state.cloud)) return;
+  if (e.kind === "reset") { state.all.clear(); state.resources.clear(); state.rev++; state.selected = null; if (!isReplaying()) scheduleRender(); return; }
+  if (e.kind !== "resource") return;
   const key = e.resourceId.toLowerCase();
   if (e.action === "delete") {
-    state.resources.delete(key);
-    if (state.selected === key) state.selected = null;
+    drop(key);
     if (!isReplaying()) scheduleRender();
   } else {
     (e.action === "create" ? state.entered : state.flashed).add(key);
@@ -218,8 +314,9 @@ function connect() {
 // ---- wiring ---------------------------------------------------------------
 document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => switchTab(t.dataset.tab)));
-$("#filter").addEventListener("input", scheduleRender);
-window.addEventListener("resize", scheduleRender);
+$("#filter").addEventListener("input", () => { if (state.mode !== "map") scheduleRender(); });
+window.addEventListener("resize", () => { if (state.mode !== "map") scheduleRender(); });
+for (const b of document.querySelectorAll("#modes .view")) b.addEventListener("click", () => setMode(b.dataset.mode));
 $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
 $("#clear-feed").addEventListener("click", clearFeed);
@@ -229,12 +326,16 @@ $("#reset").addEventListener("click", async () => {
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));
-$("#export-png").addEventListener("click", () => downloadPNG($("#graph")));
+$("#export-png").addEventListener("click", () => (state.mode === "map" ? exportMap() : downloadPNG($("#graph"))));
 $("#copy-json").addEventListener("click", () => {
-  const r = state.resources.get(state.selected);
+  const r = state.all.get(state.selected);
   if (r && navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(r.body, null, 2));
 });
 
+initMap({ onSelect: selectOnMap, onTally: showTally });
+setMapRenderer(updateMap);
+setMode(firstMode(), false);
+window.nimbusMap = mapState;
 initTimeline();
 loadPlan().catch(() => {});
 setInterval(() => loadPlan().catch(() => {}), 30000);

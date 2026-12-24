@@ -4,7 +4,7 @@ import { $ } from "./dom.js";
 import { state } from "./state.js";
 import { getRuns, getRun } from "./api.js";
 import { render } from "./render.js";
-import { steps, stateAt, callFor, summarise } from "./replay.js";
+import { steps, stateAt, groundOf, goneAt, callFor, summarise } from "./replay.js";
 import { shortPath } from "./feed.js";
 
 const PLAY_MS = 450; // one step per beat, slow enough to follow
@@ -45,6 +45,7 @@ async function load(id) {
   const run = await getRun(id);
   if (!run) return live();
   current = run;
+  state.selected = null;
   stepList = steps(run.events);
   $("#tl-scrub").max = String(stepList.length);
   // Start at the BEGINNING and play.
@@ -61,11 +62,13 @@ async function load(id) {
 function show(n) {
   if (!current) return;
   at = Math.min(Math.max(n, 0), stepList.length);
-  state.replay = stateAt(current.events, at, state.resources, current.baseline);
+  state.replay = stateAt(current.events, at, state.all, current.baseline);
   state.current = at > 0 ? String(stepList[at - 1].resourceId || "").toLowerCase() : null;
   $("#tl-scrub").value = String(at);
   $("#tl-step").textContent = `${at} / ${stepList.length}`;
 
+  state.replayNote = { run: summarise(current), at, of: stepList.length, step: at > 0 ? stepList[at - 1] : null,
+    ground: groundOf(current.events, state.all, current.baseline), gone: goneAt(current.events, at) };
   const step = at > 0 ? stepList[at - 1] : null;
   const call = at > 0 ? callFor(current.events, at - 1) : null;
   $("#tl-call").textContent = step
@@ -81,6 +84,7 @@ function live() {
   stepList = [];
   state.replay = null;
   state.current = null;
+  state.replayNote = null;
   $("#tl-run").value = "";
   $("#tl-step").textContent = "";
   $("#tl-call").textContent = "";

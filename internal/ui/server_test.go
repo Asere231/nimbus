@@ -269,7 +269,9 @@ func TestEveryModuleImportResolves(t *testing.T) {
 
 	// Relative specifiers only: the visualizer has no CDN and no bare
 	// package names, which is the rule this also enforces.
-	imports := regexp.MustCompile(`(?m)^\s*(?:import|export)[^"']*from\s*["']([^"']+)["']`)
+	// Both the import statement and import() for what is loaded only when it
+	// is needed.
+	imports := regexp.MustCompile(`(?m)(?:^\s*(?:import|export)[^"']*from\s*|\bimport\(\s*)["']([^"']+)["']`)
 	seen := map[string]bool{}
 	var walk func(file string)
 	walk = func(file string) {
@@ -289,6 +291,9 @@ func TestEveryModuleImportResolves(t *testing.T) {
 	}
 	walk(entry[1])
 
+	if !seen["vendor/pixi.min.js"] {
+		t.Error("the walk never reached PixiJS, which the map imports when it opens")
+	}
 	if len(seen) < 5 {
 		t.Errorf("walked only %d modules (%v); the app should be split into more than that", len(seen), seen)
 	}

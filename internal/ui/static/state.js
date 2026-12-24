@@ -3,8 +3,11 @@
 
 export const state = {
   cloud: "azure",
+  mode: "map",          // "map" or "classic"
   view: "topology", // which canvas view is showing: see render.js
-  resources: new Map(), // lowercased id -> resource
+  resources: new Map(), // the current cloud's: lowercased id -> resource
+  all: new Map(),       // every cloud's, which is what the map shows
+  rev: 0,               // goes up whenever `all` changes
   selected: null,
   entered: new Set(),   // ids to animate in on next render
   flashed: new Set(),   // ids to flash on next render

@@ -28,7 +28,7 @@ export async function getResources(cloud) {
   if (fixtureMode) {
     return (await fixture()).resources.filter((r) => !cloud || r.cloud === cloud);
   }
-  return json("/api/resources?cloud=" + encodeURIComponent(cloud));
+  return json("/api/resources" + (cloud ? "?cloud=" + encodeURIComponent(cloud) : ""));
 }
 
 export async function getResource(id) {

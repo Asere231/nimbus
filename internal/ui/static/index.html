@@ -6,6 +6,7 @@
   <title>Nimbus Visualizer</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z' fill='none' stroke='%234aa3ff' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="map.css">
 </head>
 <body>
   <header class="top">
@@ -29,14 +30,20 @@
   <main class="layout">
     <section class="canvas-wrap" aria-label="Resource topology">
       <div class="canvas-toolbar">
-        <nav class="views" id="views" aria-label="View"></nav>
+        <nav class="views" id="modes" aria-label="Style">
+          <button class="view" data-mode="map">Map</button>
+          <button class="view" data-mode="classic">Classic</button>
+        </nav>
+        <nav class="views classic-only" id="views" aria-label="View"></nav>
         <input id="filter" type="search" placeholder="Filter by name or type" autocomplete="off">
-        <label class="toggle" id="subs-toggle"><input type="checkbox" id="show-subs" checked> <span id="show-roots-label">subscriptions</span></label>
+        <span class="map-only muted small" id="map-matches" role="status"></span>
+        <div class="map-only" id="map-filters" role="group" aria-label="Filters"></div>
+        <label class="toggle classic-only" id="subs-toggle"><input type="checkbox" id="show-subs" checked> <span id="show-roots-label">subscriptions</span></label>
         <div class="exports">
-          <button class="btn ghost small" id="export-svg" title="Download this graph as an SVG">SVG</button>
-          <button class="btn ghost small" id="export-png" title="Download this graph as a PNG">PNG</button>
+          <button class="btn ghost small classic-only" id="export-svg" title="Download this graph as an SVG">SVG</button>
+          <button class="btn ghost small" id="export-png" title="Download what is on screen as a PNG">PNG</button>
         </div>
-        <div class="legend">
+        <div class="legend classic-only">
           <span><i class="sw state"></i>accepted (state only)</span>
           <span><i class="sw modelled"></i>modelled from the API spec</span>
           <span><i class="sw real"></i>backed by a local engine</span>
@@ -48,7 +55,44 @@
         <button class="btn ghost small" id="plan-clear">Dismiss</button>
       </div>
       <div class="canvas" id="canvas">
-        <svg id="graph" role="img" aria-label="Resource topology"></svg>
+        <svg id="graph" class="classic-only" role="img" aria-label="Resource topology"></svg>
+        <div class="map map-only" id="map">
+          <div id="map-stage">
+            <canvas id="map-overlay" tabindex="0" role="application" aria-label="Map of the resources. The list of places beside it holds the same things in words."></canvas>
+          </div>
+          <div class="map-side" id="map-side">
+            <button class="map-side-toggle" id="map-places-toggle" aria-expanded="true" aria-controls="map-places">Places</button>
+            <nav class="crumbs" id="map-crumbs" aria-label="Where you are"></nav>
+            <ul class="places" id="map-places"></ul>
+          </div>
+          <div class="council" id="map-council" hidden>
+            <svg viewBox="0 0 190 62" width="150" height="49" aria-hidden="true" id="map-council-art"></svg>
+            <div><div class="greek" lang="el">Σύνοδος</div><div id="map-council-what"></div></div>
+          </div>
+          <div class="map-tip" id="map-tip" hidden></div>
+          <div class="map-low">
+            <canvas id="map-mini" aria-hidden="true"></canvas>
+            <p class="map-traffic" id="map-traffic"></p>
+          </div>
+          <div class="map-tools">
+            <button class="btn" id="map-lines" title="Draw every connection, not only the selected resource's">All connections</button>
+            <button class="btn" id="map-reads" title="Send a rider for reads as well as for changes">Show reads</button>
+            <button class="btn" id="map-pause" title="Stop the riders and the camera's movement">Pause motion</button>
+            <button class="btn" id="map-help" aria-expanded="false" aria-controls="map-legend">Legend</button>
+            <button class="btn square" id="map-out" aria-label="Zoom out">&minus;</button>
+            <button class="btn square" id="map-in" aria-label="Zoom in">+</button>
+            <button class="btn" id="map-fit" title="Show everything">Fit</button>
+          </div>
+          <section class="map-legend" id="map-legend" aria-label="Legend" hidden>
+            <button class="btn ghost small" id="map-legend-close">Close</button>
+            <div id="map-legend-body"></div>
+          </section>
+          <div class="empty" id="map-failed" hidden>
+            <h2>The map cannot be drawn in this browser</h2>
+            <p id="map-failed-why"></p>
+            <p>Classic shows the same resources and needs no graphics support.</p>
+          </div>
+        </div>
         <div class="empty" id="empty">
           <h2>No resources yet</h2>
           <p>Point Terraform at Nimbus and run <code>terraform apply</code>. Resources appear here as they are created.</p>
@@ -88,11 +132,13 @@
         <ol class="feed" id="feed"></ol>
       </div>
       <div class="panel" id="panel-inspect">
-        <div id="inspect-empty" class="muted pad">Select a resource in the graph.</div>
+        <div id="inspect-empty" class="muted pad">Select a resource to see its facts.</div>
+        <div id="inspect-place" hidden></div>
         <div id="inspect" hidden>
           <h3 id="i-name"></h3>
           <div class="i-type" id="i-type"></div>
           <dl class="i-meta" id="i-meta"></dl>
+          <div id="i-map" class="map-only" hidden><div id="i-map-body"></div></div>
           <div id="i-blobs" hidden>
             <div class="i-json-head"><span>Blobs</span><span class="muted small" id="i-blobs-count"></span></div>
             <div id="i-blobs-list"></div>

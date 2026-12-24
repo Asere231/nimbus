@@ -1,6 +1,8 @@
 package aws
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,73 +19,39 @@ import (
 // hundreds, several are thousands of lines, and a partial transcription
 // that silently grants too much is worse than no transcription at all.
 //
-// So the selection rule is narrow and stated: **a policy is bundled only if
-// its real document is short enough to transcribe exactly.** Everything
-// else is absent, and an absent one REFUSES, naming itself -- never
-// "grants nothing" (which looks like a policy that does not cover the
-// action) and never "grants everything". Same rule as a DynamoDB
-// FilterExpression this emulator cannot parse.
+// So the selection rule is stated: a policy is bundled if configurations
+// commonly attach it and its real document is short enough for a person to
+// read. ReadOnlyAccess (3,327 actions on 2026-12-24), SecurityAudit,
+// ViewOnlyAccess and CloudWatchFullAccessV2 are not. What is absent REFUSES,
+// naming itself -- never "grants nothing" (which looks like a policy that does
+// not cover the action) and never "grants everything".
 //
-// These are transcribed from AWS's published documents and are not fetched
-// or verified at runtime, so they can drift as AWS revises a version. What
-// was read, and when, is in testdata/iam_checked.json.
-var awsManagedPolicies = map[string]string{
-	"arn:aws:iam::aws:policy/AdministratorAccess": `{
-	  "Version": "2012-10-17",
-	  "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]
-	}`,
+// managed_policies.json is each document as AWS's reference guide prints it,
+// with its version and dates. It is not fetched, so it can drift as AWS revises
+// a version. What was read, and when, is in testdata/iam_checked.json.
 
-	"arn:aws:iam::aws:policy/AmazonS3FullAccess": `{
-	  "Version": "2012-10-17",
-	  "Statement": [{
-	    "Effect": "Allow",
-	    "Action": ["s3:*", "s3-object-lambda:*"],
-	    "Resource": "*"
-	  }]
-	}`,
+//go:embed managed_policies.json
+var managedPoliciesJSON []byte
 
-	"arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess": `{
-	  "Version": "2012-10-17",
-	  "Statement": [{
-	    "Effect": "Allow",
-	    "Action": ["s3:Get*", "s3:List*", "s3:Describe*",
-	               "s3-object-lambda:Get*", "s3-object-lambda:List*"],
-	    "Resource": "*"
-	  }]
-	}`,
-
-	"arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole": `{
-	  "Version": "2012-10-17",
-	  "Statement": [{
-	    "Effect": "Allow",
-	    "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
-	    "Resource": "*"
-	  }]
-	}`,
-
-	"arn:aws:iam::aws:policy/AWSLambdaExecute": `{
-	  "Version": "2012-10-17",
-	  "Statement": [
-	    {"Effect": "Allow", "Action": ["logs:*"], "Resource": "arn:aws:logs:*:*:*"},
-	    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
-	     "Resource": "arn:aws:s3:::*"}
-	  ]
-	}`,
-
-	"arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess": `{
-	  "Version": "2012-10-17",
-	  "Statement": [
-	    {"Effect": "Allow",
-	     "Action": ["ec2:Describe*", "ec2:GetSecurityGroupsForVpc"], "Resource": "*"},
-	    {"Effect": "Allow", "Action": "elasticloadbalancing:Describe*", "Resource": "*"},
-	    {"Effect": "Allow",
-	     "Action": ["cloudwatch:ListMetrics", "cloudwatch:GetMetricStatistics",
-	                "cloudwatch:Describe*"],
-	     "Resource": "*"},
-	    {"Effect": "Allow", "Action": "autoscaling:Describe*", "Resource": "*"}
-	  ]
-	}`,
+type managedPolicy struct {
+	ARN      string          `json:"arn"`
+	Version  string          `json:"version"`
+	Created  string          `json:"created"`
+	Edited   string          `json:"edited"`
+	Document json.RawMessage `json:"document"`
 }
+
+var awsManagedPolicies = func() map[string]managedPolicy {
+	var list []managedPolicy
+	if err := json.Unmarshal(managedPoliciesJSON, &list); err != nil {
+		panic("managed_policies.json: " + err.Error())
+	}
+	out := map[string]managedPolicy{}
+	for _, p := range list {
+		out[p.ARN] = p
+	}
+	return out
+}()
 
 // managedPolicyDocument finds a bundled document.
 //
@@ -92,16 +60,21 @@ var awsManagedPolicies = map[string]string{
 // `.../service-role/AWSLambdaBasicExecutionRole`, and a configuration that
 // uses the shorter spelling means the same policy.
 func managedPolicyDocument(arn string) (string, error) {
-	if doc, ok := awsManagedPolicies[arn]; ok {
-		return doc, nil
+	p, err := managedPolicyByARN(arn)
+	return string(p.Document), err
+}
+
+func managedPolicyByARN(arn string) (managedPolicy, error) {
+	if p, ok := awsManagedPolicies[arn]; ok {
+		return p, nil
 	}
 	name := arn[strings.LastIndex(arn, "/")+1:]
-	for known, doc := range awsManagedPolicies {
+	for known, p := range awsManagedPolicies {
 		if known[strings.LastIndex(known, "/")+1:] == name {
-			return doc, nil
+			return p, nil
 		}
 	}
-	return "", fmt.Errorf("Nimbus does not bundle the AWS managed policy %s, "+
+	return managedPolicy{}, fmt.Errorf("Nimbus does not bundle the AWS managed policy %s, "+
 		"so it cannot tell what it grants; attach a policy of your own instead "+
 		"(bundled: %s)", arn, strings.Join(bundledPolicyNames(), ", "))
 }

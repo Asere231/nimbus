@@ -1,7 +1,9 @@
 package aws
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,7 +32,7 @@ type checkedCall struct {
 	Also []permission
 }
 
-func checkedAWS(t *testing.T) (calls []checkedCall, policies map[string]any) {
+func checkedAWS(t *testing.T) (calls []checkedCall, policies map[string]string) {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/iam_checked.json")
 	if err != nil {
@@ -40,8 +42,7 @@ func checkedAWS(t *testing.T) (calls []checkedCall, policies map[string]any) {
 		Read     string
 		Requests []checkedCall
 		Policies []struct {
-			Policy   string
-			Document any
+			Policy, Version, SHA256 string
 		}
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -50,9 +51,9 @@ func checkedAWS(t *testing.T) (calls []checkedCall, policies map[string]any) {
 	if doc.Read == "" || len(doc.Requests) == 0 || len(doc.Policies) == 0 {
 		t.Fatal("the checked table is empty or undated")
 	}
-	policies = map[string]any{}
+	policies = map[string]string{}
 	for _, p := range doc.Policies {
-		policies[p.Policy] = p.Document
+		policies[p.Policy] = p.Version + " " + p.SHA256
 	}
 	return doc.Requests, policies
 }
@@ -207,17 +208,19 @@ func TestEveryObjectOperationIsInTheCheckedTable(t *testing.T) {
 func TestEveryBundledPolicyIsWhatAWSPublishes(t *testing.T) {
 	_, policies := checkedAWS(t)
 	seen := map[string]bool{}
-	for arn, document := range awsManagedPolicies {
+	for arn, p := range awsManagedPolicies {
 		name := arn[strings.LastIndex(arn, "/")+1:]
 		seen[name] = true
-		var got any
-		if err := json.Unmarshal([]byte(document), &got); err != nil {
+		var doc any
+		if err := json.Unmarshal(p.Document, &doc); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+		canonical, _ := json.Marshal(doc)
+		got := fmt.Sprintf("%s %x", p.Version, sha256.Sum256(canonical))
 		if want, ok := policies[name]; !ok {
 			t.Errorf("%s is bundled and was never checked against AWS's page", name)
-		} else if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s:\n  Nimbus %v\n  AWS    %v", name, got, want)
+		} else if got != want {
+			t.Errorf("%s is no longer what AWS's page said:\n  Nimbus %s\n  AWS    %s", name, got, want)
 		}
 	}
 	for name := range policies {
@@ -271,7 +274,7 @@ func TestAttachingAPolicyIsAPermissionOnTheRole(t *testing.T) {
 // name when it has to decide.
 func TestAnAWSManagedPolicyCanBeAttached(t *testing.T) {
 	s := newEnforcingServer(t, "")
-	for role, policy := range map[string]string{"reader": "AmazonS3ReadOnlyAccess", "mystery": "AmazonSQSFullAccess"} {
+	for role, policy := range map[string]string{"reader": "AmazonS3ReadOnlyAccess", "mystery": "SecurityAudit"} {
 		makeRole(t, s, role, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sqs:ListQueues","Resource":"*"}]}`)
 		if code, body := iamAs(t, s, "nimbus", "Action", "AttachRolePolicy", "RoleName", role,
 			"PolicyArn", "arn:aws:iam::aws:policy/"+policy); code != 200 {
@@ -282,7 +285,7 @@ func TestAnAWSManagedPolicyCanBeAttached(t *testing.T) {
 		t.Errorf("a bundled policy grants nothing: %d %s", rec.Code, rec.Body)
 	}
 	rec := asKey(t, s, "mystery", "s3", http.MethodGet, "/", "")
-	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "AmazonSQSFullAccess") {
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "SecurityAudit") {
 		t.Errorf("an unknown policy did not refuse by name: %d %s", rec.Code, rec.Body)
 	}
 }

@@ -525,23 +525,19 @@ func (s *Server) createPolicy(w http.ResponseWriter, p params) *apiError {
 // 2026-12-12 attaching one answered NoSuchEntity, the six bundled included.
 const awsManagedPrefix = "arn:aws:iam::aws:policy/"
 
-// awsManagedDate stands in for the real dates, which vary by policy. Fixed,
-// because a client compares what it reads.
-const awsManagedDate = "2015-02-06T18:39:46Z"
-
 // policyByARN finds a managed policy by its ARN, which is how everything
 // except CreatePolicy refers to one.
 func (s *Server) policyByARN(arn string) (*iamPolicy, *apiError) {
 	if strings.HasPrefix(arn, awsManagedPrefix) {
-		doc, err := managedPolicyDocument(arn)
+		p, err := managedPolicyByARN(arn)
 		if err != nil {
 			return nil, errorf(404, "NoSuchEntity", "%v", err)
 		}
 		name := arn[strings.LastIndex(arn, "/")+1:]
 		return &iamPolicy{
 			PolicyName: name, Arn: arn, Path: arn[len("arn:aws:iam::aws:policy") : len(arn)-len(name)],
-			PolicyID: uniqueID("ANPA", arn), DefaultVersionID: "v1", IsAttachable: true,
-			CreateDate: awsManagedDate, UpdateDate: awsManagedDate, Document: doc,
+			PolicyID: uniqueID("ANPA", arn), DefaultVersionID: p.Version, IsAttachable: true,
+			CreateDate: p.Created, UpdateDate: p.Edited, Document: string(p.Document),
 		}, nil
 	}
 	res, err := s.store.Get(arn)
@@ -560,6 +556,7 @@ func (s *Server) getPolicy(w http.ResponseWriter, p params) *apiError {
 	if aerr != nil {
 		return aerr
 	}
+	policy.AttachmentCount = s.attachmentCounts()[policy.Arn]
 	writeMember(w, "GetPolicyResponse", "GetPolicyResult", "Policy", *policy)
 	return nil
 }
@@ -568,6 +565,9 @@ func (s *Server) getPolicyVersion(w http.ResponseWriter, p params) *apiError {
 	policy, aerr := s.policyByARN(p.str("PolicyArn"))
 	if aerr != nil {
 		return aerr
+	}
+	if id := p.str("VersionId"); id != policy.DefaultVersionID {
+		return errorf(404, "NoSuchEntity", "Policy %s version %s does not exist or is not attachable.", policy.Arn, id)
 	}
 	type version struct {
 		Document         string `xml:"Document"`
@@ -579,7 +579,7 @@ func (s *Server) getPolicyVersion(w http.ResponseWriter, p params) *apiError {
 		Document:         encodeDocument(policy.Document),
 		VersionID:        policy.DefaultVersionID,
 		IsDefaultVersion: true,
-		CreateDate:       policy.CreateDate,
+		CreateDate:       policy.versionDate(),
 	})
 	return nil
 }
@@ -595,13 +595,68 @@ func (s *Server) listPolicyVersions(w http.ResponseWriter, p params) *apiError {
 		CreateDate       string `xml:"CreateDate"`
 	}
 	writeMembers(w, "ListPolicyVersionsResponse", "ListPolicyVersionsResult", "Versions",
-		[]version{{VersionID: policy.DefaultVersionID, IsDefaultVersion: true, CreateDate: policy.CreateDate}})
+		[]version{{VersionID: policy.DefaultVersionID, IsDefaultVersion: true, CreateDate: policy.versionDate()}})
 	return nil
 }
 
+// listPolicies answers with the account's policies and AWS's own, which is
+// what a call that names no scope asks for.
 func (s *Server) listPolicies(w http.ResponseWriter, p params) *apiError {
-	writeMembers(w, "ListPoliciesResponse", "ListPoliciesResult", "Policies", list[iamPolicy](s, typePolicy))
+	scope, prefix := p.str("Scope"), p.str("PathPrefix")
+	if scope != "" && scope != "All" && scope != "AWS" && scope != "Local" {
+		return errorf(400, "ValidationError", "Scope must be All, AWS or Local, not %q.", scope)
+	}
+	all := []iamPolicy{}
+	if scope != "AWS" {
+		all = append(all, list[iamPolicy](s, typePolicy)...)
+	}
+	if scope != "Local" {
+		arns := make([]string, 0, len(awsManagedPolicies))
+		for arn := range awsManagedPolicies {
+			arns = append(arns, arn)
+		}
+		sort.Strings(arns)
+		for _, arn := range arns {
+			if policy, aerr := s.policyByARN(arn); aerr == nil {
+				all = append(all, *policy)
+			}
+		}
+	}
+	attached := s.attachmentCounts()
+	out := []iamPolicy{}
+	for _, policy := range all {
+		policy.AttachmentCount = attached[policy.Arn]
+		if strings.HasPrefix(policy.Path, prefix) && (policy.AttachmentCount > 0 || p.str("OnlyAttached") != "true") {
+			out = append(out, policy)
+		}
+	}
+	writeMembers(w, "ListPoliciesResponse", "ListPoliciesResult", "Policies", out)
 	return nil
+}
+
+// attachmentCounts is how many roles and users each managed policy is on.
+func (s *Server) attachmentCounts() map[string]int {
+	counts := map[string]int{}
+	for _, role := range list[iamRole](s, typeRole) {
+		for _, a := range role.Attached {
+			counts[a.PolicyArn]++
+		}
+	}
+	for _, user := range list[iamUser](s, typeUser) {
+		for _, a := range user.Attached {
+			counts[a.PolicyArn]++
+		}
+	}
+	return counts
+}
+
+// versionDate is when the policy's one version was made: an edit makes a new
+// version, and nothing here edits one of the account's own.
+func (p *iamPolicy) versionDate() string {
+	if strings.HasPrefix(p.Arn, awsManagedPrefix) {
+		return p.UpdateDate
+	}
+	return p.CreateDate
 }
 
 func (s *Server) deletePolicy(w http.ResponseWriter, p params) *apiError {

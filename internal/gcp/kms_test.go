@@ -561,3 +561,15 @@ func TestABucketRefusesAKindOfEncryption(t *testing.T) {
 		t.Errorf("with nothing set: %v", doc["encryption"])
 	}
 }
+
+// Terraform's destroy of a key lists its versions under a version written twice.
+func TestAKeysVersionsUnderADoubledVersion(t *testing.T) {
+	s := newTestServer(t)
+	const ring = "projects/nimbus-local/locations/us/keyRings"
+	must(t, s, "POST", "/v1/"+ring+"?keyRingId=r", `{}`)
+	must(t, s, "POST", "/v1/"+ring+"/r/cryptoKeys?cryptoKeyId=k", `{"purpose":"ENCRYPT_DECRYPT"}`)
+	if doc := must(t, s, "GET", "/v1/v1/"+ring+"/r/cryptoKeys/k/cryptoKeyVersions", ""); doc["totalSize"] != 1.0 {
+		t.Errorf("%v", doc)
+	}
+	must(t, s, "POST", "/v1/v1/"+ring+"/r/cryptoKeys/k/cryptoKeyVersions/1:destroy", `{}`)
+}

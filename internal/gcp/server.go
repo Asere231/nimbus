@@ -536,6 +536,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 		return note
 	}
 
+	// The google provider takes the version off a custom endpoint before it
+	// lists a key's versions, and does so for https alone: over http it asks
+	// for /v1/v1/projects/... (6.50.0, google_kms_crypto_key's destroy).
+	if strings.HasPrefix(r.URL.Path, "/v1/v1/") {
+		r.URL.Path, r.URL.RawPath = strings.TrimPrefix(r.URL.Path, "/v1"), strings.TrimPrefix(r.URL.RawPath, "/v1")
+	}
+
 	parts := pathParts(r.URL.Path)
 	if len(parts) == 0 {
 		writeError(w, notFound("the request path is empty"))

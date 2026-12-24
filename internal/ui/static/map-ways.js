@@ -120,8 +120,8 @@ export function buildWays(model) {
 // lane moves a way a little to its side, so that two ways in one street run
 // beside each other and not on top.
 export function lane(points, n) {
-  const o = [0, 0.09, -0.09, 0.17, -0.17][n % 5];
-  return o ? points.map((p) => ({ x: p.x + o, y: p.y + o })) : points;
+  const o = [0.08, -0.08, 0.17, -0.17][n % 4];
+  return points.map((p) => ({ x: p.x + o, y: p.y + o }));
 }
 
 // trace turns a way into world pixels and knows how long it is.

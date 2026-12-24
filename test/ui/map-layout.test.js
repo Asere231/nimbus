@@ -93,7 +93,7 @@ test("harbours and what lies beyond the walls do not overlap either", () => {
     if (a === b) continue;
     assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, a.key + " overlaps " + b.key);
   }
-  for (const a of zoned) assert.ok(a.zone === "shore" ? a.y >= 0 : a.y + a.h <= city.y);
+  for (const a of zoned) assert.ok(a.zone === "shore" ? a.y >= 0 : a.y + a.h <= city.y && a.x + a.w <= city.x, a.key);
 });
 
 // The cap Bryan approved. Two resources can want the same plot, so an added
@@ -182,6 +182,10 @@ test("the capital stands on the point and the other cities on the two shores bes
   // Whoever is alone has the point to themselves.
   const alone = placed([cloudy("aws", "arn:aws:iam::000000000000:root", "AWS::Account")]).empire.children[0];
   assert.deepEqual([alone.x + alone.w, alone.y + alone.h], [0, 0]);
+  assert.ok(!alone.landmark, "the great church is the capital's and nobody else's");
+  // The port keeps its own shore whoever else is there.
+  const two = placed([...town(3), cloudy("aws", "arn:aws:iam::000000000000:root", "AWS::Account")]).empire.children.find((c) => c.cloud === "aws");
+  assert.equal(two.x + two.w, 0); assert.ok(two.y + two.h < 0);
 });
 
 test("Hagia Sophia stands in the capital, stands on nobody, and is no resource", () => {
@@ -198,4 +202,24 @@ test("Hagia Sophia stands in the capital, stands on nobody, and is no resource",
   // A second subscription is a city like any other.
   const two = placed([...town(3), res("/subscriptions/t", "Microsoft.Resources/subscriptions", "t", "")]);
   assert.equal(two.empire.children.filter((c) => c.landmark).length, 1);
+});
+
+test("a city's harbours stay in front of it, on whichever shore it stands", () => {
+  const ACCT = "arn:aws:iam::000000000000:root";
+  const port = (n) => [cloudy("aws", ACCT, "AWS::Account"),
+    ...Array.from({ length: 9 }, (_, i) => ({ ...cloudy("aws", "arn:aws:s3:::b" + i, "AWS::S3::Bucket"), parentId: ACCT })),
+    ...Array.from({ length: n }, (_, i) => ({ ...cloudy("aws", "igw-" + i, "AWS::EC2::InternetGateway"), parentId: ACCT }))];
+  // The account's one quarter is made long, so that its two sides differ.
+  const vpcs = [1, 2].map((i) => ({ ...cloudy("aws", "vpc-" + i, "AWS::EC2::VPC"), parentId: ACCT }));
+  let uneven = 0;
+  for (const list of [[...port(14), ...vpcs], [...town(6, 2), ...port(14), ...vpcs]]) {
+    const city = placed(list).empire.children.find((c) => c.cloud === "aws"), docks = city.children.filter((c) => c.zone === "shore");
+    if (city.w !== city.h) uneven++;
+    assert.equal(docks.length, 14);
+    for (const d of docks) {
+      if (city.face === "y") assert.ok(d.y >= 0 && d.x >= city.x && d.x + d.w <= city.x + city.w, "past the end of the quay");
+      else assert.ok(d.x >= 0 && d.y >= city.y && d.y + d.h <= city.y + city.h, "past the end of the quay");
+    }
+  }
+  assert.ok(uneven > 0, "this has to look at a city that is not square");
 });

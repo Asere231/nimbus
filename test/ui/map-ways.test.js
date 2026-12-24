@@ -96,6 +96,7 @@ test("two ways in one street run beside each other, and a rider keeps to the way
 test("people keep to one street of their own district, and stand still when time does", () => {
   const model = empire(3, 12, 40), life = lifeOf(model);
   assert.ok(life.people.length > 5 && life.people.length <= MOST_PEOPLE);
+  assert.equal(lifeOf(empire(60, 9, 40)).people.length, MOST_PEOPLE, "a big map has no more than that");
   const houses = [...model.nodes.values()].filter((n) => n.building);
   for (const p of life.people) {
     const n = model.nodes.get(p.key);

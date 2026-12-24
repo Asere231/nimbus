@@ -284,6 +284,8 @@ function frame(t) {
 // while somebody can see them.
 let breath = null;
 const moves = () => !still() && !document.hidden;
+document.addEventListener("visibilitychange", () => invalidate());
+calm.addEventListener("change", () => invalidate());
 
 // walked finds the way of each connection. A search takes a moment, so a map
 // with thousands of them finds the rest in the pictures that follow.
@@ -294,7 +296,7 @@ function walked(list) {
     const points = ways.wayFor(e.from, e.to, () => performance.now() < until);
     if (points === undefined) { searching = true; continue; }
     if (!points) continue;
-    if (!e.trace || e.on !== ways) { e.trace = trace(lane(points, hash32(e.from + e.to + e.kind) % 5)); e.on = ways; }
+    if (!e.trace || e.on !== ways) { e.trace = trace(e.road ? points : lane(points, hash32(e.from + e.to + e.kind))); e.on = ways; }
     out.push({ e, trace: e.trace, style: edgeStyle(e.kind), built: e.road ? (/circuit/.test(e.kind) ? "circuit" : /VPN/.test(e.kind) ? "vpn" : "peering") : null });
   }
   return out;

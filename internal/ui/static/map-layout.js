@@ -30,18 +30,19 @@ export function layoutMap(model) {
   const front = ["azure", "aws", "gcp"].map((c) => cities.find((n) => n.cloud === c && !n.outlying)).find(Boolean) || cities[0];
   // A landmark is for the city on the point, and stands for that city.
   if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, w: SOPHIA.w, h: SOPHIA.h };
-  measure(model.empire);
   const left = [], right = [];
   for (const c of cities) {
     if (c === front) continue;
     const side = c.cloud === "aws" ? right : c.cloud === "gcp" ? left : left.length <= right.length ? left : right;
     side.push(c);
   }
+  for (const c of cities) c.face = right.includes(c) ? "x" : "y"; // the axis its shore runs along
+  measure(model.empire);
   let west = 0, north = 0;
-  if (front) { settle(front, -front.w, -front.h, "y"); west = -front.w - GAP; north = -front.h - GAP; }
+  if (front) { settle(front, -front.w, -front.h); west = -front.w - GAP; north = -front.h - GAP; }
   let deepLeft = front ? front.h : 0, deepRight = front ? front.w : 0;
-  for (const c of left) { settle(c, west - c.w, -c.h, "y"); west -= c.w + GAP; deepLeft = Math.max(deepLeft, c.h); }
-  for (const c of right) { settle(c, -c.w, north - c.h, "x"); north -= c.h + GAP; deepRight = Math.max(deepRight, c.w); }
+  for (const c of left) { settle(c, west - c.w, -c.h); west -= c.w + GAP; deepLeft = Math.max(deepLeft, c.h); }
+  for (const c of right) { settle(c, -c.w, north - c.h); north -= c.h + GAP; deepRight = Math.max(deepRight, c.w); }
 
   // The country: everything that lies outside, in one field with a road's
   // width between, counted from its front corner so that a newcomer does not
@@ -100,7 +101,7 @@ function measure(n) {
     // Openings in the walls: the great gate in front and a small one beside.
     n.gates = { front: Math.floor(n.w / 2), side: Math.floor(n.h / 2) };
   }
-  if (n.kind === "city") n.quay = strip(n.children.filter((c) => c.zone === "shore"), n.cloud === "aws" ? n.h : n.w);
+  if (n.kind === "city") n.quay = strip(n.children.filter((c) => c.zone === "shore"), n.face === "x" ? n.h : n.w);
 }
 
 // pack puts pieces of land as close together as they go, biggest first, each
@@ -149,10 +150,9 @@ function strip(items, width) {
   return Math.max(...sorted.map((it) => it.stripY + it.h));
 }
 
-// settle puts a city on its shore: `face` is the axis its sea lies along.
-function settle(city, x, y, face) {
-  city.face = face;
-  city.gate = face === "y" ? { x: x + city.w / 2, y: y + city.h, dx: 0, dy: 1 } : { x: x + city.w, y: y + city.h / 2, dx: 1, dy: 0 };
+// settle puts a city on its shore, with its gate in the middle of that side.
+function settle(city, x, y) {
+  city.gate = city.face === "y" ? { x: x + city.w / 2, y: y + city.h, dx: 0, dy: 1 } : { x: x + city.w, y: y + city.h / 2, dx: 1, dy: 0 };
   put(city, x, y);
 }
 

@@ -36,12 +36,12 @@ export function lifeOf(model) {
   }
   // People: a few to each district and ward, on the streets between blocks.
   const walk = (n) => {
-    if (n.absent || people.length >= MOST_PEOPLE) return;
+    if (n.absent) return;
     if (!n.building && n.streets && n.side) {
       const lines = Math.floor((n.side - 1) / BLOCK), step = BLOCK + STREET, m = n.margin;
       const long = n.w - 2 * m;
       const many = Math.min(4, 1 + Math.floor(n.children.length / 4));
-      for (let i = 0; i < many && n.children.length; i++) {
+      for (let i = 0; i < many && n.children.length && people.length < MOST_PEOPLE; i++) {
         const k = Math.floor(part(n.key, 300 + i) * (lines + 2)), across = part(n.key, 310 + i) < 0.5;
         // Either between two rows of blocks, or along the edge of the land.
         const at = k === 0 ? m / 2 : k > lines ? n.w - m / 2 : m + k * step - STREET / 2;

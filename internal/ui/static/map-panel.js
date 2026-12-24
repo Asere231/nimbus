@@ -89,6 +89,7 @@ export function drawConnections(model, links, n, { go, showAll }) {
   if (open) fact(open.label, open.reason);
   if (n.building) fact("State", n.status.text, n.status.field && "read from " + n.status.field);
   if (n.r) for (const [k, v, field] of tableOf(n.cloud).facts(n.r)) fact(k, v, "read from " + field);
+  if (n.landmark) fact("Landmark", "Hagia Sophia stands for this subscription");
   if (n.children.length) fact("Holds", `${n.count} resources, this one included`);
 
   if (model.replaying) make("p", "muted small", "The facts and connections are the ones on record now. A run does not keep what they were at each step.", out);

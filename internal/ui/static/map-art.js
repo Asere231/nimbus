@@ -816,7 +816,7 @@ const PICTURES = {
   halo(p) {
     const [x, y] = p.P(0.5, 0.5, 34), g = p.g;
     for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; p.line([[x + Math.cos(a) * 66, y + Math.sin(a) * 66], [x + Math.cos(a) * 78, y + Math.sin(a) * 78]], i % 2 ? C.gold : C.brick, 3); }
-    g.beginPath(); g.arc(x, y, 65, 0, 7); g.fillStyle = "rgba(245,215,122,.72)"; g.fill(); g.strokeStyle = C.gold; g.lineWidth = 6; g.stroke();
+    g.beginPath(); g.arc(x, y, 65, 0, 7); g.fillStyle = "rgba(245,215,122,.34)"; g.fill(); g.strokeStyle = C.gold; g.lineWidth = 6; g.stroke();
     g.beginPath(); g.arc(x, y, 69, 0, 7); p.ink(1.6); g.beginPath(); g.arc(x, y, 61, 0, 7); p.ink(1);
   },
   standard(p) {

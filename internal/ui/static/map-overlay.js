@@ -46,7 +46,7 @@ export function createOverlay(canvas) {
 
   // The ways themselves are painted on the ground by the scene. Here are the
   // two things that have to be read: which end is which, and what it is.
-  function edges(cam, list, { labels, faint }) {
+  function edges(cam, list, { labels, faint, panels = [] }) {
     const seen = (p) => p.x > -20 && p.y > -20 && p.x < cam.view.width + 20 && p.y < cam.view.height + 20;
     const at = (t, d) => { const w = t.at(d), s = cam.toScreen(w.x, w.y); return { ...s, angle: w.angle }; };
     for (const { trace: t, style, built } of list) {
@@ -61,14 +61,14 @@ export function createOverlay(canvas) {
     }
     if (!labels) return;
     // Each word is moved along its own way until it is clear of the others.
-    const taken = [];
+    const taken = [], used = panels.slice();
     for (const { trace: t, e, style } of list) {
       const text = e.kind + (e.state ? `: ${e.state}` : "");
       const w = measure(text, "edge") + 12;
       for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
         const p = at(t, t.length * k), box = { x: p.x - w / 2, y: p.y - 9, w, h: 18 };
-        if (!seen(p) || taken.some((x) => box.x < x.x + x.w && x.x < box.x + box.w && box.y < x.y + x.h && x.y < box.y + box.h)) continue;
-        taken.push(box);
+        if (!seen(p) || used.some((x) => box.x < x.x + x.w && x.x < box.x + box.w && box.y < x.y + x.h && x.y < box.y + box.h)) continue;
+        taken.push(box); used.push(box);
         plate(box.x, box.y, w, 18, PAPER, style.color, 9, 1.5);
         write(text, p.x, p.y + 4, "edge", INK, "center");
         break;
@@ -176,14 +176,17 @@ export function createOverlay(canvas) {
   // courier is a rider with a sealed letter. The words are the call itself.
   function courier(p, c) {
     const col = c.failed ? "#b3261e" : c.delivery ? "#2f7d5b" : c.read ? "#1f5c99" : "#5e1a5a";
-    const { x, y } = p;
+    // The horse looks the way it is going.
+    const x = 0, y = 0;
+    g.save(); g.translate(p.x, p.y); if (c.left) g.scale(-1, 1);
     g.lineJoin = "round"; g.strokeStyle = INK; g.lineWidth = 1.4;
     g.fillStyle = "#8a5a33"; g.beginPath(); g.moveTo(x - 11, y - 9); g.lineTo(x + 5, y - 9); g.lineTo(x + 10, y - 17); g.lineTo(x + 15, y - 14); g.lineTo(x + 9, y - 6); g.lineTo(x + 8, y); g.lineTo(x + 5, y); g.lineTo(x + 4, y - 4); g.lineTo(x - 6, y - 4); g.lineTo(x - 7, y); g.lineTo(x - 10, y); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = col; g.beginPath(); g.moveTo(x, y - 22); g.lineTo(x + 4, y - 8); g.lineTo(x - 12, y - 7); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = "#f0c9a0"; g.beginPath(); g.arc(x + 1, y - 24, 3.4, 0, 7); g.fill(); g.stroke();
+    g.restore();
     if (c.label === false) return;
     const text = c.text + (c.times > 1 ? ` ×${c.times}` : ""), w = measure(text, "badge") + 10;
-    plate(x - w / 2, y - 45, w, 15, col, PAPER, 3, 1.2); write(text, x, y - 34, "badge", "#fff", "center");
+    plate(p.x - w / 2, p.y - 45, w, 15, col, PAPER, 3, 1.2); write(text, p.x, p.y - 34, "badge", "#fff", "center");
   }
 
   return {
@@ -201,8 +204,8 @@ export function createOverlay(canvas) {
       g.clearRect(0, 0, cam.view.width, cam.view.height);
       const sel = model.nodes.get(o.selected);
       if (sel && !sel.building) outline(cam, sel);
-      const words = [...(edges(cam, o.roads, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0 }) || []),
-        ...(edges(cam, o.lines, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines }) || [])];
+      const words = [...(edges(cam, o.roads, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0, panels: o.panels }) || []),
+        ...(edges(cam, o.lines, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines, panels: o.panels }) || [])];
       const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf: signed, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, blocked: [...(o.panels || []), ...words] });
       for (const l of labels) if (l.lead) leader(l);
       for (const l of labels) {

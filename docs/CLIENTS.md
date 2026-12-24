@@ -198,13 +198,22 @@ aws ec2 describe-vpcs
 ```
 
 `AWS_ENDPOINT_URL` is read by every current SDK and CLI version. For older
-ones, pass `--endpoint-url http://localhost:4702` per command. For `aws s3`,
+ones, pass `--endpoint-url http://localhost:4702` per command. **For SQS, aws-cli
+v1 ignores `AWS_ENDPOINT_URL`** and sends the call to the real AWS (measured with
+1.40.33, where AWS answers `InvalidClientTokenId`), so `aws sqs` always needs
+`--endpoint-url`. For `aws s3`,
 path-style addressing needs `addressing_style = path` in your config.
 
 **aws-cli v1 and v2 differ** in two places that matter. `--payload` has no
 common inline spelling — use `--payload fileb://file.json`, which means "these
 bytes, verbatim" to both. And v2 wraps request bodies in `aws-chunked`
 framing, which Nimbus decodes.
+
+### A bucket's website
+
+`http://{bucket}.s3-website.nimbus.localhost:4702`, over HTTP as in AWS, with
+nothing to install. Under `--enforce-iam` a bucket policy or an ACL has to make
+its pages public.
 
 ### Your own code
 

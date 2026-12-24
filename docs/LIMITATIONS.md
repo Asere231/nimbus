@@ -238,6 +238,21 @@ A container app scales by HTTP, `azure-queue` and `cron` rules. One with any
 other rule keeps at least one replica and says so, in the feed and in its
 system log.
 
+### An EKS Fargate profile is one node, and an add-on is one version
+
+In EKS each Fargate pod gets a node made for it. Here a profile has one node,
+tainted as Fargate's are, and all its pods share it. CoreDNS, metrics-server,
+kube-proxy and the VPC CNI are the add-ons, because a k3s cluster really has
+what they do; each has the one version k3s carries. Any other needs an image
+and an AWS service that are not here, and is refused by name.
+
+### One Lambda function is one container
+
+AWS starts another copy of a function for a second call at the same moment.
+Here the second call waits for the first, because AWS's runtime emulator takes
+one at a time and exits when it is given two. A slow function is slower under
+concurrent calls than it would be in AWS.
+
 ### Nothing is ever sent to a person
 
 An Azure Monitor action group's email, text message, voice call and push
@@ -330,6 +345,7 @@ survived because nothing failed when it was false.
 |---|---|
 | "EKS has no OIDC provider" | Milestone 25 built one. The entry was that milestone's own planning note, left in the present tense |
 | "No cloud mints instance credentials" | Milestone 26 made GCP's metadata server mint both an access token and an ID token |
+| "A CloudWatch `%regex%` cannot be served honestly, because Go accepts more than CloudWatch does" | True of handing the expression to Go unread. AWS's page lists everything its dialect has, so it is read against that list first and refused where CloudWatch refuses. Built 2026-12-23 |
 | "Azure storage's data plane cannot be enforced" | A SAS is verified in full. The narrower claim that replaced it was wrong too; next row |
 | "Azure storage's RBAC `dataActions` cannot be enforced" | Shared Key carries no principal, and the blob data plane also takes an Entra bearer token, which does. Measured 2026-12-18 under `--enforce-iam`: a token with no role read, wrote and deleted a blob. Enforced since 2026-12-19, with Shared Key untouched |
 | "No page states the rotation minimums or the premium snapshot cap" | Microsoft's pages state both (read 2026-12-18): seven days, and 100 snapshots per page blob. They were Known limits for want of a number, and both are enforced since 2026-12-19 |

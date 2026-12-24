@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### SQS, and what S3, Lambda, CloudWatch Logs and EKS still owed (2026-12-23)
+
+- **Added**: SQS standard queues, with dead-letter queues, long polling and
+  queue policies.
+- **Added**: Lambda asynchronous invocations wait in a queue, are retried twice
+  and go to a dead-letter queue or a destination.
+- **Added**: event source mappings filter, bisect, report failed items, wait for
+  a window, run in lanes and have an on-failure destination.
+- **Added**: `%regex%` and wildcard selectors in CloudWatch Logs filter patterns.
+- **Added**: S3 CORS, websites, event notifications, access logs, Object Lock,
+  replication, requester pays and evaluated ACLs. Seven of these had answered
+  200 and kept nothing.
+- **Added**: EKS add-ons, Fargate profiles, node labels and taints, cluster
+  settings and updates.
+- **Added**: 13 condition keys: `aws:SourceArn`, `aws:SourceAccount` and eleven
+  of S3's.
+- **Changed**: a failing batch blocks its shard, as in AWS, until a retry limit
+  or an age on the mapping ends it. It was skipped after three attempts.
+- **Changed**: a part of a multipart upload under 5 MiB that is not the last is
+  refused.
+- **Fixed**: `DryRun` ran the function.
+- **Fixed**: two calls to one function at the same moment crashed its container.
+- **Fixed**: `force_destroy` never ended on a key with a plus sign, and a
+  listing over 1,000 names had no next page.
+- **Fixed**: S3 reads ignored `If-Match`, `If-None-Match` and the two dates.
+- **Fixed**: a function whose role changed kept the old role's credentials, and
+  a published version ran without its layers.
+- `docs/SHORTCOMINGS.md` counts 55, from 63. S3, Lambda, CloudWatch Logs and
+  EKS are closed.
+
 ### `nimbus run`, conditions on Azure role assignments (2026-12-23)
 
 - **Added**: `nimbus run -- terraform apply` marks a command as one run in the

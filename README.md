@@ -124,13 +124,14 @@ so there is nothing to trust on your machine.
 |---|---|
 | STS | `GetCallerIdentity`, `AssumeRole` |
 | EC2 | VPCs, subnets, internet and NAT gateways, route tables and routes, security groups and rules, tags, availability zones, account attributes, with the describe filters the provider sends |
-| S3 | Buckets path-style with their whole sub-configuration matrix (versioning, tagging, policy, encryption, public access block, ownership, …) and objects with real bytes on disk. Large files work both ways: multipart upload above the CLI's 8 MB threshold, with the `-N` part-count ETag, and ranged GETs so a parallel download reassembles correctly |
+| S3 | Buckets path-style with their whole sub-configuration matrix (versioning, tagging, policy, encryption, public access block, ownership, …) and objects with real bytes on disk. Large files work both ways: multipart upload above the CLI's 8 MB threshold, with the `-N` part-count ETag, and ranged GETs so a parallel download reassembles correctly. CORS, websites, event notifications, access logs, Object Lock, replication and ACLs decide |
 | IAM | Roles, users, managed and inline policies, attachments, instance profiles — and **enforced**, with `--enforce-iam`: a request the caller's policies do not allow is refused with a legible `AccessDenied`. Identity-based policies, wildcards, explicit deny, a stated subset of conditions |
-| EKS | Clusters and node groups as **real Kubernetes** (k3s in Docker). `aws eks update-kubeconfig` then `kubectl get nodes` works, through the same token authentication webhook real EKS uses |
+| EKS | Clusters and node groups as **real Kubernetes** (k3s in Docker). `aws eks update-kubeconfig` then `kubectl get nodes` works, through the same token authentication webhook real EKS uses. Node labels and taints, four add-ons and Fargate profiles are real too |
 | EC2 instances | Machines that **really boot**: a container per instance, running your user data, keeping its filesystem across a stop and start, and serving its own metadata. Key pairs, instance types, lifecycle states and the attribute read-backs the provider makes |
-| Lambda | Functions that **really run**, in AWS's own base images through the Runtime Interface Emulator they ship. Zip or S3 code, environment, timeout, `RequestResponse` and `Event` invocations, tags and resource policies |
+| Lambda | Functions that **really run**, in AWS's own base images through the Runtime Interface Emulator they ship. Zip, S3 or image code, layers, versions and aliases, function URLs, resource policies, `Event` invocations with retries, dead-letter queues and destinations, and DynamoDB streams as an event source, with filters |
+| SQS | Standard queues: long polling, delays, visibility timeouts, dead-letter queues, queue policies. FIFO queues are refused by name |
 | DynamoDB | Tables and items with the expression language the SDKs send: `Query`, `Scan`, `UpdateItem` with SET/REMOVE/ADD/DELETE, conditions, batches. Attribute values keep their wire shape, so a 38-digit number survives |
-| CloudWatch Logs | Log groups and streams, `PutLogEvents`, `GetLogEvents`, `FilterLogEvents`. A function's output lands in `/aws/lambda/<name>` |
+| CloudWatch Logs | Log groups and streams, `PutLogEvents`, `GetLogEvents`, `FilterLogEvents` with every kind of filter pattern. A function's output lands in `/aws/lambda/<name>` |
 
 ```bash
 # The CLI needs its own region and credentials; any values will do.
@@ -375,9 +376,9 @@ can delete a vault and cannot read a secret out of it.
 
 Permissions boundaries, session policies, policy variables and tags decide
 on AWS, and role assignments decide on Azure **storage's** data plane for a
-bearer token. What is still not evaluated: conditions on Azure role
-assignments and GCP bindings, which make the grant refuse instead, SCPs and
-Azure deny assignments; an S3 ACL that grants anything is refused by name.
+bearer token, conditions included. What is still not evaluated: conditions on
+GCP bindings, which make the grant refuse instead, SCPs and Azure deny
+assignments.
 And nothing is *authenticated* — the
 credential is the claim of identity, so this answers "would these
 permissions work", never "is this caller genuine". See

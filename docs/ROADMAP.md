@@ -14,7 +14,7 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **176 entries under Shipped** (each saying what it
+three subsections: **183 entries under Shipped** (each saying what it
 leaves out), **36 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
@@ -566,6 +566,118 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **SQS standard queues (2026-12-23).** Create, read, change, list, purge, tag
+  and delete a queue; send, receive, delete and change visibility, one message
+  at a time or ten. Long polling, delays, retention, the visibility timeout, a
+  redrive policy with its dead-letter queue, and the queue's own policy all
+  decide. Messages survive a `--persist` restart (`internal/aws/sqs.go`,
+  `sqs_store.go`). It was built first because everything below needed somewhere
+  to send to. This entry and the six below were measured with aws-cli 1.40.33
+  and aws provider 5.100.0.
+  - **Leaves out**, refused by name: FIFO queues, and the Query protocol SDKs
+    spoke before late 2023. Encryption settings are kept and encrypt nothing.
+- **Lambda: asynchronous invocation, mapping options and settings
+  (2026-12-23).**
+  - **An `Event` invocation is queued.** It is tried again a minute after a
+    failure and two minutes after the second, as AWS does, within the attempts
+    and age `PutFunctionEventInvokeConfig` allows, and is then given to the
+    function's dead-letter queue or its on-failure destination: a queue, a
+    function or a bucket. A success can have a destination too. The events wait
+    on disk with `--persist`.
+  - **An event source mapping** filters (Lambda's pattern language, ten
+    patterns), blocks its shard on a failure for as long as AWS does, and can
+    be told to bisect, to stop after so many tries or so long, to report the
+    items that failed, to wait for a batching window, to run in lanes, and to
+    say on a queue or in a bucket what it gave up. It skipped a batch after
+    three attempts before.
+  - **`DryRun` answers 204 and runs nothing.** It used to run the handler.
+  - Timeout, memory, architecture, network, ephemeral storage, logging and the
+    dead-letter queue are checked. What has nothing behind it is refused by
+    name: KMS keys, EFS, code signing, active tracing, SnapStart, durable
+    functions, tenancy and managed instances. A function URL's CORS decides, a
+    second URL is a conflict, and changing one keeps what is not named.
+  - Found beside it and fixed: two calls at once crashed AWS's runtime
+    emulator, so calls to one function take turns; the emulator was never told
+    the function's timeout; a published version ran without its layers; and a
+    function whose role changed kept the old role's credentials.
+  - **Leaves out:** a mapping reads DynamoDB streams only, so an SQS queue
+    starts no function; an SNS or EventBridge destination is refused. There is
+    one container per function, so calls that AWS would run side by side wait
+    for each other.
+- **CloudWatch Logs: regular expressions and wildcard selectors
+  (2026-12-23).** `%4[0-9]{2}%` works in all three kinds of filter pattern, and
+  `{ $.*.level = "ERROR" }` and `[*]` in a JSON one, inside the numbers AWS
+  allows. An expression is read against the list on AWS's page before Go sees
+  it: a group, a lazy quantifier or an escape the page does not list is refused
+  here because CloudWatch refuses it. A log group's class is kept and decides
+  what may read it, and a KMS key is refused; both had been dropped.
+  - **Leaves out:** metric and subscription filters, Insights queries and
+    deleting one stream, which answer that they are not served.
+- **S3: the bucket settings that were accepted and forgotten, CORS, websites,
+  listings and conditional reads (2026-12-23).** A PUT of nine settings had
+  answered 200 and kept nothing.
+  - **CORS** answers a browser's preflight and marks its responses. A
+    **website** is at `http://{bucket}.s3-website.nimbus.localhost:4702`, with
+    index and error documents, redirects and routing rules. A **requester
+    pays** bucket takes no anonymous request.
+  - Transfer acceleration, metrics, analytics and intelligent tiering are kept,
+    checked and returned, and change nothing: each is about AWS's own network,
+    dashboards or storage.
+  - Every part of a multipart upload but the last needs 5 MiB
+    (`EntityTooSmall`). A junk versioning status, ownership, policy, encryption
+    or tag set is refused.
+  - **Listings page.** One over 1,000 names was cut and said so without saying
+    where the next page starts. `encoding-type=url` is honoured; without it the
+    aws provider could not delete a key with a plus sign, and `force_destroy`
+    never ended.
+  - **A read honours** `If-Match`, `If-None-Match` and the two dates, which
+    were ignored.
+  - **Leaves out**, refused by name: inventory reports, MFA delete and a
+    customer's own encryption key.
+- **S3: event notifications, access logs, Object Lock and replication
+  (2026-12-23).** Every change to an object goes through one place now
+  (`internal/aws/s3_change.go`).
+  - **Notifications** reach queues and functions, with prefixes, suffixes and
+    the test message. The queue's or the function's own policy must let S3 in,
+    which is asked when the configuration is written.
+  - **Access logs** are written in AWS's format to the target bucket every five
+    seconds, on a best-effort basis: lines still waiting when Nimbus is killed
+    are lost, and a clean stop writes them.
+  - **Object Lock** has both retention modes, legal holds, a bucket default and
+    the governance bypass, and protects versions rather than keys.
+  - **Replication** keeps the version id, metadata, tags, ACL and lock, copies
+    delete markers when asked, and does not copy a replica on. Nimbus copies
+    before it answers, so a copy is never behind; in AWS it arrives later.
+  - **Leaves out**, refused by name: SNS topics and EventBridge, event holds,
+    and replicating what a bucket already holds.
+- **S3 ACLs are evaluated (2026-12-23).** Where Object Ownership is
+  `BucketOwnerPreferred` or `ObjectWriter`, a grant to everybody, to anybody
+  who signs, to the owner or to log delivery decides, ranked with the policies,
+  so an explicit Deny still wins. `BlockPublicAcls` and `IgnorePublicAcls`
+  decide too, and policies can ask about `s3:x-amz-acl` and
+  `s3:x-amz-grant-*`. With the default ownership one that grants anything is
+  still 400 `AccessControlListNotSupported`, which is AWS's answer.
+  - **Leaves out:** a grant to another account or to an email address, since
+    there is one account, and `aws-exec-read`.
+- **EKS: node group settings, add-ons and Fargate profiles (2026-12-23).**
+  - **A node group is a pool** of the cluster's nodes, with its labels and
+    taints on each, and `UpdateNodegroupConfig` changes them and the number.
+    Until now they were stored and no node had them.
+  - **Add-ons:** CoreDNS and metrics-server are installed, configured and
+    removed; kube-proxy and the VPC CNI are part of k3s, so those two are a
+    record. Each has one version. Every other add-on is refused by name.
+  - **A Fargate profile** is one tainted node and an admission webhook that
+    gives the profile's pods to it. In AWS each pod has a node of its own. A
+    pod Fargate cannot run stays Pending, and the activity feed says why.
+  - `UpdateClusterConfig` takes a cluster's other settings, every change is an
+    update a client can read, and everything has tags. The service address
+    range, deletion protection and leaving CoreDNS out decide; control plane
+    logging, secrets encryption, endpoint access and the upgrade policy are
+    kept and change nothing.
+  - Proven with aws-cli, kubectl and Terraform on real clusters.
+  - **Leaves out**, refused by name: Auto Mode, hybrid nodes, Outposts, IPv6,
+    launch templates, SSH access and node repair. Upgrading a cluster's version
+    and pod identity associations are not served.
 - **Conditions on Azure role assignments decide (2026-12-23).** "This role, but
   only in container docs", "only blobs tagged Project=Cascade", "may assign
   these two roles and no others". The language is Microsoft's whole page
@@ -1203,7 +1315,9 @@ this file is worth re-measuring before it is believed, including ours.
     `aws:PrincipalTag` and `aws:TagKeys`, with `ForAllValues:` and
     `ForAnyValue:`, and session tags with transitive ones, which need
     `sts:TagSession`.
-  - **S3 ACLs are refused by name** where they grant anything: 400
+  - **S3 ACLs are refused by name** where they grant anything (until
+    2026-12-23, when they became evaluated where Object Ownership switches
+    them on): 400
     `AccessControlListNotSupported`, AWS's own answer for a bucket with the
     default ownership. `private` and `bucket-owner-full-control` pass. An
     upload as `public-read` had answered 200, read back as public and been
@@ -2505,8 +2619,8 @@ this file is worth re-measuring before it is believed, including ours.
   `READY` and allocated in full, which is honest about there being
   nothing to wait for rather than leaving a client polling an
   `IN_PROGRESS` that never completes. An
-  `Event` invocation runs immediately rather than being queued, so there is
-  no retry behaviour to observe.
+  `Event` invocation ran immediately, with no queue and no retry, until
+  2026-12-23.
 - **DynamoDB streams work, and an event source mapping consumes them.** Every write
   to a stream-enabled table is recorded, `StreamViewType` decides what each
   record carries, `LatestStreamArn` and `LatestStreamLabel` are on the table
@@ -2524,11 +2638,9 @@ this file is worth re-measuring before it is believed, including ours.
   a record. An **event source mapping** polls a stream and invokes a Lambda
   with the records — the poller is a goroutine per mapping, restarted on a
   restart, and it is the only emulated source: Kinesis, SQS and Kafka are
-  refused by name. A failed batch is retried `esmMaxAttempts` times and then
-  skipped, where real Lambda blocks the shard until the records expire;
-  the difference is visible in `LastProcessingResult` rather than silent.
-  No filter criteria, no bisect-on-error, no on-failure destination, no
-  parallelisation factor.
+  refused by name. Filter criteria, bisecting, an on-failure destination, a
+  parallelisation factor and AWS's own retry rule were built on 2026-12-23;
+  until then a failed batch was skipped after three attempts.
 - **DynamoDB TTL expires items, and the removal reaches the stream.** A
   background sweeper deletes items whose TTL attribute has passed, stamped
   with the service principal that distinguishes an expiry from a client's own
@@ -2635,8 +2747,8 @@ this file is worth re-measuring before it is believed, including ours.
   back empty — indistinguishable from "nothing has been logged yet". The
   two structured forms share ONE condition evaluator, because they differ
   in exactly one thing: where the left-hand side of a comparison comes
-  from. What they still refuse is a `%regex%` and a `$.*` wildcard
-  selector, under Intake below with the reasoning. A retention policy is applied by a
+  from. A `%regex%` and a `$.*` wildcard
+  selector were refused until 2026-12-23. A retention policy is applied by a
   sweeper, though CloudWatch's smallest retention is a DAY, so nothing
   expires in a session you are watching; the sweep takes a time, so a test
   pins the behaviour rather than leaving it hypothetical.
@@ -3843,8 +3955,9 @@ this file is worth re-measuring before it is believed, including ours.
     Entries persist with `--persist` and go with their cluster.
   - Proven with aws-cli 1.40.33, kubectl and Terraform (`aws_eks_access_entry`,
     `aws_eks_access_policy_association`, clean plan before and after a
-    restart). Leaves out: Fargate, add-ons, non-STANDARD entries and
-    AmazonEKSClusterInsightsPolicy, all refused by name. The aws-auth
+    restart). Leaves out: non-STANDARD entries and
+    AmazonEKSClusterInsightsPolicy, refused by name; Fargate and add-ons
+    were built on 2026-12-23. The aws-auth
     ConfigMap and mode changes were in this list until 2026-12-09 and are
     built; AdminView and Hybrid were transcribed on 2026-12-08. A cluster started before this change still calls the
     old shared webhook, which refuses with a reason to recreate it.
@@ -5353,10 +5466,11 @@ this file is worth re-measuring before it is believed, including ours.
   The permission each request needs is in the checked table, from AWS's pages.
   CI copies, moves and tags with aws-cli v2.
 
-  **Leaves out:** legal hold, retention, restore, select, torrent, rename,
-  annotations and changing an object's encryption are refused by name. An ACL
-  that grants anything is refused since 2026-12-19; until then it was stored
-  and never evaluated. A storage class and an encryption header are echoed and change
+  **Leaves out:** restore, select, torrent, rename,
+  annotations and changing an object's encryption are refused by name. Legal
+  hold and retention were built on 2026-12-23. An ACL
+  that grants anything was refused from 2026-12-19, and is evaluated since
+  2026-12-23; before that it was stored and never evaluated. A storage class and an encryption header are echoed and change
   nothing. A batch delete with an ETag per object is authorized without
   `s3:GetObject`, because S3's bodies are not read for the permission check.
   Azure's blob store was not checked for the same faults.
@@ -6115,7 +6229,8 @@ this file is worth re-measuring before it is believed, including ours.
   that implies traffic handling.
 - **EKS node groups are still k3s agent containers, not instances.** They do
   not appear in `DescribeInstances`, so a cluster's nodes and an account's
-  instances are two separate worlds. NAT gateways are recorded but nothing
+  instances are two separate worlds. A group's size, labels and taints decide
+  since 2026-12-23; a launch template and SSH access are refused. NAT gateways are recorded but nothing
   routes. IAM itself IS enforced now, behind `--enforce-iam`, and so is EKS's
   own in-cluster authorization since access entries (Shipped, 2026-12-03).
 - **A presigned URL's signature is not verified, though its expiry and its
@@ -6220,9 +6335,9 @@ this file is worth re-measuring before it is believed, including ours.
   granted to a principal nothing uses. That is configuration which reads
   as working and decides nothing -- the shape the 2026-12-09 enforcement
   pass existed to remove -- so building it would have been a regression
-  dressed as a feature. `FARGATE_LINUX` additionally depends on Fargate
-  profiles, which Nimbus does not run, and `HYBRID_LINUX` names hybrid
-  nodes it does not run either. The existing refusal already says why.
+  dressed as a feature. `FARGATE_LINUX` is the same: Nimbus runs Fargate
+  profiles since 2026-12-23, and their node joins the same way.
+  `HYBRID_LINUX` names hybrid nodes, which it does not run. The existing refusal already says why.
   Decided on 2026-12-09. Conditional: if Nimbus ever runs nodes that
   authenticate as an IAM principal, the table is about a 0.25 job.
 - **A Lambda's execution-role credentials carry no deadline, and a
@@ -6557,13 +6672,9 @@ cap, and 3.5's four identity fields.
   - **Pub/Sub**: ordering, `seek`, snapshots, and minting the push
     `oidcToken` (Pub/Sub messages SURVIVE a restart; a dead-letter policy
     DECIDES since 2026-12-08).
-  - **S3**: some of a bucket's settings are accepted and forgotten. A PUT of
-    CORS, website, logging, notification, object lock, accelerate, request
-    payment, replication or metrics answers 200, and the GET after it says
-    nothing is set (measured with aws-cli 1.40.33 on 2026-12-13). No object is
-    lost by it. A part under 5 MB that is not the last is accepted, where AWS
-    refuses the upload with `EntityTooSmall` (S3 does what a request asks for,
-    or refuses it and changes nothing).
+  - **S3**: nothing outstanding. The settings that were accepted and forgotten,
+    and the 5 MiB minimum for a part, were built on 2026-12-23; see Shipped,
+    which lists what is refused by name.
   - **Cloud Storage**: `rewriteTo` and `copyTo` are refused with 400 and store
     nothing (measured 2026-12-13), lifecycle rules round-trip and expire nothing,
     customer-managed keys, and signed URLs for PUT/DELETE/resumable
@@ -6573,47 +6684,20 @@ cap, and 3.5's four identity fields.
   - **GCP OAuth**: `generateAccessToken` impersonation and workload
     identity federation (OAuth works; a token's SCOPE decides since
     2026-12-08).
-  - **Lambda**: `Event` invocations run immediately with no retry or
-    DLQ; an event source mapping has no filter criteria, no on-failure
-    destination, no bisect-on-error and no parallelisation factor (Lambda;
-    DynamoDB streams).
+  - **Lambda**: nothing outstanding. Asynchronous invocation with retries and
+    destinations, and the options of an event source mapping, were built on
+    2026-12-23; see Shipped. A mapping still reads DynamoDB streams only.
   - **DynamoDB indexes**: nothing outstanding. An index read's
     `ExclusiveStartKey` must carry the index's keys since 2026-12-09 (A
     DynamoDB secondary index answers with what it projects).
-  - **CloudWatch Logs**: one item, moved here from Known limits on 2026-12-18.
-    - **A filter pattern's `%regex%` and `$.*` wildcard selector are refused
-      by name.** Both halves of CloudWatch's structured filter patterns are
-      implemented (Shipped above); these two constructs inside them are not.
-      The regex is refused because **Go's RE2 accepts a strict SUPERSET of
-      CloudWatch's dialect**: AWS states "The `(` and `)` operators are not
-      supported. You cannot use parentheses to define a subpattern", which
-      RE2 allows — so handing the expression to `regexp` would make
-      `%a(b|c)%` work against Nimbus and fail against real CloudWatch, the
-      one direction an emulator teaching cloud engineering must not fail in.
-      Passing it straight through is what is ruled out: implementing RE2's language under
-      CloudWatch's syntax is a different language with the same spelling. AWS
-      also **caps a filter pattern at two regexes** (and a log group at five
-      regex-carrying patterns, for metric and subscription filters), which
-      nothing here would enforce. A `$.*` or `[*]` wildcard SELECTOR is
-      refused for the neighbouring reason: AWS allows one per selector and
-      three per compound expression, quotas nothing here tracks, and it is
-      not what a pattern naming a field needs. `*` as a wildcard inside a
-      string VALUE is implemented and covers the ordinary cases. Both
-      refusals name themselves, so neither is a silent gap. Decided on
-      2026-12-09. It is work rather than a limit because of the entry's own last line: with
-      a checker for the dialect AWS documents in front of it, refusing what RE2
-      would add, the regex becomes buildable, at about a 0.5 job.
-
-    Everything else is closed. JSON and space-delimited
-    filter patterns were BUILT on 2026-12-09 (CloudWatch Logs keeps
-    10,000 events); a `%regex%` and a `$.*` wildcard selector inside one
-    are the item above.
-  - **EKS**: Fargate profiles and add-ons. Reading the aws-auth ConfigMap
-    and `UpdateClusterConfig` were BUILT on 2026-12-09 (A CONFIG_MAP
-    cluster reads its aws-auth ConfigMap). Access entry types other than
-    STANDARD and AmazonEKSClusterInsightsPolicy are Known limits above,
-    each because building it would grant something nothing consults.
-    AdminView and Hybrid were transcribed on 2026-12-08.
+  - **CloudWatch Logs**: nothing outstanding. A filter pattern's `%regex%` and
+    `$.*` wildcard selector were built on 2026-12-23, behind a checker for the
+    dialect AWS documents, so that what CloudWatch refuses is refused here; see
+    Shipped. JSON and space-delimited patterns were built on 2026-12-09.
+  - **EKS**: nothing outstanding. Fargate profiles and the four add-ons a k3s
+    cluster can have were built on 2026-12-23; see Shipped. Access entry types
+    other than STANDARD and AmazonEKSClusterInsightsPolicy are Known limits
+    above, each because building it would grant something nothing consults.
   - **GKE**: one item, moved here from Known limits on 2026-12-18.
     - **GKE is k3s, so most of its surface is not modelled.** No Autopilot, no
       workload identity, no private clusters, no release channels, no
@@ -6628,18 +6712,15 @@ cap, and 3.5's four identity fields.
       on demand purely so the provider can compute a node count.
   - **Nimbus itself**: nothing outstanding. Runs are inferred from gaps unless
     `nimbus run` marks them, which was built on 2026-12-23; see Shipped.
-  - **Policy evaluation**: two items. What was here until 2026-12-19 --
+  - **Policy evaluation**: one item. What was here until 2026-12-19 --
     storage `dataActions`, boundaries and session policies, tag keys -- was
-    built that day (see Shipped), and these are what it left.
+    built that day (see Shipped), and this is what it left.
     - **A condition on a GCP binding is not evaluated.** The grant it sits on
       is refused when it is what a request needs, so the direction is safe and
       an apply that depends on one is refused where the cloud would allow it.
       The language is CEL over `request.time` and `resource.name`. Azure's
       conditions were the other half of this item and were built on 2026-12-23.
-    - **S3 ACLs are refused rather than evaluated.** Evaluating them is
-      Object Ownership's other two settings, the grants on a bucket and on an
-      object, `BlockPublicAcls` and `IgnorePublicAcls`, and the `s3:x-amz-acl`
-      and `s3:x-amz-grant-*` condition keys.
+    S3 ACLs, the other item, were built on 2026-12-23; see Shipped.
 
     Key Vault access policies and a token's audience on ARM and Key Vault,
     the other two, were built on 2026-12-20; see Shipped.
@@ -6654,7 +6735,9 @@ cap, and 3.5's four identity fields.
     tag keys beside them. The rule is "can the server answer it from the
     request in front of it, or from what it stores". So the caller's ARN, name,
     id, type, account and tags; the region, source address and transport; the
-    clock, in two spellings; the request's tags and the resource's. Everything
+    clock, in two spellings; the request's tags and the resource's; the
+    resource an AWS service acts for (`aws:SourceArn`, `aws:SourceAccount`); and
+    what an S3 request says about its ACL, its version and its lock. Everything
     else refuses by name. `aws:SecureTransport` is answered truthfully, and because AWS is
     served over plain HTTP the truth is **false**: the standard hardening
     policy, a `Deny` on it, denies everything here, and a test pins that.

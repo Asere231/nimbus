@@ -479,9 +479,12 @@ grants. Those answers are Nimbus's own.
   read back, not evaluated. Such a grant never allows anything by itself: a
   request that needs it is refused, naming the condition, and one that
   another grant allows goes through.
-- **S3 ACLs.** One that grants anything to anybody but the owner is 400
-  `AccessControlListNotSupported`, as on an AWS bucket with the default
-  ownership. Use a bucket policy.
+- **S3 ACLs** decide where Object Ownership switches them on
+  (`BucketOwnerPreferred` or `ObjectWriter`), beside the policies: an explicit
+  Deny still wins, and a public access block still blocks. With the default
+  ownership one that grants anything is 400 `AccessControlListNotSupported`, as
+  in AWS. A grant to another account or an email address is refused, since
+  there is one account.
 - **A vault uses ONE of two models, as in Azure.** With
   `enableRbacAuthorization` false, its access policies alone decide the data
   plane and a role grants nothing there; with it true, roles alone do.
@@ -491,9 +494,11 @@ grants. Those answers are Nimbus's own.
 - **Conditions.** A key is supported when Nimbus can answer it from the
   request: the caller's ARN, name, id, type and account, the requested
   region, the source address, whether the transport is encrypted, the
-  clock, and the tag keys above. Anything else — an organisation id and an
-  MFA age, which it would have to invent, or a service's own key such as
-  `s3:x-amz-acl` — refuses by name instead, and a condition that cannot be
+  clock, and the tag keys above; the bucket or queue an AWS service acts for
+  (`aws:SourceArn`, `aws:SourceAccount`); and for S3 the ACL and grants a
+  request sends, its version id and its Object Lock settings. Anything else —
+  an organisation id and an MFA age, which it would have to invent, or another
+  of a service's own keys — refuses by name instead, and a condition that cannot be
   evaluated refuses the requests it is about and only those, never
   unrelated ones.
 

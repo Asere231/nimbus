@@ -246,6 +246,7 @@ scope**, not the URL — every Query service POSTs to `/`.
 | S3 | `s3` (or unsigned) | REST / XML | **path-style**, so no TLS and no DNS needed |
 | Lambda | `lambda` | REST / JSON | versioned per operation, not per service |
 | DynamoDB | `dynamodb` | JSON 1.0 | action in `X-Amz-Target`; every error is 400 |
+| SQS | `sqs` | JSON 1.0 | standard queues; action in `X-Amz-Target`. The older Query form is refused |
 | CloudWatch Logs | `logs` | JSON 1.1 | lowerCamelCase fields, unlike DynamoDB's TitleCase |
 | EKS | `eks` | REST / JSON | plus per-cluster TokenReview and SubjectAccessReview webhooks the cluster calls back on |
 
@@ -305,7 +306,6 @@ Stated so you can tell "not built" from "built and broken":
 |---|---|
 | SNS, Secrets Manager, Firestore, Bigtable | nobody has needed them yet; they answer `InvalidAction` naming the service |
 | Cross-account IAM | Nimbus has one account, so the rule cannot arise |
-| S3 ACLs | refused by name where they grant anything; grant access with a bucket policy |
 | `uniqueString()` matching Azure's | the algorithm is unpublished; Nimbus is deterministic but different |
 | A DNS server (`nimbus dns`) | unnecessary — nested `*.localhost` resolves to loopback on macOS and Windows with nothing installed |
 | Traffic between resources | Nimbus routes nothing, so there is no "public subnet" badge to earn |

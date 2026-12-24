@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/engines/batch"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/engines/inflight"
 	"github.com/Asere231/nimbus/internal/engines/k3s"
@@ -169,6 +170,10 @@ type Server struct {
 	// engines are shared with the other clouds and know about none of them.
 	k3s      *k3s.Engine
 	services *run.Engine
+	// jobs runs the executions of Cloud Run jobs, and jobMu makes one at a
+	// time; see run_executions.go.
+	jobs  *batch.Engine
+	jobMu sync.Mutex
 	// functions is a SECOND instance of the run engine, with its own role
 	// label. Sharing one instance with Cloud Run would make each adopt the
 	// other's containers on a restart -- measured in Azure, where the
@@ -290,6 +295,8 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		StartTimeout: cfg.ClusterTimeout,
 		Wanted:       store.Wanted,
 	}, docker.NewCLI())
+
+	s.jobs = batch.New(batch.Config{NamePrefix: "nimbus-runjob", Wanted: s.executionWanted, Owned: store.OwnedBy("gcp")}, docker.NewCLI())
 
 	s.functions = run.New(run.Config{
 		NamePrefix: "nimbus-gcf",
@@ -430,6 +437,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	// readiness probe was left Up after Nimbus exited.
 	s.functions.Shutdown(ctx)
 	s.services.Shutdown(ctx)
+	s.jobs.Shutdown(ctx)
 	// And one that failed to start, which is kept for its logs and is in no
 	// engine's registry.
 	mine := s.store.OwnedBy("gcp")
@@ -475,6 +483,7 @@ func (s *Server) UseDocker(d docker.Client) {
 	s.k3s.SetDocker(d)
 	s.services.SetDocker(d)
 	s.functions.SetDocker(d)
+	s.jobs.SetDocker(d)
 	s.vms.SetDocker(d)
 }
 
@@ -577,6 +586,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 	case apiCloudBuild:
 		return s.serveCloudBuild(w, r, parts)
 	case apiKnative:
+		if parts[1] == "run.googleapis.com" {
+			return s.serveKnativeJobs(w, r, parts)
+		}
 		return s.serveKnative(w, r, parts)
 	default:
 		// 404 with the path named, so the activity feed reads as the to-do
@@ -733,6 +745,7 @@ func (s *Server) adopt(ctx context.Context, w work) {
 	s.services.Reattach(ctx, w.mine)
 	s.functions.Reattach(ctx, w.mine)
 	s.finishDeploys(w)
+	s.finishExecutions(w.executions)
 	// Clusters last, because adopting one waits for its API, and one still
 	// being created not at all: starting it again adopts what it finds.
 	s.finishClusters(w)

@@ -1,7 +1,7 @@
 // Package batch runs containers to completion: work that starts, ends and
 // has an outcome, where internal/engines/run serves requests for as long as
-// it is wanted. It is behind Azure's Container Apps jobs and knows nothing
-// about them.
+// it is wanted. It is behind Azure's Container Apps jobs and Google's Cloud
+// Run jobs, and knows nothing about them.
 //
 // The unit is an Execution: some replicas side by side, each of which has to
 // end with every one of its containers exiting 0, and is tried again when it
@@ -52,15 +52,24 @@ type Container struct {
 	Image         string
 	Command, Args []string // the image's ENTRYPOINT and CMD, replaced
 	Env           map[string]string
+	WorkDir       string
+	CPUs          float64 // 0 is no limit, and so for Memory, in bytes
+	Memory        int64
+	// EmptyDirs are paths with a volume of the attempt's own. VolumesFrom
+	// names containers started before this one, whose volumes it has too.
+	EmptyDirs, VolumesFrom []string
 }
 
 // Replica is how far one replica has got.
 type Replica struct {
-	Attempt int       `json:"attempt"` // 0 is the first try
-	Started time.Time `json:"started"` // of the first attempt: the timeout covers them all
+	Attempt int       `json:"attempt"`        // 0 is the first try
+	Started time.Time `json:"started"`        // of the first attempt
+	Tried   time.Time `json:"tried,omitzero"` // of the attempt that Attempt says
+	Ended   time.Time `json:"ended,omitzero"` // when it was done
 	Done    bool      `json:"done"`
 	OK      bool      `json:"ok"`
 	Reason  string    `json:"reason,omitempty"` // why the last failed attempt failed
+	Exit    int       `json:"exit,omitempty"`   // the code that failed it, if one did
 }
 
 // Execution is one run of a job.
@@ -74,8 +83,18 @@ type Execution struct {
 	Completions int
 	// Retries is how often a replica is tried again after failing.
 	Retries int
-	// Timeout is how long a replica may take, its retries included.
-	Timeout time.Duration
+	// Timeout is how long a replica may take: its retries included, or each
+	// attempt with EachAttempt, and then one out of time is tried again.
+	Timeout     time.Duration
+	EachAttempt bool
+	// Parallel is how many replicas run at once, 0 for all of them.
+	Parallel int
+	// MainEnds makes the first container the one that decides: when it has
+	// exited 0 the attempt has succeeded, and the others are stopped.
+	MainEnds bool
+	// AttemptEnv is what one attempt's containers have in their environment
+	// besides their own. It may be nil.
+	AttemptEnv func(replica, attempt int) map[string]string
 	// Replicas has one entry per replica to run. The zero value is a replica
 	// that has not started; a restart passes what Save was last given.
 	Replicas []Replica
@@ -124,6 +143,9 @@ func New(cfg Config, d docker.Client) *Engine {
 // SetDocker swaps the Docker client, which tests use to supply the Fake.
 func (e *Engine) SetDocker(d docker.Client) { e.docker = d }
 
+// Available reports whether Docker answers.
+func (e *Engine) Available(ctx context.Context) error { return e.docker.Available(ctx) }
+
 // ErrStopped is what Run returns when it was called off, by Stop, Delete or
 // Shutdown, rather than ending by itself.
 var ErrStopped = errors.New("the execution was stopped")
@@ -148,13 +170,23 @@ func (e *Engine) Run(ctx context.Context, x Execution) (Result, error) {
 		}
 	}
 	var wg sync.WaitGroup
+	parallel := x.Parallel
+	if parallel <= 0 {
+		parallel = max(1, len(state))
+	}
+	turns := make(chan struct{}, parallel)
 	for i := range state {
 		if state[i].Done {
 			continue
 		}
+		select {
+		case turns <- struct{}{}:
+		case <-ctx.Done():
+			continue
+		}
 		wg.Add(1)
 		go func(r Replica) {
-			defer wg.Done()
+			defer func() { <-turns; wg.Done() }()
 			e.runReplica(ctx, x, i, r, func(r Replica) { save(i, r) })
 		}(state[i])
 	}
@@ -185,31 +217,51 @@ func (e *Engine) Run(ctx context.Context, x Execution) (Result, error) {
 func (e *Engine) runReplica(ctx context.Context, x Execution, i int, r Replica, save func(Replica)) {
 	if r.Started.IsZero() {
 		r.Started = time.Now().UTC()
+		r.Tried = r.Started
 		save(r)
 	}
-	deadline := r.Started.Add(x.Timeout)
 	for {
+		deadline := r.Started.Add(x.Timeout)
+		if x.EachAttempt {
+			deadline = r.Tried.Add(x.Timeout)
+		}
 		err := e.attempt(ctx, x, i, r.Attempt, deadline)
 		if ctx.Err() != nil {
 			return // called off: no outcome to save
 		}
 		if err == nil {
-			r.Done, r.OK = true, true
+			r.Done, r.OK, r.Ended = true, true, time.Now().UTC()
 			save(r)
 			return
 		}
-		r.Reason = err.Error()
-		if errors.Is(err, errTimeout) || r.Attempt >= x.Retries || !time.Now().Before(deadline) {
-			r.Done = true
+		r.Reason, r.Exit = err.Error(), 0
+		var code *exitError
+		if errors.As(err, &code) {
+			r.Exit = code.code
+		}
+		late := !x.EachAttempt && (errors.Is(err, errTimeout) || !time.Now().Before(deadline))
+		if late || r.Attempt >= x.Retries {
+			r.Done, r.Ended = true, time.Now().UTC()
 			save(r)
 			return
 		}
 		r.Attempt++
+		r.Tried = time.Now().UTC()
 		save(r)
 	}
 }
 
 var errTimeout = errors.New("ran out of time")
+
+// exitError is a container that ended badly.
+type exitError struct {
+	container string
+	code      int
+}
+
+func (e *exitError) Error() string {
+	return fmt.Sprintf("container %s exited with code %d", e.container, e.code)
+}
 
 // attempt carries out one attempt, picking up whatever is there of it. Nil
 // means that every container exited 0.
@@ -239,12 +291,16 @@ func (e *Engine) attempt(ctx context.Context, x Execution, replica, attempt int,
 		}
 	}
 
+	if x.AttemptEnv != nil {
+		more := x.AttemptEnv(replica, attempt)
+		x.Init, x.Containers = withEnv(x.Init, more), withEnv(x.Containers, more)
+	}
 	for i, c := range x.Init {
 		n := name(i)
-		if err := e.ensure(ctx, n, c, labels(c), nil); err != nil {
+		if err := e.ensure(ctx, n, c, labels(c), nil, nil); err != nil {
 			return err
 		}
-		if err := e.wait(ctx, []string{n}, []Container{c}, deadline); err != nil {
+		if err := e.wait(ctx, []string{n}, []Container{c}, false, deadline); err != nil {
 			return fmt.Errorf("init container: %w", err)
 		}
 	}
@@ -255,19 +311,39 @@ func (e *Engine) attempt(ctx context.Context, x Execution, replica, attempt int,
 	// one that has exited is not listening on localhost any more.
 	order := append(append([]Container(nil), x.Containers[1:]...), x.Containers[0])
 	group := make([]string, 0, len(order))
+	called := map[string]string{}
 	for i, c := range order {
 		n := name(len(x.Init) + i)
-		if err := e.ensure(ctx, n, c, labels(c), group); err != nil {
+		var from []string
+		for _, other := range c.VolumesFrom {
+			from = append(from, called[other])
+		}
+		if err := e.ensure(ctx, n, c, labels(c), group, from); err != nil {
 			e.stop(group)
 			return err
 		}
 		group = append(group, n)
+		called[c.Name] = n
 	}
-	return e.wait(ctx, group, order, deadline)
+	return e.wait(ctx, group, order, x.MainEnds, deadline)
+}
+
+func withEnv(cs []Container, more map[string]string) []Container {
+	out := append([]Container(nil), cs...)
+	for i := range out {
+		env := map[string]string{}
+		for _, m := range []map[string]string{out[i].Env, more} {
+			for k, v := range m {
+				env[k] = v
+			}
+		}
+		out[i].Env = env
+	}
+	return out
 }
 
 // ensure starts a container, unless it is there already: running, or ended.
-func (e *Engine) ensure(ctx context.Context, name string, c Container, labels map[string]string, group []string) error {
+func (e *Engine) ensure(ctx context.Context, name string, c Container, labels map[string]string, group, volumesFrom []string) error {
 	if have, err := e.docker.Inspect(ctx, name); err == nil {
 		if have.Running || have.Status == "exited" {
 			return nil
@@ -281,7 +357,8 @@ func (e *Engine) ensure(ctx context.Context, name string, c Container, labels ma
 			return fmt.Errorf("container %s: pulling %s: %w", c.Name, c.Image, err)
 		}
 	}
-	opts := docker.RunOptions{Name: name, Image: c.Image, Env: c.Env, Labels: labels, Args: c.Args}
+	opts := docker.RunOptions{Name: name, Image: c.Image, Env: c.Env, Labels: labels, Args: c.Args,
+		WorkDir: c.WorkDir, CPUs: c.CPUs, Memory: c.Memory, Anonymous: c.EmptyDirs, VolumesFrom: volumesFrom}
 	if len(c.Command) > 0 {
 		opts.Entrypoint = c.Command[0]
 		opts.Args = append(append([]string(nil), c.Command[1:]...), c.Args...)
@@ -320,12 +397,13 @@ func (e *Engine) namespace(ctx context.Context, group []string) string {
 	return ""
 }
 
-// wait returns once every container has exited 0, or at the first that has
-// not, or at the deadline; the last two stop whatever is still running.
+// wait returns once every container has exited 0, or with mainEnds the last,
+// or at the first that exited otherwise, or at the deadline; all but the first
+// of these stop whatever is still running.
 //
 // What has exited counts before the deadline does: a container that ended
 // while no Nimbus was there to see it is not out of time for that.
-func (e *Engine) wait(ctx context.Context, names []string, cs []Container, deadline time.Time) error {
+func (e *Engine) wait(ctx context.Context, names []string, cs []Container, mainEnds bool, deadline time.Time) error {
 	for {
 		running := false
 		for i, name := range names {
@@ -339,7 +417,10 @@ func (e *Engine) wait(ctx context.Context, names []string, cs []Container, deadl
 				running = true // not answering is not an outcome
 			case c.ExitCode != 0:
 				e.stop(names)
-				return fmt.Errorf("container %s exited with code %d", cs[i].Name, c.ExitCode)
+				return &exitError{cs[i].Name, c.ExitCode}
+			case mainEnds && i == len(names)-1:
+				e.stop(names)
+				return nil
 			}
 		}
 		if !running {

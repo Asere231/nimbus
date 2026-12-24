@@ -274,6 +274,8 @@ A resource's id **is its self link**, so ids embed the port.
 | `pubsub.googleapis.com/Snapshot` | hook |
 | `pubsub.googleapis.com/Subscription` | hook |
 | `pubsub.googleapis.com/Topic` | hook |
+| `run.googleapis.com/Execution` | **runs** |
+| `run.googleapis.com/Job` | hook |
 | `run.googleapis.com/Revision` | hook |
 | `run.googleapis.com/Service` | **runs** |
 | `storage.googleapis.com/Bucket` | hook |

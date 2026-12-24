@@ -75,6 +75,9 @@ func (s *Server) serveRun(w http.ResponseWriter, r *http.Request, parts []string
 	case rest[0] == "operations" && len(rest) == 2 && r.Method == http.MethodGet:
 		return s.getLRO(w, "projects/"+s.cfg.ProjectID+"/locations/"+location+"/operations/"+rest[1])
 
+	case rest[0] == "jobs":
+		e = s.serveJobs(w, r, location, rest[1:])
+
 	case rest[0] != "services":
 		e = notFound("Nimbus does not emulate %s %s yet", r.Method, r.URL.Path)
 

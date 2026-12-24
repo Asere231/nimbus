@@ -27,6 +27,8 @@ export const TYPES = {
   "pubsub.googleapis.com/snapshot": ["SNAP", "#fde293", "Pub/Sub snapshot"],
   "cloudfunctions.googleapis.com/function": ["FN", "#1a73e8", "Cloud Function"],
   "run.googleapis.com/service": ["RUN", "#34a853", "Cloud Run service"],
+  "run.googleapis.com/job": ["JOB", "#34a853", "Cloud Run job"],
+  "run.googleapis.com/execution": ["EXE", "#81c995", "Job execution"],
   "run.googleapis.com/revision": ["REV", "#81c995", "Revision"],
 };
 

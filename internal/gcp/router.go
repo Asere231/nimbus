@@ -83,8 +83,9 @@ func apiFor(parts []string) string {
 		// An iam_custom_endpoint that DID carry its version.
 		return apiIAM
 	case "apis":
-		// The Knative serving API, which is what `gcloud run` speaks.
-		if len(parts) > 1 && parts[1] == "serving.knative.dev" {
+		// What `gcloud run` speaks: the Knative serving API, and beside it
+		// Google's own group, which has the jobs.
+		if len(parts) > 1 && (parts[1] == "serving.knative.dev" || parts[1] == "run.googleapis.com") {
 			return apiKnative
 		}
 		return ""

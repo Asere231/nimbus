@@ -131,9 +131,32 @@ func (s *Server) knativeList(w http.ResponseWriter, r *http.Request, resourceTyp
 	return ""
 }
 
-// labelsMatch reads a Kubernetes selector: a=b, a!=b, a and !a, all of them.
+// labelsMatch reads a Kubernetes selector: a=b, a!=b, a in (b,c),
+// a notin (b,c), a and !a, all of them.
 func labelsMatch(labels map[string]string, selector string) bool {
-	for _, term := range strings.Split(selector, ",") {
+	depth := 0
+	terms := strings.FieldsFunc(selector, func(c rune) bool {
+		switch c {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		return c == ',' && depth == 0
+	})
+	for _, term := range terms {
+		if key, set, ok := strings.Cut(strings.TrimSuffix(strings.TrimSpace(term), ")"), "("); ok {
+			words := strings.Fields(key)
+			if len(words) != 2 {
+				return false
+			}
+			have, there := labels[words[0]]
+			in := there && slices.ContainsFunc(strings.Split(set, ","), func(v string) bool { return strings.TrimSpace(v) == have })
+			if in != (words[1] == "in") {
+				return false
+			}
+			continue
+		}
 		term = strings.TrimSpace(term)
 		if term == "" {
 			continue

@@ -294,7 +294,8 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 		// which is gcloud's spelling of Cloud Run.
 		if collection := partAt(parts, 5); collection != "" {
 			name := partAt(parts, 6)
-			does := verbFor(r, name != "", "")
+			name, verb := trimVerb(name)
+			does := verbFor(r, name != "", verb)
 			if r.Method == http.MethodPut { // a replace
 				does = "update"
 			}

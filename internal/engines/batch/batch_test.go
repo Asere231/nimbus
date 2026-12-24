@@ -410,3 +410,101 @@ func TestEndedIsGivenTheContainersOfEachAttempt(t *testing.T) {
 		t.Errorf("ended: %v", got)
 	}
 }
+
+// With EachAttempt the time is an attempt's, and one out of it is tried again.
+func TestTheTimeoutOfEachAttempt(t *testing.T) {
+	f := docker.NewFakeFor(t) // nothing exits
+	x := execution(1)
+	x.EachAttempt, x.Timeout, x.Retries = true, 30*time.Millisecond, 2
+	var last []Replica
+	x.Save = func(rs []Replica) { last = rs }
+	res := run(t, newEngine(f), x)
+	if res.OK || !strings.Contains(res.Reason, "ran out of time") || len(f.Runs) != 3 {
+		t.Errorf("%+v after %d attempts", res, len(f.Runs))
+	}
+	if r := last[0]; r.Attempt != 2 || !r.Tried.After(r.Started) || r.Ended.Before(r.Tried) || !r.Done || r.Exit != 0 || r.Ended.Sub(r.Tried) < x.Timeout {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestParallelReplicasAndTheirEnvironment(t *testing.T) {
+	f := docker.NewFakeFor(t)
+	f.Images["img"] = true
+	x := execution(5)
+	x.Parallel = 2
+	x.AttemptEnv = func(replica, attempt int) map[string]string {
+		return map[string]string{"AT": strings.Repeat("i", replica) + "/" + strings.Repeat("i", attempt)}
+	}
+	x.Containers[0].Env = map[string]string{"A": "1"}
+	e := newEngine(f)
+	done := make(chan Result, 1)
+	go func() { res, _ := e.Run(context.Background(), x); done <- res }()
+	seen := map[string]bool{}
+	for n := 0; n < 5; {
+		var up []docker.Container
+		eventually(t, "a container", func() bool {
+			up = nil
+			for _, c := range f.Containers() {
+				if c.Running {
+					up = append(up, c)
+				}
+			}
+			return len(up) == min(2, 5-n)
+		})
+		time.Sleep(5 * time.Millisecond)
+		if len(f.AllRuns()) != min(n+2, 5) {
+			t.Fatalf("%d started when %d had ended, and two run at once", len(f.AllRuns()), n)
+		}
+		f.Exit(up[0].Name, 0)
+		n++
+	}
+	if res := <-done; !res.OK {
+		t.Error(res.Reason)
+	}
+	for _, o := range f.AllRuns() {
+		seen[o.Env["AT"]] = o.Env["A"] == "1"
+	}
+	if len(seen) != 5 || !seen["/"] || !seen["iiii/"] {
+		t.Errorf("%v", seen)
+	}
+	if x.Containers[0].Env["AT"] != "" {
+		t.Error("the caller's own environment was changed")
+	}
+}
+
+// With MainEnds the main container's end is the attempt's, and what still runs
+// beside it is stopped. One beside it that fails, fails it.
+func TestTheMainContainerEndsIt(t *testing.T) {
+	for _, c := range []struct {
+		main, side int // -1 keeps running
+		ok         bool
+	}{{0, -1, true}, {3, -1, false}, {-1, 4, false}, {0, 0, true}} {
+		f := docker.NewFakeFor(t)
+		f.ExitOnRun = func(o docker.RunOptions) (int, bool) {
+			code := map[string]int{"img": c.main, "side": c.side}[o.Image]
+			return max(code, 0), code >= 0
+		}
+		x := execution(1)
+		x.MainEnds = true
+		x.Containers = append(x.Containers, Container{Name: "side", Image: "side", EmptyDirs: []string{"/v"}, WorkDir: "/w", CPUs: 2, Memory: 5})
+		x.Containers[0].VolumesFrom = []string{"side"}
+		var last []Replica
+		x.Save = func(rs []Replica) { last = rs }
+		res := run(t, newEngine(f), x)
+		if res.OK != c.ok || !c.ok && last[0].Exit != max(c.main, c.side) {
+			t.Errorf("%+v: %+v, %+v", c, res, last)
+		}
+		for _, left := range f.Containers() {
+			if left.Running {
+				t.Errorf("%+v: %s still runs", c, left.Name)
+			}
+		}
+		runs := f.AllRuns()
+		if o := runs[0]; o.Image != "side" || len(o.Anonymous) != 1 || o.WorkDir != "/w" || o.CPUs != 2 || o.Memory != 5 {
+			t.Errorf("%+v", o)
+		}
+		if len(runs) > 1 && (len(runs[1].VolumesFrom) != 1 || runs[1].VolumesFrom[0] != runs[0].Name) {
+			t.Errorf("the main container has the volumes of %v", runs[1].VolumesFrom)
+		}
+	}
+}

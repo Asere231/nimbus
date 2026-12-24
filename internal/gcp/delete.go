@@ -21,9 +21,11 @@ import (
 // returns an error only when Docker could not be asked to remove anything.
 func (s *Server) teardowns() map[string]func(ctx context.Context, r *core.Resource) error {
 	return map[string]func(ctx context.Context, r *core.Resource) error{
-		TypeInstance:   s.teardownInstance,
-		TypeRunService: s.teardownService,
-		TypeFunction:   s.teardownFunction,
+		TypeInstance:     s.teardownInstance,
+		TypeRunService:   s.teardownService,
+		TypeRunJob:       s.teardownJob,
+		TypeRunExecution: s.teardownExecution,
+		TypeFunction:     s.teardownFunction,
 	}
 }
 

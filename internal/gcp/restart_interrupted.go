@@ -42,11 +42,12 @@ var errNoChange = errors.New("nothing to change")
 // there, and which were unfinished. It is taken before the first request, so
 // nothing this process creates is mistaken for something a restart found.
 type work struct {
-	mine      func(id string) bool
-	instances map[string]string // id to the status it was left in
-	services  []*core.Resource
-	functions []*core.Resource
-	clusters  map[string]*core.Resource
+	mine       func(id string) bool
+	instances  map[string]string // id to the status it was left in
+	services   []*core.Resource
+	functions  []*core.Resource
+	clusters   map[string]*core.Resource
+	executions []string // of Cloud Run jobs
 }
 
 func (s *Server) savedWork() work {
@@ -71,6 +72,10 @@ func (s *Server) savedWork() work {
 			if body.Reconciling {
 				w.services = append(w.services, r)
 			}
+		case TypeRunExecution:
+			if stateOf(bodyOf(r)).Unfinished {
+				w.executions = append(w.executions, r.ID)
+			}
 		case TypeFunction:
 			if body.State == "ACTIVE" && !body.Deployed {
 				w.functions = append(w.functions, r)
@@ -85,7 +90,7 @@ func (s *Server) savedWork() work {
 }
 
 func (w work) unfinished() int {
-	return len(w.instances) + len(w.services) + len(w.functions) + len(w.clusters)
+	return len(w.instances) + len(w.services) + len(w.functions) + len(w.clusters) + len(w.executions)
 }
 
 // dockerPoll is how often a restart asks for Docker again when it is not

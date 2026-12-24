@@ -34,16 +34,25 @@ func (s *Server) getBucket(w http.ResponseWriter, r *http.Request, name string) 
 	if aerr := when.check(doc); aerr != nil {
 		return aerr
 	}
-	writeJSON(w, http.StatusOK, bucketDoc(r, doc))
+	writeJSON(w, http.StatusOK, s.bucketDoc(doc, wantsACL(r)))
 	return nil
 }
 
-// bucketDoc is a bucket as a client is shown it.
-func bucketDoc(r *http.Request, doc map[string]any) map[string]any {
+func wantsACL(r *http.Request) bool { return r.URL.Query().Get("projection") == "full" }
+
+// bucketDoc is a bucket as a client is shown it, with its access control lists
+// or without.
+func (s *Server) bucketDoc(doc map[string]any, full bool) map[string]any {
+	name := str(doc["name"])
+	policy := mapOf(s.withTeamPolicy(doc)[iamPolicyField])
+	b := s.rulesFrom(name, doc)
 	doc = dropPrivate(cloneMap(doc))
-	if r.URL.Query().Get("projection") != "full" {
-		delete(doc, "acl")
-		delete(doc, "defaultObjectAcl")
+	delete(doc, "defaultObjectAcl")
+	if full && !b.uniform {
+		list, _ := readACL(b.defaultACL, false)
+		doc["acl"] = s.aclDocs(aclKind{collection: "acl", bucket: name}, s.bucketACL(policy))
+		doc["defaultObjectAcl"] = s.aclDocs(aclKind{collection: "defaultObjectAcl", bucket: name}, list)
+		doc["owner"] = map[string]any{"entity": teamOwners}
 	}
 	return doc
 }
@@ -63,7 +72,7 @@ func (s *Server) listBuckets(w http.ResponseWriter, r *http.Request) *apiError {
 	}
 	items := []any{}
 	for _, e := range page {
-		items = append(items, bucketDoc(r, e.meta))
+		items = append(items, s.bucketDoc(e.meta, wantsACL(r)))
 	}
 	out := map[string]any{"kind": "storage#buckets", "items": items}
 	if next != "" {
@@ -76,7 +85,7 @@ func (s *Server) listBuckets(w http.ResponseWriter, r *http.Request) *apiError {
 // writableBucketFields are what a client may change on a bucket that exists
 // (docs.cloud.google.com/storage/docs/json_api/v1/buckets, read 2026-12-24).
 var writableBucketFields = map[string]bool{
-	"acl": true, "autoclass": true, "billing": true, "cors": true, "defaultEventBasedHold": true,
+	"autoclass": true, "billing": true, "cors": true, "defaultEventBasedHold": true,
 	"defaultObjectAcl": true, "encryption": true, "iamConfiguration": true, "ipFilter": true, "labels": true,
 	"lifecycle": true, "logging": true, "retentionPolicy": true, "rpo": true, "softDeletePolicy": true,
 	"storageClass": true, "versioning": true, "website": true,
@@ -91,6 +100,12 @@ func (s *Server) changeBucket(w http.ResponseWriter, r *http.Request, name strin
 	if aerr != nil {
 		return aerr
 	}
+	q := r.URL.Query()
+	if change["acl"] != nil || change["defaultObjectAcl"] != nil || q.Get("predefinedAcl") != "" || q.Get("predefinedDefaultObjectAcl") != "" {
+		if aerr := s.mayAlso(r, "storage.buckets.setIamPolicy", name); aerr != nil {
+			return aerr
+		}
+	}
 	return s.updateBucket(w, r, name, func(doc map[string]any) *apiError {
 		if aerr := when.check(doc); aerr != nil {
 			return aerr
@@ -98,7 +113,7 @@ func (s *Server) changeBucket(w http.ResponseWriter, r *http.Request, name strin
 		before := cloneMap(doc)
 		if r.Method == http.MethodPut {
 			for field := range before {
-				if writableBucketFields[field] {
+				if writableBucketFields[field] && field != "defaultObjectAcl" {
 					delete(doc, field)
 				}
 			}
@@ -108,11 +123,54 @@ func (s *Server) changeBucket(w http.ResponseWriter, r *http.Request, name strin
 				mergeField(doc, field, value)
 			}
 		}
-		return settleBucket(before, doc, time.Now())
+		if aerr := settleBucket(before, doc, time.Now()); aerr != nil {
+			return aerr
+		}
+		return s.settleBucketACL(r, change, doc)
 	})
 }
 
+// settleBucketACL puts the lists a request gives where they are kept: a
+// bucket's own in its IAM policy.
+func (s *Server) settleBucketACL(r *http.Request, asked, doc map[string]any) *apiError {
+	uniform := uniformAccess(doc)
+	lists := map[string]any{"acl": asked["acl"], "defaultObjectAcl": asked["defaultObjectAcl"]}
+	if aerr := askedACL(r, "predefinedAcl", "acl", lists, uniform, true); aerr != nil {
+		return aerr
+	}
+	if aerr := askedACL(r, "predefinedDefaultObjectAcl", "defaultObjectAcl", lists, uniform, false); aerr != nil {
+		return aerr
+	}
+	delete(doc, "acl")
+	policy := mapOf(doc[iamPolicyField])
+	if policy == nil {
+		policy = s.defaultBucketPolicy(uniform)
+	}
+	if lists["acl"] != nil {
+		list, _ := readACL(lists["acl"], true)
+		policy = s.withBucketACL(policy, list)
+	}
+	if publicAccessPrevented(doc) && namesThePublic(policy) && lists["acl"] != nil {
+		return preconditionFailed("The member bindings allUsers and allAuthenticatedUsers are not allowed since public access prevention is enforced.")
+	}
+	doc[iamPolicyField] = policy
+	if lists["defaultObjectAcl"] != nil {
+		doc["defaultObjectAcl"] = lists["defaultObjectAcl"]
+	}
+	return nil
+}
+
 func (s *Server) updateBucket(w http.ResponseWriter, r *http.Request, name string, change func(doc map[string]any) *apiError) *apiError {
+	updated, aerr := s.rewriteBucket(name, change)
+	if aerr != nil {
+		return aerr
+	}
+	writeJSON(w, http.StatusOK, s.bucketDoc(updated, wantsACL(r)))
+	return nil
+}
+
+// rewriteBucket changes a bucket's document in one step.
+func (s *Server) rewriteBucket(name string, change func(doc map[string]any) *apiError) (map[string]any, *apiError) {
 	var updated map[string]any
 	var refused *apiError
 	err := s.store.Update(s.bucketLink(name), func(doc map[string]any) error {
@@ -126,16 +184,15 @@ func (s *Server) updateBucket(w http.ResponseWriter, r *http.Request, name strin
 		return nil
 	})
 	if refused != nil {
-		return refused
+		return nil, refused
 	}
 	if err != nil {
 		if _, aerr := s.loadBucket(name); aerr != nil {
-			return aerr
+			return nil, aerr
 		}
-		return internalError(err)
+		return nil, internalError(err)
 	}
-	writeJSON(w, http.StatusOK, bucketDoc(r, updated))
-	return nil
+	return updated, nil
 }
 
 const (
@@ -164,8 +221,24 @@ func settleBucket(before, doc map[string]any, now time.Time) *apiError {
 	default:
 		return badRequest("Invalid value %q for publicAccessPrevention: it is enforced or inherited", str(iam["publicAccessPrevention"]))
 	}
+	uniform := mapOf(iam["uniformBucketLevelAccess"])
+	was := mapOf(mapOf(before["iamConfiguration"])["uniformBucketLevelAccess"])
+	locked, _ := time.Parse(time.RFC3339, str(was["lockedTime"]))
+	switch {
+	case uniform["enabled"] != true && was["enabled"] == true && !now.Before(locked):
+		return preconditionFailed("Uniform bucket-level access has been on for 90 days and can no longer be turned off")
+	case uniform["enabled"] != true:
+		iam["uniformBucketLevelAccess"] = map[string]any{"enabled": false}
+	case was["enabled"] == true:
+		iam["uniformBucketLevelAccess"] = was
+	default:
+		iam["uniformBucketLevelAccess"] = map[string]any{"enabled": true, "lockedTime": now.Add(90 * day).UTC().Format("2006-01-02T15:04:05.000Z")}
+	}
 	doc["iamConfiguration"] = iam
 
+	if aerr := checkLifecycle(doc); aerr != nil {
+		return aerr
+	}
 	if aerr := settleRetention(mapOf(before["retentionPolicy"]), doc, now); aerr != nil {
 		return aerr
 	}

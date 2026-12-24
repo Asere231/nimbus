@@ -42,12 +42,6 @@ import (
 // composeMaxSources is GCS's own limit for one call.
 const composeMaxSources = 32
 
-// composeTarget answers the object a compose request writes.
-func composeTarget(r *http.Request) (string, bool) {
-	p, ok := objectPathOf(r)
-	return p.name, ok && p.verb == "compose" && p.name != ""
-}
-
 // composeObject joins the sources into the destination.
 func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, dest string) string {
 	var req struct {
@@ -144,12 +138,10 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 		writeError(w, tooLarge())
 		return "compose: too large"
 	}
-	out, aerr := s.objects.put(b, dest, joined, meta, when.check)
-	if aerr != nil {
+	if aerr := askedACL(r, "destinationPredefinedAcl", "acl", meta, b.uniform, false); aerr != nil {
 		writeError(w, aerr)
 		return "compose: " + aerr.Message
 	}
-
 	// Two things a composite object reports differently, and both are
 	// observable: it carries a `componentCount`, and it has NO `md5Hash`
 	// -- real GCS cannot compute one for a composition and omits it,
@@ -157,8 +149,11 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 	// verifies an md5 it was given will find none, which is correct; one
 	// that finds an invented md5 would compare it against its own and
 	// report corruption that is not there.
-	if updated, aerr := s.objects.markComposite(bucket, dest, components); aerr == nil {
-		out = updated
+	b.components, b.owner = components, s.ownerOf(r)
+	out, aerr := s.objects.put(b, dest, joined, meta, when.check)
+	if aerr != nil {
+		writeError(w, aerr)
+		return "compose: " + aerr.Message
 	}
 	writeJSON(w, http.StatusOK, s.objectDoc(r, b, out))
 	return ""

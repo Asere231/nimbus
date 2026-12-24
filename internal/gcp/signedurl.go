@@ -4,6 +4,7 @@ import (
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -102,11 +103,12 @@ func readSignedURL(q url.Values) (*signedURLParams, bool) {
 	return p, p.signature != ""
 }
 
-// verifySignedURL decides whether a signed URL may do what it asks.
-//
-// Returns nil when it may. The refusals use Cloud Storage's own shapes,
-// because that is what a client is written to report.
-func (s *Server) verifySignedURL(r *http.Request, bucket, object string) *apiError {
+// verifySigned decides whether a signed URL is what it says it is, and is nil
+// for one that is. Whether its signer may do what it asks is another question.
+func (s *Server) verifySigned(r *http.Request, bucket string) *apiError {
+	if r.URL.Query().Get("GoogleAccessId") != "" {
+		return s.verifySignedV2(r)
+	}
 	p, signed := readSignedURL(r.URL.Query())
 	if !signed {
 		return nil
@@ -150,30 +152,30 @@ func (s *Server) verifySignedURL(r *http.Request, bucket, object string) *apiErr
 		return aerr
 	}
 
-	canonical, aerr := canonicalFor(r, bucket, object, p)
-	if aerr != nil {
-		return aerr
-	}
-	sts := strings.Join([]string{
-		goog4Algorithm,
-		p.date,
-		scope,
-		fmt.Sprintf("%x", sha256.Sum256([]byte(canonical))),
-	}, "\n")
-
 	sig, err := hex.DecodeString(p.signature)
 	if err != nil {
 		return forbidden("the signed URL's signature is not hex")
 	}
-	// EVERY key the account holds is tried, not the first one that parses.
-	// A signer names the key it used only INSIDE the signature -- there is
-	// no `kid` in a signed URL, unlike the JWT-bearer assertion -- so the
-	// only way to tell which one signed is to try them. Stopping at the
-	// first refuses a URL signed with an account's second key, which is
-	// the ordinary state of an account whose key has been rotated.
-	sum := sha256.Sum256([]byte(sts))
-	for _, pub := range pubs {
-		if rsa.VerifyPKCS1v15(pub, crypto.SHA256, sum[:], sig) == nil {
+	// The URL was signed for one of Google's two addresses of an object, or
+	// for this server's own by a client library pointed at it, and nothing in
+	// it says which.
+	path := r.URL.EscapedPath()
+	_, inBucket, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	sts := ""
+	for _, at := range [][2]string{
+		{r.Host, path}, {"storage.googleapis.com", path}, {bucket + ".storage.googleapis.com", "/" + inBucket},
+	} {
+		canonical, aerr := canonicalFor(r, at[0], at[1], p)
+		if aerr != nil {
+			return aerr
+		}
+		sts = strings.Join([]string{
+			goog4Algorithm,
+			p.date,
+			scope,
+			fmt.Sprintf("%x", sha256.Sum256([]byte(canonical))),
+		}, "\n")
+		if signedByOne(pubs, sts, sig) {
 			return nil
 		}
 	}
@@ -184,86 +186,94 @@ func (s *Server) verifySignedURL(r *http.Request, bucket, object string) *apiErr
 		email, sts)
 }
 
-// serveSignedDownload answers the XML-API shape a signed URL is made for.
-//
-// A signer signs for `https://{bucket}.storage.googleapis.com/{object}`,
-// where the bytes come back with no `alt=media` — that parameter belongs
-// to the JSON API, and ADDING it would change the canonical query and
-// break the signature, exactly as it would in real GCS. So a signed URL
-// cannot be presented to the path-style JSON endpoint Nimbus normally
-// serves, and there has to be somewhere to present it.
-//
-// `/{bucket}/{object}` at the root is that somewhere, matched ONLY when
-// the request carries `x-goog-signature`. The guard is what removes the
-// ambiguity: without it a bucket called `v1` or `storage` would shadow an
-// API prefix. The same narrow dispatch rule the unsigned AWS
-// `AssumeRoleWithWebIdentity` POST needed -- a shape no other traffic
-// has, used to route rather than a path nobody would guess.
-//
-// So using one takes replacing the HOST and nothing else, which is the
-// most a local emulator can offer: `gcloud storage sign-url` emits
-// Google's hostname even with a storage endpoint override pointing here.
-func (s *Server) serveSignedDownload(w http.ResponseWriter, r *http.Request) string {
-	trimmed := strings.TrimPrefix(r.URL.Path, "/")
-	bucket, object, found := strings.Cut(trimmed, "/")
-	if !found || bucket == "" || object == "" {
-		writeError(w, forbidden("a signed URL names a bucket and an object"))
-		return "signed URL: no object in the path"
-	}
-
-	if aerr := s.verifySignedURL(r, bucket, object); aerr != nil {
-		writeError(w, aerr)
-		return "signed URL refused: " + aerr.Message
-	}
-	if _, aerr := s.loadBucket(bucket); aerr != nil {
-		writeError(w, aerr)
-		return "signed URL: no bucket"
-	}
-	// Only a read. A signed URL for a PUT is legal in real GCS, and
-	// Nimbus refuses it by name rather than ignoring the verb it was
-	// signed for: the signature covers the method, so honouring a GET
-	// signature on a PUT would be the one mistake that matters here.
-	// The signature says who asks, not that they may: the account has to hold
-	// the permission itself.
-	if s.cfg.EnforceIAM {
-		email, _, _ := strings.Cut(signedCredential(r), "/")
-		if denial, note := s.decide("serviceAccount:"+email, "storage.objects.get", bucket+"/"+object, resourceAttributes("storage.objects.get", bucket+"/"+object, "")); denial != nil {
-			writeError(w, denial)
-			return "signed URL " + note
+// signedByOne tries EVERY key the account holds, not the first one that
+// parses. A signer names the key it used only INSIDE the signature -- there is
+// no `kid` in a signed URL, unlike the JWT-bearer assertion -- so the only way
+// to tell which one signed is to try them. Stopping at the first refuses a URL
+// signed with an account's second key, which is the ordinary state of an
+// account whose key has been rotated.
+func signedByOne(pubs []*rsa.PublicKey, sts string, sig []byte) bool {
+	sum := sha256.Sum256([]byte(sts))
+	for _, pub := range pubs {
+		if rsa.VerifyPKCS1v15(pub, crypto.SHA256, sum[:], sig) == nil {
+			return true
 		}
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, forbidden("Nimbus serves a signed URL for GET and HEAD only, not %s", r.Method))
-		return "signed URL: " + r.Method + " not implemented"
-	}
-	b := s.plainRules(bucket)
-	r.URL.RawQuery += "&alt=media" // the XML API answers the bytes
-	if aerr := s.getObject(w, r, b, object, preconditions{}); aerr != nil {
-		writeError(w, aerr)
-		return "signed URL: " + aerr.Message
-	}
-	return ""
+	return false
 }
 
-func signedCredential(r *http.Request) string {
+// verifySignedV2 is the older signature, which client libraries still make
+// unless they are told otherwise
+// (docs.cloud.google.com/storage/docs/access-control/signed-urls-v2, read
+// 2026-12-24). Its deadline is a time and not a duration.
+func (s *Server) verifySignedV2(r *http.Request) *apiError {
+	q := r.URL.Query()
+	email := q.Get("GoogleAccessId")
+	seconds, err := strconv.ParseInt(q.Get("Expires"), 10, 64)
+	if err != nil {
+		return forbidden("the signed URL's Expires %q is not a time", q.Get("Expires"))
+	}
+	if deadline := time.Unix(seconds, 0); time.Now().After(deadline) {
+		return forbidden("the signed URL expired at %s", deadline.UTC().Format(time.RFC3339))
+	}
+	pubs, aerr := s.signingKeysFor(email)
+	if aerr != nil {
+		return aerr
+	}
+	sig, err := base64.StdEncoding.DecodeString(q.Get("Signature"))
+	if err != nil {
+		return forbidden("the signed URL's signature is not base64")
+	}
+	var extension []string
+	for name, values := range r.Header {
+		if name = strings.ToLower(name); strings.HasPrefix(name, "x-goog-") && !strings.HasPrefix(name, "x-goog-encryption-key") {
+			extension = append(extension, name+":"+canonicalHeaderValue(values)+"\n")
+		}
+	}
+	sort.Strings(extension)
+	sts := strings.Join([]string{r.Method, r.Header.Get("Content-Md5"), r.Header.Get("Content-Type"), q.Get("Expires"),
+		strings.Join(extension, "") + r.URL.EscapedPath()}, "\n")
+	if signedByOne(pubs, sts, sig) {
+		return nil
+	}
+	return forbidden("the signed URL's signature does not verify for %s. String to sign:\n%s", email, sts)
+}
+
+// signerOf is the service account a signed URL names.
+func signerOf(r *http.Request) string {
+	if email := r.URL.Query().Get("GoogleAccessId"); email != "" {
+		return email
+	}
 	p, _ := readSignedURL(r.URL.Query())
-	return p.credential
+	email, _, _ := strings.Cut(p.credential, "/")
+	return email
 }
 
-// looksSignedDownload reports whether a request is an XML-API call
-// carrying a GOOG4 signature, which is the only thing that makes a bare
-// `/{bucket}/{object}` path unambiguous.
-func looksSignedDownload(r *http.Request) bool {
+// signingParam reports a query parameter that belongs to a signature.
+func signingParam(name string) bool {
+	switch name {
+	case "GoogleAccessId", "Expires", "Signature":
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(name), "x-goog-")
+}
+
+// looksSigned reports whether a request carries a signature, which is what
+// makes a bare `/{bucket}/{object}` path one for the XML API. Using a real
+// signed URL takes replacing the HOST and nothing else, but that Google's
+// virtual-hosted form names the bucket there, and here it is in the path.
+func looksSigned(r *http.Request) bool {
 	if r.URL.Path == "/" || !strings.Contains(strings.TrimPrefix(r.URL.Path, "/"), "/") {
 		return false
 	}
-	_, signed := readSignedURL(r.URL.Query())
-	return signed
+	q := r.URL.Query()
+	_, signed := readSignedURL(q)
+	return signed || q.Get("GoogleAccessId") != "" && q.Get("Signature") != ""
 }
 
 // canonicalFor rebuilds the canonical request the signer signed.
 //
-// The host and path are RECONSTRUCTED rather than taken from the request,
+// The host and path are its caller's choice rather than the request's,
 // and that is the one assumption in this file worth stating. A signer
 // signs for Google's own virtual-hosted address --
 // `https://{bucket}.storage.googleapis.com/{object}` -- which is what
@@ -272,12 +282,12 @@ func looksSignedDownload(r *http.Request) bool {
 // has to replace the host to use the URL at all, and the `Host` header
 // Nimbus then sees is its own.
 //
-// So verifying against the arriving host could never work for any URL a
-// real signer produced. Reconstructing Google's canonical name for the
+// So verifying against the arriving host alone could never work for a URL
+// signed for Google. Reconstructing Google's canonical name for the
 // bucket is what makes the signature checkable, and it costs nothing in
 // strictness: the bucket and object still come from the path the request
 // addresses, so a URL signed for one object cannot be used on another.
-func canonicalFor(r *http.Request, bucket, object string, p *signedURLParams) (string, *apiError) {
+func canonicalFor(r *http.Request, host, path string, p *signedURLParams) (string, *apiError) {
 	names := make([]string, 0, len(p.raw))
 	for name := range p.raw {
 		names = append(names, name)
@@ -294,18 +304,30 @@ func canonicalFor(r *http.Request, bucket, object string, p *signedURLParams) (s
 	if headers == "" {
 		headers = "host"
 	}
-	block, aerr := canonicalHeaderBlock(r, bucket, headers)
+	block, aerr := canonicalHeaderBlock(r, host, headers)
 	if aerr != nil {
 		return "", aerr
 	}
+	// Every x-goog- header a request uses has to be signed, or whoever holds
+	// the URL could add one: an ACL, or a retention.
+	signed := strings.Split(strings.ToLower(headers), ";")
+	for name := range r.Header {
+		if name = strings.ToLower(name); strings.HasPrefix(name, "x-goog-") && name != "x-goog-content-sha256" && !contains(signed, name) {
+			return "", forbidden("the request carries the header %q, which the signed URL does not cover", name)
+		}
+	}
+	payload := "UNSIGNED-PAYLOAD"
+	if sum := r.Header.Get("X-Goog-Content-Sha256"); sum != "" {
+		payload = sum
+	}
 	return strings.Join([]string{
 		r.Method,
-		"/" + object,
+		path,
 		strings.Join(pairs, "&"),
 		block,
 		"",
 		headers,
-		"UNSIGNED-PAYLOAD",
+		payload,
 	}, "\n"), nil
 }
 
@@ -323,7 +345,7 @@ func canonicalFor(r *http.Request, bucket, object string, p *signedURLParams) (s
 // `host` is RECONSTRUCTED as Google's virtual-hosted name, for the reason
 // canonicalFor gives above; every other header is read off the request,
 // which is what makes the signature actually cover it.
-func canonicalHeaderBlock(r *http.Request, bucket, signedHeaders string) (string, *apiError) {
+func canonicalHeaderBlock(r *http.Request, host, signedHeaders string) (string, *apiError) {
 	lines := make([]string, 0, 4)
 	for _, name := range strings.Split(signedHeaders, ";") {
 		name = strings.ToLower(strings.TrimSpace(name))
@@ -331,7 +353,7 @@ func canonicalHeaderBlock(r *http.Request, bucket, signedHeaders string) (string
 			continue
 		}
 		if name == "host" {
-			lines = append(lines, "host:"+bucket+".storage.googleapis.com")
+			lines = append(lines, "host:"+host)
 			continue
 		}
 		// Content-Length never reaches r.Header: net/http moves it to

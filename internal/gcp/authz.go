@@ -1,9 +1,7 @@
 package gcp
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -224,32 +222,12 @@ func (s *Server) authorize(r *http.Request, parts []string) (*apiError, string) 
 	if denial, note := s.mayDo(r, p, permission, resource); denial != nil {
 		return denial, note
 	}
-	// What else it needs is in the body, which the handler reads again.
-	if also, ok := bufferedBody(r, parts); ok {
-		needs := s.alsoNeeds(r, parts)
-		r.Body = io.NopCloser(bytes.NewReader(also))
-		for _, need := range needs {
-			if denial, note := s.mayDo(r, p, need.Action, need.Resource); denial != nil {
-				return denial, note
-			}
+	for _, need := range s.alsoNeeds(r, parts) {
+		if denial, note := s.mayDo(r, p, need.Action, need.Resource); denial != nil {
+			return denial, note
 		}
 	}
 	return nil, ""
-}
-
-// bufferedBody reads the body of the requests alsoNeeds looks into, and
-// leaves every other alone: an upload's is the object.
-func bufferedBody(r *http.Request, parts []string) ([]byte, bool) {
-	_, composing := composeTarget(r)
-	if r.Body == nil || (apiFor(parts) != apiPubSub && !composing) || parts[0] == "upload" {
-		return nil, false
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
-	if err != nil {
-		return nil, false
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return body, true
 }
 
 // mayOverwrite refuses a write that would replace an object the caller may
@@ -329,7 +307,7 @@ func (s *Server) decide(caller, permission, resource string, attrs map[string]st
 	d := authz.Evaluate(authz.Request{
 		Principal: p, Action: permission, Resource: resource, Context: attrs,
 	}, s.rulesFor(caller))
-	if d.Allowed {
+	if d.Allowed || s.aclGrants(caller, permission, resource) {
 		return nil, ""
 	}
 	return permissionDenied(p, permission, d.Reason),
@@ -423,7 +401,11 @@ func (s *Server) explain(p authz.Principal, action, resource string) authz.Check
 	} else if i := strings.Index(resource, "projects/"); i >= 0 {
 		path = resource[i:]
 	}
-	return authz.Explain(p, resource, []string{action}, s.rulesFor(p.ID), resourceAttributes(action, name, path))[0]
+	check := authz.Explain(p, resource, []string{action}, s.rulesFor(p.ID), resourceAttributes(action, name, path))[0]
+	if !check.Allowed && s.aclGrants(p.ID, action, name) {
+		check = authz.Check{Action: action, Allowed: true, Rule: "the object's ACL", Reason: "the object's ACL allows it"}
+	}
+	return check
 }
 
 func (s *Server) principalFor(principal string) authz.Principal {

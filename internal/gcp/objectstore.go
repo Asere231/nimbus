@@ -55,6 +55,9 @@ type objectStore struct {
 	data map[string]map[string][]storedObject
 	// resumable upload sessions, by upload id
 	uploads map[string]*uploadSession
+	// events wait here until the lock is gone; see deliver.
+	events []objectEvent
+	notify func(objectEvent)
 
 	// lastGen is the highest generation this store has ever ISSUED, which
 	// is not the same as the highest it still holds: deleting the newest
@@ -80,7 +83,8 @@ type uploadSession struct {
 	total  int64 // -1 while the client has not said
 	when   preconditions
 	by     authz.Principal // who began it
-	done   map[string]any  // the object, once it is stored
+	owner  string
+	done   map[string]any // the object, once it is stored
 }
 
 func newObjectStore(dataDir string) *objectStore {
@@ -102,6 +106,7 @@ func newObjectStore(dataDir string) *objectStore {
 // while in one with a soft delete policy, and otherwise gone; a hold or a
 // retention that forbids it refuses the write.
 func (s *objectStore) put(b bucketRules, name string, data []byte, meta map[string]any, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
+	defer s.deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.putLocked(b, name, data, meta, check)
@@ -136,6 +141,7 @@ func (s *objectStore) putLocked(b bucketRules, name string, data []byte, meta ma
 		return nil, aerr
 	}
 
+	before := gens
 	gens, aerr := b.retire(gens, now)
 	if aerr != nil {
 		return nil, aerr
@@ -161,6 +167,25 @@ func (s *objectStore) putLocked(b bucketRules, name string, data []byte, meta ma
 	if str(doc["contentType"]) == "" {
 		doc["contentType"] = "application/octet-stream"
 	}
+	delete(doc, "acl")
+	if !b.uniform {
+		doc["acl"] = b.aclFor(meta["acl"])
+	}
+	if b.owner != "" {
+		doc[objectOwner] = b.owner
+	}
+	if b.components > 0 {
+		// The service cannot compute the md5 of a composed object, and a
+		// client that finds one compares it.
+		doc["componentCount"] = b.components
+		delete(doc, "md5Hash")
+	}
+	event := objectEvent{kind: eventFinalize, meta: doc}
+	if live := liveMeta(before); live != nil {
+		event.other = str(live["generation"])
+		s.emit(objectEvent{kind: goneKind(b), meta: with(live, "timeDeleted", at), other: generation})
+	}
+	s.emit(event)
 
 	if s.data[b.name] == nil {
 		s.data[b.name] = map[string][]storedObject{}
@@ -352,6 +377,7 @@ func (s *objectStore) generations(bucket string, soft bool) []map[string]any {
 // change replaces one version's document with what fn answers. generation ""
 // is the live version.
 func (s *objectStore) change(bucket, name, generation string, fn func(meta map[string]any) (map[string]any, *apiError)) (map[string]any, *apiError) {
+	defer s.deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	gens := s.data[bucket][name]
@@ -367,6 +393,7 @@ func (s *objectStore) change(bucket, name, generation string, fn func(meta map[s
 	out[i].meta = next
 	s.data[bucket][name] = out
 	s.flush(bucket, name)
+	s.emit(objectEvent{kind: eventMetadata, meta: next})
 	return next, nil
 }
 
@@ -388,18 +415,9 @@ func noSuchObject(bucket, name string) *apiError {
 	return notFound("No such object: %s/%s", bucket, name)
 }
 
-// markComposite records that an object was composed. It has no md5Hash: the
-// service cannot compute one, and a client that finds one compares it.
-func (s *objectStore) markComposite(bucket, name string, components int) (map[string]any, *apiError) {
-	return s.change(bucket, name, "", func(meta map[string]any) (map[string]any, *apiError) {
-		meta = with(meta, "componentCount", components)
-		delete(meta, "md5Hash")
-		return meta, nil
-	})
-}
-
 // delete removes the live version, or the one named.
 func (s *objectStore) delete(b bucketRules, name, generation string, check func(meta map[string]any) *apiError) *apiError {
+	defer s.deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	gens := s.data[b.name][name]
@@ -422,6 +440,11 @@ func (s *objectStore) delete(b bucketRules, name, generation string, check func(
 	if aerr != nil {
 		return aerr
 	}
+	kind := eventDelete
+	if generation == "" {
+		kind = goneKind(b)
+	}
+	s.emit(objectEvent{kind: kind, meta: with(gens[i].meta, "timeDeleted", timestamp())})
 	s.keep(b.name, name, next)
 	return nil
 }
@@ -438,12 +461,18 @@ func (s *objectStore) keep(bucket, name string, gens []storedObject) {
 // restore makes a soft-deleted version live again, as a new generation
 // (docs.cloud.google.com/storage/docs/json_api/v1/objects/restore, read
 // 2026-12-24).
-func (s *objectStore) restore(b bucketRules, name, generation string, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
+func (s *objectStore) restore(b bucketRules, name, generation string, keepACL bool, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
+	defer s.deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, o := range s.data[b.name][name] {
 		if str(o.meta["generation"]) == generation && softDeleted(o.meta) {
-			return s.putLocked(b, name, o.data, o.meta, check)
+			meta := o.meta
+			if !keepACL {
+				meta = with(meta, "acl", nil)
+			}
+			b.components, _ = strconv.Atoi(asDecimal(meta["componentCount"]))
+			return s.putLocked(b, name, o.data, meta, check)
 		}
 	}
 	return nil, noSuchObject(b.name, name)

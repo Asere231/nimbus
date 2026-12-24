@@ -361,7 +361,6 @@ func (s *Server) publish(w http.ResponseWriter, topic string, req map[string]any
 		return badRequest("at least one message is required")
 	}
 	topicName := s.topicName(topic)
-	subs := s.subscriptionsOf(topicName)
 
 	ids := make([]string, 0, len(raw))
 	for _, item := range raw {
@@ -381,16 +380,21 @@ func (s *Server) publish(w http.ResponseWriter, topic string, req map[string]any
 			OrderingKey: str(sent["orderingKey"]),
 		}
 		ids = append(ids, msg.ID)
-		for _, sub := range subs {
-			if endpoint := pushEndpoint(sub.body); endpoint != "" {
-				go s.deliverPush(sub.name, endpoint, msg)
-				continue
-			}
-			s.messages.publish(sub.name, msg)
-		}
+		s.fanOut(topicName, msg)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messageIds": ids})
 	return nil
+}
+
+// fanOut gives every subscription of a topic its own copy of a message.
+func (s *Server) fanOut(topicName string, msg message) {
+	for _, sub := range s.subscriptionsOf(topicName) {
+		if endpoint := pushEndpoint(sub.body); endpoint != "" {
+			go s.deliverPush(sub.name, endpoint, msg)
+			continue
+		}
+		s.messages.publish(sub.name, msg)
+	}
 }
 
 type subRef struct {

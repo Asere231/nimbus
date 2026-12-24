@@ -28,12 +28,11 @@ var gcpRoles = map[string]gcpRole{
 	// All three basic roles DIVERGE on Cloud Storage. Google's tables give
 	// Owner, Editor and Viewer no access to a bucket's contents: a new bucket
 	// grants it to them, through the convenience values projectOwner,
-	// projectEditor and projectViewer, and that grant can be taken back.
-	// Nimbus's buckets come with no such bindings, so the basic roles carry
-	// the access themselves.
+	// projectEditor and projectViewer, and that grant can be taken back
+	// (defaultBucketPolicy).
 	"roles/owner": {
 		Permissions: []string{"*"},
-		Excluded:    basicRoleExclusions,
+		Excluded:    append(basicRoleExclusions[:len(basicRoleExclusions):len(basicRoleExclusions)], bucketsOwn...),
 	},
 
 	// Editor is everything except handing out access, inside a cluster as
@@ -60,7 +59,8 @@ var gcpRoles = map[string]gcpRole{
 			"pubsub.subscriptions.getIamPolicy",
 			"pubsub.topics.getIamPolicy",
 			"resourcemanager.projects.delete",
-		}, basicRoleExclusions...),
+			"storage.buckets.{enableObjectRetention,getObjectInsights,restore}",
+		}, append(basicRoleExclusions[:len(basicRoleExclusions):len(basicRoleExclusions)], bucketsOwn...)...),
 	},
 
 	// Read-only everywhere, and NOT a cluster's secrets, which an in-cluster
@@ -84,11 +84,11 @@ var gcpRoles = map[string]gcpRole{
 			"container.statefulSets.getScale",
 			"container.tokenReviews.create",
 		},
-		Excluded: []string{
+		Excluded: append([]string{
 			"container.secrets.{get,list}",
 			"pubsub.subscriptions.getIamPolicy",
 			"pubsub.topics.getIamPolicy",
-		},
+		}, bucketsOwn...),
 	},
 
 	"roles/storage.admin": {
@@ -662,6 +662,13 @@ var gcpRoles = map[string]gcpRole{
 
 // basicRoleExclusions are the permissions the "*" of Owner and Editor would
 // grant and Google's published lists give to neither (read 2026-12-04).
+// bucketsOwn is what the basic roles do not hold on Cloud Storage: a bucket's
+// own policy grants it, to the project's team unless somebody took it back.
+var bucketsOwn = []string{
+	"storage.anywhereCaches.*", "storage.bucketOperations.*", "storage.managedFolders.*", "storage.multipartUploads.*", "storage.objects.*",
+	"storage.buckets.{get,getIamPolicy,getIpFilter,relocate,setIamPolicy,setIpFilter,update}",
+}
+
 var basicRoleExclusions = []string{
 	"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken",
 	"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",

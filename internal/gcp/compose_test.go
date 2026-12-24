@@ -231,7 +231,7 @@ func TestComposeIsToldApartFromAnObjectNamedCompose(t *testing.T) {
 // A GET is never the verb, whatever the path looks like.
 func TestComposeNeedsAPost(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/storage/v1/b/demo/o/dest/compose", nil)
-	if _, ok := composeTarget(req); ok {
+	if p, _ := objectPathOf(req); p.verb != "" {
 		t.Error("a GET was read as a compose")
 	}
 }

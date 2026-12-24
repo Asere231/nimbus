@@ -24,6 +24,12 @@ import (
 
 func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []string) string {
 	// parts: storage / v1 / b [/ {bucket} [/ o [/ {object}]]]
+	if len(parts) == 5 && parts[2] == "projects" && parts[4] == "serviceAccount" && r.Method == http.MethodGet {
+		// The identity a notification is published as, which a
+		// configuration grants the topic to.
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "storage#serviceAccount", "email_address": storageAgent()})
+		return ""
+	}
 	if len(parts) < 3 || parts[0] != "storage" || parts[2] != "b" {
 		writeError(w, notFound("Nimbus does not implement %s %s yet", r.Method, r.URL.Path))
 		return "storage " + r.URL.Path
@@ -106,6 +112,12 @@ func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []st
 			return s.composeObject(w, r, p.bucket, p.name)
 		}
 		return s.serveObject(w, r, p)
+	}
+	if (len(rest) == 2 || len(rest) == 3) && (rest[1] == "acl" || rest[1] == "defaultObjectAcl") {
+		return s.bucketAnswer(w, s.serveACL(w, r, aclKind{collection: rest[1], bucket: rest[0]}, partAt(rest, 2)))
+	}
+	if (len(rest) == 2 || len(rest) == 3) && rest[1] == "notificationConfigs" {
+		return s.bucketAnswer(w, s.serveNotifications(w, r, rest[0], partAt(rest, 2)))
 	}
 	if len(rest) == 2 && rest[1] == "lockRetentionPolicy" && r.Method == http.MethodPost {
 		return s.bucketAnswer(w, s.lockRetentionPolicy(w, r, rest[0]))
@@ -199,7 +211,12 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request) string {
 	} else {
 		delete(body, "objectRetention") // the query's to say, and no other's
 	}
-	if aerr := settleBucket(map[string]any{}, body, time.Now()); aerr != nil {
+	full := body["acl"] != nil || body["defaultObjectAcl"] != nil || r.URL.Query().Get("projection") == "full"
+	aerr := settleBucket(map[string]any{}, body, time.Now())
+	if aerr == nil {
+		aerr = s.settleBucketACL(r, body, body)
+	}
+	if aerr != nil {
 		writeError(w, aerr)
 		return "storage create: " + aerr.Message
 	}
@@ -209,7 +226,7 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request) string {
 		writeError(w, aerr)
 		return "storage create: " + aerr.Message
 	}
-	writeJSON(w, http.StatusOK, bucketDoc(r, body))
+	writeJSON(w, http.StatusOK, s.bucketDoc(body, full))
 	return ""
 }
 
@@ -255,7 +272,7 @@ func sortedNames(names []string) []string {
 
 // bucketIAM serves GET and PUT on /b/{bucket}/iam.
 func (s *Server) bucketIAM(w http.ResponseWriter, r *http.Request, name string) string {
-	place := policyPlace{id: s.bucketLink(name), field: iamPolicyField, kind: "bucket"}
+	place := bucketPolicyPlace(s.bucketLink(name))
 	if _, aerr := s.loadBucket(name); aerr != nil {
 		writeError(w, aerr)
 		return "no such bucket"

@@ -26,6 +26,10 @@ type bucketRules struct {
 	retention    time.Duration // of the bucket's retention policy
 	softDelete   time.Duration // 0 is off
 	objectLock   bool          // objects may carry a retention of their own
+	uniform      bool          // objects have no ACLs
+	defaultACL   []any         // of new objects
+	owner        string        // the entity that is writing
+	components   int           // of a composed object
 }
 
 func (s *Server) rulesOf(name string) (bucketRules, map[string]any, *apiError) {
@@ -42,6 +46,10 @@ func (s *Server) rulesFrom(name string, doc map[string]any) bucketRules {
 	r.defaultHold = doc["defaultEventBasedHold"] == true
 	r.retention = time.Duration(decimalOf(mapOf(doc["retentionPolicy"])["retentionPeriod"])) * time.Second
 	r.softDelete = time.Duration(decimalOf(mapOf(doc["softDeletePolicy"])["retentionDurationSeconds"])) * time.Second
+	r.uniform = uniformAccess(doc)
+	if r.defaultACL, _ = doc["defaultObjectAcl"].([]any); r.defaultACL == nil {
+		r.defaultACL = storedACL(projectPrivate)
+	}
 	r.objectLock = str(mapOf(doc["objectRetention"])["mode"]) == "Enabled"
 	return r
 }

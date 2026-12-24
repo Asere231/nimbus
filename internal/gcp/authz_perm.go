@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -217,6 +218,22 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 			}
 			return "storage.objects.create", resource
 		}
+		if partAt(parts, 2) == "projects" && last == "serviceAccount" {
+			return "resourcemanager.projects.get", parts[3]
+		}
+		// The rest of what an ACL needs is in alsoNeeds.
+		if list := partAt(parts, 4); n >= 5 && parts[2] == "b" && (list == "acl" || list == "defaultObjectAcl") {
+			if read {
+				return "storage.buckets.getIamPolicy", parts[3]
+			}
+			return "storage.buckets.setIamPolicy", parts[3]
+		}
+		if n >= 5 && parts[2] == "b" && parts[4] == "notificationConfigs" {
+			if read {
+				return "storage.buckets.get", parts[3]
+			}
+			return "storage.buckets.update", parts[3]
+		}
 		if n == 5 && last == "lockRetentionPolicy" {
 			return "storage.buckets.update", parts[3]
 		}
@@ -230,6 +247,12 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 				verb = "create"
 			case p.verb == "restore":
 				verb = "restore"
+			case p.verb == "acl" && read:
+				verb = "getIamPolicy"
+			case p.verb == "acl":
+				verb = "setIamPolicy"
+			case p.verb == "copyTo" || p.verb == "rewriteTo" || p.verb == "moveTo":
+				verb = "get" // of the source
 			case r.Method == http.MethodPut:
 				verb = "update"
 			}
@@ -288,31 +311,54 @@ func versioned(parts []string) []string {
 	return parts
 }
 
-// alsoNeeds is what a request needs besides permissionFor's answer, for the
-// requests that act on a second resource named in their body. The caller has
-// buffered it.
+// alsoNeeds is what a request needs besides permissionFor's answer: a second
+// resource it acts on, which may be named in its body, or the several
+// permissions Google lists for one.
 func (s *Server) alsoNeeds(r *http.Request, parts []string) []authz.Request {
 	var body map[string]any
 	var needs []authz.Request
+	need := func(resource string, permissions ...string) {
+		for _, p := range permissions {
+			needs = append(needs, authz.Request{Action: p, Resource: resource})
+		}
+	}
 	parts = versioned(parts)
 	switch apiFor(parts) {
 	case apiStorage:
-		// Composing reads every source.
-		if _, ok := composeTarget(r); !ok || r.Method != http.MethodPost || readJSON(r, &body) != nil {
-			return nil
-		}
-		sources, _ := body["sourceObjects"].([]any)
-		for _, raw := range sources {
-			if src, _ := raw.(map[string]any); src != nil {
-				needs = append(needs, authz.Request{Action: "storage.objects.get", Resource: partAt(parts, 3) + "/" + str(src["name"])})
+		p, ok := objectPathOf(r)
+		name := p.bucket + "/" + p.name
+		read := r.Method == http.MethodGet
+		switch {
+		case partAt(parts, 2) == "b" && (partAt(parts, 4) == "acl" || partAt(parts, 4) == "defaultObjectAcl"):
+			need(parts[3], "storage.buckets.get")
+			if !read {
+				need(parts[3], "storage.buckets.getIamPolicy", "storage.buckets.update")
+			}
+		case !ok:
+		case p.verb == "acl":
+			need(name, "storage.objects.get")
+			if !read {
+				need(name, "storage.objects.getIamPolicy", "storage.objects.update")
+			}
+		case p.verb == "copyTo" || p.verb == "rewriteTo":
+			need(p.destBucket+"/"+p.destName, "storage.objects.create")
+		case p.verb == "moveTo":
+			need(name, "storage.objects.delete")
+			need(p.destBucket+"/"+p.destName, "storage.objects.create")
+		case p.verb == "compose": // reads every source
+			_ = json.Unmarshal(peekBody(r), &body)
+			sources, _ := body["sourceObjects"].([]any)
+			for _, raw := range sources {
+				if src := mapOf(raw); src != nil {
+					need(p.bucket+"/"+str(src["name"]), "storage.objects.get")
+				}
 			}
 		}
 	case apiPubSub:
 		// A subscription is attached to a topic, which the topic must allow.
-		if partAt(parts, 3) == "subscriptions" && len(parts) == 5 && r.Method == http.MethodPut && readJSON(r, &body) == nil {
-			topic := str(body["topic"])
-			needs = append(needs, authz.Request{Action: "pubsub.topics.attachSubscription",
-				Resource: topic[strings.LastIndex(topic, "/")+1:]})
+		if partAt(parts, 3) == "subscriptions" && len(parts) == 5 && r.Method == http.MethodPut {
+			_ = json.Unmarshal(peekBody(r), &body)
+			need(lastSegment(str(body["topic"])), "pubsub.topics.attachSubscription")
 		}
 	}
 	return needs

@@ -171,6 +171,7 @@ func TestALimitOnGrantingRoles(t *testing.T) {
 	// Pub/Sub does not recognise the attribute, and the request fails;
 	// Cloud Storage does.
 	bucket(t, s, uniform)
+	must(t, s, "PUT", "/storage/v1/b/b/iam", `{}`)
 	must(t, s, "POST", "/storage/v1/b", `{"name":"a"}`)
 	must(t, s, "PUT", "/storage/v1/b/a/iam", `{"bindings":[`+user("roles/storage.admin")+`]}`)
 	must(t, s, "PUT", "/v1/projects/nimbus-local/topics/t", `{}`)

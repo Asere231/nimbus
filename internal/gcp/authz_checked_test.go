@@ -16,11 +16,7 @@ import (
 // changing a page; what these notice is Nimbus moving away from what was read.
 
 type checkedGCP struct {
-	Read       string
-	Divergence struct {
-		Why         string
-		Permissions map[string][]string // permission -> roles Nimbus also gives it to
-	}
+	Read     string
 	Requests []struct {
 		Request  string
 		Body     map[string]any
@@ -45,7 +41,7 @@ func readCheckedGCP(t *testing.T) checkedGCP {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Read == "" || len(doc.Requests) == 0 || len(doc.Permissions) == 0 || doc.Divergence.Why == "" {
+	if doc.Read == "" || len(doc.Requests) == 0 || len(doc.Permissions) == 0 {
 		t.Fatal("the checked table is empty, undated or diverges with no reason")
 	}
 	return doc
@@ -94,18 +90,8 @@ func TestEveryRoleHoldsWhatGoogleGivesIt(t *testing.T) {
 		for _, role := range row.Roles {
 			google[role] = true
 		}
-		diverges := map[string]bool{}
-		for _, role := range doc.Divergence.Permissions[row.Permission] {
-			diverges[role] = true
-		}
 		for role := range gcpRoles {
 			got, want := roleGrants(role, row.Permission), google[role]
-			if diverges[role] {
-				if want || !got {
-					t.Errorf("%s on %s is declared a divergence and is not one", role, row.Permission)
-				}
-				continue
-			}
 			if got != want {
 				t.Errorf("%s grants %s: %v, Google says %v", role, row.Permission, got, want)
 			}

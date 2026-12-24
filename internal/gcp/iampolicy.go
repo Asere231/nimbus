@@ -35,6 +35,10 @@ func (s *Server) projectPolicyPlace() policyPlace {
 	return policyPlace{id: s.projectSelfLink(), field: projectPolicyField, kind: "project"}
 }
 
+func bucketPolicyPlace(id string) policyPlace {
+	return policyPlace{id: id, field: iamPolicyField, kind: "bucket"}
+}
+
 func resourcePolicyPlace(id string) policyPlace { return policyPlace{id: id, field: iamPolicyField} }
 
 // policyEtag changes when the policy does, which is what lets a client that
@@ -65,6 +69,9 @@ func (s *Server) readPolicy(place policyPlace) map[string]any {
 	if res, err := s.store.Get(place.id); err == nil {
 		var body map[string]any
 		if json.Unmarshal(res.Body, &body) == nil {
+			if place.kind == "bucket" {
+				body = s.withTeamPolicy(body)
+			}
 			if p, ok := body[place.field].(map[string]any); ok {
 				stored = p
 			}
@@ -99,6 +106,9 @@ func (s *Server) writePolicy(place policyPlace, policy map[string]any) (map[stri
 	given := str(policy["etag"])
 	var refused *apiError
 	err := s.store.Update(place.id, func(body map[string]any) error {
+		if place.kind == "bucket" {
+			body[place.field] = s.withTeamPolicy(body)[place.field]
+		}
 		current, _ := body[place.field].(map[string]any)
 		if given != "" && given != policyEtag(place.id, finishPolicy(place, current)) {
 			refused = stalePolicy(place)

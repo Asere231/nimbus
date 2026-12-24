@@ -165,6 +165,9 @@ func TestNoBundledRoleGrantsIAMByAccident(t *testing.T) {
 			if name == "roles/storage.legacyBucketOwner" && probe == "storage.objects.setIamPolicy" {
 				expected = false // writes objects, and Google's row leaves it out
 			}
+			if name == "roles/owner" && strings.HasPrefix(probe, "storage.") {
+				expected = false // each bucket's own policy grants it: see bucketsOwn
+			}
 			if got && !expected {
 				t.Errorf("%s grants %s and should not -- setIamPolicy is the permission that "+
 					"hands out every other permission, so an approximation loose about it is a "+
@@ -283,7 +286,7 @@ func TestBundledRolesDoNotExceedGooglesLists(t *testing.T) {
 				"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",
 				"iam.serviceAccounts.implicitDelegation"},
 			kept: []string{"iam.serviceAccounts.actAs", "iam.serviceAccounts.delete",
-				"iam.serviceAccountKeys.create", "storage.buckets.setIamPolicy"},
+				"iam.serviceAccountKeys.create", "resourcemanager.projects.setIamPolicy"},
 		},
 		{
 			role:   "roles/editor",

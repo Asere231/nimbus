@@ -53,8 +53,13 @@ func objectPathOf(r *http.Request) (objectPath, bool) {
 			p.verb, p.name = last, decodeSegments(segs[:n-1])
 			return p, true
 		}
-		for i := 1; i+3 < n; i++ {
-			if (segs[i] == "rewriteTo" || segs[i] == "copyTo") && segs[i+1] == "b" && segs[i+3] == "o" {
+		for i := 1; i+2 < n; i++ {
+			if segs[i] == "moveTo" && segs[i+1] == "o" {
+				p.verb, p.name = "moveTo", decodeSegments(segs[:i])
+				p.destBucket, p.destName = p.bucket, decodeSegments(segs[i+2:])
+				return p, true
+			}
+			if (segs[i] == "rewriteTo" || segs[i] == "copyTo") && segs[i+1] == "b" && i+4 < n && segs[i+3] == "o" {
 				p.verb, p.name = segs[i], decodeSegments(segs[:i])
 				p.destBucket, p.destName = unescapeSegment(segs[i+2]), decodeSegments(segs[i+4:])
 				return p, true
@@ -67,6 +72,7 @@ func objectPathOf(r *http.Request) (objectPath, bool) {
 
 func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, p objectPath) string {
 	rules, _, aerr := s.rulesOf(p.bucket)
+	rules.owner = s.ownerOf(r)
 	note := ""
 	if aerr == nil {
 		note, aerr = s.objectRequest(w, r, p, rules)
@@ -86,10 +92,12 @@ func (s *Server) objectRequest(w http.ResponseWriter, r *http.Request, p objectP
 	}
 	uploading := strings.HasPrefix(r.URL.Path, "/upload/")
 	switch {
+	case p.verb == "acl":
+		return "", s.serveACL(w, r, aclKind{collection: "acl", bucket: p.bucket, object: p.name, generation: q.Get("generation")}, p.entity)
+	case p.verb == "rewriteTo" || p.verb == "copyTo" || p.verb == "moveTo":
+		return "", s.copyObject(w, r, p, rules, when)
 	case p.verb == "restore":
 		return "", s.restoreObject(w, r, p, rules, when)
-	case p.verb != "":
-		return "", notFound("Nimbus does not implement %s on an object yet", p.verb)
 	case uploading && p.name == "":
 		return "", s.serveUpload(w, r, rules, when)
 	case p.name == "" && r.Method == http.MethodGet:
@@ -135,9 +143,11 @@ func (s *Server) objectDoc(r *http.Request, b bucketRules, meta map[string]any) 
 			doc["retentionExpirationTime"] = until.UTC().Format("2006-01-02T15:04:05.000Z")
 		}
 	}
-	if r.URL.Query().Get("projection") != "full" {
-		delete(doc, "acl")
-		delete(doc, "owner")
+	delete(doc, "acl")
+	if wantsACL(r) && !b.uniform {
+		k := aclKind{collection: "acl", bucket: b.name, object: str(meta["name"]), generation: str(meta["generation"])}
+		doc["acl"] = s.aclDocs(k, b.objectACL(meta))
+		doc["owner"] = map[string]any{"entity": orDefaultString(str(meta[objectOwner]), teamOwners)}
 	}
 	return s.relinked(r, doc)
 }
@@ -203,6 +213,17 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request, b bucketRu
 			return aerr
 		}
 	}
+	if change == nil {
+		change = map[string]any{}
+	}
+	if aerr := askedACL(r, "predefinedAcl", "acl", change, b.uniform, false); aerr != nil {
+		return aerr
+	}
+	if change["acl"] != nil {
+		if aerr := s.mayAlso(r, "storage.objects.setIamPolicy", b.name+"/"+name); aerr != nil {
+			return aerr
+		}
+	}
 	override := q.Get("overrideUnlockedRetention") == "true"
 	if override {
 		if aerr := s.mayAlso(r, "storage.objects.overrideUnlockedRetention", b.name+"/"+name); aerr != nil {
@@ -216,7 +237,7 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request, b bucketRu
 		after := cloneMap(before)
 		if r.Method == http.MethodPut {
 			for field := range before {
-				if writableObjectField(field) && field != "storageClass" {
+				if writableObjectField(field) && field != "storageClass" && field != "acl" && field != "customTime" {
 					delete(after, field)
 				}
 			}
@@ -226,6 +247,9 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request, b bucketRu
 			if writableObjectField(field) && field != "storageClass" {
 				mergeField(after, field, value)
 			}
+		}
+		if aerr := customTimeRises(before, after); aerr != nil {
+			return nil, aerr
 		}
 		now := time.Now()
 		if aerr := b.changeRetention(before, after, override, now); aerr != nil {
@@ -243,6 +267,34 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request, b bucketRu
 	}
 	writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))
 	return nil
+}
+
+// customTimeRises keeps an object's custom time once it is set: it "cannot be
+// removed and cannot be set to an earlier datetime".
+func customTimeRises(before, after map[string]any) *apiError {
+	was, set := parsedTime(before["customTime"])
+	now, ok := parsedTime(after["customTime"])
+	switch {
+	case after["customTime"] != nil && !ok:
+		return badRequest("Invalid value for customTime: %s", str(after["customTime"]))
+	case set && (!ok || now.Before(was)):
+		return badRequest("The customTime of an object cannot be removed or set to an earlier time")
+	}
+	return nil
+}
+
+func parsedTime(v any) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339, str(v))
+	return t, err == nil
+}
+
+// ownerOf is the entity that owns what this request makes. With no identity
+// of its own that is the project's owners.
+func (s *Server) ownerOf(r *http.Request) string {
+	if p := s.resolvePrincipal(r); !p.Unrestricted && isMember(p.ID) {
+		return s.entityOf(p.ID)
+	}
+	return teamOwners
 }
 
 // mergeField applies one field of a JSON merge patch: null removes it, an
@@ -275,7 +327,7 @@ func (s *Server) restoreObject(w http.ResponseWriter, r *http.Request, p objectP
 	if aerr := s.mayOverwrite(r, b.name, p.name); aerr != nil {
 		return aerr
 	}
-	meta, aerr := s.objects.restore(b, p.name, generation, when.check)
+	meta, aerr := s.objects.restore(b, p.name, generation, r.URL.Query().Get("copySourceAcl") == "true", when.check)
 	if aerr != nil {
 		return aerr
 	}

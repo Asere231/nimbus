@@ -294,6 +294,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// the time a cloud is built. See messageStore.load.
 	s.messages.load(store)
 	s.ensureProject()
+	s.objects.notify = s.notifyObject
 	return s
 }
 
@@ -356,6 +357,7 @@ func (s *Server) sweepObjects(ctx context.Context) {
 			return
 		case now := <-t.C:
 			s.objects.purge(now)
+			s.sweepLifecycle(now)
 		}
 	}
 }
@@ -561,8 +563,10 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 	// An XML-API signed download. Matched on the SIGNATURE being present,
 	// not on the path, because `/{bucket}/{object}` would otherwise
 	// shadow an API prefix for a bucket called `v1`. See signedurl.go.
-	case looksSignedDownload(r):
-		return s.serveSignedDownload(w, r), true
+	case s.isXMLRequest(r, pathParts(r.URL.Path)):
+		return s.serveXML(w, r), true
+	case apiFor(pathParts(r.URL.Path)) == apiStorage && jsonCORS(w, r):
+		return "CORS preflight", true
 	case strings.HasPrefix(r.URL.Path, RunProxyPrefix):
 		return s.serveRunProxy(w, r), true
 	case strings.HasPrefix(r.URL.Path, FunctionProxyPrefix):

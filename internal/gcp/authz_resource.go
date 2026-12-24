@@ -60,6 +60,9 @@ func (s *Server) resourceRulesFor(member string) []authz.Rule {
 		if json.Unmarshal(res.Body, &body) != nil {
 			continue
 		}
+		if res.Type == TypeBucket {
+			body = s.withTeamPolicy(body)
+		}
 		noPublic := res.Type == TypeBucket && publicAccessPrevented(body)
 		for _, field := range []string{iamPolicyField, runPolicyField} {
 			policy, _ := body[field].(map[string]any)

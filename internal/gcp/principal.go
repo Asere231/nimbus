@@ -40,6 +40,9 @@ var memberPrefixes = []string{
 
 // resolvePrincipal works out who is asking, from the bearer token.
 func (s *Server) resolvePrincipal(r *http.Request) authz.Principal {
+	if p, ok := r.Context().Value(principalKey{}).(authz.Principal); ok {
+		return p
+	}
 	member := bearerToken(r)
 	if member == "" {
 		member = s.cfg.Principal

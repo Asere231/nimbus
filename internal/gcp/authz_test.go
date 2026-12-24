@@ -109,7 +109,7 @@ func TestTheBundledRolesGrantWhatTheyShould(t *testing.T) {
 		{"roles/editor", "resourcemanager.projects.setIamPolicy", false},
 		{"roles/editor", "resourcemanager.projects.getIamPolicy", true},
 
-		{"roles/viewer", "storage.buckets.get", true},
+		{"roles/viewer", "storage.buckets.get", false},
 		{"roles/viewer", "storage.buckets.list", true},
 		{"roles/viewer", "storage.buckets.delete", false},
 		{"roles/viewer", "storage.objects.create", false},

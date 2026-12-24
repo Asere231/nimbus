@@ -43,7 +43,7 @@ func tooLarge() *apiError {
 func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRules, when preconditions) *apiError {
 	q := r.URL.Query()
 	if id := q.Get("upload_id"); id != "" {
-		return s.resumeUpload(w, r, b, id)
+		return s.resumeUpload(w, r, b, id, func(doc map[string]any) { writeJSON(w, http.StatusOK, s.objectDoc(r, b, doc)) })
 	}
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		return errorf(http.StatusMethodNotAllowed, "methodNotAllowed", "INVALID_ARGUMENT", "An upload is a POST")
@@ -81,6 +81,9 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRul
 		meta["contentEncoding"] = enc
 	}
 	headerDigests(r, meta)
+	if aerr := askedACL(r, "predefinedAcl", "acl", meta, b.uniform, false); aerr != nil {
+		return aerr
+	}
 	if aerr := s.mayWriteObject(r, b, name, meta); aerr != nil {
 		return aerr
 	}
@@ -93,7 +96,7 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRul
 	if aerr := when.check(live); aerr != nil {
 		return aerr
 	}
-	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when, by: s.resolvePrincipal(r)})
+	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when, by: s.resolvePrincipal(r), owner: b.owner})
 	// Where to go next, so it is built from where the client came in.
 	w.Header().Set("Location", s.requestBase(r)+"/upload/storage/v1/b/"+url.PathEscape(b.name)+
 		"/o?uploadType=resumable&name="+url.QueryEscape(name)+"&upload_id="+id)
@@ -233,7 +236,7 @@ func parseContentRange(header string) (contentRange, bool) {
 // about how many have arrived
 // (docs.cloud.google.com/storage/docs/performing-resumable-uploads, read
 // 2026-12-24).
-func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRules, id string) *apiError {
+func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRules, id string, answer func(doc map[string]any)) *apiError {
 	up := s.objects.upload(id)
 	if up == nil || up.bucket != b.name {
 		return notFound("No such upload session: %s", id)
@@ -247,7 +250,7 @@ func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRu
 	}
 	if up.done != nil {
 		// The answer to the last chunk was lost, and the client asks again.
-		writeJSON(w, http.StatusOK, s.objectDoc(r, b, up.done))
+		answer(up.done)
 		return nil
 	}
 	body, aerr := readUpload(r.Body)
@@ -292,12 +295,13 @@ func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRu
 		return aerr
 	}
 	headerDigests(r, up.meta)
+	b.owner = up.owner
 	doc, aerr := s.objects.put(b, up.name, up.data, up.meta, up.when.check)
 	if aerr != nil {
 		return aerr
 	}
 	up.done, up.data = doc, nil
-	writeJSON(w, http.StatusOK, s.objectDoc(r, b, doc))
+	answer(doc)
 	return nil
 }
 

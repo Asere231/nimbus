@@ -275,7 +275,7 @@ func TestAURLSignedByAnotherKeyIsRefused(t *testing.T) {
 func TestAnUnsignedRequestIsNotASignedDownload(t *testing.T) {
 	s, _ := signedServer(t)
 
-	if looksSignedDownload(httptest.NewRequest(http.MethodGet, "/demo/hello.txt", nil)) {
+	if looksSigned(httptest.NewRequest(http.MethodGet, "/demo/hello.txt", nil)) {
 		t.Error("an unsigned path was taken for a signed download")
 	}
 	// And the API still answers normally for a bucket whose name collides

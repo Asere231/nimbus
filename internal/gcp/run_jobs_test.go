@@ -574,6 +574,11 @@ func TestWhatAJobRequestSays(t *testing.T) {
 		t.Errorf("%v", c)
 	}
 	// The one that still runs keeps its container when the others are tidied.
+	// A run is answered before its container is up, so wait for it first.
+	until(t, "the second execution's container", func() bool {
+		cs, _ := s.jobs.Containers(context.Background(), jobID+"/executions/"+second)
+		return len(cs) == 1 && cs[0].Running
+	})
 	s.tidyExecutions(context.Background(), jobID)
 	if cs, _ := s.jobs.Containers(context.Background(), jobID+"/executions/"+second); len(cs) != 1 || !cs[0].Running {
 		t.Errorf("%v", cs)

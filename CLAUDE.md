@@ -1545,6 +1545,7 @@ lived in the reload path and all four were found by hand.
 - **Shutdown has an order: end the work, wait for it, then write.** Flushing the queues and logs before the last event had finished lost what it wrote.
 - **k3s answers its API seconds before it has written its manifests**, so removing CoreDNS has to wait for the file. A `{manifest}.skip` beside it is what keeps k3s from putting it back.
 - **EKS refuses a node group while its cluster is being created** (400 `InvalidRequestException`), and Terraform never shows it because it waits.
+- **Two node groups made in one tick of Windows' clock had the same time**, so the second could be lent the server's node; only CI's Windows leg showed it. An order that matters is a number kept in each (`eks_pools.go`), as for job executions.
 - **`TF_VAR_x` for an untyped variable is a string**, so a condition comparing it with a number is false both times and a "change" changes nothing.
 
 ### Resource policies and dataActions (Milestone 17)

@@ -43,11 +43,12 @@ type eksNodegroup struct {
 	Health        eksHealth         `json:"health"`
 
 	Updates []eksUpdate `json:"nimbusUpdates,omitempty"`
+	Order   int         `json:"nimbusOrder,omitempty"` // see eksPools
 }
 
 // public is the group as the API returns it.
 func (ng eksNodegroup) public() eksNodegroup {
-	ng.Updates = nil
+	ng.Updates, ng.Order = nil, 0
 	return ng
 }
 
@@ -258,6 +259,7 @@ func (s *Server) createNodegroup(w http.ResponseWriter, r *http.Request, cluster
 		UpdateConfig:  update,
 		Tags:          req.Tags,
 		Version:       orDefault(req.Version, s.k3s.Version()),
+		Order:         1 + s.lastNodegroup(c.Arn),
 	}
 	if aerr := s.saveNodegroup(ng); aerr != nil {
 		return aerr
@@ -392,33 +394,6 @@ func (s *Server) settleNodegroup(arn string, failed error) {
 		}
 		ng.Status, ng.ModifiedAt = status, epoch()
 		settleUpdates(ng.Updates, "NodeCreationFailure", failed)
-	})
-}
-
-// scaleEKSCluster brings a cluster to the nodes its groups and its Fargate
-// profiles ask for, those being deleted left out. The server node is one of
-// them, so a group of one on a new cluster adds nothing.
-func (s *Server) scaleEKSCluster(ctx context.Context, cluster string) error {
-	arn := s.eksClusterARN(cluster)
-	return s.k3s.ScalePools(ctx, arn, func() (pools []k3s.Pool) {
-		children := s.store.List(func(r *core.Resource) bool {
-			return r.ParentID == arn && (r.Type == typeEKSNodegroup || r.Type == typeEKSFargate)
-		})
-		slices.SortStableFunc(children, func(a, b *core.Resource) int { return a.CreatedAt.Compare(b.CreatedAt) })
-		for _, res := range children {
-			if res.Type == typeEKSFargate {
-				var p eksFargateProfile
-				if json.Unmarshal(res.Body, &p) == nil && p.Status != eksDeleting {
-					pools = append(pools, p.pool())
-				}
-				continue
-			}
-			var ng eksNodegroup
-			if json.Unmarshal(res.Body, &ng) == nil && ng.Status != eksDeleting {
-				pools = append(pools, ng.pool())
-			}
-		}
-		return pools
 	})
 }
 

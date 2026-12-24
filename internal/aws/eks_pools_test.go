@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
@@ -104,6 +106,37 @@ func TestANodeGroupsLabelsAndTaintsAreOnItsNodes(t *testing.T) {
 	s.waitForStarts()
 	if n := len(f.Containers()); n != 1 {
 		t.Errorf("%d nodes", n)
+	}
+}
+
+// The first group has the server's node. Two made in one tick of a coarse
+// clock, as Windows' is, have the same time and are still in order.
+func TestNodeGroupsKeepTheOrderTheyWereMadeIn(t *testing.T) {
+	s, _, _ := runningCluster(t)
+	for _, name := range []string{"b", "c", "a"} {
+		eksOK(t, s, "POST", "/clusters/c/node-groups", `{"nodegroupName":"`+name+`","nodeRole":"r","subnets":[]}`)
+	}
+	s.waitForStarts()
+	children := s.eksPoolResources(s.eksClusterARN("c"))
+	for _, res := range children {
+		var ng eksNodegroup
+		if err := json.Unmarshal(res.Body, &ng); err != nil {
+			t.Fatal(err)
+		}
+		ng.CreatedAt = 1
+		res.CreatedAt = time.Unix(1, 0)
+		res.Body, _ = json.Marshal(ng)
+	}
+	slices.SortFunc(children, func(a, b *core.Resource) int { return strings.Compare(a.Name, b.Name) })
+	var got []string
+	for _, p := range eksPools(children) {
+		got = append(got, p.Name)
+	}
+	if fmt.Sprint(got) != "[nodegroup/b nodegroup/c nodegroup/a]" {
+		t.Errorf("%v", got)
+	}
+	if ng := eksOK(t, s, "GET", "/clusters/c/node-groups/a", "")["nodegroup"]; at(ng, "nimbusOrder") != nil {
+		t.Errorf("a client sees Nimbus's own number: %v", ng)
 	}
 }
 

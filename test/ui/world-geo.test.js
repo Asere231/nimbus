@@ -122,3 +122,11 @@ test("flying to a house, the camera turns until no other stands before it", () =
   assert.notEqual(yaw, 0);
   assert.ok(land.sees({ x: mid + Math.sin(a) * 80, y: 35, z: mid + Math.cos(a) * 80 }, { x: mid, y: 5, z: mid }));
 });
+
+test("tilting past the end is forgotten, so tilting back works at once", () => {
+  const c = cam({ scale: 1 });
+  for (let i = 0; i < 50; i++) c.turn(0, 400);
+  c.settle(); const top = c.pitch;
+  c.turn(0, -40); c.settle();
+  assert.ok(top > 1.3 && c.pitch < top - 0.1, `${top} then ${c.pitch}`);
+});

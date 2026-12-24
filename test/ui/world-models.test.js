@@ -29,14 +29,16 @@ test("far away a building costs a fraction, and is as tall", () => {
   for (const k of [...Object.keys(KINDS), "wall", "outer", "tower", "bastion", "gate", "olive"]) {
     const near = modelOf(k, LEAD), far = modelOf(k, LEAD, 0, false);
     assert.ok(near.triangles < 2600, `${k} near: ${near.triangles}`); assert.ok(far.triangles < 700, `${k} far: ${far.triangles}`);
+    if (/^(house|insula|library|wall|granary)$/.test(k)) assert.ok(near.pat.includes(PAT.window) !== (k === "wall") && !far.pat.includes(PAT.window), k + " has windows only close by");
     assert.ok(far.top > near.top * 0.68, `${k} shrinks from ${near.top} to ${far.top}`);
   }
 });
 
 test("Hagia Sophia has forty windows under the dome, lit, and she is in the apse", () => {
   const g = modelOf("sophia", LEAD), ring = new Set();
+  // Each window looks its own way, so the ways are counted.
   for (let i = 0; i < g.pat.length; i++) if (g.pat[i] === PAT.window && g.position[3 * i + 1] > 42 && g.position[3 * i + 1] < 49) {
-    ring.add(Math.floor(((Math.atan2(g.position[3 * i + 2], g.position[3 * i] - 11) / (2 * Math.PI)) * 40 + 80) % 40));
+    ring.add(Math.round((Math.atan2(g.normal[3 * i + 2], g.normal[3 * i]) * 1800) / Math.PI));
   }
   assert.equal(ring.size, 40);
   assert.ok(g.position.some((v, i) => i % 3 === 0 && v > 47 && g.pat[(i / 3) | 0] === PAT.gold), "the gold of the apse, at the east end");

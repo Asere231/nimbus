@@ -405,8 +405,9 @@ function ride(c, t) {
     let points = null;
     if (from && to) points = ways.wayFor(from.key, to.key);
     else if (gate && gate.gate) {
-      const g = gate.gate, sea = { x: g.x + g.dx * 3, y: g.y + g.dy * 3 };
-      points = [sea, ...(to ? ways.wayFor(gate.key, to.key) || [] : [{ x: g.x + g.dx * 0.2, y: g.y + g.dy * 0.2 }])];
+      // In 3D the horse is seen to be one, so it starts on the quay.
+      const g = gate.gate, out = cam.eye ? 0.35 : 3, sea = { x: g.x + g.dx * out, y: g.y + g.dy * out };
+      points = [sea, ...(to ? ways.wayFor(gate.key, to.key) || [] : [{ x: g.x + g.dx * (cam.eye ? -0.6 : 0.2), y: g.y + g.dy * (cam.eye ? -0.6 : 0.2) }])];
     }
     c.path = points && points.length > 1 ? trace(points) : null;
     c.on = ways;

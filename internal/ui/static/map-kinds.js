@@ -25,7 +25,7 @@ export const KINDS = {
   gatehouse:  { greek: "Πύλη", english: "VPN or network gateway", group: "network" },
   postern:    { greek: "Παραπόρτιον", english: "private endpoint", group: "network" },
   customs:    { greek: "Κομμέρκιον", english: "NAT gateway", group: "network" },
-  market:     { greek: "Αγορά", english: "load balancer", group: "network" },
+  market:     { greek: "Αγορά", english: "load balancer or service", group: "network" },
   milion:     { greek: "Μίλιον", english: "routes or DNS", group: "network" },
   jetty:      { greek: "Αποβάθρα", english: "network interface", group: "network" },
   bridge:     { greek: "Γέφυρα", english: "peering or connection", group: "network" },

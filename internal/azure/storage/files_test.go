@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http/httptest"
 	"os"
@@ -782,6 +783,7 @@ func TestCopyFile(t *testing.T) {
 	f.ok(202, "PUT", "/data/h", "", "x-ms-copy-source", "https://stfiles.blob"+host+"/c/b")
 	same(t, "from a blob", []string{f.body("/data/h"), f.ok(200, "HEAD", "/data/h", "").Header().Get("Content-Type")}, []string{"from a blob", "c/d"})
 	wantStatus(t, "blob from a file", blob("PUT", "/c/b2", "", "x-ms-copy-source", url("f")), 202, "")
+	f.h.WaitCopies(context.Background())
 	same(t, "to a blob", blob("GET", "/c/b2", "").Body.String(), "X123456789")
 
 	// A range from a URL needs a credential of the source's own.

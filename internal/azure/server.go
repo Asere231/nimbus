@@ -383,6 +383,9 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		if err := s.storage.Store().Persist(filepath.Join(cfg.DataDir, "storage")); err != nil {
 			log.Printf("nimbus: storage persistence disabled: %v", err)
 		}
+		// Hears of a finished copy through the callbacks set below, so the
+		// copies a stop cut short wait until New is done with them.
+		defer s.storage.ResumeCopies()
 		if err := s.keyvault.Store().Persist(filepath.Join(cfg.DataDir, "keyvault")); err != nil {
 			log.Printf("nimbus: key vault persistence disabled: %v", err)
 		}
@@ -536,6 +539,7 @@ func (s *Server) Start() func() {
 func (s *Server) Shutdown(ctx context.Context) {
 	s.tcp.closeAll()
 	s.closeMessaging()
+	s.storage.WaitCopies(ctx)
 	if s.cfg.KeepClusters {
 		return
 	}

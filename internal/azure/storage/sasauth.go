@@ -297,6 +297,9 @@ func blobSASOperationBase(r *http.Request, container, blob string) (sasOp, bool)
 			// Named rather than left to the generic read, so a refusal
 			// says which operation was refused.
 			return sasOp{name: "get page ranges", perms: "r", level: 'o'}, true
+		case r.Method == http.MethodPut && comp == "copy":
+			// Abort Copy Blob's own page: Write (w), whatever kind of SAS.
+			return sasOp{name: "abort copy blob", perms: "w", level: 'o'}, true
 		case r.Method == http.MethodPut && comp == "" && r.Header.Get(copySourceHeader) != "":
 			// Copy Blob writes the destination, new or existing. Reading
 			// the SOURCE is decided separately, against the source URL

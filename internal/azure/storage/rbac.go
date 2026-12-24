@@ -177,8 +177,9 @@ func blobNeed(r *http.Request, op sasOp, fresh bool) need {
 		n = one(actBlobs + "tags/read")
 	case "set blob tags":
 		n = one(actBlobs + "tags/write")
-	case "snapshot blob", "append block":
-		// Neither can replace what is there, so add is always enough.
+	case "snapshot blob", "append block", "abort copy blob":
+		// The first two cannot replace what is there, so add is always enough.
+		// Abort Copy Blob's page names both, as Copy Blob's does.
 		n = one(actBlobs+"write", actBlobs+"add/action")
 	case "put blob", "copy blob":
 		n = one(actBlobs + "write")

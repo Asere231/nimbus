@@ -117,6 +117,10 @@ type Handler struct {
 	// source anywhere else is outside this Nimbus.
 	Suffix string
 	now    func() time.Time // a test's clock; nil is the real one
+	// copies counts the copies under way, and copyStep, which only a test
+	// sets, runs before each piece of one. See copypending.go.
+	copies   sync.WaitGroup
+	copyStep func()
 }
 
 // NewHandler creates the data-plane handler over the given store.

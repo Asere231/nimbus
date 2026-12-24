@@ -56,6 +56,12 @@ func (h *Handler) serveDFS(w http.ResponseWriter, r *http.Request, a *Account, h
 		filesystemNotFound(w)
 		return ""
 	}
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch, http.MethodDelete:
+		if copyPending(w, c, path, r.Method == http.MethodDelete) {
+			return "dfs: a copy is pending"
+		}
+	}
 	action := q.Get("action")
 	if !hns {
 		// Microsoft says of each of these "Hierarchical Namespace must be

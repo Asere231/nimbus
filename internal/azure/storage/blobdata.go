@@ -91,10 +91,13 @@ type Blob struct {
 	// The outcome of the Copy Blob that wrote this blob, if one did --
 	// reported on Get Blob, where a client looks for it. See copy.go.
 	CopyID        string
-	CopyStatus    string
+	CopyStatus    string // success, pending, aborted or failed
+	CopyWhy       string // x-ms-copy-status-description of a failed one
 	CopySource    string
 	CopyProgress  string
 	CopyCompleted time.Time
+	// copyETag is the source's ETag when a pending copy began.
+	copyETag string
 
 	// Uncommitted blocks from Put Block, keyed by block ID. A large upload
 	// arrives as many of these and is assembled by Put Block List.

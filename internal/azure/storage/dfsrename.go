@@ -44,6 +44,9 @@ func (h *Handler) dfsRename(w http.ResponseWriter, r *http.Request, a *Account, 
 		WriteError(w, 404, "SourcePathNotFound", "The source path for a rename operation does not exist.")
 		return ""
 	}
+	if copyPending(w, src, from, true) {
+		return "dfs: a copy is pending in what is renamed"
+	}
 	if !goodPath(name) {
 		WriteError(w, 400, "InvalidResourceName", "A path has no empty, . or .. element.")
 		return "dfs: bad name"

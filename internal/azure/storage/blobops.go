@@ -66,6 +66,12 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, a *Account, con
 		}
 	}
 
+	if comp == "copy" && r.Method == http.MethodPut {
+		return h.abortCopyBlob(w, r, a, c, blobName)
+	}
+	if (r.Method == http.MethodPut || r.Method == http.MethodDelete) && copyPending(w, c, blobName, false) {
+		return "blob: a copy is pending"
+	}
 	if comp == "undelete" && r.Method == http.MethodPut && c.hns.Load() {
 		return h.undeletePath(w, r, a, c, blobName)
 	}

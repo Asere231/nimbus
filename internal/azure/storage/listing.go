@@ -82,6 +82,7 @@ type blobProps struct {
 	CopySource   string `xml:"CopySource,omitempty"`
 	CopyProgress string `xml:"CopyProgress,omitempty"`
 	CopyTime     string `xml:"CopyCompletionTime,omitempty"`
+	CopyWhy      string `xml:"CopyStatusDescription,omitempty"`
 	AccessTier   string `xml:"AccessTier,omitempty"`
 	ServerEncr   bool   `xml:"ServerEncrypted"`
 	DeletedTime  string `xml:"DeletedTime,omitempty"`
@@ -362,8 +363,11 @@ func (h *Handler) listedProps(c *Container, b *Blob, want listWant, now time.Tim
 		p.Sequence = &n
 	}
 	if want.copies && b.CopyID != "" {
-		p.CopyID, p.CopyStatus, p.CopySource, p.CopyProgress, p.CopyTime =
-			b.CopyID, b.CopyStatus, b.CopySource, b.CopyProgress, httpTime(b.CopyCompleted)
+		p.CopyID, p.CopyStatus, p.CopySource, p.CopyProgress, p.CopyWhy =
+			b.CopyID, b.CopyStatus, b.CopySource, b.CopyProgress, b.CopyWhy
+		if !b.copying() {
+			p.CopyTime = httpTime(b.CopyCompleted)
+		}
 	}
 	if b.posix != nil {
 		p.ResourceType = resourceType(b)

@@ -2887,6 +2887,11 @@
     },
     {
       "plane": "storage",
+      "request": "PUT blob /c/b?comp=copy&copyid=1",
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write or Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+    },
+    {
+      "plane": "storage",
       "request": "DELETE blob /c/b",
       "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete"
     },

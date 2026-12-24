@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"net/http"
@@ -48,6 +49,9 @@ func keyed(t *testing.T, h *Handler, dst *Account, target, body string, hdr map[
 	req.Header.Set("Authorization", "SharedKey "+dst.Name+":"+sig)
 	rec := httptest.NewRecorder()
 	h.Serve(rec, req, Target{Account: dst.Name, Service: ServiceBlob})
+	if h.copyStep == nil { // nil unless a test holds its copies
+		h.WaitCopies(context.Background())
+	}
 	return rec
 }
 

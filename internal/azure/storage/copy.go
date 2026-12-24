@@ -3,7 +3,6 @@ package storage
 import (
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -22,9 +21,10 @@ import (
 // parse the 201. So x-ms-copy-source on an operation that does not take it is
 // refused, never ignored.
 //
-// The response is 202 with x-ms-copy-status: success. Microsoft documents
-// both "202, success" and "202, pending" for this call and does not say when
-// each applies; a copy here is a memory copy, so it is always finished.
+// The response is 202, with x-ms-copy-status success or pending. Microsoft
+// documents both and does not say when each applies. Here a copy inside one
+// account is finished when it is answered, and one from another account is
+// pending and goes on in the background (copypending.go).
 
 const copySourceHeader = "x-ms-copy-source"
 
@@ -88,7 +88,14 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 	if !typeHolds(w, c, name, src.BlobType) {
 		return "copy: blob type"
 	}
-	b := cloneBlob(src)
+	// Checked by readCopySource.
+	source, _ := url.Parse(r.Header.Get(copySourceHeader))
+	later := !sync && !h.inAccount(source, a)
+	whole := *src
+	if later {
+		whole.Content, whole.Written = nil, nil
+	}
+	b := cloneBlob(&whole)
 	b.Name = name
 	b.Snapshot, b.snapAt, b.Created = "", time.Time{}, time.Time{}
 	b.dfs, b.posix = false, nil // the copy is the destination's own file
@@ -120,15 +127,23 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, a *Account, c
 		tier = dst.AccessTier
 	}
 	b.AccessTier = tier
+	if !sync && dst != nil && dst.Lease.held(time.Now().UTC()) && dst.Lease.Duration >= 0 {
+		// "If the lease that you specify is an active finite-duration lease,
+		// this call fails with a status code 412."
+		WriteError(w, http.StatusPreconditionFailed, "InfiniteLeaseDurationRequired",
+			"Copy Blob needs an infinite lease on a destination that is leased, and this lease has a duration.")
+		return "copy: finite lease"
+	}
 	if sync && !checkSourceHash(w, r, src.Content) {
 		return "copy: hash"
 	}
-	now := time.Now().UTC()
-	b.CopyID = newRequestID()
+	b.CopyID, b.CopyWhy, b.CopySource = newRequestID(), "", r.Header.Get(copySourceHeader)
+	if later {
+		return h.startCopy(w, a, c, b, src)
+	}
 	b.CopyStatus = "success"
-	b.CopySource = r.Header.Get(copySourceHeader)
-	b.CopyProgress = strconv.Itoa(len(b.Content)) + "/" + strconv.Itoa(len(b.Content))
-	b.CopyCompleted = now
+	b.CopyProgress = copyProgress(len(b.Content), len(b.Content))
+	b.CopyCompleted = time.Now().UTC()
 	c.PutBlob(b)
 	h.changed(a.Name, c.Name, "update")
 	h.persist(a)
@@ -261,7 +276,12 @@ func setCopyHeaders(w http.ResponseWriter, b *Blob) {
 	w.Header().Set("x-ms-copy-status", b.CopyStatus)
 	w.Header().Set("x-ms-copy-source", b.CopySource)
 	w.Header().Set("x-ms-copy-progress", b.CopyProgress)
-	w.Header().Set("x-ms-copy-completion-time", httpTime(b.CopyCompleted))
+	if b.CopyWhy != "" {
+		w.Header().Set("x-ms-copy-status-description", b.CopyWhy)
+	}
+	if !b.copying() {
+		w.Header().Set("x-ms-copy-completion-time", httpTime(b.CopyCompleted))
+	}
 }
 
 // hasSourceCredential says whether a copy source's URL carries a SAS.

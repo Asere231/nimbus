@@ -131,6 +131,9 @@ type persistedBlob struct {
 	CopySource    string     `json:"copySource,omitempty"`
 	CopyProgress  string     `json:"copyProgress,omitempty"`
 	CopyCompleted *time.Time `json:"copyCompleted,omitempty"`
+	CopyStatus    string     `json:"copyStatus,omitempty"` // "" is success
+	CopyWhy       string     `json:"copyWhy,omitempty"`
+	CopyETag      string     `json:"copyETag,omitempty"`
 	// BlobType, and the two types' own state. OMITTED for a block blob,
 	// so a data directory written before page and append blobs existed
 	// loads unchanged -- an absent type reads as BlockBlob, which is
@@ -276,6 +279,9 @@ func (s *Store) write(a *Account, content bool) {
 				done := b.CopyCompleted
 				pb.CopyID, pb.CopySource, pb.CopyProgress, pb.CopyCompleted =
 					b.CopyID, b.CopySource, b.CopyProgress, &done
+				if b.CopyStatus != "success" {
+					pb.CopyStatus, pb.CopyWhy, pb.CopyETag = b.CopyStatus, b.CopyWhy, b.copyETag
+				}
 			}
 			if b.BlobType != "" && b.BlobType != "BlockBlob" {
 				// Written only for the types that need it, so the file a
@@ -422,10 +428,12 @@ func (s *Store) load() error {
 				Encoding: pb.Encoding, Language: pb.Language, Disposition: pb.Disposition,
 			}
 			if pb.CopyID != "" {
-				// Every copy here finishes at once, so a recorded one
-				// succeeded.
 				b.CopyID, b.CopyStatus, b.CopySource, b.CopyProgress =
 					pb.CopyID, "success", pb.CopySource, pb.CopyProgress
+				if pb.CopyStatus != "" {
+					// A pending one is carried out again by ResumeCopies.
+					b.CopyStatus, b.CopyWhy, b.copyETag = pb.CopyStatus, pb.CopyWhy, pb.CopyETag
+				}
 				if pb.CopyCompleted != nil {
 					b.CopyCompleted = *pb.CopyCompleted
 				}

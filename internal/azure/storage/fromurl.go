@@ -143,18 +143,10 @@ func (h *Handler) openCopySource(w http.ResponseWriter, r *http.Request, dst *Ac
 			"This request is not authorized to read the copy source. "+msg)
 		return nil, nil, false
 	}
-	container, name := splitBlobPath(u.Path)
-	var b *Blob
-	var file *node
+	b, file := h.findCopySource(srcAcct, u, r.Header.Get("x-ms-source-allow-trailing-dot"))
 	seen := b // what the conditions are about
-	if h.sourceService(u) == ServiceFile {
-		file = srcAcct.copyOfFile(container, filePath(name, r.Header.Get("x-ms-source-allow-trailing-dot")), u.Query())
-		if file != nil {
-			seen = &Blob{ETag: file.ETag, Modified: file.Modified}
-		}
-	} else {
-		b = h.copySource(srcAcct, container, name, u.Query())
-		seen = b
+	if file != nil {
+		seen = &Blob{ETag: file.ETag, Modified: file.Modified}
 	}
 	if seen == nil {
 		WriteError(w, http.StatusNotFound, "CannotVerifyCopySource",
@@ -165,6 +157,15 @@ func (h *Handler) openCopySource(w http.ResponseWriter, r *http.Request, dst *Ac
 		return nil, nil, false
 	}
 	return b, file, true
+}
+
+// findCopySource is the blob or the file a copy source's URL names, if any.
+func (h *Handler) findCopySource(a *Account, u *url.URL, trailingDot string) (*Blob, *node) {
+	container, name := splitBlobPath(u.Path)
+	if h.sourceService(u) == ServiceFile {
+		return nil, a.copyOfFile(container, filePath(name, trailingDot), u.Query())
+	}
+	return h.copySource(a, container, name, u.Query()), nil
 }
 
 // sourceService is the service a copy source's URL is in.

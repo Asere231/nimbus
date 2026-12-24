@@ -32,6 +32,13 @@ type serviceAccount struct {
 
 // serveIAM routes /v1/projects/{p}/serviceAccounts[/{email}][/keys...].
 func (s *Server) serveIAM(w http.ResponseWriter, r *http.Request, parts []string) string {
+	if strings.HasPrefix(partAt(parts, 5), "workloadIdentityPools") {
+		if aerr := s.servePools(w, r, parts); aerr != nil {
+			writeError(w, aerr)
+			return "iam " + r.URL.Path + ": " + aerr.Message
+		}
+		return ""
+	}
 	i := indexOf(parts, "serviceAccounts")
 	if i < 0 {
 		writeError(w, notFound("Nimbus does not implement %s %s for IAM yet", r.Method, r.URL.Path))

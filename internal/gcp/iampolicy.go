@@ -242,6 +242,10 @@ func memberCannotExist(m string) string {
 	case "domain", "projectOwner", "projectEditor", "projectViewer":
 		return ""
 	case "principal", "principalSet":
+		project, _, pool := strings.Cut(strings.TrimPrefix(name, "//iam.googleapis.com/projects/"), "/locations/global/workloadIdentityPools/")
+		if _, err := strconv.ParseUint(project, 10, 64); pool && err != nil {
+			return "a workload identity is named with its project's number, and not its ID"
+		}
 		if strings.HasPrefix(name, "//") {
 			return ""
 		}
@@ -310,6 +314,11 @@ func (s *Server) memberMatches(m, caller string) bool {
 		return true
 	case "allAuthenticatedUsers":
 		return caller != ""
+	}
+	if strings.HasPrefix(caller, "principal:") {
+		// What a federated identity is called has a case. Its caller is
+		// every name it has; see federatedCaller.
+		return contains(strings.Split(caller, "\n"), m)
 	}
 	if eqFold(m, caller) {
 		return true

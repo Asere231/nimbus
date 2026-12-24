@@ -207,7 +207,7 @@ func (s *Server) reviewGKEToken(token, location, cluster string) (*tokenReviewSt
 		Resource: s.clusterResource(location, cluster),
 	}, s.rulesFor(p.ID))
 	if !d.Allowed {
-		return refuse(p.ID + " lacks container.clusters.get on cluster " + cluster + ": " + d.Reason)
+		return refuse(shownCaller(p.ID) + " lacks container.clusters.get on cluster " + cluster + ": " + d.Reason)
 	}
 	return &tokenReviewStatus{
 		Authenticated: true,

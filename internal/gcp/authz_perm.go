@@ -405,6 +405,9 @@ func permissionFor(r *http.Request, parts []string) (permission, resource string
 	if perm, res := namedPermission(r, parts); perm != "" {
 		return perm, res
 	}
+	if strings.HasPrefix(partAt(parts, 5), "workloadIdentityPools") {
+		return poolPermission(r, parts)
+	}
 	if account, verb := impersonationOf(parts); verb != "" {
 		return impersonationVerbs[verb], account
 	}

@@ -141,6 +141,8 @@ func apiForV1(parts []string) string {
 		return apiIAM
 	case contains(pubsubCollections, rest):
 		return apiPubSub
+	case rest == "locations" && strings.HasPrefix(partAt(parts, 5), "workloadIdentityPools"):
+		return apiIAM
 	case rest == "locations" && strings.HasPrefix(partAt(parts, 5), "keyRings"):
 		return apiKMS
 	case rest == "locations" && len(parts) == 4:

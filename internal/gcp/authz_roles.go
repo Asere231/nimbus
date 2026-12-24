@@ -58,6 +58,8 @@ var gcpRoles = map[string]gcpRole{
 			"cloudkms.cryptoKeyVersions.{destroy,managePqcSign,manageRawAesCbcKeys,manageRawAesCtrKeys,manageRawPKCS1Keys,restore,viewPublicKey}",
 			"cloudkms.cryptoKeyVersions.useTo*",
 			"cloudkms.locations.optOutKeyDeletionMsa",
+			"iam.googleapis.com/workloadIdentityPoolProviders.{create,delete,undelete,update}",
+			"iam.googleapis.com/workloadIdentityPools.{create,delete,undelete,update}",
 			"iam.serviceAccounts.undelete",
 			"pubsub.snapshots.getIamPolicy",
 			"pubsub.subscriptions.getIamPolicy",

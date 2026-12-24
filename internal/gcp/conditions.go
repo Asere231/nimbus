@@ -244,7 +244,7 @@ func (s *Server) placeOf(permission, resource string) (policyPlace, bool) {
 			return false
 		}
 		prefix, kind := permissionPartsFor(r.Type)
-		return strings.EqualFold(prefix+"."+kind, collection)
+		return strings.EqualFold(prefix+kind, collection)
 	}) {
 		return resourcePolicyPlace(res.ID), true
 	}

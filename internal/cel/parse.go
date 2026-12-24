@@ -70,7 +70,7 @@ func (p *parser) next() {
 	case c == '\'' || c == '"':
 		p.quoted(rest, c)
 	default:
-		for _, op := range []string{"&&", "||", "==", "!=", "<=", ">=", "<", ">", "!", "(", ")", "[", "]", ",", ".", "+", "-"} {
+		for _, op := range []string{"&&", "||", "==", "!=", "<=", ">=", "<", ">", "!", "(", ")", "[", "]", ",", ".", "+", "-", "?", ":"} {
 			if strings.HasPrefix(rest, op) {
 				take(tOp, len(op))
 				return

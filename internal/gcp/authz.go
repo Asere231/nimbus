@@ -311,13 +311,13 @@ func (s *Server) mayDo(r *http.Request, p authz.Principal, permission, resource 
 // what a binding's condition may ask about.
 func (s *Server) decide(caller, permission, resource string, attrs map[string]string) (*apiError, string) {
 	kind, name, _ := strings.Cut(caller, ":")
-	p := authz.Principal{ID: caller, Name: name, Kind: kind}
+	p := authz.Principal{ID: shownCaller(caller), Name: shownCaller(name), Kind: kind}
 	if caller == "" {
 		p = authz.Principal{ID: "an anonymous caller", Name: "anonymous", Kind: "anonymous"}
 	}
 	if s.accountDisabled(caller) {
 		why := "the service account is disabled"
-		return permissionDenied(p, permission, why), "denied: " + permission + " for " + caller + " -- " + why
+		return permissionDenied(p, permission, why), "denied: " + permission + " for " + p.ID + " -- " + why
 	}
 	d := authz.Evaluate(authz.Request{
 		Principal: p, Action: permission, Resource: resource, Context: attrs,
@@ -381,10 +381,10 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 		return report
 	}
 	actions := []string{
-		prefix + "." + collection + ".get",
-		prefix + "." + collection + ".create",
-		prefix + "." + collection + ".delete",
-		prefix + "." + collection + ".setIamPolicy",
+		prefix + collection + ".get",
+		prefix + collection + ".create",
+		prefix + collection + ".delete",
+		prefix + collection + ".setIamPolicy",
 	}
 	// A bucket's CONTENTS are what people actually ask about, and they are
 	// a different permission family from the bucket itself -- so a member
@@ -455,5 +455,9 @@ func permissionPartsFor(resourceType string) (prefix, collection string) {
 	// Kind is singular and TitleCase; a collection is plural and
 	// lowerCamelCase. `ServiceAccount` becomes `serviceAccounts`.
 	collection = strings.ToLower(kind[:1]) + kind[1:] + "s"
-	return prefix, collection
+	if strings.HasPrefix(kind, "WorkloadIdentityPool") {
+		prefix = "iam.googleapis.com/" // spelled out, on Google's own page
+		return prefix, collection
+	}
+	return prefix + ".", collection
 }

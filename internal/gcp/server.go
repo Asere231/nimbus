@@ -114,6 +114,9 @@ type Config struct {
 	// hard way on the AWS side: a key supplied after New() would arrive
 	// after everything that reads it has already been built.
 	SigningKey *core.SigningKey
+	// CAFile is Nimbus's CA certificate, which an identity provider on this
+	// machine may have its certificate from.
+	CAFile string
 	// SSHHostKey, when set, makes every instance answer SSH on a port of
 	// its own (instance_ssh.go). Nil serves none.
 	SSHHostKey ed25519.PrivateKey
@@ -195,6 +198,7 @@ type Server struct {
 	instanceWork func(func())
 	// pubsubMu keeps a subscription's create and its topic's delete apart.
 	pubsubMu sync.Mutex
+	poolMu   sync.Mutex // makes a pool or a provider once
 	// publishMu keeps messages in one order on every subscription.
 	publishMu sync.Mutex
 	// The workers that send push subscriptions their messages, by
@@ -376,6 +380,7 @@ func (s *Server) sweepObjects(ctx context.Context) {
 			s.sweepLifecycle(now)
 			s.sweepKMS(now)
 			s.sweepPubSub(now)
+			s.sweepPools(now)
 		}
 	}
 }
@@ -578,6 +583,9 @@ func (s *Server) routeNimbusOwn(w http.ResponseWriter, r *http.Request) (string,
 		return s.serveToken(w, r), true
 	case r.URL.Path == JWKSPath:
 		return s.serveJWKS(w, r), true
+	// The Security Token Service's caller has no Google credential yet either.
+	case r.URL.Path == stsTokenPath || r.URL.Path == stsIntrospectPath:
+		return s.serveSTS(w, r), true
 	case isCertsPath(r.URL.Path):
 		return s.serveCerts(w, r), true
 	case r.URL.Path == TokenReviewPath:

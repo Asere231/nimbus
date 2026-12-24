@@ -66,8 +66,8 @@ func (s *Server) principalForToken(member string) authz.Principal {
 	// unrestricted default: that is how an AWS request with no signature
 	// used to become the account root.
 	if isMintedToken(member) {
-		if resolved, ok := s.memberForToken(member); ok {
-			kind, name, _ := strings.Cut(resolved, ":")
+		if resolved, ok := s.memberForToken(member); ok && s.poolWorks(resolved) {
+			kind, name, _ := strings.Cut(shownCaller(resolved), ":")
 			return authz.Principal{ID: resolved, Name: name, Kind: kind}
 		}
 		// A minted-looking token that is NOT in the registry -- expired,

@@ -408,7 +408,8 @@ func start(args []string) {
 			// Signs the ID tokens the OAuth endpoint issues, and its
 			// public half is the JWKS. A nil one makes a target_audience
 			// request refuse by name rather than answer unsigned.
-			SigningKey: signingKey, SSHHostKey: sshHostKey}
+			SigningKey: signingKey, SSHHostKey: sshHostKey,
+			CAFile: core.CACertPath(filepath.Join(*home, "certs"))}
 		if dataDir != "" {
 			gcpCfg.DataDir = dataDir
 		}

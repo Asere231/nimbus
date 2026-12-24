@@ -3176,6 +3176,31 @@ jobs:
           [ "$(kubectl --kubeconfig ./kubeconfig get nodes --no-headers | wc -l)" -ge 2 ] || {
             echo "::error::the node pool did not add a node"; exit 1; }
 
+          # Workload identity: a pod on each node asks the metadata server who
+          # it is, by the name and by the address. The packet filter in the
+          # node is what brings it there, and this is the only place where it
+          # runs under Docker Engine.
+          export KUBECONFIG=./kubeconfig
+          for node in $(docker ps --format '{{.Names}}' | grep nimbus-gke-); do
+            docker save python:3.12-alpine | docker exec -i "$node" ctr -n k8s.io images import - >/dev/null
+          done
+          kubectl create serviceaccount app
+          M=computeMetadata/v1/instance/service-accounts/default
+          for node in $(kubectl get nodes -o name | cut -d/ -f2); do
+            kubectl run "who-$node" --image=python:3.12-alpine --image-pull-policy=Never --restart=Never \
+              --overrides="{\"spec\":{\"nodeName\":\"$node\",\"serviceAccountName\":\"app\"}}" --command -- \
+              sh -c "wget -qO- http://metadata.google.internal/$M/email; echo; wget -qO- http://169.254.169.254/$M/token"
+          done
+          for node in $(kubectl get nodes -o name | cut -d/ -f2); do
+            kubectl wait --for=jsonpath='{.status.phase}'=Succeeded "pod/who-$node" --timeout=60s || true
+            kubectl logs "who-$node" | tee /tmp/who.log
+            grep -q '^nimbus-local.svc.id.goog$' /tmp/who.log && grep -q '"access_token":"ya29' /tmp/who.log || {
+              echo "::error::a pod on $node was not told who it is"
+              docker exec "$(docker ps --format '{{.Names}}' | grep nimbus-gke- | head -1)" iptables-save | grep -i "nimbus\|169.254" || true
+              exit 1; }
+          done
+          unset KUBECONFIG
+
           set +e; terraform plan -detailed-exitcode -input=false; code=$?; set -e
           if [ "$code" -ne 0 ]; then
             echo "::error::plan -detailed-exitcode returned $code; expected 0"

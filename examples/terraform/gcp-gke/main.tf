@@ -106,6 +106,13 @@ resource "google_container_cluster" "main" {
   initial_node_count       = 1
   remove_default_node_pool = true
 
+  # A pod's Kubernetes service account is somebody in IAM: a pod that asks
+  # http://metadata.google.internal for a token gets one of its own, which is
+  # what Google's libraries do with nothing configured.
+  workload_identity_config {
+    workload_pool = "${var.project}.svc.id.goog"
+  }
+
   # Nimbus never deletes anything by accident, and this makes `terraform
   # destroy` work without a second apply.
   deletion_protection = false

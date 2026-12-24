@@ -163,7 +163,17 @@ from that cloud's own table (`types-azure.js`, `types-aws.js`,
 `types-gcp.js`) through `types.js`. A shared module must never key on a type
 name — `test/ui/clouds.test.js` fails the build if one does.
 
-Three views (topology, network, Kubernetes), each a descriptor of `model`,
+The page opens on the **map** (`map-*.js`), which is a pipeline of plain
+functions with the drawing at the end: `map-model.js` puts every resource in a
+city, network, district or commons; `map-layout.js` places them from their ids
+alone; `map-links.js` reads the connections, each with the field it came from;
+`map-labels.js` chooses the names that fit; `map-traffic.js` turns a recorded
+event into a courier. `map-scene.js` draws with PixiJS (`vendor/pixi.min.js`, one
+file, loaded only for the map) from pictures `map-art.js` paints in code, and
+`map-overlay.js` writes the names over it. What a type is drawn as is in
+`map-azure.js`, `map-aws.js` and `map-gcp.js`.
+
+**Classic** has three views (topology, network, Kubernetes), each a descriptor of `model`,
 `layout` and `draw`. It replays an apply step by step from the journal,
 overlays a `terraform plan`, and exports any view as SVG or PNG.
 

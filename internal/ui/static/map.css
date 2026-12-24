@@ -32,7 +32,7 @@
 .chip-n { font-variant-numeric: tabular-nums; opacity: .8; }
 .tip-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; border: 1px solid rgba(255,255,255,.55); }
 
-.map-side { position: absolute; left: 12px; top: 12px; width: 252px; max-height: calc(100% - 214px); display: flex; flex-direction: column; background: var(--bg-2); border: 1px solid #b8871a; border-radius: 6px; overflow: hidden; }
+.map-side { position: absolute; left: 12px; top: 12px; width: 252px; max-height: calc(100% - 238px); display: flex; flex-direction: column; background: var(--bg-2); border: 1px solid #b8871a; border-radius: 6px; overflow: hidden; }
 .map-side-toggle { border: 0; background: var(--panel); text-align: left; padding: 7px 12px; font-weight: 600; cursor: pointer; }
 .map-side-toggle::after { content: "hide"; float: right; font-weight: 400; color: var(--muted); font-size: 12px; }
 .map-side.closed { width: auto; }
@@ -93,9 +93,19 @@
 
 @media (max-width: 900px) {
   .map-low .map-traffic { display: none; }
+  /* One row of filters that scrolls, or they take the map's own room. */
+  #map-filters { flex-wrap: nowrap; overflow-x: auto; }
+  #map-filters .chips { flex-wrap: nowrap; } #map-filters .chip { white-space: nowrap; }
+  .mode-map .layout { grid-template-rows: 1fr 32%; }
+  .mode-map .canvas-toolbar { padding: 6px 10px; }
+  .mode-map #filter { width: 170px; }
   #map-mini { width: 132px; height: 72px; } .map-low { width: 132px; }
   .map-tools { max-width: calc(100% - 160px); }
   .map-side { max-height: calc(100% - 130px); }
   .council { top: 50px; max-width: 94%; }
+}
+@media (max-width: 620px) {
+  .map-low, #map-lines, #map-reads, #map-pause { display: none; }
+  .map-tools { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .mode-map * { animation: none !important; transition: none !important; } }

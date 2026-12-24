@@ -266,7 +266,7 @@ function frame(t) {
     roads: state.selected ? roads.filter((e) => !mine.includes(e)) : roads,
     lines: mine.length ? mine : everything, nameLines: mine.length > 0,
     guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
-    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: calm.matches ? 0.5 : (t - p.from) / 1100 })),
+    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: couriers.map((c) => ride(c, t)).filter(Boolean),
   });
   drawMinimap();
@@ -338,7 +338,7 @@ function inView(n) {
 
 function moveTo(target, far) {
   const b = { x: target.x, y: target.y, scale: Math.min(cam.max, Math.max(cam.min, target.scale)) };
-  if (calm.matches || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale }, b, t0: performance.now(), ms: 650 };
+  if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale }, b, t0: performance.now(), ms: 650 };
   invalidate();
 }
 

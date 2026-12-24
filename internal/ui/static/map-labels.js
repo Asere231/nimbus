@@ -4,7 +4,8 @@
 // The rule is that two labels never lie on top of each other, and that what
 // is left out is still counted: every place's label says how many resources
 // are inside it. A building has its name and badge written as soon as there
-// is room for them on its own plot, whatever else has to give way.
+// is room for them on its own plot, whatever else has to give way. The one
+// that is selected has its whole name, over a neighbour's if it must be.
 
 import { project } from "./map-geo.js";
 import { boundsOf } from "./map-layout.js";
@@ -17,7 +18,7 @@ const LINE = 14;
 // A place needs to be this wide on screen before it is worth naming.
 const ROOM = { city: 0, network: 70, ward: 70, district: 54 };
 
-export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", titleOf = () => "", lit = null } = {}) {
+export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", titleOf = () => "", lit = null, selected = null } = {}) {
   const out = [];
   const grid = new Map();
   const cell = 64;
@@ -55,7 +56,7 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ti
   if (cam.scale >= BADGE_FROM) {
     // Front to back, so a tie goes to the building nearer the viewer. What is
     // selected or connected to it comes first of all.
-    const rank = (n) => (lit && lit.has(n.key) ? 0 : 1);
+    const rank = (n) => (n.key === selected ? 0 : lit && lit.has(n.key) ? 1 : 2);
     buildings.sort((a, b) => rank(a) - rank(b) || (b.spot.x + b.spot.y) - (a.spot.x + a.spot.y) || (a.key < b.key ? -1 : 1));
     const named = cam.scale >= NAME_FROM;
     // A plot is a diamond 128 by 64, so two neighbours are 128 apart along a
@@ -69,6 +70,12 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ti
       const w = project(n.spot.x + 0.5, n.spot.y + 0.5);
       const p = cam.toScreen(w.x, w.y);
       const badge = badgeOf(n), bw = measure(badge, "badge") + 20;
+      if (n.key === selected) {
+        const text = middle(n.name, 320, measure), greek = cam.scale >= GREEK_FROM;
+        const wide = Math.max(bw + 2, measure(text, "name") + 10);
+        put({ node: n, kind: "building", row: false, greek, lines: [{ text, role: "name" }], badge, bw, x: p.x - wide / 2, y: p.y + 13 * cam.scale, w: wide, h: LINE + 17 + (greek ? LINE : 0) });
+        continue;
+      }
       const lines = named ? [{ text: middle(n.name, Math.max(12, room - bw - 8), measure), role: "name" }] : [];
       const width = Math.min(Math.max(room, bw), bw + (named ? measure(lines[0].text, "name") + 8 : 0));
       const l = { node: n, kind: "building", row: true, lines, badge, bw, x: p.x - width / 2, y: p.y + 13 * cam.scale, w: width, h: 15 };

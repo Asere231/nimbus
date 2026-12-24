@@ -202,7 +202,7 @@ export function createOverlay(canvas) {
       if (sel && !sel.building) outline(cam, sel);
       edges(cam, cam.view, o.roads, model, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0 });
       edges(cam, cam.view, o.lines, model, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines });
-      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf, titleOf, lit: o.lit });
+      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf, titleOf, lit: o.lit, selected: o.selected });
       for (const l of labels) {
         g.globalAlpha = o.bright && !o.bright(l.node) ? 0.28 : 1;
         if (l.kind === "building") buildingLabel(l, o); else placeLabel(l, o);

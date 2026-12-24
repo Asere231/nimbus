@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### The map (2026-12-24)
+
+- **Added**: the visualizer opens on an animated map of every cloud at once, a
+  Byzantine empire with the real name and type on every building. It pans,
+  zooms, searches, replays runs, and works by keyboard and from a list.
+- **Added**: every connection says which field it came from. Unknown ones are
+  not guessed.
+- **Added**: couriers for recorded API calls and deliveries. Pause and the
+  system's reduced motion setting stop them.
+- **Added**: "system namespaces" shows a cluster's own pods, which were not kept
+  before.
+- **Changed**: the topology, network and Kubernetes views are under "Classic".
+  The page remembers the choice.
+- `docs/SHORTCOMINGS.md` counts 33, from 34.
+
 ### Known limits that were cheap to lift (2026-12-24)
 
 - **Added**: POSIX ACLs on Azure storage grant what no role does, and `suoid` on

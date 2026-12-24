@@ -418,7 +418,17 @@ not work. Two limits are worth naming outright:
 `http://localhost:4700`, served from inside the binary: no build step, no CDN,
 works with the network off.
 
-- **Three views.** *Topology* is the containment tree. *Network* draws a VNet,
+- **A map.** All three clouds as one Byzantine empire: a subscription, account or
+  project is a city, a network its walls, a subnet a district, a resource a
+  building. The real name and type are always written beside the Greek one.
+  Click a building for its facts and every connection both ways, each with the
+  field it was read from. `/` finds a resource, the arrows and `+` `-` move, and
+  the list at the left does the same for a screen reader. Smoke is a failure,
+  scaffolding a create, ruins a delete.
+- **Couriers are real.** One moves for each API call or delivery Nimbus recorded,
+  and for nothing else. Nimbus routes no packets, so there is no network traffic
+  to draw, and the page says that.
+- **Classic** has the three views from before, one click away. *Topology* is the containment tree. *Network* draws a VNet,
   a VPC or a GCP network as a container holding its subnets with their address
   ranges, the instances running in each one, whatever that cloud attaches to a
   subnet — an NSG and route table on Azure, the associated route table on AWS,
@@ -427,6 +437,8 @@ works with the network off.
   holding deployments, replica sets and pods, with each service joined to the
   pods its selector matches — for AKS, EKS and GKE alike, since all three are
   the same engine underneath.
+- **System namespaces.** Off by default. Ticked, a cluster's own pods in
+  `kube-system`, `kube-public` and `kube-node-lease` are shown and counted.
 - **Replay an apply.** Events are grouped into runs; the bar under the canvas
   steps through one, resources appearing in the order the provider created
   them, with the API call behind each step. With `--persist`, runs survive a
@@ -436,8 +448,8 @@ works with the network off.
 - **See a plan before you apply it.** `nimbus plan-view plan.out` draws
   `terraform plan` on the graph: `+` on what will be created, `~` on what will
   change, `-` on what goes.
-- **Export.** SVG or PNG of whichever view is showing, in a light theme, for a
-  README or a slide.
+- **Export.** PNG of the map, or SVG or PNG of a classic view, for a README or a
+  slide.
 - `?fixture` renders a sample stack with no server state, which is how the
   browser and layout checks are done.
 

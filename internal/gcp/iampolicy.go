@@ -49,8 +49,9 @@ func policyEtag(id string, policy map[string]any) string {
 
 func finishPolicy(place policyPlace, policy map[string]any) map[string]any {
 	out := cloneMap(policy)
-	if _, ok := out["version"]; !ok {
-		out["version"] = 1
+	out["version"] = 1
+	if hasConditions(out) {
+		out["version"] = 3
 	}
 	if place.kind == "project" && out["bindings"] == nil {
 		out["bindings"] = []any{}
@@ -72,10 +73,28 @@ func (s *Server) readPolicy(place policyPlace) map[string]any {
 	return finishPolicy(place, stored)
 }
 
+// policyFor is the policy as this caller asked for it.
+func (s *Server) policyFor(r *http.Request, place policyPlace) map[string]any {
+	policy := s.readPolicy(place)
+	if hasConditions(policy) && requestedVersion(r) < 3 {
+		return asVersionOne(policy)
+	}
+	return policy
+}
+
 // writePolicy replaces the policy, and answers it as a client reads it back.
 func (s *Server) writePolicy(place policyPlace, policy map[string]any) (map[string]any, *apiError) {
 	if aerr := checkPolicy(place, policy); aerr != nil {
 		return nil, aerr
+	}
+	version := decimalOf(policy["version"])
+	if hasConditions(policy) {
+		if version != 3 {
+			return nil, badRequest("A policy with a condition has to say \"version\": 3")
+		}
+		if why := s.acceptsConditions(place); why != "" {
+			return nil, badRequest("Conditions cannot be used here: %s", why)
+		}
 	}
 	given := str(policy["etag"])
 	var refused *apiError
@@ -83,6 +102,12 @@ func (s *Server) writePolicy(place policyPlace, policy map[string]any) (map[stri
 		current, _ := body[place.field].(map[string]any)
 		if given != "" && given != policyEtag(place.id, finishPolicy(place, current)) {
 			refused = stalePolicy(place)
+			return errNoChange
+		}
+		if given != "" && version < 3 && hasConditions(current) {
+			// Only a policy sent with no etag may write over conditions its
+			// sender has not seen.
+			refused = badRequest("The current policy has conditions, and this one was read or written without \"version\": 3")
 			return errNoChange
 		}
 		if place.kind == "bucket" && publicAccessPrevented(body) && namesThePublic(policy) {
@@ -215,17 +240,27 @@ func memberCannotExist(m string) string {
 	return kind + " is not a type of principal"
 }
 
-// checkCondition refuses a condition with nothing to evaluate.
+// checkCondition refuses a condition that could not be evaluated, and one
+// where Google takes none.
 func checkCondition(binding map[string]any) *apiError {
 	raw, present := binding["condition"]
 	if !present || raw == nil {
 		return nil
 	}
 	c, ok := raw.(map[string]any)
+	role := str(binding["role"])
 	if !ok || str(c["title"]) == "" || str(c["expression"]) == "" {
-		return badRequest("The condition of the binding for %s needs a title and an expression", str(binding["role"]))
+		return badRequest("The condition of the binding for %s needs a title and an expression", role)
 	}
-	return nil
+	if role == "roles/owner" || role == "roles/editor" || role == "roles/viewer" {
+		return badRequest("The basic role %s cannot be granted with a condition", role)
+	}
+	for _, m := range stringList(binding["members"]) {
+		if isPublicMember(m) {
+			return badRequest("%s cannot be granted a role with a condition", m)
+		}
+	}
+	return checkExpression(role, str(c["expression"]))
 }
 
 // serveIAMVerb answers getIamPolicy, setIamPolicy and testIamPermissions for
@@ -233,7 +268,7 @@ func checkCondition(binding map[string]any) *apiError {
 func (s *Server) serveIAMVerb(w http.ResponseWriter, r *http.Request, place policyPlace, name, verb string) (aerr *apiError, ok bool) {
 	switch verb {
 	case "getIamPolicy":
-		writeJSON(w, http.StatusOK, s.readPolicy(place))
+		writeJSON(w, http.StatusOK, s.policyFor(r, place))
 		return nil, true
 	case "setIamPolicy":
 		policy, aerr := policyFromRequest(r)
@@ -380,7 +415,7 @@ func (s *Server) mayInvoke(r *http.Request, res *core.Resource, path string) (*a
 		}
 		caller = "serviceAccount:" + email
 	}
-	if denial, note := s.decide(caller, "run.routes.invoke", res.Name); denial != nil {
+	if denial, note := s.decide(caller, "run.routes.invoke", res.Name, urlAttributes(r, path)); denial != nil {
 		return denial, note
 	}
 	return nil, ""

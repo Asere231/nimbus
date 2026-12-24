@@ -204,6 +204,19 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 		if n == 5 && last == "storageLayout" && read {
 			return "storage.objects.list", parts[3]
 		}
+		// An upload names its object in the query or in its metadata, and
+		// not in the path. What continues one needs nothing: "This session
+		// URI acts as an authentication token".
+		if n == 6 && parts[0] == "upload" && last == "o" {
+			if r.Method != http.MethodPost && r.URL.Query().Get("upload_id") != "" {
+				return noPermission, parts[4]
+			}
+			resource := parts[4]
+			if name := uploadName(r); name != "" {
+				resource += "/" + name
+			}
+			return "storage.objects.create", resource
+		}
 		if n == 5 && last == "lockRetentionPolicy" {
 			return "storage.buckets.update", parts[3]
 		}
@@ -336,13 +349,6 @@ func permissionFor(r *http.Request, parts []string) (permission, resource string
 	collection, name, verb := shapeOf(r, parts)
 	if collection == "" || verb == "" {
 		return "", ""
-	}
-	// An upload names its object in the QUERY, not the path:
-	// POST /upload/storage/v1/b/{bucket}/o?name=reports/today.txt. Without
-	// this the resource is empty, and a refusal reads "denied on  to
-	// serviceAccount ...", which tells nobody which object.
-	if name == "" && collection == "objects" {
-		name = r.URL.Query().Get("name")
 	}
 	if name == "" {
 		// Never empty: a collection-level call acts on the project, and

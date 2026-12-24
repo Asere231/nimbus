@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -92,7 +93,7 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRul
 	if aerr := when.check(live); aerr != nil {
 		return aerr
 	}
-	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when})
+	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when, by: s.resolvePrincipal(r)})
 	// Where to go next, so it is built from where the client came in.
 	w.Header().Set("Location", s.requestBase(r)+"/upload/storage/v1/b/"+url.PathEscape(b.name)+
 		"/o?uploadType=resumable&name="+url.QueryEscape(name)+"&upload_id="+id)
@@ -110,6 +111,27 @@ func (s *Server) mayWriteObject(r *http.Request, b bucketRules, name string, met
 		}
 	}
 	return s.mayOverwrite(r, b.name, name)
+}
+
+// uploadName is the name of the object an upload is about to make, without
+// taking the body from the handler.
+func uploadName(r *http.Request) string {
+	q := r.URL.Query()
+	if name := q.Get("name"); name != "" {
+		return name
+	}
+	var meta map[string]any
+	switch q.Get("uploadType") {
+	case "resumable":
+		_ = json.Unmarshal(peekBody(r), &meta)
+	case "multipart":
+		// The metadata is the first part, so its beginning is enough.
+		part, err := multipart.NewReader(bytes.NewReader(peek(r, 1<<20)), boundaryOf(r.Header.Get("Content-Type"))).NextPart()
+		if err == nil {
+			_ = json.NewDecoder(part).Decode(&meta)
+		}
+	}
+	return str(meta["name"])
 }
 
 // headerDigests reads the digests a client may send in headers.
@@ -265,7 +287,8 @@ func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRu
 		w.WriteHeader(http.StatusPermanentRedirect) // 308, "Resume Incomplete"
 		return nil
 	}
-	if aerr := s.mayOverwrite(r, b.name, up.name); aerr != nil {
+	// Whoever sends the bytes, it is the one who began who writes.
+	if aerr := s.mayReplace(up.by, b.name, up.name); aerr != nil {
 		return aerr
 	}
 	headerDigests(r, up.meta)

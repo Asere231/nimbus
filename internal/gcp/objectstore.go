@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/authz"
 	"github.com/Asere231/nimbus/internal/datadir"
 	"github.com/Asere231/nimbus/internal/fsname"
 )
@@ -78,7 +79,8 @@ type uploadSession struct {
 	data   []byte
 	total  int64 // -1 while the client has not said
 	when   preconditions
-	done   map[string]any // the object, once it is stored
+	by     authz.Principal // who began it
+	done   map[string]any  // the object, once it is stored
 }
 
 func newObjectStore(dataDir string) *objectStore {

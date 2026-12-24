@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/authz"
 )
@@ -65,7 +66,9 @@ func (b *bindingRule) Applies(req authz.Request) (bool, error) {
 	}
 	grants := grantsPermission(b.permissions, b.excluded, req.Action)
 	if grants && b.condition != "" {
-		return false, authz.Unsure{Why: "it has a condition, and Nimbus does not evaluate IAM conditions: " + b.condition}
+		if err := meets(b.condition, req, time.Now()); err != nil {
+			return false, err
+		}
 	}
 	return grants, nil
 }
@@ -127,8 +130,8 @@ func (s *Server) rulesFor(member string) []authz.Rule {
 // bundle REFUSES and names itself -- never grants nothing, which is
 // indistinguishable from a role that does not cover the permission.
 //
-// A condition is kept on the rule, which then cannot say yes by itself. It
-// was stored, read back and ignored until 2026-12-19: a binding that had
+// A condition is kept on the rule and evaluated for each request: it was
+// stored, read back and ignored until 2026-12-19, and a binding that had
 // expired a year earlier still granted.
 func compileBinding(source, role, resource string, condition any) *bindingRule {
 	rule := &bindingRule{source: source, resource: resource}
@@ -272,6 +275,17 @@ func (s *Server) mayOverwrite(r *http.Request, bucket, object string) *apiError 
 	return denial
 }
 
+// mayReplace is mayOverwrite for a caller whose request is over.
+func (s *Server) mayReplace(p authz.Principal, bucket, object string) *apiError {
+	if _, _, exists := s.objects.version(bucket, object, ""); !exists || p.Unrestricted || !s.cfg.EnforceIAM {
+		return nil
+	}
+	const permission = "storage.objects.delete"
+	resource := bucket + "/" + object
+	denial, _ := s.decide(p.ID, permission, resource, resourceAttributes(permission, resource, ""))
+	return denial
+}
+
 // mayDo decides one permission on one resource.
 func (s *Server) mayDo(r *http.Request, p authz.Principal, permission, resource string) (*apiError, string) {
 	// The SCOPE is checked before the bindings, because it is a property
@@ -296,12 +310,13 @@ func (s *Server) mayDo(r *http.Request, p authz.Principal, permission, resource 
 			"denied: " + permission + " outside the token's scope -- " + held
 	}
 
-	return s.decide(p.ID, permission, resource)
+	return s.decide(p.ID, permission, resource, s.requestAttributes(r, permission, resource))
 }
 
 // decide is one permission on one resource for one caller, whatever the
-// credential was. An empty caller is nobody: only allUsers names them.
-func (s *Server) decide(caller, permission, resource string) (*apiError, string) {
+// credential was. An empty caller is nobody: only allUsers names them. attrs is
+// what a binding's condition may ask about.
+func (s *Server) decide(caller, permission, resource string, attrs map[string]string) (*apiError, string) {
 	kind, name, _ := strings.Cut(caller, ":")
 	p := authz.Principal{ID: caller, Name: name, Kind: kind}
 	if caller == "" {
@@ -312,7 +327,7 @@ func (s *Server) decide(caller, permission, resource string) (*apiError, string)
 		return permissionDenied(p, permission, why), "denied: " + permission + " for " + caller + " -- " + why
 	}
 	d := authz.Evaluate(authz.Request{
-		Principal: p, Action: permission, Resource: resource,
+		Principal: p, Action: permission, Resource: resource, Context: attrs,
 	}, s.rulesFor(caller))
 	if d.Allowed {
 		return nil, ""
@@ -388,14 +403,27 @@ func (s *Server) ExplainAccess(principal, resourceID, resourceType string) authz
 			"storage.objects.list", "storage.objects.get",
 			"storage.objects.create", "storage.objects.delete")
 	}
-	report.Checks = authz.Explain(p, resourceID, actions, s.rulesFor(p.ID), nil)
+	for _, action := range actions {
+		report.Checks = append(report.Checks, s.explain(p, action, resourceID))
+	}
 	return report
 }
 
 // ExplainOne answers a single question, which is what `nimbus can` asks.
 func (s *Server) ExplainOne(principal, action, resource string) authz.Check {
-	p := s.principalFor(principal)
-	return authz.Explain(p, resource, []string{action}, s.rulesFor(p.ID), nil)[0]
+	return s.explain(s.principalFor(principal), action, resource)
+}
+
+// explain is one check with the attributes a request about this resource
+// would carry, as far as its name or its address tells them.
+func (s *Server) explain(p authz.Principal, action, resource string) authz.Check {
+	name, path := resource, ""
+	if _, rest, ok := strings.Cut(resource, "/b/"); ok {
+		name = strings.Replace(rest, "/o/", "/", 1)
+	} else if i := strings.Index(resource, "projects/"); i >= 0 {
+		path = resource[i:]
+	}
+	return authz.Explain(p, resource, []string{action}, s.rulesFor(p.ID), resourceAttributes(action, name, path))[0]
 }
 
 func (s *Server) principalFor(principal string) authz.Principal {

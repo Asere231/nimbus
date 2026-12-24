@@ -227,7 +227,7 @@ func (s *Server) serveSignedDownload(w http.ResponseWriter, r *http.Request) str
 	// the permission itself.
 	if s.cfg.EnforceIAM {
 		email, _, _ := strings.Cut(signedCredential(r), "/")
-		if denial, note := s.decide("serviceAccount:"+email, "storage.objects.get", bucket+"/"+object); denial != nil {
+		if denial, note := s.decide("serviceAccount:"+email, "storage.objects.get", bucket+"/"+object, resourceAttributes("storage.objects.get", bucket+"/"+object, "")); denial != nil {
 			writeError(w, denial)
 			return "signed URL " + note
 		}

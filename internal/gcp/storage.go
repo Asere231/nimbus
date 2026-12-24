@@ -263,7 +263,7 @@ func (s *Server) bucketIAM(w http.ResponseWriter, r *http.Request, name string) 
 	var out map[string]any
 	switch r.Method {
 	case http.MethodGet:
-		out = s.readPolicy(place)
+		out = s.policyFor(r, place)
 	case http.MethodPut, http.MethodPost:
 		policy, aerr := policyFromRequest(r)
 		if aerr == nil {

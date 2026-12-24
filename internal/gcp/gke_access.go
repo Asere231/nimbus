@@ -311,6 +311,7 @@ func (s *Server) decideGKE(req *gkeSAR, location, cluster string) gkeSARStatus {
 	for _, perm := range perms {
 		d := authz.Evaluate(authz.Request{
 			Principal: p, Action: perm, Resource: s.clusterResource(location, cluster),
+			Context: resourceAttributes("container.clusters.get", "", s.clusterPath(location, cluster)),
 		}, rules)
 		if d.Allowed {
 			return gkeSARStatus{Allowed: true, Reason: member + " holds " + perm + " for " + what}
@@ -318,6 +319,16 @@ func (s *Server) decideGKE(req *gkeSAR, location, cluster string) gkeSARStatus {
 	}
 	return gkeSARStatus{Reason: member + " holds no IAM permission " +
 		strings.Join(perms, " or ") + " for " + what}
+}
+
+// clusterPath is a cluster as resource.name spells it: a zonal one under
+// "zones", a regional one under "locations".
+func (s *Server) clusterPath(location, cluster string) string {
+	scope := "locations"
+	if strings.Count(location, "-") == 2 {
+		scope = "zones"
+	}
+	return "projects/" + s.cfg.ProjectID + "/" + scope + "/" + location + "/clusters/" + cluster
 }
 
 // gkeMemberOf recovers the IAM member from a SubjectAccessReview. The token

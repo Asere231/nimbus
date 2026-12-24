@@ -322,7 +322,7 @@ func (s *Server) decide(caller, permission, resource string, attrs map[string]st
 	d := authz.Evaluate(authz.Request{
 		Principal: p, Action: permission, Resource: resource, Context: attrs,
 	}, s.rulesFor(caller))
-	if d.Allowed || s.aclGrants(caller, permission, resource) {
+	if d.Allowed || s.aclGrants(caller, permission, resource, strings.Fields(attrs[generationsAttr])...) {
 		return nil, ""
 	}
 	return permissionDenied(p, permission, d.Reason),

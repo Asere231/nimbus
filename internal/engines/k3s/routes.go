@@ -50,6 +50,14 @@ func (e *Engine) RouteMetadata(ctx context.Context, id string, byPod map[string]
 	return errors.Join(errs...)
 }
 
+// forgetRoutes is for a container that is gone: the next one of its name has no
+// routes yet.
+func (e *Engine) forgetRoutes(node string) {
+	e.routesMu.Lock()
+	defer e.routesMu.Unlock()
+	delete(e.routes, node)
+}
+
 // NodeContainers is a cluster's nodes, the server first. There are none while
 // they change: nothing may run in one that starts (waitReady).
 func (e *Engine) NodeContainers(id string) []string {

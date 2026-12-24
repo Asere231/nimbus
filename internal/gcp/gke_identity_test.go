@@ -379,3 +379,42 @@ func TestWhatAMetadataServerSaysAtItsRoot(t *testing.T) {
 		}
 	}
 }
+
+// A cluster or a node made again under its old name is told everything again.
+func TestAClusterMadeAgainIsToldAgain(t *testing.T) {
+	s, f, api := identityCluster(t, `{}`)
+	id := s.clusterLink("us-central1-a", "c")
+	hasPods(api, "a/x")
+	told := func(what string, want bool) {
+		t.Helper()
+		sent := len(api.Sent())
+		s.syncIdentities(t.Context())
+		if got := len(api.Sent()) > sent; got != want {
+			t.Errorf("%s: told %v", what, got)
+		}
+	}
+	told("at first", true)
+	told("again", false)
+
+	cl := s.k3s.Remove(id)
+	s.syncIdentities(t.Context())
+	s.k3s.Put(cl)
+	told("after it was gone", true)
+	told("again", false)
+
+	hold := make(chan struct{})
+	f.BlockRun = hold
+	done := make(chan error, 1)
+	go func() { done <- s.k3s.Scale(t.Context(), id, func() int { return 2 }) }()
+	until(t, "the scale to begin", func() bool { return s.k3s.Changing(id) })
+	s.syncIdentities(t.Context())
+	s.identities.mu.Lock()
+	if v, ok := s.identities.told[id]; ok {
+		t.Errorf("while its nodes change it is remembered as %q", v)
+	}
+	s.identities.mu.Unlock()
+	close(hold)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

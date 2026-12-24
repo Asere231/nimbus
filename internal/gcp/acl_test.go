@@ -354,3 +354,46 @@ func TestAnACLInAPatchNeedsTheRightToShare(t *testing.T) {
 		t.Errorf("moved: %s", got)
 	}
 }
+
+// Each generation of an object has an ACL of its own, and a request that names
+// one is judged by that one's.
+func TestAnOldGenerationsOwnACLDecides(t *testing.T) {
+	s := newEnforcingServer(t, "")
+	bucket(t, s, `"versioning":{"enabled":true}`)
+	generation := func(name, acl string) string {
+		return str(must(t, s, "POST", up+name+acl, "x")["generation"])
+	}
+	const public = "&predefinedAcl=publicRead"
+	secret := generation("o", "")
+	open := generation("o", public)
+	was := generation("p", public)
+	generation("p", "")
+	if got := must(t, s, "POST", "/storage/v1/b/b/o/m/moveTo/o/n?sourceGeneration="+generation("m", ""), ""); got["size"] != "1" {
+		t.Errorf("moved: %v", got)
+	}
+	generation("k", "")
+	old := generation("k", public)
+	generation("k", public)
+	must(t, s, "POST", "/storage/v1/b/b/o/k/moveTo/o/k2?sourceGeneration="+old, "")
+	setProject(t, s, `{"role":"roles/storage.objectCreator","members":["`+appMember+`"]}`)
+	const o = "/storage/v1/b/b/o/"
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", o + "o?alt=media", "", 200}, {"GET", o + "o?alt=media&generation=" + open, "", 200},
+		{"GET", o + "o?alt=media&generation=" + secret, "", 403}, {"GET", "/b/o?generation=" + secret, "", 403},
+		{"GET", o + "p?alt=media", "", 403}, {"GET", o + "p?alt=media&generation=" + was, "", 200}, {"GET", "/b/p?generation=" + was, "", 200},
+		{"POST", o + "o/copyTo/b/b/o/c1?sourceGeneration=" + secret, "{}", 403}, {"POST", o + "p/copyTo/b/b/o/c2?sourceGeneration=" + was, "{}", 200},
+		{"POST", o + "o/rewriteTo/b/b/o/c3?sourceGeneration=" + secret, "{}", 403},
+		{"POST", o + "c4/compose", `{"sourceObjects":[{"name":"o","generation":"` + secret + `"}]}`, 403},
+		{"POST", o + "c5/compose", `{"sourceObjects":[{"name":"o"},{"name":"o","generation":"` + secret + `"}]}`, 403},
+		{"POST", o + "c6/compose", `{"sourceObjects":[{"name":"p","generation":"` + was + `"},{"name":"p"}]}`, 403},
+		{"POST", o + "c7/compose", `{"sourceObjects":[{"name":"o"},{"name":"p","generation":"` + was + `"}]}`, 200},
+		{"POST", o + "c8/compose", `{"sourceObjects":[{"name":"o","generation":` + secret + `}]}`, 403},
+	} {
+		if code, body := gcpAs(t, s, appMember, c.method, c.path, c.body); code != c.status {
+			t.Errorf("%s %s %s: %d, want %d: %s", c.method, c.path, c.body, code, c.status, body)
+		}
+	}
+}

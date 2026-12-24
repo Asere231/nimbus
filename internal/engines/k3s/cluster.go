@@ -531,6 +531,7 @@ func (e *Engine) Stop(ctx context.Context, cl *Cluster) {
 		if !done[name] {
 			done[name] = true
 			_ = e.docker.Remove(ctx, name)
+			e.forgetRoutes(name)
 		}
 	}
 	// The network only exists for this cluster, so it goes too. Removing one

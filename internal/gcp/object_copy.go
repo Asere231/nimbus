@@ -24,7 +24,11 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, p objectPath
 	if err := readJSON(r, &body); err != nil {
 		return badRequest("%v", err)
 	}
-	data, meta, ok := s.objects.version(from.name, p.name, q.Get("sourceGeneration"))
+	generation := q.Get("sourceGeneration")
+	if p.verb == "moveTo" {
+		generation = "" // what moves is the live object
+	}
+	data, meta, ok := s.objects.version(from.name, p.name, generation)
 	if !ok {
 		return noSuchObject(from.name, p.name)
 	}

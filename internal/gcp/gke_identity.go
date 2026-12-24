@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -181,6 +182,16 @@ func (p *podIdentities) keep(wanted map[string]bool) {
 	}
 }
 
+// forget drops what is known about clusters that are gone: the next one of the
+// same name has been told nothing.
+func (p *podIdentities) forget(here map[string]bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	gone := func(id string) bool { return !here[id] }
+	maps.DeleteFunc(p.told, func(id, _ string) bool { return gone(id) })
+	maps.DeleteFunc(p.routed, func(id string, _ bool) bool { return gone(id) })
+}
+
 // want adds every key there is that begins like this.
 func (p *podIdentities) want(wanted map[string]bool, prefix string) {
 	p.mu.Lock()
@@ -213,14 +224,18 @@ var errNotNow = errors.New("the cluster's nodes are changing")
 
 // syncIdentities has every cluster route its pods as they are now.
 func (s *Server) syncIdentities(ctx context.Context) {
-	wanted := map[string]bool{}
+	wanted, here := map[string]bool{}, map[string]bool{}
 	ids := s.identities
 	for _, cluster := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeGKECluster }) {
 		using := !cluster.Deleting && usesWorkloadIdentity(bodyOf(cluster))
 		ids.mu.Lock()
 		routed := ids.routed[cluster.ID]
 		ids.mu.Unlock()
-		if !using && !routed || s.k3s.Get(cluster.ID) == nil {
+		if s.k3s.Get(cluster.ID) == nil {
+			continue
+		}
+		here[cluster.ID] = true
+		if !using && !routed {
 			continue
 		}
 		var err error
@@ -242,12 +257,18 @@ func (s *Server) syncIdentities(ctx context.Context) {
 		}
 	}
 	ids.keep(wanted)
+	ids.forget(here)
 }
 
 func (s *Server) routePods(ctx context.Context, cluster *core.Resource, wanted map[string]bool) error {
 	ids := s.identities
 	nodes := strings.Join(s.k3s.NodeContainers(cluster.ID), " ")
 	if nodes == "" {
+		// A node may be replaced by one of the same name, which has to be
+		// told again.
+		ids.mu.Lock()
+		delete(ids.told, cluster.ID)
+		ids.mu.Unlock()
 		return errNotNow
 	}
 	pods, err := s.k3s.PodIdentities(ctx, cluster.ID)

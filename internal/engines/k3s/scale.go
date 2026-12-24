@@ -126,6 +126,7 @@ func (e *Engine) removeAgent(ctx context.Context, cl *Cluster, name string) erro
 	if err := e.docker.Remove(ctx, name); err != nil {
 		return fmt.Errorf("removing agent %s: %w", name, err)
 	}
+	e.forgetRoutes(name)
 	cl.Agents = slices.DeleteFunc(cl.Agents, func(a string) bool { return a == name })
 	e.rememberAgents(cl)
 	// Then delete its Node. k3s never deletes a Node whose kubelet

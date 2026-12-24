@@ -1,8 +1,10 @@
 package gcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -199,7 +201,7 @@ func (b bucketRules) objectACL(meta map[string]any) []aclEntry {
 
 // aclGrants reports whether an object's own list allows a request that no IAM
 // binding does.
-func (s *Server) aclGrants(caller, permission, resource string) bool {
+func (s *Server) aclGrants(caller, permission, resource string, generations ...string) bool {
 	needs := map[string]int{"storage.objects.get": 1, "storage.objects.update": 3, "storage.objects.getIamPolicy": 3, "storage.objects.setIamPolicy": 3}[permission]
 	bucket, object, _ := strings.Cut(resource, "/")
 	if needs == 0 || object == "" {
@@ -209,17 +211,46 @@ func (s *Server) aclGrants(caller, permission, resource string) bool {
 	if aerr != nil || b.uniform {
 		return false
 	}
-	_, meta, ok := s.objects.get(bucket, object)
-	if !ok {
-		return false
+	if len(generations) == 0 {
+		generations = []string{""}
 	}
-	for _, e := range b.objectACL(meta) {
-		m := memberOf(e.entity)
-		if aclRank[e.role] >= needs && !(isPublicMember(m) && publicAccessPrevented(doc)) && s.memberMatches(m, caller) {
-			return true
+	for _, g := range generations {
+		_, meta, ok := s.objects.version(bucket, object, strings.TrimPrefix(g, "live"))
+		if !ok || !slices.ContainsFunc(b.objectACL(meta), func(e aclEntry) bool {
+			m := memberOf(e.entity)
+			return aclRank[e.role] >= needs && !(isPublicMember(m) && publicAccessPrevented(doc)) && s.memberMatches(m, caller)
+		}) {
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+// generationsAttr is which generations of an object a request names, for
+// aclGrants. No condition can ask about it.
+const generationsAttr = "nimbus.generations"
+
+// generationsNamed is the generations of an object that a request reads or
+// changes, each with an ACL of its own. None is the live one.
+func generationsNamed(r *http.Request, resource string) string {
+	q := r.URL.Query()
+	p, ok := objectPathOf(r)
+	switch {
+	case ok && (p.verb == "copyTo" || p.verb == "rewriteTo"):
+		return q.Get("sourceGeneration")
+	case ok && p.verb == "compose":
+		var body map[string]any
+		_ = json.Unmarshal(peekBody(r), &body)
+		sources, _ := body["sourceObjects"].([]any)
+		var named []string
+		for _, raw := range sources {
+			if src := mapOf(raw); p.bucket+"/"+str(src["name"]) == resource {
+				named = append(named, orDefaultString(asDecimal(src["generation"]), "live"))
+			}
+		}
+		return strings.Join(named, " ")
+	}
+	return q.Get("generation")
 }
 
 // --- a bucket's list --------------------------------------------------------

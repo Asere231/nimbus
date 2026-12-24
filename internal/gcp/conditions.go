@@ -143,6 +143,9 @@ func resourceAttributes(permission, resource, path string) map[string]string {
 // resource's name, the name of what is being made, and the grants changed.
 func (s *Server) requestAttributes(r *http.Request, permission, resource string) map[string]string {
 	attrs := resourceAttributes(permission, resource, resourcePath(r, permission, resource))
+	if strings.HasPrefix(permission, "storage.objects.") {
+		attrs[generationsAttr] = generationsNamed(r, resource)
+	}
 	if setsPolicy(r) && strings.HasSuffix(permission, ".setIamPolicy") {
 		attrs[modifiedGrants] = notRecognised
 		if place, ok := s.placeOf(permission, resource); ok && recognisesGrants[strings.Split(permission, ".")[0]] {

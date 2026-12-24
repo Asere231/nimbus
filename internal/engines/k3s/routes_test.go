@@ -126,3 +126,37 @@ func TestWhichPodIsWho(t *testing.T) {
 		t.Error("a cluster that is not there has pods")
 	}
 }
+
+// A node made again has its old name and none of the old one's routes.
+func TestANodeMadeAgainIsRoutedAgain(t *testing.T) {
+	e, api, f, _, _ := poolCluster(t, 1)
+	pods := map[string]int{"10.42.0.9": 502}
+	route := func() (who string) {
+		t.Helper()
+		before := len(execs(f))
+		if err := e.RouteMetadata(t.Context(), "id", pods); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range execs(f)[before:] {
+			who += c[:1]
+		}
+		return who
+	}
+	if got := route(); len(got) != 2 {
+		t.Fatalf("at first: %q", got)
+	}
+	for _, n := range []int{1, 2} {
+		if err := e.Scale(t.Context(), "id", func() int { return n }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := route(); got != "a" {
+		t.Errorf("after the agent was made again: %q", got)
+	}
+	e.Stop(t.Context(), e.Remove("id"))
+	api.Run("t", "id", "c", 1)
+	e.Reattach(t.Context(), nil)
+	if got := route(); len(got) != 2 {
+		t.Errorf("after the cluster was: %q", got)
+	}
+}

@@ -1,7 +1,7 @@
 # Shortcomings
 
-**38 things are wrong with Nimbus, or chosen to stay wrong.** 0 pieces of
-deferred work, **36 Known limits**, and 2 findings reported and not fixed.
+**34 things are wrong with Nimbus, or chosen to stay wrong.** 0 pieces of
+deferred work, **32 Known limits**, and 2 findings reported and not fixed.
 
 This page is the index. It does not restate
 [ROADMAP.md](ROADMAP.md) or [LIMITATIONS.md](LIMITATIONS.md) — a third
@@ -21,7 +21,7 @@ Three files say what is wrong, and they are not interchangeable:
 | [ROADMAP.md](ROADMAP.md) § Known limits | What Nimbus **chose not to** do, each with its reason |
 | this page | All of it at once, with a count, and when each decision would be revisited |
 
-About five of the 36 known limits also appear in LIMITATIONS.md, because
+About five of the 32 known limits also appear in LIMITATIONS.md, because
 a structural limitation and a decision not to build can be the same fact
 read two ways. Where they overlap, LIMITATIONS.md has the measurement and
 this page has the reopening condition.
@@ -34,7 +34,7 @@ written in the present tense that quietly stopped being true. Read a
 "cannot" here sceptically, including ours. The documentation pass of
 2026-12-22 found dozens more of that shape.
 
-**How the 38 was counted.** 36 is the count of top-level bullets under
+**How the 34 was counted.** 32 is the count of top-level bullets under
 ROADMAP's Known limits, checked against that file by
 `TestTheShortcomingsPageCountsWhatTheRoadmapHolds`. 0 is the deferred work:
 every area is closed. When an area opens again it gets a row in a table, where a
@@ -59,7 +59,7 @@ that still holds. Every limit was read against it that day and sixteen
 moved here. Six of those had a recorded reason that was
 false or had expired, measured the same day and said in ROADMAP. Nothing
 was built that day, so the total did not change. Twelve of the sixteen were
-built, and most of a thirteenth, on 2026-12-19; what they left is limits 33 to 36 and the four Policy
+built, and most of a thirteenth, on 2026-12-19; what they left was four limits, 30 to 32 below among them, and the four Policy
 evaluation items. On 2026-12-20 Container Apps was closed, two of the four
 Policy evaluation items and one of Blob storage's three were built, and Event
 Grid namespaces became a refusal by name: the total went from 71 to 68. On
@@ -71,7 +71,10 @@ Conditions on Azure role assignments were built with it; they were half of an
 item, whose other half is GCP's. The same evening the AWS tier was built, which
 closed S3, Lambda, CloudWatch Logs and EKS and left Policy evaluation with
 GCP's half alone: 55. On 2026-12-24 the GCP tier was built, which closed the
-last six areas: 38. **Nothing is deferred now.** What each area still leaves out
+last six areas: 38. The same day four Known limits stopped being true: V2
+signed URLs had come with that tier, an explicit null clears a field, 41 AWS
+managed policies are bundled, and POSIX ACLs decide. A fifth, about blob copies,
+is half as long: 34. **Nothing is deferred now.** What each area still leaves out
 is in its Shipped entry in ROADMAP.
 
 Closed, listed so a reader does not go looking: **Azure web sites**,
@@ -92,7 +95,7 @@ here**. They cover neither Event Grid nor the sixteen that moved here on 2026-12
 
 ## 2. Known limits
 
-All 36, in ROADMAP's own order so the two can be compared line for line.
+All 32, in ROADMAP's own order so the two can be compared line for line.
 Each carries a one-word **blocker** and the condition that would reopen
 it. The blocker vocabulary is fixed: *evidence* (no offline source
 exists), *ground rule* (stdlib-only, offline, or never calling a real
@@ -113,137 +116,121 @@ a page giving the number. None is invented, and none is a promise.
 2. **The blob index is IMMEDIATE**, where Azure's is eventually
    consistent — there is no index, `where` walks the blobs.
    *architecture* | reopens: when a client must see the stale window.
-3. **A config write cannot clear a field with an explicit NULL** — an
-   empty string clears it, which is what every client sends; az cannot
-   clear at all and azurerm sends `""`. *no client* | reopens: when a
-   client sends a null meaning clear.
-4. **`az resource show --ids` cannot read a management group** — az
+3. **`az resource show --ids` cannot read a management group** — az
    validates ids against a pattern requiring `/subscriptions/` before
    sending. *client bug* | reopens: when az accepts the id.
-5. **The `storage-blob-preview` az extension cannot drive the blob data
+4. **The `storage-blob-preview` az extension cannot drive the blob data
    plane** — it derives the account name by splitting the host on
    `.blob.core.`. *client bug* | reopens: when the extension stops
    parsing the host. Core az works.
-6. **Which roles exist is a curation** — any role not in a catalogue
+5. **Which roles exist is a curation** — any role not in a catalogue
    refuses and names itself; the catalogues are transcriptions and
    nothing detects a provider revising one. *curation* | reopens: on
    re-reading each provider's page, which no test can do offline.
-7. **Bundling more AWS managed policies is not a to-do** — six are
-   bundled, chosen because their documents are short enough to
-   transcribe exactly, and nothing in the examples attaches another. *no
-   client* | reopens: when an example needs one.
-8. **An instance is a container** — no kernel, block device, systemd,
+6. **An instance is a container** — no kernel, block device, systemd,
    cloud-init or guest agent; instance types are recorded and nothing
    limits CPU or memory. *architecture* | reopens: only with a
    hypervisor, which the project does not have.
-9. **Cloud Routers and their NAT round-trip and nothing routes**, as
+7. **Cloud Routers and their NAT round-trip and nothing routes**, as
    does every GCP networking object implying traffic handling.
    *architecture* | reopens: when Nimbus carries traffic.
-10. **EKS node groups are k3s agent containers, not instances** — they
-    do not appear in `DescribeInstances`, so a cluster's nodes and an
-    account's instances are two worlds. A group's labels, taints and size
-    decide; its launch template and SSH access are refused. *architecture* | reopens: when a
-    node must be an instance.
-11. **A presigned URL's signature is not verified** — its expiry and its
-    identity are. Nimbus holds no secret for a base credential, so there
-    is nothing to recompute against. *by design* | reopens: never for a
-    base key; an assumed-role key could be verified and deliberately is
-    not, because verifying one form and not the other makes a failure
-    mean two things.
-12. **A run recorded before snapshots existed replays without its
+8. **EKS node groups are k3s agent containers, not instances** — they
+   do not appear in `DescribeInstances`, so a cluster's nodes and an
+   account's instances are two worlds. A group's labels, taints and size
+   decide; its launch template and SSH access are refused. *architecture* | reopens: when a
+   node must be an instance.
+9. **A presigned URL's signature is not verified** — its expiry and its
+   identity are. Nimbus holds no secret for a base credential, so there
+   is nothing to recompute against. *by design* | reopens: never for a
+   base key; an assumed-role key could be verified and deliberately is
+   not, because verifying one form and not the other makes a failure
+   mean two things.
+10. **A run recorded before snapshots existed replays without its
     baseline** — nothing can recover what was never recorded. *by
     design* | reopens: never, for those runs.
-13. **The Kubernetes view is untested at scale** — checked against the
+11. **The Kubernetes view is untested at scale** — checked against the
     fixture and a real cluster on each cloud, not against a big one, and
     nothing paginates. *scope* | reopens: when somebody runs a big
     cluster.
-14. **A mid-apply restart fails the apply** — Terraform polls a closed
+12. **A mid-apply restart fails the apply** — Terraform polls a closed
     port; the request never arrives, so nothing Nimbus returns can
     change it. *architecture* | reopens: only by holding the listener
     open across a restart.
-15. **The system namespaces are hidden** from the graph — `kube-system`,
+13. **The system namespaces are hidden** from the graph — `kube-system`,
     `kube-public`, `kube-node-lease`; k3s runs about ten pods of its own
     and drawing them would bury the one deployment somebody made. *by
     design* | reopens: if somebody needs to see them.
-16. **`examples/multicloud` is not in CI** — it wants Docker for three
+14. **`examples/multicloud` is not in CI** — it wants Docker for three
     k3s clusters at once. Verified on the owner's machine instead.
     *scope* | reopens: if a runner can carry it.
-17. **The Docker-stopped path is only unit-tested** — stopping Docker
+15. **The Docker-stopped path is only unit-tested** — stopping Docker
     mid-session would disrupt the machine. *scope* | reopens: if that
     can be done without disruption.
-18. **Key Vault refuses the HSM key types** — `RSA-HSM`, `EC-HSM`,
+16. **Key Vault refuses the HSM key types** — `RSA-HSM`, `EC-HSM`,
     `OCT`, `OCT-HSM`: a key claiming to be HSM-backed and not being so
     would misrepresent where its private half lives. *by design* |
     reopens: never, without an HSM.
-19. **P-256K (secp256k1) is refused** — the standard library has no such
+17. **P-256K (secp256k1) is refused** — the standard library has no such
     curve. *ground rule* | reopens: if the standard library gains it.
-20. **Cloud Storage signs GOOG4 only; V2 is refused** — V2 is deprecated
-    and no client here emits it. *no client* | reopens: if one does.
-21. **SAS layouts older than a real client signs are refused** — the
+18. **SAS layouts older than a real client signs are refused** — the
     blocker is an oracle, not effort: every layout Nimbus implements was
     settled by reproducing a real signature. *evidence* | reopens: if a
     client emitting an older version appears to sign against.
-22. **AmazonEKSClusterInsightsPolicy is refused when associated** — AWS
+19. **AmazonEKSClusterInsightsPolicy is refused when associated** — AWS
     describes it in prose and publishes no permission table, where the
     other six have one. *evidence* | reopens: when AWS publishes the
     table.
-23. **Access entry types other than STANDARD are refused** — they exist
+20. **Access entry types other than STANDARD are refused** — they exist
     to give a node's role bootstrap groups automatically, and a Nimbus
     EKS node is a k3s agent that presents no IAM token, so the groups
     would be granted to a principal nothing consults. *architecture* |
     reopens: if a node authenticated with IAM.
-24. **A Lambda's execution-role credentials carry no deadline**, nor
+21. **A Lambda's execution-role credentials carry no deadline**, nor
     does a container app's `getAuthToken` — Docker cannot change a
     running container's environment, so a deadline would stop a function
     that merely stayed up. *architecture* | reopens: if credentials
     could be refreshed in place.
-25. **A forged credential is still accepted; only the deadline is
+22. **A forged credential is still accepted; only the deadline is
     checked** — Nimbus signs with a literal string and derives every AWS
     key from a role's ARN, so a client can mint its own. *by design* |
     reopens: never; an emulator refusing a credential for inauthenticity
     would be checking something it issued.
-26. **Key Vault's vault-managed storage accounts are not served** —
+23. **Key Vault's vault-managed storage accounts are not served** —
     Microsoft deprecated the feature and the az command group is gone.
     *no client* | reopens: never.
-27. **`POST /rng` is not served** — Microsoft describes it as a Managed
-    HSM operation, `az` has no command for it, and the permissions table
-    has no row for it. *no client* | reopens: if Nimbus emulated a
-    Managed HSM.
-28. **Secrets do not rotate** — Key Vault has no endpoint for it;
+24. **`POST /rng` is not served** — it is a Managed HSM's operation, and
+    az's one command for it takes `--hsm-name`; the permissions table has no
+    row for it. *by design* | reopens: if Nimbus emulated a Managed HSM,
+    which it refuses by name.
+25. **Secrets do not rotate** — Key Vault has no endpoint for it;
     Azure's own tutorial implements it with an Event Grid-triggered
     function. Since 2026-12-18 `SecretNearExpiry` reaches a storage
     queue, so the pattern runs with a queue-triggered function. *no
     client* | reopens: if Key Vault gained a secret rotation endpoint.
-29. **A certificate policy's `EmailContacts` sends no mail** — it is
+26. **A certificate policy's `EmailContacts` sends no mail** — it is
     email to the vault's certificate contacts, not an Event Grid event,
     and Nimbus calls no mail server. *ground rule* | reopens: never.
-30. **A certificate cannot be issued through a non-Self issuer** —
+27. **A certificate cannot be issued through a non-Self issuer** —
     issuing needs a network call to a public CA, which Nimbus will not
     make. The issuer record is kept and storing one deliberately does
     not make it able to issue. *ground rule* | reopens: never.
-31. **An Event Grid webhook off this machine is refused** — Event Grid
+28. **An Event Grid webhook off this machine is refused** — Event Grid
     would POST to it, which is the network. A webhook must be https on a
     `*.nimbus.localhost` name Nimbus serves. *ground rule* | reopens:
     never.
-32. **Event Grid partner topics are not served** — their events come
+29. **Event Grid partner topics are not served** — their events come
     from a third-party SaaS provider, which is the network. A
     subscription on one is refused by name. *ground rule* | reopens:
     never.
-33. **POSIX ACLs on Azure storage are kept and not evaluated**, so `suoid`
-    on a user delegation SAS is refused. An ACL never grants here, where
-    Azure lets it help a caller whose roles said no. *by design* | reopens:
-    if a design depends on an ACL granting access.
-34. **Service control policies, deny assignments, cross-account rules, and
+30. **Service control policies, deny assignments, cross-account rules, and
     the organisation and MFA keys are not modelled** — there is no
     organisation, no second account and no MFA here, and no client creates a
     deny assignment. The keys are refused by name, and so are the four
     attributes of an Azure condition that Nimbus holds nothing for. *by
     design* | reopens: if Nimbus ever held more than one account per cloud.
-35. **An Azure blob copy finishes at once, and its source must be inside
-    this Nimbus** — a client finds it done on the first poll; a source at
-    any other host is the network. *ground rule* | reopens: never for the
-    source; if a client must see a pending copy, for the rest.
-36. **No Azure file share can be mounted**: files are served over REST, with
+31. **An Azure blob copy's source must be inside this Nimbus** — a source at
+    any other host is the network. *ground rule* | reopens: never.
+32. **No Azure file share can be mounted**: files are served over REST, with
     no SMB or NFS server, so attributes, permissions, links, NFS shares and
     provisioned throughput are refused by name. *ground rule* | reopens: if
     the standard library gained an SMB or NFS server, or the stdlib-only rule
@@ -300,8 +287,8 @@ divergence the third named. See ROADMAP's Shipped entry for 2026-12-17.
 ## What is not here
 
 **Shipped work and what each entry leaves out** is in
-[ROADMAP.md](ROADMAP.md) under Shipped — 192 entries, each stating its
-own gaps. Those per-entry gaps are not counted in the 38: an entry that
+[ROADMAP.md](ROADMAP.md) under Shipped — 197 entries, each stating its
+own gaps. Those per-entry gaps are not counted in the 34: an entry that
 works and says what it does not cover is not a shortcoming.
 
 **How CI behaves** — the runner starvation, the Docker Hub auth outage —

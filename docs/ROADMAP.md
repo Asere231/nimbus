@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **192 entries under Shipped** (each saying what it
-leaves out), **36 Known limits** (deliberate, each with its reason) and
+three subsections: **197 entries under Shipped** (each saying what it
+leaves out), **32 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -567,6 +567,61 @@ this file is worth re-measuring before it is believed, including ours.
 
 ### Shipped, with what it leaves out
 
+- **Azure storage: POSIX ACLs decide, and `suoid` is honoured (2026-12-24).** On
+  an account with a hierarchical namespace a principal whose roles do not allow
+  a request is judged by the ACLs: owner, then named user, then other, under the
+  mask, with execute on every directory above. A role's grant is never taken
+  away. Each row of Microsoft's permissions table is a test, tried with exactly
+  those permissions and with each one missing. The sticky bit holds for a delete
+  and a rename. A user delegation SAS with `suoid` has that user's ACLs checked
+  before every operation, and what such a SAS makes belongs to the user it
+  names, or else to the principal its key was issued to. Proven with
+  azure-storage-file-datalake 12.24.0b1 (inside az 2.90.0) under
+  `--enforce-iam`.
+  - **Leaves out:** Microsoft Entra groups, which Nimbus does not have: an entry
+    for a group matches nobody, and `x-ms-group` in a request with `saoid` or
+    `suoid` is refused. An ACL grants no index tags, snapshots, versions or
+    undelete. Acts that Microsoft's table does not list (metadata, leases, a
+    rename, a recursive listing) follow Nimbus's reading of the same rules.
+    `nimbus can` and the inspector answer for roles alone.
+- **Azure storage: a copy from another account is pending, and can be aborted
+  (2026-12-24).** The answer is `x-ms-copy-status: pending` and the bytes are
+  copied afterwards, in pieces, with their progress; nothing is slowed for it.
+  Until it ends the destination is empty with the new metadata, every change of
+  it is 409 `PendingCopyOperation`, and a changed source fails the copy. Abort
+  Copy Blob leaves the empty blob. A stop waits for copies, and one that was
+  killed is carried out again at the next start. A finite lease on the
+  destination refuses the copy. Measured with az 2.90.0,
+  azure-storage-blob from the same install, and azurerm (a blob with
+  `source_uri` in another account: applied, planned clean, destroyed): 200 MiB
+  was pending for 0.04 s, and one killed with `kill -9` ended whole after the
+  restart.
+  - **Leaves out:** a copy inside one account, and every file copy, still
+    finishes before it is answered. Microsoft does not say which copies are
+    pending; that line is Nimbus's choice.
+- **Azure: a null in a PATCH removes the field (2026-12-24).** ARM's rule for
+  every PATCH, from Azure's REST API guidelines, and for a site's `config/web`
+  too. A null for `id`, `name`, `type`, `location` or `properties` is refused.
+  Found with it and fixed: a second `config/web` patch wrote back what an
+  earlier one had sent, over newer settings of the site. Measured with
+  `az rest`.
+  - **Leaves out:** a null in a PUT is still what each type makes of it. No
+    client here sends a null to clear: az and azurerm send an empty string.
+- **Azure: a Managed HSM is refused by name (2026-12-24).** Making one stored a
+  resource that read Succeeded and had no address. It and its children are a 400
+  that names `Microsoft.KeyVault/vaults`.
+  - **Leaves out:** the Managed HSM itself, by design. One stored by an older
+    Nimbus can still be deleted.
+- **AWS: 41 managed policies are bundled (2026-12-24).** It was six. Each is
+  AWS's own document with its real version and dates, read that day; none of the
+  six had changed. `get-policy-version` refuses a version that is not there,
+  and `list-policies` honours its scope, path and `OnlyAttached` and counts
+  attachments. Proven with aws-cli 1.40.33 and the aws provider.
+  - **Leaves out:** `ReadOnlyAccess` (3,327 actions), `SecurityAudit`,
+    `ViewOnlyAccess` and `CloudWatchFullAccessV2`, too long to be read by a
+    person. An unbundled one refuses, names itself and lists what there is. They
+    are transcriptions, so they go stale when AWS revises one. Older versions of
+    a policy are not kept.
 - **GCP: a policy decides on what it was set on, and nothing else
   (2026-12-24).** A role granted on one service account used to replace the
   project's whole policy, so the member held it on everything. Each policy
@@ -1293,7 +1348,7 @@ this file is worth re-measuring before it is believed, including ours.
   **Leaves out:** mounting a share and all that only a mount would use, one
   Known limit; undelete, built later the same day; Create and Get
   Permission, and structured bodies, refused by name. A copy finishes at once,
-  as a blob's does. The response-header overrides of a SAS (`rscc` to `rsct`)
+  as a blob's did until 2026-12-24. The response-header overrides of a SAS (`rscc` to `rsct`)
   were checked as part of the signature and changed nothing in the answer,
   here and for blobs, until 2026-12-20 (above). Choices of Nimbus's where no page decides: a share made with
   no quota has 5120 GiB; a wrong lease id is 412; an operation the SAS tables
@@ -1494,7 +1549,7 @@ this file is worth re-measuring before it is believed, including ours.
 
   Proven live with all four clients, including a clean plan after an apply
   with the settings off, a typed table entity and a rotation policy. Leaves
-  out: `suoid` (a Known limit); a Premium account still takes a block blob,
+  out: `suoid` (honoured since 2026-12-24); a Premium account still takes a block blob,
   which real Azure is not expected to for that kind (not checked); Copy Blob onto a
   premium page blob that has snapshots is not refused; and a bearer token
   with NO SAS beside it is still not judged for expiry or sense on blob, queue
@@ -3983,7 +4038,7 @@ this file is worth re-measuring before it is believed, including ours.
   in the storage SDK harness, clean and after a `--persist` restart; the
   harness fails at its first snapshot step on the previous binary. Leaves
   out (all but Abort Copy, `sr=bs` and an asynchronous copy closed by
-  2026-12-19): asynchronous and cross-account copy, Copy Blob From URL, Put Blob /
+  2026-12-19, and Abort Copy with the asynchronous one on 2026-12-24): asynchronous and cross-account copy, Copy Blob From URL, Put Blob /
   Put Block / Put Page / Append Block From URL (each refused by name), Abort
   Copy, `sr=bs` SAS (refused by name, as before), soft delete, versioning,
   tags, tiers, premium snapshot limits, and conditional (`If-*`) headers on
@@ -6267,30 +6322,6 @@ this file is worth re-measuring before it is believed, including ours.
   `Microsoft.Storage/.../blobs/filter/action` decides for a bearer token
   under `--enforce-iam` since 2026-12-19; Shared Key carries no principal
   to judge.
-- **A config write cannot clear a field with an explicit NULL, and no
-  client needs it to.** Measured on 2026-12-15, after the residual that
-  named this was finally measured rather than carried. A null in a
-  `.../config/web` write is skipped and the field keeps its value; an
-  EMPTY STRING clears it. Which is the whole of the question, because
-  that is what the clients send: **az cannot clear at all** -- `az webapp
-  config set --startup-file ""` drops the empty value client-side and
-  sends the OLD one straight back, so Nimbus never sees a clear -- and
-  **azurerm clears with `""`**, measured by removing `app_command_line`
-  from a `azurerm_linux_web_app`, which sent `"appCommandLine":""`,
-  cleared the field and planned clean afterwards. App settings are
-  REPLACED wholesale, so they need no null either, and `az webapp config
-  appsettings delete` works. Only a hand-written `az rest` null is
-  affected.
-
-  The reason the skip was first given -- that az sends whole SiteConfig
-  objects full of nulls for fields it did not mean to touch -- is not
-  true of az 2.90.0: `az webapp config set` and `az webapp config
-  container set` each send ZERO nulls, and so does azurerm 4.81.0. The
-  stale comment is corrected. Honouring a null would be a guess all the
-  same: Microsoft's Update Configuration page (read 2026-12-15) states
-  NOTHING about null values, merge semantics or JSON Merge Patch, so
-  there is no documented behaviour to match and no client waiting for
-  one. Deliberately left as it is rather than guessed at.
 - **`az resource show --ids` cannot read a management group, and the
   fault is the client.** Measured with az 2.90.0 on 2026-12-06: `az
   resource show --ids /providers/Microsoft.Management/managementGroups/mg1`
@@ -6323,15 +6354,6 @@ this file is worth re-measuring before it is believed, including ours.
   holds what was read. They are transcriptions, so they go stale when a cloud
   revises a role. Deliberate differences and the checks that do not exist
   (`iam:PassRole`, `actAs`, subnet use) are in `docs/IAM.md`.
-- **Bundling more AWS managed policies is NOT a to-do.** Six are bundled,
-  chosen because their real documents are short enough to transcribe
-  exactly -- transcriptions, not fetched, so they can drift as AWS revises
-  a version, and nothing detects that. And
-  nothing in the examples attaches an unbundled one — so there is no demand,
-  and the alternative is transcribing documents that cannot be verified
-  against AWS, which is the drift this file warns about everywhere else. An
-  unknown ARN already refuses, names itself, lists what IS bundled, and is
-  pinned by a test. Add one when a real configuration needs it.
 - **An instance is a container, with everything that implies.** No kernel of
   its own, no block device, no systemd, no cloud-init and no guest agent, so
   anything needing one does not work. Instance types are recorded and nothing
@@ -6406,15 +6428,6 @@ this file is worth re-measuring before it is believed, including ours.
   is possible and would be this project's first hand-rolled cryptographic
   primitive, for a curve no client here uses, so it is a cost out of all
   proportion to the gap. Decided on 2026-12-08.
-- **Cloud Storage signs GOOG4 only; V2 signing is refused.**
-  `signedurl.go:115-118` refuses another algorithm by name. V2 is
-  deprecated and **no client here emits it**: `gcloud storage sign-url`
-  produces GOOG4, and it was the oracle that settled the GOOG4
-  string-to-sign byte for byte. Building a second layout with no client
-  to check it against is exactly what the older SAS layouts are refused
-  for, one cloud over. The AWS side is the contrast that makes the rule
-  rather than an inconsistency: S3 handles both SigV2 and SigV4 because
-  aws-cli v1 and v2 really emit both. Decided on 2026-12-08.
 - **SAS layouts older than the ones a real client signs are refused, and
   the blocker is an oracle rather than effort.** Service versions before
   2015-04-05 (`sas.go:218-220`) and user-delegation versions before
@@ -6492,11 +6505,11 @@ this file is worth re-measuring before it is believed, including ours.
   project keeps finding, for a feature Microsoft says not to use.
 - **`POST /rng` is not served.** It answers 501 by name. Microsoft's Get
   Random Bytes reference describes it as getting bytes "from a managed HSM"
-  and samples a `managedhsm.azure.net` host; `az keyvault key random-bytes`
-  does not exist in az 2.90.0; and the Microsoft.KeyVault permissions table
-  has **no row for it at all** (all read 2026-12-15). So there is no client
-  here that can reach it and no permission name to judge it by, and Nimbus
-  emulates a vault rather than a Managed HSM.
+  and samples a `managedhsm.azure.net` host, and the Microsoft.KeyVault
+  permissions table has **no row for it at all** (read 2026-12-15, and again on
+  2026-12-24). This entry said that az has no command for it, which is wrong:
+  az 2.90.0 has `az keyvault key random --hsm-name`, for a Managed HSM alone.
+  Nimbus has none and refuses to make one by name, so there is nothing to ask.
 - **Secrets do not rotate, because Key Vault has no endpoint for it.** Keys
   have `/keys/{name}/rotationpolicy`; `azure-keyvault-secrets` in az 2.90.0
   mentions rotation nowhere, and Azure's own secret-rotation tutorial (read
@@ -6506,7 +6519,9 @@ this file is worth re-measuring before it is believed, including ours.
   service to emulate. Since 2026-12-18 the other half exists: Key Vault's
   `SecretNearExpiry` is delivered through Event Grid to a storage queue, so
   Microsoft's pattern runs with a queue-triggered function in place of the
-  Event Grid-triggered one (see Shipped).
+  Event Grid-triggered one (see Shipped). Read again on 2026-12-24:
+  Microsoft's autorotation page still gives keys a policy and secrets a
+  function.
 - **A certificate policy's `EmailContacts` sends no mail.** It is EMAIL, not
   an Event Grid event: Microsoft's renew-certificate page (read 2026-12-17)
   says certificate contacts "contain contact information to send
@@ -6534,18 +6549,6 @@ this file is worth re-measuring before it is believed, including ours.
   and channel on the partner's side, which is the network. A subscription
   on a partner topic is refused at create by name.
 
-- **POSIX ACLs on Azure storage are kept and not evaluated, so a user
-  delegation SAS's `suoid` is refused by name.** Since 2026-12-19 an account
-  with a hierarchical namespace stores, inherits and returns owners, groups
-  and ACLs, and stops there. In Azure an ACL is consulted for a Microsoft
-  Entra caller whose roles did not already allow the request, so here such a
-  caller is refused where Azure might allow it: an ACL never grants, and the
-  direction is the safe one. `suoid` has the service check the ACL for that
-  user before it allows the operation, so honouring the token without doing so
-  would grant what real Azure might refuse. Conditional: if a design depends
-  on an ACL granting access, the check is the algorithm on Microsoft's "Access
-  control lists" page and `suoid` comes with it.
-
 - **Service control policies, Azure deny assignments, cross-account rules,
   and the organisation and MFA condition keys are not modelled.** Each needs
   something Nimbus does not have. There is no organisation to hold a service
@@ -6559,13 +6562,11 @@ this file is worth re-measuring before it is believed, including ours.
   attributes, a subnet, a private endpoint and an encryption scope. Split out of the deferred Policy evaluation item on
   2026-12-19, when the rest of it was built.
 
-- **An Azure blob copy finishes at once, and its source must be inside this
-  Nimbus.** A copy answers `x-ms-copy-status: success` with the bytes in
-  place, where Azure may answer `pending` and finish later; a client that
-  polls finds it done on the first poll, and Abort Copy Blob has nothing to
-  abort. A copy source at any other host is 400 `CannotVerifyCopySource`,
-  because reading it is the network. Split out of the deferred Blob storage
-  item on 2026-12-19, when the copies themselves were built.
+- **An Azure blob copy's source must be inside this Nimbus.** A source at any
+  other host is 400 `CannotVerifyCopySource`, because reading it is the
+  network. Until 2026-12-24 this entry also said that every copy finishes at
+  once; a copy from another account is pending now, and can be aborted (see
+  Shipped).
 
 - **No Azure file share can be mounted: there is no SMB and no NFS server.**
   Shares are served over REST only. An SMB or NFS server is a protocol stack of
@@ -6586,7 +6587,7 @@ counted **60 sub-items at 21.5 - 34 sessions** if every one were built.
 **Seven of the 60 are now closed by DECIDING** rather than coding, on
 2026-12-08, and each sits under Known limits above with its reasoning so it
 is not re-litigated -- the 0.25.0 precedent: HSM key types, P-256K, V2
-signing (each already sized at **0, decide** in the report, so they never
+signing, which was built after all on 2026-12-24 (each already sized at **0, decide** in the report, so they never
 counted towards the total) and the four blocked on evidence rather than
 effort -- Azure's numeric rotation minimums (0.25), the premium snapshot
 cap (0.25), the pre-2015-04-05 service SAS layouts (0.5 for the set) and
@@ -6736,7 +6737,8 @@ cap, and 3.5's four identity fields.
     were built on 2026-12-19; see Shipped.
 
     Copies from another account and the From-URL operations were built on
-    2026-12-19; see Shipped. That a copy finishes at once is a Known limit.
+    2026-12-19, and the pending copy on 2026-12-24; see Shipped. That a source
+    must be inside this Nimbus is a Known limit.
     Everything else is closed. The TagsPredicate parser and Find Blobs by Tags were
     built on 2026-12-15 and are under Shipped, which closes what this entry
     was opened for. Everything else that used to be here was built on 2026-12-15 and is
@@ -6744,7 +6746,7 @@ cap, and 3.5's four identity fields.
     Blob's four conditional headers, the page sequence-number conditions
     and Set Sequence Number, and Copy Blob's four source conditions.
   - **SAS**: nothing outstanding. `saoid`, `skdutid` and `sduoid` decide since
-    2026-12-19 (see Shipped) and `suoid` is a Known limit.
+    2026-12-19 and `suoid` since 2026-12-24; see Shipped.
 
     Everything else is closed. The two residuals the account-SAS sweep
     left on 2026-12-16 -- a blob LEASE unclassifiable for a SAS, and a
@@ -6764,8 +6766,8 @@ cap, and 3.5's four identity fields.
     limit.
 
   - **ADLS Gen2**: nothing outstanding. The endpoint was built on 2026-12-19;
-    see Shipped, which lists what it refuses by name. ACLs being kept and not
-    evaluated is a Known limit, with `suoid`.
+    see Shipped, which lists what it refuses by name. ACLs decide since
+    2026-12-24.
   - **File service**: nothing outstanding. Shares, directories and files, and
     every kind of SAS for them, were built on 2026-12-19; see Shipped. That no
     share can be mounted is a Known limit.
@@ -6780,8 +6782,8 @@ cap, and 3.5's four identity fields.
     cannot host is never advertised and az refuses it by name (A container
     web app runs; A code-runtime web app runs; Stop, start and restart act
     on a function app). The two gaps this bullet used to name were closed
-    on 2026-12-15: the lifecycle verbs act, and the explicit-null clear is
-    now a Known limit with its measurement.
+    on 2026-12-15 and 2026-12-24: the lifecycle verbs act, and an explicit
+    null clears a field.
   - **Cloud Run**: nothing outstanding. Scaling, limits, jobs, `gcloud run
     deploy` and per-tag hostnames were built on 2026-12-24; see Shipped.
   - **Pub/Sub**: nothing outstanding. Ordering, `seek`, snapshots and the push
@@ -6791,8 +6793,8 @@ cap, and 3.5's four identity fields.
     which lists what is refused by name.
   - **Cloud Storage**: nothing outstanding. Copies, lifecycle rules,
     customer-managed keys and signed writes were built on 2026-12-24, with a
-    small Cloud KMS behind the keys; see Shipped. V2 signing was decided on
-    2026-12-08 and is a Known limit.
+    small Cloud KMS behind the keys; see Shipped. V2 signatures are
+    verified since the same day.
   - **GCP OAuth**: nothing outstanding. Impersonation and workload identity
     federation were built on 2026-12-24; see Shipped.
   - **Lambda**: nothing outstanding. Asynchronous invocation with retries and

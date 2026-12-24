@@ -69,8 +69,8 @@ working](#an-expired-credential-stops-working).
 **AWS.** Identity policies and resource policies, concatenated — which *is*
 AWS's same-account combination rule, so an explicit `Deny` anywhere beats an
 `Allow` anywhere. A resource policy's `Principal` is honoured and required;
-an identity policy carrying one is refused, as AWS refuses it. Six managed
-policies are bundled, transcribed exactly; an unknown managed ARN refuses and
+an identity policy carrying one is refused, as AWS refuses it. 41 managed
+policies are bundled, as AWS publishes them; an unknown managed ARN refuses and
 names itself rather than silently granting nothing. Any AWS managed policy
 can be attached to a role; one that is not bundled refuses when it is used.
 
@@ -113,9 +113,16 @@ this tenant and for `https://storage.azure.com`. The Data Lake Storage
 endpoint (`{account}.dfs...`) asks for the same actions, plus `move` for a
 rename's source, `modifyPermissions` to change an ACL and `manageOwnership` to
 change an owner. Storage Blob Data Contributor has neither of the last two and
-may still change the ACL of what it owns. **An ACL itself never grants**: it is
-stored, inherited and returned, and a caller no role allows is refused whatever
-it says.
+may still change the ACL of what it owns.
+
+**On an account with a hierarchical namespace an ACL can grant** what no role
+does, and never takes away what a role gives. Nimbus follows Microsoft's order:
+the owner's entry, else the principal's own under the mask, else everybody
+else's. Every directory above needs execute, so a file open to somebody in a
+closed directory stays closed. Reading needs `r--`, appending `rw-`, listing
+`r-x` on the directory, and creating or deleting `-wx` on the parent. Nimbus has
+no Microsoft Entra groups, so an entry for a group matches nobody. An account key
+and a SAS made with one never meet an ACL. `nimbus can` answers for roles alone.
 
 **A file share over REST needs more than the SMB roles give.** Microsoft asks
 for `readFileBackupSemantics` or `writeFileBackupSemantics` beside the file
@@ -350,7 +357,8 @@ takes the newest layout. Anything older is refused by name.
 The table is of the blob layouts. Queue, table and file service SAS, a
 directory SAS (`sr=d`), a user delegation SAS and a stored access policy (`si`)
 all decide too, each with a layout of its own checked against a real client's
-token. Still refused by name: `suoid`, because Nimbus evaluates no ACL.
+token. A user delegation SAS may name its end user: `saoid` is taken at its
+word, and `suoid` has that user's ACLs checked before every operation.
 
 ## Anonymous blob access
 
@@ -454,7 +462,7 @@ when Nimbus moves away from it:
 
 | | Table | What is in it |
 |---|---|---|
-| AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 6 managed policies |
+| AWS | `internal/aws/testdata/iam_checked.json` | 321 requests with their action, its resources and any second permission; the 41 managed policies |
 | Azure | `internal/azure/testdata/iam_checked.json` | 478 requests with their action; the 54 roles |
 | GCP | `internal/gcp/testdata/iam_checked.json` | 292 requests with their permission and resource; which bundled role Google gives each of 545 permissions |
 

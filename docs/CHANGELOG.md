@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Known limits that were cheap to lift (2026-12-24)
+
+- **Added**: POSIX ACLs on Azure storage grant what no role does, and `suoid` on
+  a user delegation SAS is honoured. Groups match nobody.
+- **Added**: a blob copy from another account is pending until its bytes are
+  there, and Abort Copy Blob ends it. A restart finishes one that was cut short.
+- **Added**: 41 AWS managed policies, from six, with their real versions and
+  dates.
+- **Changed**: a null in an Azure PATCH removes the field. It was kept as a null,
+  and ignored in a site's configuration.
+- **Changed**: making a Managed HSM is refused by name. It was stored and did
+  nothing.
+- **Changed**: what a user delegation SAS makes belongs to a principal and not
+  to `$superuser`.
+- **Changed**: Copy Blob onto a blob with a finite lease is 412.
+- **Fixed**: a second change of a web app's configuration could bring back old
+  settings.
+- `docs/SHORTCOMINGS.md` counts 34, from 38.
+
 ### The GCP tier: Cloud Run, Pub/Sub, Cloud Storage, KMS, OAuth, GKE and IAM (2026-12-24)
 
 - **Added**: Cloud Run services scale between their minimum and maximum, down to

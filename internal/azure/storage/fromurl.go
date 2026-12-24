@@ -153,6 +153,11 @@ func (h *Handler) openCopySource(w http.ResponseWriter, r *http.Request, dst *Ac
 			"The copy source "+r.Header.Get(copySourceHeader)+" does not exist.")
 		return nil, nil, false
 	}
+	if b.copying() {
+		// Nimbus's choice: no page speaks of a source that is being written.
+		WriteError(w, http.StatusConflict, "PendingCopyOperation", "The copy source is itself the destination of a pending copy operation.")
+		return nil, nil, false
+	}
 	if !checkSourceIfTags(w, r, seen) || !sourceConditionsHold(w, r, seen) {
 		return nil, nil, false
 	}

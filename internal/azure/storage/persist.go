@@ -193,6 +193,9 @@ func (s *Store) write(a *Account, content bool) {
 	}
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
+	if s.Account(a.Name) != a {
+		return // deleted since, and its directory with it
+	}
 
 	acctDir := filepath.Join(dir, strings.ToLower(a.Name))
 	if err := os.MkdirAll(acctDir, 0o755); err != nil {
@@ -516,6 +519,8 @@ func (s *Store) removeAccountDir(name string) {
 	if dir == "" {
 		return
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	_ = os.RemoveAll(filepath.Join(dir, strings.ToLower(name)))
 }
 

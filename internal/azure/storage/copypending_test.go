@@ -434,3 +434,72 @@ func TestARestartFinishesACopyOfAFile(t *testing.T) {
 		t.Errorf("after the restart: %q %s %s", b.Content, b.CopyStatus, b.CopyWhy)
 	}
 }
+
+// A copy that ends after its account is gone must not write the account back.
+func TestACopyDoesNotBringItsAccountBack(t *testing.T) {
+	dir := t.TempDir()
+	c := holdCopy(t, nil, func(h *Handler, _, _ *Account) {
+		if err := h.store.Persist(dir); err != nil {
+			t.Fatal(err)
+		}
+	})
+	c.h.store.DeleteAccount("stnimbus")
+	c.release()
+	next := NewStore()
+	if err := next.Persist(dir); err != nil {
+		t.Fatal(err)
+	}
+	if next.Account("stnimbus") != nil {
+		t.Error("the deleted account is there again after a restart")
+	}
+}
+
+// A soft-deleted container's copy goes on, so that a restore finds it done.
+func TestARestartFinishesACopyInADeletedContainer(t *testing.T) {
+	dir := t.TempDir()
+	keep := func(string) AccountSettings { return AccountSettings{ContainerRetention: 7} }
+	c := holdCopy(t, nil, func(h *Handler, _, _ *Account) {
+		h.AccountSettings = keep
+		if err := h.store.Persist(dir); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if rec := c.call("DELETE", "/docs?restype=container", ""); rec.Code != 202 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	c.h.store.Save(c.src)
+	next := NewHandler(NewStore())
+	next.Suffix, next.AccountSettings = c.h.Suffix, keep
+	if err := next.store.Persist(dir); err != nil {
+		t.Fatal(err)
+	}
+	next.ResumeCopies()
+	next.WaitCopies(context.Background())
+	found := false
+	for _, l := range next.store.Account("stnimbus").containersToList(true) {
+		if l.removed == nil {
+			continue
+		}
+		found = true
+		if b := l.Blob("new"); b.CopyStatus != "success" {
+			t.Errorf("the copy is %s", b.CopyStatus)
+		}
+	}
+	if !found {
+		t.Error("the deleted container is not kept")
+	}
+}
+
+// What a pending copy is writing is not a source yet: copied, it was an empty
+// blob and a success.
+func TestAPendingCopyIsNotASource(t *testing.T) {
+	c := holdCopy(t, nil, nil)
+	from := map[string]string{"x-ms-copy-source": "https://stnimbus.blob.storage.nimbus.localhost:4701/docs/new"}
+	if rec := keyed(t, c.h, c.dst, "/docs/second", "", from); rec.Code != 409 || rec.Header().Get("x-ms-error-code") != "PendingCopyOperation" {
+		t.Errorf("copying it = %d %s, want 409 PendingCopyOperation", rec.Code, rec.Body)
+	}
+	c.release()
+	if rec := keyed(t, c.h, c.dst, "/docs/second", "", from); rec.Code != 202 {
+		t.Errorf("after it = %d", rec.Code)
+	}
+}

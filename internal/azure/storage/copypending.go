@@ -218,7 +218,8 @@ func (h *Handler) sourceETag(raw string) string {
 // ResumeCopies carries out again the copies a stop cut short.
 func (h *Handler) ResumeCopies() {
 	for _, a := range h.store.Accounts() {
-		for _, c := range a.Containers() {
+		for _, l := range a.containersToList(true) {
+			c := l.Container
 			for _, b := range c.Blobs("") {
 				if !b.copying() {
 					continue

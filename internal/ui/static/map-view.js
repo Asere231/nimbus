@@ -19,6 +19,7 @@ import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
 import { worldCamera, clearView, PLOT } from "./world-geo.js";
+import { firstView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { createOverlay } from "./map-overlay.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
@@ -479,31 +480,20 @@ function opening() {
   else if (city && !state.replay) moveTo(frameBox(boundsOf(city), 1.1), false); else fitAll();
 }
 
-// heroView is where the 3D world is first seen from: over the quay, looking
-// up the avenue and across the roofs to the great church. Fit shows it all.
-const capitalOf = () => model.empire.children.find((c) => c.landmark && !c.absent);
-const spotOf = (x, y, dist, yaw = 0, tilt = 0) => ({ ...project(x, y), scale: cam.distAt(1) / dist, yaw, tilt });
+// The city the 3D world is first seen in: the capital, or the first there is.
+const firstCity = () => model.empire.children.find((c) => c.landmark && !c.absent) || model.empire.children.find((c) => !c.absent);
+const narrow = () => (view.width < 620 ? 1.3 : 1);
 function heroView() {
-  const c = capitalOf();
+  const c = firstCity();
   if (!c) return null;
-  const narrow = view.width < 620 ? 1.3 : 1, a = c.avenue, m = c.landmark;
   cam.shift = sideWidth() / 2;
-  return spotOf(a.x + 1.6, m.y + m.h + 13, 390 * narrow, -0.64, -0.07);
+  return firstView(c, cam, narrow());
 }
 
-// The flight that opens the 3D world, once in a visit: in from the sea past
-// the lighthouse, over the quay, up the great avenue to the church, and out
-// again to the first view. Any key, click or turn of the wheel ends it, and
-// with reduced motion it is not flown at all.
+// The flight is flown once in a visit. Any key, click or turn of the wheel
+// ends it, and with reduced motion it is not flown at all.
 const flown = () => { try { return Boolean(sessionStorage.getItem("nimbus.flown")); } catch (_) { return true; } };
-function tourStops() {
-  const c = capitalOf();
-  if (!c || !c.avenue) return null;
-  const a = c.avenue, m = c.landmark, end = a.y + a.h, hero = heroView();
-  const stops = [spotOf(26, 26, 1500, 0.3, -0.12), spotOf(5, 5, 520, 0.12, -0.1), spotOf(a.x + 6, 1, 300, -0.35, -0.09), spotOf(a.x + 0.5, end - 6, 190, -0.76, -0.02), spotOf(a.x + 0.5, a.y + 9, 210, -0.8, -0.03), spotOf(m.x + m.w / 2, m.y + m.h * 0.6, 400, -0.55, -0.09), hero];
-  return stops;
-}
-const TOUR_MS = 17000;
+const tourStops = () => { const c = firstCity(); return c ? flightOver(c, cam, narrow()) : null; };
 function startTour() {
   const at = tourStops();
   if (!at) return;
@@ -514,18 +504,12 @@ function startTour() {
 }
 function endTour() { if (!tour) return; tour = null; $("#map-skip").hidden = true; }
 function tourStep(t) {
-  const k = (t - tour.t0) / TOUR_MS;
+  const k = (t - tour.t0) / FLIGHT_MS;
   if (still() || k >= 1 || !tour.at) { if (tour.at) tourTo(1); endTour(); return; }
   tourTo(k);
 }
-// tourTo goes to a part of the way, from 0 to 1, on a smooth curve.
-function tourTo(k) {
-  const at = tour ? tour.at : tourStops(), e = k * k * (3 - 2 * k) * 0.55 + k * 0.45, n = at.length - 1, i = Math.min(n - 1, Math.floor(e * n)), u = e * n - i;
-  const curve = (get) => { const [a, b, c, d] = [-1, 0, 1, 2].map((o) => get(at[Math.max(0, Math.min(n, i + o))])); return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a))); };
-  cam.scale = Math.exp(curve((s) => Math.log(s.scale)));
-  cam.x = curve((s) => s.x); cam.y = curve((s) => s.y); cam.yaw = curve((s) => s.yaw); cam.tilt = curve((s) => s.tilt);
-  cam.settle();
-}
+// tourTo goes to a part of the way, from 0 to 1.
+function tourTo(k) { Object.assign(cam, along(tour ? tour.at : tourStops(), k)); cam.settle(); }
 
 function fitAll(animate = false) {
   const f = frameBox(model.frame, 1.1);
@@ -711,7 +695,8 @@ function wire() {
   };
   mini.addEventListener("pointerdown", (ev) => { mini.setPointerCapture(ev.pointerId); jump(ev); });
   mini.addEventListener("pointermove", jump);
-  new ResizeObserver(() => { if (scene && onMap()) { measureStage(); if (model && cam) { cam.setWorld(model.world); if (tour) tour.at = tourStops(); else if (!touched) opening(); invalidate(); } } }).observe($("#map-stage"));
+  // A canvas is emptied when its size changes, so it is drawn again at once.
+  new ResizeObserver(() => { if (scene && onMap()) { measureStage(); if (model && cam) { cam.setWorld(model.world); if (tour) tour.at = tourStops(); else if (!touched) opening(); frame(performance.now()); } } }).observe($("#map-stage"));
   showTraffic();
 }
 

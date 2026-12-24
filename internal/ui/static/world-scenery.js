@@ -99,7 +99,7 @@ export const SCENERY = {
     m.at(0, 5, 58, 0, () => { for (let i = 0; i < 12; i++) cypressAt(m, -62 + i * 11.3, 0, (i % 2) * 8 - 6, 1.7); });
   },
   // An open cistern: a lake within walls.
-  cisterna(m) { m.box(0, 0, 0, 142, 1.2, 70, marble, A, water, SEA); for (const [x, z, w, d] of [[0, -34, 142, 3], [0, 34, 142, 3], [-69.5, 0, 3, 70], [69.5, 0, 3, 70]]) m.box(x, 0, z, w, 5, d, stone, B, marble, A); if (m.fine) for (let i = 0; i < 9; i++) for (const z of [-20, -7, 7, 20]) { m.cyl(-56 + i * 14, 1, z, 0.9, 7.4, marble, { n: 8, r2: 0.78, cap: false }); m.box(-56 + i * 14, 8.4, z, 2.6, 1.3, 2.6, verd); } for (let i = 0; i < 10; i++) cypressAt(m, -63 + i * 14, 0, 33 * (i % 2 ? 1 : -1), 1.3); },
+  cisterna(m) { m.box(0, 0, 0, 142, 1.2, 70, marble, A, 0x3f8f95, 0); for (const [x, z, w, d] of [[0, -34, 142, 3], [0, 34, 142, 3], [-69.5, 0, 3, 70], [69.5, 0, 3, 70]]) m.box(x, 0, z, w, 5, d, stone, B, marble, A); for (let i = 0; i < 10; i++) cypressAt(m, -63 + i * 14, 0, 33 * (i % 2 ? 1 : -1), 1.3); },
   // The race course: tiers of seats round the track, and down its middle the
   // obelisk of Theodosius, the serpent column and the built obelisk.
   arena(m, r) {

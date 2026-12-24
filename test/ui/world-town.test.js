@@ -7,6 +7,7 @@ import { layoutMap } from "../../internal/ui/static/map-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
+import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
 import { PLOT, worldCamera } from "../../internal/ui/static/world-geo.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
@@ -75,4 +76,32 @@ test("the camera goes round Hagia Sophia close by and at eye height", () => {
     if (t.boxes.some((b) => X > b.x - 0.3 && X < b.x + b.w + 0.3 && Y > b.y - 0.3 && Y < b.y + b.h + 0.3)) continue;
     assert.ok(cam.land.floor(X, Y) < 1, `lifted to ${cam.land.floor(X, Y)} at ${a}`);
   }
+});
+
+test("sizes are those of a real city: houses of three to eight floors, narrow streets, a wide avenue", () => {
+  const high = t.items.filter((i) => i.kind === "tenement").map((i) => modelOf("tenement", 0x9a5a3a, i.v).top * (i.tall || 1) * (i.scale || 1));
+  assert.ok(high.length > 300);
+  assert.ok(Math.min(...high) >= 12 && Math.max(...high) <= 28, Math.min(...high) + " to " + Math.max(...high));
+  const sophia = modelOf("sophia", 0x7b93a4).top;
+  assert.ok(sophia * SOPHIA_SCALE > Math.max(...high) * 4.5, "Hagia Sophia is vast beside them");
+  // Two houses with a street between their blocks.
+  let met = 0;
+  for (const n of m.nodes.values()) if (n.streets) for (const f of n.fabric || []) {
+    const at = n.fabric.reduce((map, h) => map.set(h.x + "," + h.y, h), new Map()), g = at.get(f.x + 1.5 + "," + f.y);
+    if (!g || f.dx < 0 || g.dx > 0) continue;
+    const gap = (1.5 + g.dx - f.dx - (f.size + g.size) / 2) * PLOT;
+    met++; assert.ok(gap > 6 && gap < 9, "a street of " + gap);
+  }
+  assert.ok(met > 0, "streets were measured");
+  assert.equal(m.empire.children.find((n) => n.landmark).avenue.w * PLOT, 24);
+});
+
+test("scenery cannot be clicked, named or counted", () => {
+  for (const b of t.boxes) if (!b.node) assert.ok(b.top > 0);
+  assert.ok(t.boxes.some((b) => !b.node), "plain houses are solid to the viewer");
+  const real = new Set([...m.nodes.values()]);
+  for (const i of t.items) if (i.kind in SCENERY && i.kind !== "plinth") assert.ok(!i.node, i.kind + " says it is " + (i.node && i.node.name));
+  for (const b of t.boxes) if (b.node) assert.ok(real.has(b.node));
+  const flat = layoutMap(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));
+  for (const c of flat.empire.children) assert.equal(m.nodes.get(c.key).count, c.count, "the same number as on the 2D map");
 });

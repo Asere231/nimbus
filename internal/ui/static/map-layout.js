@@ -138,7 +138,7 @@ function monuments(n, items, mark) {
     const add = (kind, x, y, a, b) => { n.monuments.push({ kind, x, y, w: a, h: b }); take(x, y, a, b); };
     take(0, 0, side, GRAND.church.h + 1);
     add("augustaion", 0, 11, 13, 2); add("valens", 0, 13, 13, 1);
-    add("terraces", 0, 15, 6, 6); add("arena", 7, 15, 6, 13);
+    add("terraces", 0, 15, 6, 6); add("cisterna", 0, 22, 6, 3); add("arena", 7, 15, 6, 13);
     let y = 29;
     for (let i = 0; y + 5 <= h - 1; i++, y += 13) add(i % 2 ? "tauri" : "constantine", 4, y, 5, 5);
     take(GRAND.avenue, 11, 1, h);             // the avenue

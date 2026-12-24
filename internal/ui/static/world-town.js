@@ -36,7 +36,7 @@ export function buildTown(model, ruins = []) {
   // no resource has. Where each goes was settled with the layout.
   const TILE = 0xa8623f;
   function house(x, y, f, up = 0) {
-    const cx = x + 0.5 + f.dx, cy = y + 0.5 + f.dy, tall = 0.88 + ((f.k >>> 4) % 100) / 250, half = f.size / 2 - 0.03;
+    const cx = x + 0.5 + f.dx, cy = y + 0.5 + f.dy, tall = 0.63 + ((f.k >>> 4) % 100) / 300, half = f.size / 2 - 0.03;
     stand("tenement", cx, cy, { v: f.k % 6, turn: (f.k >>> 11) % 4, scale: f.size, tall, up });
     solid(cx - half, cy - half, 2 * half, 2 * half, up + 21 * f.size * tall, null);
     // One kitchen in twelve has its fire lit.

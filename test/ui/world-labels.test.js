@@ -7,7 +7,7 @@ import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js
 import { layoutMap, centreOf } from "../../internal/ui/static/map-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
-import { chooseWorldLabels, NAMES_TO } from "../../internal/ui/static/world-labels.js";
+import { chooseWorldLabels, churchBox, NAMES_TO } from "../../internal/ui/static/world-labels.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const model = layoutMap(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))), { grand: true });
@@ -59,4 +59,30 @@ test("from above every city is named, with the number of its resources", () => {
   cam.x = f.x + f.w / 2; cam.y = f.y + f.h / 2; cam.scale = Math.min(view.width / f.w, view.height / f.h) * 0.8; cam.settle();
   const l = choose(cam);
   for (const c of model.empire.children) assert.equal(l.find((x) => x.node === c)?.count, String(c.count), c.name);
+});
+
+test("nothing is written over Hagia Sophia, unless she is most of the view", () => {
+  const capital = model.empire.children.find((c) => c.landmark), at = { spot: null, ...capital }, mid = { x: capital.landmark.x + capital.landmark.w / 2, y: capital.landmark.y + capital.landmark.h / 2 };
+  let looked = 0, labels = 0;
+  for (const dist of [350, 500, 900, 1800, 3000]) for (const yaw of [0, 0.8, 2, 3.4, 5]) {
+    const cam = camAt(at, dist, yaw), p = { x: (mid.x - mid.y) * 64, y: (mid.x + mid.y) * 32 };
+    cam.x = p.x; cam.y = p.y; cam.settle();
+    const box = churchBox(model, cam, view);
+    if (!box) continue;
+    looked++;
+    for (const l of choose(cam, { selected: houses[3].key })) { labels++; assert.ok(!over(l, box), l.node.name + " over the church from " + dist); }
+  }
+  assert.ok(looked > 15 && labels > 100, looked + " views, " + labels + " labels");
+});
+test("from far off only the cities are named", () => {
+  // With a group so large that there would be room for its name.
+  const one = list.find((r) => /storageaccounts$/i.test(r.type)), more = Array.from({ length: 400 }, (_, i) => ({ ...one, id: one.id + "x" + i, name: one.name + i }));
+  const big = layoutMap(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r]))), { grand: true }), land = buildTown(big).heights, mark = everyBuilding(big).find((n) => n.name === one.name);
+  for (const dist of [1500, 2000, 2600]) {
+    const cam = worldCamera(view, big.world, land), p = centreOf(mark);
+    cam.x = p.x; cam.y = p.y; cam.scale = cam.scale * cam.dist / dist; cam.settle();
+    const l = chooseWorldLabels(big, cam, view, { measure, badgeOf, sees: land.sees });
+    assert.ok(l.length > 0);
+    assert.deepEqual(l.filter((x) => x.node.kind !== "city").map((x) => x.node.name), [], "from " + dist);
+  }
 });

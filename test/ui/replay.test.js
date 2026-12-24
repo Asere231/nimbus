@@ -199,7 +199,7 @@ test("the fixture's run holds every event and steps through each change", () => 
   const doc = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
   assert.equal(doc.runs.length, 1, "the fixture is one apply");
   const run = doc.runs[0];
-  assert.equal(run.events.length, doc.events.length, "the run should hold the fixture's whole event list");
+  assert.equal(run.events.length, doc.events.filter((e) => !e.system).length, "the run should hold every event that is not a cluster's own");
   assert.equal(run.steps, steps(run.events).length);
   assert.equal(run.steps, run.created + run.updated + run.deleted);
 
@@ -215,7 +215,7 @@ test("the fixture's run holds every event and steps through each change", () => 
 
   // Replaying it to the end must reproduce the fixture's own topology.
   const final = stateAt(run.events, run.steps);
-  assert.equal(final.size, doc.resources.length,
+  assert.equal(final.size, doc.resources.filter((r) => !r.system).length,
     "replaying the whole run should end up with every resource in the fixture");
 });
 

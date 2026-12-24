@@ -55,7 +55,10 @@ export const followPlace = () => [];
 
 export function statusOf(r) {
   const b = r.body || {};
-  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return [["status", b.status]];
+  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) {
+    // A service's "status" is its kind and not a state it is in.
+    return /\/services$/i.test(r.type) ? [] : [["status", b.status]];
+  }
   return [
     ["instanceState.name", (b.instanceState || {}).name], ["TableStatus", b.TableStatus],
     ["State", b.State], ["status", b.status], ["state", b.state],

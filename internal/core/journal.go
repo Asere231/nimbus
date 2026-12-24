@@ -94,6 +94,7 @@ func (j *Journal) AppendSnapshot(resources []*Resource) {
 		j.Append(Event{
 			Time: now, Kind: "snapshot", Action: "exists", Cloud: r.Cloud,
 			ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID,
+			System: r.System,
 		})
 	}
 }

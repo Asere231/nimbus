@@ -81,7 +81,10 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 
 	mux.HandleFunc("/api/resources", func(w http.ResponseWriter, r *http.Request) {
 		cloud := r.URL.Query().Get("cloud")
-		list := store.List(func(res *core.Resource) bool { return cloud == "" || res.Cloud == cloud })
+		system := wantsSystem(r)
+		list := store.List(func(res *core.Resource) bool {
+			return (cloud == "" || res.Cloud == cloud) && (system || !res.System)
+		})
 		for i, res := range list {
 			list[i] = res.Redacted()
 		}
@@ -119,10 +122,14 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	})
 
 	mux.HandleFunc("/api/run", func(w http.ResponseWriter, r *http.Request) {
-		run, ok := core.FindRun(bus.AllEvents(), r.URL.Query().Get("id"))
+		events := bus.AllEvents()
+		run, ok := core.FindRun(events, r.URL.Query().Get("id"))
 		if !ok {
 			http.Error(w, "no such run", 404)
 			return
+		}
+		if wantsSystem(r) {
+			run = run.WithSystem(events)
 		}
 		writeJSON(w, run)
 	})
@@ -168,7 +175,12 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 		//
 		// Seeded from ONE source. Every published event is in both the ring
 		// and the journal, so sending both would double every line.
-		for _, e := range bus.RecentEvents(feedBacklog) {
+		system := wantsSystem(r)
+		history := bus.RecentWithoutSystem
+		if system {
+			history = bus.RecentEvents
+		}
+		for _, e := range history(feedBacklog) {
 			send(w, e)
 		}
 		flusher.Flush()
@@ -180,6 +192,9 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 			case <-r.Context().Done():
 				return
 			case e := <-ch:
+				if e.System && !system {
+					continue
+				}
 				send(w, e)
 				flusher.Flush()
 			case <-ping.C:
@@ -191,6 +206,11 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 
 	return mux
 }
+
+// wantsSystem is whether a page asked for the clusters' own machinery too:
+// kube-system and its two neighbours. It is left out everywhere otherwise, so
+// that a count is of what somebody made.
+func wantsSystem(r *http.Request) bool { return r.URL.Query().Get("system") == "1" }
 
 func send(w http.ResponseWriter, e core.Event) {
 	data, _ := json.Marshal(e)

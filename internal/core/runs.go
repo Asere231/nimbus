@@ -80,7 +80,11 @@ func changed(e Event) bool {
 // Runs groups events into runs, newest first. The events in each run are kept
 // in the order they happened, which for an apply is dependency order: the
 // provider could not have created a child before its parent.
+//
+// A cluster's own machinery takes no part either: its pods come and go by
+// themselves, and a run is something somebody did.
 func Runs(events []Event) []Run {
+	events = WithoutSystem(events)
 	// Snapshots take no part in this. They say what already existed, not
 	// that anything happened, so they must not start a run, extend one, or
 	// bridge the gap between two -- and a run that began at a snapshot
@@ -169,10 +173,24 @@ func FindRun(events []Event, id string) (Run, bool) {
 		if r.ID != id {
 			continue
 		}
-		r.Baseline = baselineAt(events, r.Start)
+		r.Baseline = baselineAt(WithoutSystem(events), r.Start)
 		return r, true
 	}
 	return Run{}, false
+}
+
+// WithSystem adds what a cluster's own machinery did while a run was going on,
+// for a replay that was asked to show it. The run itself is the same one.
+func (r Run) WithSystem(events []Event) Run {
+	r.Events = append([]Event(nil), r.Events...)
+	for _, e := range events {
+		if e.System && e.Kind == "resource" && !e.Time.Before(r.Start) && !e.Time.After(r.End) {
+			r.Events = append(r.Events, e)
+		}
+	}
+	sort.SliceStable(r.Events, func(i, j int) bool { return r.Events[i].Time.Before(r.Events[j].Time) })
+	r.Baseline = baselineAt(events, r.Start)
+	return r
 }
 
 // baselineAt folds every event before `start` into the set of resources that

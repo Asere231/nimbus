@@ -304,8 +304,9 @@ prefix and without it, and does not pretend there is a rule.
 Clusters are **real k3s**, one container per node, for AKS, EKS and GKE
 alike. A watcher mirrors workloads into the store as `Nimbus.Kubernetes/*`
 so the visualizer's Kubernetes view works for all three with no per-cloud
-code. Every namespace is mirrored except `kube-system`, `kube-public` and
-`kube-node-lease`.
+code. Every namespace is mirrored. `kube-system`, `kube-public` and
+`kube-node-lease` are what the cluster runs for itself, so they are left out
+of the graph, the feed and the counts until "system namespaces" is ticked.
 
 ## What is deliberately not modelled
 

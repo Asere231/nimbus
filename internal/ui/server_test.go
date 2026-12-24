@@ -527,3 +527,64 @@ func TestTheFeedIsPopulatedAfterARestart(t *testing.T) {
 		}
 	}
 }
+
+// kube-system's pods are in the store and in nobody's way: not listed, not in
+// the feed, not a run, unless the page asks for them.
+func TestSystemObjectsAreLeftOutUnlessAskedFor(t *testing.T) {
+	srv, store, _ := newUI(t)
+	seed(store)
+	store.Put(&core.Resource{Cloud: "azure", ID: "/c/kubernetes/pods/kube-system/coredns", Type: "Nimbus.Kubernetes/pods", Name: "coredns", Body: []byte(`{}`), System: true})
+
+	names := func(query string) (out []string) {
+		var list []core.Resource
+		getJSON(t, srv.URL+"/api/resources"+query, &list)
+		for _, r := range list {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	if got := names(""); len(got) != 3 {
+		t.Errorf("resources = %v, want the three that somebody made", got)
+	}
+	if got := names("?system=1"); len(got) != 4 {
+		t.Errorf("with system=1, resources = %v, want coredns too", got)
+	}
+	if got := names("?cloud=azure"); len(got) != 2 {
+		t.Errorf("azure resources = %v, want two", got)
+	}
+
+	feed := func(query string) string {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events"+query, nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			store.Put(&core.Resource{ID: "/c/kubernetes/pods/kube-system/live" + query, Type: "Nimbus.Kubernetes/pods", Name: "live-pod", Body: []byte(`{}`), System: true})
+		}()
+		body, _ := io.ReadAll(res.Body)
+		return string(body)
+	}
+	if got := feed(""); strings.Contains(got, "coredns") || strings.Contains(got, "live-pod") || !strings.Contains(got, "bucket") {
+		t.Errorf("the feed should hold the bucket and no system pod: %s", got)
+	}
+	if got := feed("?system=1"); !strings.Contains(got, "coredns") || !strings.Contains(got, "live-pod") {
+		t.Errorf("with system=1 the feed should hold both system pods: %s", got)
+	}
+
+	var runs []core.Run
+	getJSON(t, srv.URL+"/api/runs", &runs)
+	if len(runs) != 1 || runs[0].Created != 3 {
+		t.Fatalf("runs = %+v, want one that created three", runs)
+	}
+	var plain, full core.Run
+	getJSON(t, srv.URL+"/api/run?id="+runs[0].ID, &plain)
+	getJSON(t, srv.URL+"/api/run?system=1&id="+runs[0].ID, &full)
+	if len(plain.Events) != 3 || len(full.Events) <= len(plain.Events) {
+		t.Errorf("replayed %d events and %d with the system ones", len(plain.Events), len(full.Events))
+	}
+}

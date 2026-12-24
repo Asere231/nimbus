@@ -50,7 +50,10 @@ export const followPlace = () => [];
 
 export function statusOf(r) {
   const b = r.body || {};
-  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return [["status", b.status]];
+  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) {
+    // A service's "status" is its kind and not a state it is in.
+    return /\/services$/i.test(r.type) ? [] : [["status", b.status]];
+  }
   const out = [["status", b.status], ["state", b.state], ["lifecycleState", b.lifecycleState],
     ["terminalCondition.state", (b.terminalCondition || {}).state]];
   const ready = first(b.conditions).find((c) => c && c.type === "Ready");

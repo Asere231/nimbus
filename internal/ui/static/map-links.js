@@ -73,6 +73,11 @@ export function buildLinks(model) {
         return;
       }
       add(key, other, kindOfEdge(table, field), field);
+    }, (part) => {
+      // A parent often carries whole copies of its children: a network its
+      // subnets. What the copy names, the child names -- not the parent.
+      const child = typeof part.id === "string" && resources.get(part.id.toLowerCase());
+      return Boolean(child) && lower(child.parentId) === key;
     });
 
     if (lower(r.type).startsWith(K8S)) kubernetes(model, key, r, add);
@@ -133,12 +138,13 @@ function kindOfEdge(table, field) {
   return "refers to";
 }
 
-// walk calls back with every string in a body and the path to it.
-export function walk(value, fn, path = "", depth = 0) {
+// walk calls back with every string in a body and the path to it, except
+// inside what `skip` turns down.
+export function walk(value, fn, skip = () => false, path = "", depth = 0) {
   if (typeof value === "string") { if (value && value.length < 2000) fn(value, path); return; }
   if (!value || typeof value !== "object" || depth > 14) return;
-  if (Array.isArray(value)) value.forEach((v, i) => walk(v, fn, `${path}[${i}]`, depth + 1));
-  else for (const k of Object.keys(value)) walk(value[k], fn, path ? `${path}.${k}` : k, depth + 1);
+  if (Array.isArray(value)) value.forEach((v, i) => walk(v, fn, skip, `${path}[${i}]`, depth + 1));
+  else if (!skip(value)) for (const k of Object.keys(value)) walk(value[k], fn, skip, path ? `${path}.${k}` : k, depth + 1);
 }
 
 // Kubernetes joins its objects by owner reference and by label.

@@ -234,9 +234,7 @@ func (e *Engine) listCollection(ctx context.Context, cl *Cluster, c collection) 
 
 	seen := map[string]bool{}
 	for _, item := range list.Items {
-		if id, ok := e.mirror(cl, c, item); ok {
-			seen[strings.ToLower(id)] = true
-		}
+		seen[strings.ToLower(e.mirror(cl, c, item))] = true
 	}
 	// Anything this collection previously mirrored for this cluster that
 	// the list does not carry is gone. Scoped to the collection's own
@@ -315,9 +313,7 @@ func (e *Engine) streamCollection(ctx context.Context, cl *Cluster, c collection
 		case "ADDED", "MODIFIED":
 			e.mirror(cl, c, ev.Object)
 		case "DELETED":
-			if id, ok := e.resourceID(cl, c, ev.Object); ok {
-				_, _ = e.store.Delete(id)
-			}
+			_, _ = e.store.Delete(e.resourceID(cl, c, ev.Object))
 		case "BOOKMARK":
 			// Nothing to do: Nimbus re-lists on reconnect rather than
 			// resuming, so a bookmark is only evidence of life.
@@ -329,33 +325,27 @@ func (e *Engine) streamCollection(ctx context.Context, cl *Cluster, c collection
 	}
 }
 
-// resourceID is the store id for one Kubernetes object, or false when
-// the object is in a namespace Nimbus does not mirror.
-func (e *Engine) resourceID(cl *Cluster, c collection, item k8sObject) (string, bool) {
+// resourceID is the store id for one Kubernetes object.
+func (e *Engine) resourceID(cl *Cluster, c collection, item k8sObject) string {
 	ns := item.Metadata.Namespace
-	if isSystemNamespace(ns) {
-		return "", false
-	}
 	kind := strings.TrimPrefix(c.typ, "Nimbus.Kubernetes/")
 	if ns == "" {
 		// A node is cluster-scoped, so it has no namespace segment.
-		return fmt.Sprintf("%s/kubernetes/%s/%s", cl.ResourceID, kind, item.Metadata.Name), true
+		return fmt.Sprintf("%s/kubernetes/%s/%s", cl.ResourceID, kind, item.Metadata.Name)
 	}
-	return fmt.Sprintf("%s/kubernetes/%s/%s/%s", cl.ResourceID, kind, ns, item.Metadata.Name), true
+	return fmt.Sprintf("%s/kubernetes/%s/%s/%s", cl.ResourceID, kind, ns, item.Metadata.Name)
 }
 
 // mirror stores one object, and reports the id it used.
-func (e *Engine) mirror(cl *Cluster, c collection, item k8sObject) (string, bool) {
-	id, ok := e.resourceID(cl, c, item)
-	if !ok {
-		return "", false
-	}
+func (e *Engine) mirror(cl *Cluster, c collection, item k8sObject) string {
+	id := e.resourceID(cl, c, item)
 	body, _ := json.Marshal(k8sBody(c.typ, id, item.Metadata.Name, item))
 	e.putIfChanged(&core.Resource{
 		Cloud: e.cloud, ID: id, Type: c.typ, Name: item.Metadata.Name,
 		ParentID: cl.ResourceID, Backing: "real", Body: body,
+		System: isSystemNamespace(item.Metadata.Namespace),
 	})
-	return id, true
+	return id
 }
 
 // watchClient is the streaming client for one cluster, or nil when the

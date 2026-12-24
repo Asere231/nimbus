@@ -87,10 +87,14 @@ export function followPlace(r) {
   return nics.map((n, i) => [n && n.id, `properties.networkProfile.networkInterfaces[${i}].id`]).filter((x) => x[0]);
 }
 
+// A Kubernetes service's "status" is its kind, ClusterIP and so on, which is
+// not a state it is in.
+const kubeStatus = (r, field, word) => (/\/services$/i.test(r.type) ? [] : [[field, word]]);
+
 // status is the words the API used, most telling first.
 export function statusOf(r) {
   const p = props(r);
-  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return [["properties.status", p.status]];
+  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return kubeStatus(r, "properties.status", p.status);
   const out = [["properties.provisioningState", p.provisioningState]];
   for (const f of ["state", "status", "runningStatus", "connectionStatus", "peeringState", "circuitProvisioningState"]) {
     if (typeof p[f] === "string") out.push(["properties." + f, p[f]]);
@@ -106,6 +110,7 @@ export const EDGE_KINDS = [
   [/remoteVirtualNetwork/i, "peering"],
   [/privateLinkServiceId/i, "private link"],
   [/publicIP/i, "public address"],
+  [/^backend/i, "sends traffic to"],
   [/subnet/i, "network"],
   [/networkInterfaces/i, "network"],
   [/workspace/i, "logs to"],

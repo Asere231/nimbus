@@ -294,9 +294,10 @@ function onEvent(e) {
   }
 }
 
+let disconnect = () => {};
 function connect() {
   let first = true;
-  api.subscribe({
+  disconnect = api.subscribe({
     onEvent,
     onOpen: (how) => {
       $("#conn-dot").className = "dot ok";
@@ -323,6 +324,15 @@ $("#clear-feed").addEventListener("click", clearFeed);
 $("#reset").addEventListener("click", async () => {
   if (!confirm("Delete every emulated resource?")) return;
   await api.reset();
+});
+// The clusters' own pods are left out of the graph, the feed, the runs and
+// every count until this is on. A new stream is opened with it, and the feed
+// is filled again from the start.
+$("#show-system").addEventListener("change", (ev) => {
+  api.includeSystem(ev.target.checked);
+  disconnect();
+  clearFeed();
+  loadAll().catch(() => {}).finally(connect);
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));

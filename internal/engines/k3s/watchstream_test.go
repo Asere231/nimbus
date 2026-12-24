@@ -469,12 +469,13 @@ func TestTheSweepDoesNotTouchAnotherCollection(t *testing.T) {
 	}
 }
 
-// A system namespace is filtered, on the STREAM as well as the list.
-// k3s runs about ten pods of its own, and an event for one of them must
-// not reach the graph.
-func TestSystemNamespacesAreFilteredOnTheStream(t *testing.T) {
+// A system namespace is marked, on the STREAM as well as the list. k3s runs
+// about ten pods of its own, and it is the mark that keeps them out of the
+// graph, the feed and the counts.
+func TestSystemNamespacesAreMarkedOnTheStreamAndTheList(t *testing.T) {
 	e, store := watchEngine(t)
 	api, cl := newFakeAPI(t)
+	api.setList("/api/v1/pods", `{"metadata":{"name":"listed","namespace":"kube-system"},"status":{"phase":"Running"}}`)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -489,11 +490,22 @@ func TestSystemNamespacesAreFilteredOnTheStream(t *testing.T) {
 		return err == nil
 	})
 
+	want := map[string]bool{"listed": true, "coredns": true, "mine": false}
 	for _, res := range store.List(func(r *core.Resource) bool { return r.Type == typeK8sPod }) {
-		if strings.Contains(res.ID, "kube-system") {
-			t.Errorf("a kube-system pod reached the graph: %s", res.ID)
+		if system, ok := want[res.Name]; !ok || res.System != system {
+			t.Errorf("%s: system = %v, want %v", res.Name, res.System, system)
 		}
+		delete(want, res.Name)
 	}
+	if len(want) > 0 {
+		t.Errorf("never mirrored: %v", want)
+	}
+
+	// One that goes is removed like any other.
+	api.send(`{"type":"DELETED","object":{"metadata":{"name":"coredns","namespace":"kube-system"}}}`)
+	waitFor(t, "coredns to go", func() bool {
+		return len(store.List(func(r *core.Resource) bool { return r.Name == "coredns" })) == 0
+	})
 }
 
 // The watch client must have NO overall timeout. `http.Client.Timeout`

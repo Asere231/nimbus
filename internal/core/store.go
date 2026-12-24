@@ -37,6 +37,10 @@ type Resource struct {
 	// name. They are saved with the resource and Redacted takes them out, so
 	// anything that shows a whole Resource must go through that.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// System says this is machinery a cluster runs for itself, such as
+	// kube-system's pods. It is in the store like anything else, and the
+	// visualizer leaves it out unless asked.
+	System bool `json:"system,omitempty"`
 }
 
 // Redacted is the resource without its Secrets.
@@ -153,7 +157,7 @@ func (s *Store) Put(r *Resource) bool {
 	if found {
 		action = "update"
 	}
-	s.bus.Publish(Event{Kind: "resource", Action: action, Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+	s.bus.Publish(Event{Kind: "resource", Action: action, Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	s.save()
 	return !found
 }
@@ -208,7 +212,7 @@ func (s *Store) Update(id string, fn func(body map[string]any) error) error {
 	s.resources[key(id)] = &c
 	s.mu.Unlock()
 
-	s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: c.Cloud, ResourceID: c.ID, ResourceType: c.Type, Name: c.Name, ParentID: c.ParentID})
+	s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: c.Cloud, ResourceID: c.ID, ResourceType: c.Type, Name: c.Name, ParentID: c.ParentID, System: c.System})
 	s.save()
 	return nil
 }
@@ -287,10 +291,10 @@ func (s *Store) remove(id string, check func(all []*Resource) error, keep func(r
 
 	// What stays has moved before its old parent goes.
 	for _, r := range kept {
-		s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+		s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	}
 	for _, r := range doomed {
-		s.bus.Publish(Event{Kind: "resource", Action: "delete", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+		s.bus.Publish(Event{Kind: "resource", Action: "delete", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	}
 	s.save()
 	return doomed, nil

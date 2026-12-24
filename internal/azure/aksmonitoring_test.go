@@ -160,3 +160,24 @@ func TestAnEmptyContainerLogTableIsQueryable(t *testing.T) {
 		t.Fatalf("a query against an empty ContainerLogV2 = %d %s, want 200", q.Code, q.Body)
 	}
 }
+
+// A cluster's own pods are in the store, and neither the workspace nor a list
+// of the subscription's resources has them.
+func TestSystemPodsAreNotCollectedAndNotListed(t *testing.T) {
+	srv, _ := newAppServer(t)
+	s := serverOf(t, srv)
+	newWorkspace(t, srv, "law-system")
+	cluster := sub + "/resourceGroups/rg-law/providers/Microsoft.ContainerService/managedClusters/aks"
+	clusterWith(t, s.store, cluster, map[string]any{})
+	for name, system := range map[string]bool{"mine": false, "coredns": true} {
+		s.store.Put(&core.Resource{Cloud: "azure", ID: cluster + "/kubernetes/pods/ns/" + name, Type: typeK8sPod, Name: name,
+			ParentID: cluster, Body: []byte(`{"name":"` + name + `"}`), System: system})
+	}
+	if pods := s.monitoredPods(cluster); len(pods) != 1 || pods[0].Name != "mine" {
+		t.Errorf("collected from %d pods, want only mine", len(pods))
+	}
+	body := doReq(t, s, "GET", sub+"/resources", "").Body.String()
+	if got := body; strings.Contains(got, "coredns") || !strings.Contains(got, "aks") {
+		t.Errorf("the subscription's resources should have the cluster and not coredns: %s", got)
+	}
+}

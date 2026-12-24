@@ -1136,6 +1136,475 @@
         "arn": "arn:aws:s3:::nimbus-private-data",
         "region": "us-east-1"
       }
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/GatewaySubnet",
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "name": "GatewaySubnet",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/GatewaySubnet",
+        "name": "GatewaySubnet",
+        "type": "Microsoft.Network/virtualNetworks/subnets",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "addressPrefix": "10.10.255.0/27"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.010Z",
+      "updatedAt": "2026-10-28T15:05:21.010Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-gateway",
+      "type": "Microsoft.Network/publicIPAddresses",
+      "name": "pip-gateway",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-gateway",
+        "name": "pip-gateway",
+        "type": "Microsoft.Network/publicIPAddresses",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "publicIPAllocationMethod": "Static",
+          "ipAddress": "203.0.113.10"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.110Z",
+      "updatedAt": "2026-10-28T15:05:21.110Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-web",
+      "type": "Microsoft.Network/publicIPAddresses",
+      "name": "pip-web",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-web",
+        "name": "pip-web",
+        "type": "Microsoft.Network/publicIPAddresses",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "publicIPAllocationMethod": "Static",
+          "ipAddress": "203.0.113.11"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.210Z",
+      "updatedAt": "2026-10-28T15:05:21.210Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub",
+      "type": "Microsoft.Network/virtualNetworkGateways",
+      "name": "vgw-hub",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub",
+        "name": "vgw-hub",
+        "type": "Microsoft.Network/virtualNetworkGateways",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "gatewayType": "Vpn",
+          "ipConfigurations": [
+            {
+              "name": "gw",
+              "properties": {
+                "subnet": {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/GatewaySubnet"
+                },
+                "publicIPAddress": {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-gateway"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.310Z",
+      "updatedAt": "2026-10-28T15:05:21.310Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/localNetworkGateways/lgw-office",
+      "type": "Microsoft.Network/localNetworkGateways",
+      "name": "lgw-office",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "state",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/localNetworkGateways/lgw-office",
+        "name": "lgw-office",
+        "type": "Microsoft.Network/localNetworkGateways",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "gatewayIpAddress": "198.51.100.7",
+          "localNetworkAddressSpace": {
+            "addressPrefixes": [
+              "192.168.0.0/16"
+            ]
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.410Z",
+      "updatedAt": "2026-10-28T15:05:21.410Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-office",
+      "type": "Microsoft.Network/connections",
+      "name": "cn-office",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "state",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-office",
+        "name": "cn-office",
+        "type": "Microsoft.Network/connections",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "connectionType": "IPsec",
+          "connectionStatus": "Connected",
+          "virtualNetworkGateway1": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub"
+          },
+          "localNetworkGateway2": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/localNetworkGateways/lgw-office"
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.510Z",
+      "updatedAt": "2026-10-28T15:05:21.510Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/expressRouteCircuits/er-datacentre",
+      "type": "Microsoft.Network/expressRouteCircuits",
+      "name": "er-datacentre",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "state",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/expressRouteCircuits/er-datacentre",
+        "name": "er-datacentre",
+        "type": "Microsoft.Network/expressRouteCircuits",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "circuitProvisioningState": "Enabled",
+          "serviceProviderProperties": {
+            "serviceProviderName": "Equinix",
+            "peeringLocation": "Dallas",
+            "bandwidthInMbps": 200
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.610Z",
+      "updatedAt": "2026-10-28T15:05:21.610Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-datacentre",
+      "type": "Microsoft.Network/connections",
+      "name": "cn-datacentre",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "state",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-datacentre",
+        "name": "cn-datacentre",
+        "type": "Microsoft.Network/connections",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "connectionType": "ExpressRoute",
+          "connectionStatus": "Connecting",
+          "virtualNetworkGateway1": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub"
+          },
+          "peer": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/expressRouteCircuits/er-datacentre"
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:21.710Z",
+      "updatedAt": "2026-10-28T15:05:21.710Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualHubs/hub-eastus",
+      "type": "Microsoft.Network/virtualHubs",
+      "name": "hub-eastus",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "state",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualHubs/hub-eastus",
+        "name": "hub-eastus",
+        "type": "Microsoft.Network/virtualHubs",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "addressPrefix": "10.200.0.0/23"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.010Z",
+      "updatedAt": "2026-10-28T15:05:22.010Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/natGateways/nat-app",
+      "type": "Microsoft.Network/natGateways",
+      "name": "nat-app",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/natGateways/nat-app",
+        "name": "nat-app",
+        "type": "Microsoft.Network/natGateways",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "subnets": [
+            {
+              "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-apps"
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.110Z",
+      "updatedAt": "2026-10-28T15:05:22.110Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/loadBalancers/lb-web",
+      "type": "Microsoft.Network/loadBalancers",
+      "name": "lb-web",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/loadBalancers/lb-web",
+        "name": "lb-web",
+        "type": "Microsoft.Network/loadBalancers",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "frontendIPConfigurations": [
+            {
+              "name": "public",
+              "properties": {
+                "publicIPAddress": {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-web"
+                }
+              }
+            }
+          ],
+          "backendAddressPools": [
+            {
+              "name": "web",
+              "properties": {
+                "backendIPConfigurations": [
+                  {
+                    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/networkInterfaces/nic-web/ipConfigurations/internal"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.210Z",
+      "updatedAt": "2026-10-28T15:05:22.210Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/privateEndpoints/pe-storage",
+      "type": "Microsoft.Network/privateEndpoints",
+      "name": "pe-storage",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/privateEndpoints/pe-storage",
+        "name": "pe-storage",
+        "type": "Microsoft.Network/privateEndpoints",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "subnet": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-data"
+          },
+          "privateLinkServiceConnections": [
+            {
+              "name": "st",
+              "properties": {
+                "privateLinkServiceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Storage/storageAccounts/stnimbusapp",
+                "groupIds": [
+                  "blob"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.310Z",
+      "updatedAt": "2026-10-28T15:05:22.310Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders",
+      "type": "Microsoft.EventGrid/topics",
+      "name": "orders",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders",
+        "name": "orders",
+        "type": "Microsoft.EventGrid/topics",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "endpoint": "https://orders.eastus-1.eventgrid.nimbus.localhost:4701/api/events"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.410Z",
+      "updatedAt": "2026-10-28T15:05:22.410Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders/eventSubscriptions/to-billing",
+      "type": "Microsoft.EventGrid/topics/eventSubscriptions",
+      "name": "to-billing",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders/eventSubscriptions/to-billing",
+        "name": "to-billing",
+        "type": "Microsoft.EventGrid/topics/eventSubscriptions",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "destination": {
+            "endpointType": "WebHook",
+            "properties": {
+              "endpointBaseUrl": "https://hooks.billing.example/orders"
+            }
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.510Z",
+      "updatedAt": "2026-10-28T15:05:22.510Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Web/sites/func-reports",
+      "type": "Microsoft.Web/sites",
+      "name": "func-reports",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "real",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Web/sites/func-reports",
+        "name": "func-reports",
+        "type": "Microsoft.Web/sites",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "state": "Stopped",
+          "defaultHostName": "func-reports.azurewebsites.nimbus.localhost:4701",
+          "virtualNetworkSubnetId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-apps"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.610Z",
+      "updatedAt": "2026-10-28T15:05:22.610Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/containerApps/worker",
+      "type": "Microsoft.App/containerApps",
+      "name": "worker",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app",
+      "location": "eastus",
+      "backing": "real",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/containerApps/worker",
+        "name": "worker",
+        "type": "Microsoft.App/containerApps",
+        "properties": {
+          "provisioningState": "Failed",
+          "managedEnvironmentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/managedEnvironments/cae-nimbus"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:22.710Z",
+      "updatedAt": "2026-10-28T15:05:22.710Z"
+    },
+    {
+      "cloud": "gcp",
+      "id": "projects/nimbus-local/topics/shipments",
+      "type": "pubsub.googleapis.com/Topic",
+      "name": "shipments",
+      "parentId": "http://localhost:4703/v1/projects/nimbus-local",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "projects/nimbus-local/topics/shipments",
+        "name": "shipments",
+        "type": "pubsub.googleapis.com/Topic",
+        "state": "ACTIVE"
+      },
+      "createdAt": "2026-10-28T15:05:23.010Z",
+      "updatedAt": "2026-10-28T15:05:23.010Z"
+    },
+    {
+      "cloud": "gcp",
+      "id": "projects/nimbus-local/subscriptions/shipments-to-azure",
+      "type": "pubsub.googleapis.com/Subscription",
+      "name": "shipments-to-azure",
+      "parentId": "projects/nimbus-local/topics/shipments",
+      "location": "eastus",
+      "backing": "modelled",
+      "body": {
+        "id": "projects/nimbus-local/subscriptions/shipments-to-azure",
+        "name": "shipments-to-azure",
+        "type": "pubsub.googleapis.com/Subscription",
+        "topic": "projects/nimbus-local/topics/shipments",
+        "state": "ACTIVE",
+        "pushConfig": {
+          "pushEndpoint": "https://web.containerapps.nimbus.localhost:4701/shipments"
+        }
+      },
+      "createdAt": "2026-10-28T15:05:23.110Z",
+      "updatedAt": "2026-10-28T15:05:23.110Z"
+    },
+    {
+      "cloud": "azure",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.ContainerService/managedClusters/aks-nimbus/kubernetes/pods/kube-system/coredns-6799fbcd5-x2k9q",
+      "type": "Nimbus.Kubernetes/pods",
+      "name": "coredns-6799fbcd5-x2k9q",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.ContainerService/managedClusters/aks-nimbus",
+      "location": "eastus",
+      "backing": "real",
+      "body": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.ContainerService/managedClusters/aks-nimbus/kubernetes/pods/kube-system/coredns-6799fbcd5-x2k9q",
+        "name": "coredns-6799fbcd5-x2k9q",
+        "type": "Nimbus.Kubernetes/pods",
+        "namespace": "kube-system",
+        "status": "Running",
+        "properties": {
+          "namespace": "kube-system",
+          "status": "Running",
+          "node": "k3s-server",
+          "labels": {
+            "k8s-app": "kube-dns"
+          }
+        }
+      },
+      "createdAt": "2026-10-28T15:05:23.210Z",
+      "updatedAt": "2026-10-28T15:05:23.210Z",
+      "system": true
     }
   ],
   "events": [
@@ -1522,7 +1991,7 @@
       "method": "PUT",
       "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Compute/virtualMachines/vm-web?api-version=2024-07-01",
       "status": 201,
-      "durationMs": 12.0
+      "durationMs": 12
     },
     {
       "seq": 36,
@@ -1743,6 +2212,216 @@
       "resourceType": "AWS::S3::Bucket",
       "name": "nimbus-private-data",
       "parentId": "arn:aws:iam::000000000000:root"
+    },
+    {
+      "seq": 56,
+      "time": "2026-10-28T15:05:21.010Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/GatewaySubnet",
+      "resourceType": "Microsoft.Network/virtualNetworks/subnets",
+      "name": "GatewaySubnet",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app"
+    },
+    {
+      "seq": 57,
+      "time": "2026-10-28T15:05:21.110Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-gateway",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "name": "pip-gateway",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 58,
+      "time": "2026-10-28T15:05:21.210Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-web",
+      "resourceType": "Microsoft.Network/publicIPAddresses",
+      "name": "pip-web",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 59,
+      "time": "2026-10-28T15:05:21.310Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub",
+      "resourceType": "Microsoft.Network/virtualNetworkGateways",
+      "name": "vgw-hub",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 60,
+      "time": "2026-10-28T15:05:21.410Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/localNetworkGateways/lgw-office",
+      "resourceType": "Microsoft.Network/localNetworkGateways",
+      "name": "lgw-office",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 61,
+      "time": "2026-10-28T15:05:21.510Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-office",
+      "resourceType": "Microsoft.Network/connections",
+      "name": "cn-office",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 62,
+      "time": "2026-10-28T15:05:21.610Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/expressRouteCircuits/er-datacentre",
+      "resourceType": "Microsoft.Network/expressRouteCircuits",
+      "name": "er-datacentre",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 63,
+      "time": "2026-10-28T15:05:21.710Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-datacentre",
+      "resourceType": "Microsoft.Network/connections",
+      "name": "cn-datacentre",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 64,
+      "time": "2026-10-28T15:05:22.010Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualHubs/hub-eastus",
+      "resourceType": "Microsoft.Network/virtualHubs",
+      "name": "hub-eastus",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 65,
+      "time": "2026-10-28T15:05:22.110Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/natGateways/nat-app",
+      "resourceType": "Microsoft.Network/natGateways",
+      "name": "nat-app",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 66,
+      "time": "2026-10-28T15:05:22.210Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/loadBalancers/lb-web",
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "name": "lb-web",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 67,
+      "time": "2026-10-28T15:05:22.310Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/privateEndpoints/pe-storage",
+      "resourceType": "Microsoft.Network/privateEndpoints",
+      "name": "pe-storage",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 68,
+      "time": "2026-10-28T15:05:22.410Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders",
+      "resourceType": "Microsoft.EventGrid/topics",
+      "name": "orders",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 69,
+      "time": "2026-10-28T15:05:22.510Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders/eventSubscriptions/to-billing",
+      "resourceType": "Microsoft.EventGrid/topics/eventSubscriptions",
+      "name": "to-billing",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders"
+    },
+    {
+      "seq": 70,
+      "time": "2026-10-28T15:05:22.610Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Web/sites/func-reports",
+      "resourceType": "Microsoft.Web/sites",
+      "name": "func-reports",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 71,
+      "time": "2026-10-28T15:05:22.710Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/containerApps/worker",
+      "resourceType": "Microsoft.App/containerApps",
+      "name": "worker",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+    },
+    {
+      "seq": 72,
+      "time": "2026-10-28T15:05:23.010Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "gcp",
+      "resourceId": "projects/nimbus-local/topics/shipments",
+      "resourceType": "pubsub.googleapis.com/Topic",
+      "name": "shipments",
+      "parentId": "http://localhost:4703/v1/projects/nimbus-local"
+    },
+    {
+      "seq": 73,
+      "time": "2026-10-28T15:05:23.110Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "gcp",
+      "resourceId": "projects/nimbus-local/subscriptions/shipments-to-azure",
+      "resourceType": "pubsub.googleapis.com/Subscription",
+      "name": "shipments-to-azure",
+      "parentId": "projects/nimbus-local/topics/shipments"
+    },
+    {
+      "seq": 74,
+      "time": "2026-10-28T15:05:23.210Z",
+      "kind": "resource",
+      "action": "create",
+      "cloud": "azure",
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.ContainerService/managedClusters/aks-nimbus/kubernetes/pods/kube-system/coredns-6799fbcd5-x2k9q",
+      "resourceType": "Nimbus.Kubernetes/pods",
+      "name": "coredns-6799fbcd5-x2k9q",
+      "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.ContainerService/managedClusters/aks-nimbus",
+      "system": true
     }
   ],
   "blobs": {
@@ -1805,11 +2484,11 @@
       "id": "20261028T150411.000Z",
       "start": "2026-10-28T15:04:11Z",
       "end": "2026-10-28T15:05:24Z",
-      "created": 46,
+      "created": 64,
       "updated": 1,
       "deleted": 0,
       "requests": 8,
-      "steps": 47,
+      "steps": 65,
       "marks": [
         {
           "id": "f1x7ure000000001",
@@ -2202,7 +2881,7 @@
           "method": "PUT",
           "path": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Compute/virtualMachines/vm-web?api-version=2024-07-01",
           "status": 201,
-          "durationMs": 12.0
+          "durationMs": 12
         },
         {
           "seq": 36,
@@ -2423,6 +3102,204 @@
           "resourceType": "AWS::S3::Bucket",
           "name": "nimbus-private-data",
           "parentId": "arn:aws:iam::000000000000:root"
+        },
+        {
+          "seq": 56,
+          "time": "2026-10-28T15:05:21.010Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/GatewaySubnet",
+          "resourceType": "Microsoft.Network/virtualNetworks/subnets",
+          "name": "GatewaySubnet",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app"
+        },
+        {
+          "seq": 57,
+          "time": "2026-10-28T15:05:21.110Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-gateway",
+          "resourceType": "Microsoft.Network/publicIPAddresses",
+          "name": "pip-gateway",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 58,
+          "time": "2026-10-28T15:05:21.210Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/publicIPAddresses/pip-web",
+          "resourceType": "Microsoft.Network/publicIPAddresses",
+          "name": "pip-web",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 59,
+          "time": "2026-10-28T15:05:21.310Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworkGateways/vgw-hub",
+          "resourceType": "Microsoft.Network/virtualNetworkGateways",
+          "name": "vgw-hub",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 60,
+          "time": "2026-10-28T15:05:21.410Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/localNetworkGateways/lgw-office",
+          "resourceType": "Microsoft.Network/localNetworkGateways",
+          "name": "lgw-office",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 61,
+          "time": "2026-10-28T15:05:21.510Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-office",
+          "resourceType": "Microsoft.Network/connections",
+          "name": "cn-office",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 62,
+          "time": "2026-10-28T15:05:21.610Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/expressRouteCircuits/er-datacentre",
+          "resourceType": "Microsoft.Network/expressRouteCircuits",
+          "name": "er-datacentre",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 63,
+          "time": "2026-10-28T15:05:21.710Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/connections/cn-datacentre",
+          "resourceType": "Microsoft.Network/connections",
+          "name": "cn-datacentre",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 64,
+          "time": "2026-10-28T15:05:22.010Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualHubs/hub-eastus",
+          "resourceType": "Microsoft.Network/virtualHubs",
+          "name": "hub-eastus",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 65,
+          "time": "2026-10-28T15:05:22.110Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/natGateways/nat-app",
+          "resourceType": "Microsoft.Network/natGateways",
+          "name": "nat-app",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 66,
+          "time": "2026-10-28T15:05:22.210Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/loadBalancers/lb-web",
+          "resourceType": "Microsoft.Network/loadBalancers",
+          "name": "lb-web",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 67,
+          "time": "2026-10-28T15:05:22.310Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/privateEndpoints/pe-storage",
+          "resourceType": "Microsoft.Network/privateEndpoints",
+          "name": "pe-storage",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 68,
+          "time": "2026-10-28T15:05:22.410Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders",
+          "resourceType": "Microsoft.EventGrid/topics",
+          "name": "orders",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 69,
+          "time": "2026-10-28T15:05:22.510Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders/eventSubscriptions/to-billing",
+          "resourceType": "Microsoft.EventGrid/topics/eventSubscriptions",
+          "name": "to-billing",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.EventGrid/topics/orders"
+        },
+        {
+          "seq": 70,
+          "time": "2026-10-28T15:05:22.610Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Web/sites/func-reports",
+          "resourceType": "Microsoft.Web/sites",
+          "name": "func-reports",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 71,
+          "time": "2026-10-28T15:05:22.710Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "azure",
+          "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.App/containerApps/worker",
+          "resourceType": "Microsoft.App/containerApps",
+          "name": "worker",
+          "parentId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app"
+        },
+        {
+          "seq": 72,
+          "time": "2026-10-28T15:05:23.010Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "gcp",
+          "resourceId": "projects/nimbus-local/topics/shipments",
+          "resourceType": "pubsub.googleapis.com/Topic",
+          "name": "shipments",
+          "parentId": "http://localhost:4703/v1/projects/nimbus-local"
+        },
+        {
+          "seq": 73,
+          "time": "2026-10-28T15:05:23.110Z",
+          "kind": "resource",
+          "action": "create",
+          "cloud": "gcp",
+          "resourceId": "projects/nimbus-local/subscriptions/shipments-to-azure",
+          "resourceType": "pubsub.googleapis.com/Subscription",
+          "name": "shipments-to-azure",
+          "parentId": "projects/nimbus-local/topics/shipments"
         }
       ]
     }

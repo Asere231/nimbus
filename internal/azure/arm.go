@@ -366,6 +366,9 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 			if eq(res.Type, typeJobExecution) {
 				return false // history, up to a hundred a job
 			}
+			if res.System {
+				return false // a cluster's own pods, which ARM knows nothing of
+			}
 			return !eq(res.Type, typeRoleAssignment) && (want == "" || eq(res.Type, want))
 		})
 	case "rgResources":

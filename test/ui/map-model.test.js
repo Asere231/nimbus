@@ -95,13 +95,21 @@ test("every connection says which field it came from, and both ends exist", () =
   }
   // The field is real: following it in the body gives the name of the target.
   let followed = 0;
-  for (const e of links.edges.filter((x) => !x.containment && !x.via && /^[\w.[\]]+$/.test(x.fields[0]))) {
+  for (const e of links.edges.filter((x) => !x.containment && !x.via && !x.host && /^[\w.[\]]+$/.test(x.fields[0]))) {
     const value = e.fields[0].split(/[.[\]]+/).filter(Boolean).reduce((o, k) => (o || {})[k], m.nodes.get(e.from).r.body);
     if (typeof value !== "string") continue;
     assert.equal(m.find(m.nodes.get(e.from).cloud, value), e.to, e.fields[0]);
     followed++;
   }
   assert.ok(followed > 8, "only followed " + followed);
+});
+
+test("what a network's copy of a subnet names is the subnet's, not the network's", () => {
+  const nsg = az(NET + "networkSecurityGroups/g", "Microsoft.Network/networkSecurityGroups");
+  const s = subnet("a", "s", { networkSecurityGroup: { id: nsg.id } });
+  const net = { ...vnet("a"), body: { properties: { subnets: [{ id: s.id, properties: s.body.properties }] } } };
+  const edges = buildLinks(buildModel(asMap([...base, net, s, nsg]))).edges.filter((e) => e.kind === "guarded by");
+  assert.deepEqual(edges.map((e) => e.from), [s.id.toLowerCase()]);
 });
 
 test("a name that matches nothing is reported, never joined", () => {

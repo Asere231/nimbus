@@ -24,7 +24,8 @@
 .mode-map #empty { z-index: 2; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--bg-2); border: 2px solid #b8871a; border-radius: 6px; max-width: 92%; }
 
 #map-filters, .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-#map-filters { gap: 5px 14px; }
+#map-filters { gap: 5px 14px; order: 9; flex-basis: 100%; }
+.mode-map .canvas-toolbar .exports { margin-left: auto; }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: transparent; border-radius: 999px; padding: 2px 9px; font-size: 12.5px; cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
 .chip.on { background: var(--accent); color: #2a0b2e; border-color: var(--accent); }

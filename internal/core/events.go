@@ -22,8 +22,20 @@ type Event struct {
 	Path         string    `json:"path,omitempty"`
 	Status       int       `json:"status,omitempty"`
 	DurationMs   float64   `json:"durationMs,omitempty"`
-	Note         string    `json:"note,omitempty"` // e.g. "unimplemented action: listKeys"
-	Run          *RunMark  `json:"run,omitempty"`  // kind "run" only
+	Note         string    `json:"note,omitempty"`   // e.g. "unimplemented action: listKeys"
+	Run          *RunMark  `json:"run,omitempty"`    // kind "run" only
+	System       bool      `json:"system,omitempty"` // about a Resource whose System is set
+}
+
+// WithoutSystem leaves out what happened to a cluster's own machinery.
+func WithoutSystem(events []Event) []Event {
+	out := make([]Event, 0, len(events))
+	for _, e := range events {
+		if !e.System {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Bus is a simple fan-out pub/sub with a ring buffer of recent events, so a
@@ -106,8 +118,14 @@ func (b *Bus) AllEvents() []Event {
 // to give a later replay its baseline. They are a statement that something
 // already existed, not something that happened, and a feed listing them
 // would make every restart look like somebody had recreated the world.
-func (b *Bus) RecentEvents(n int) []Event {
-	all := b.AllEvents()
+func (b *Bus) RecentEvents(n int) []Event { return recent(b.AllEvents(), n) }
+
+// RecentWithoutSystem is RecentEvents with the clusters' own machinery left
+// out BEFORE counting to n, so that a busy kube-system cannot push somebody's
+// apply off the end.
+func (b *Bus) RecentWithoutSystem(n int) []Event { return recent(WithoutSystem(b.AllEvents()), n) }
+
+func recent(all []Event, n int) []Event {
 
 	out := make([]Event, 0, len(all))
 	for _, e := range all {

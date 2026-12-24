@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildModel, tally, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap, boundsOf } from "../../internal/ui/static/map-layout.js";
+import { layoutMap, boundsOf, domeOf } from "../../internal/ui/static/map-layout.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
 import { camera, project, unproject } from "../../internal/ui/static/map-geo.js";
 import { chooseLabels, middle, NAME_FROM } from "../../internal/ui/static/map-labels.js";
@@ -147,4 +147,33 @@ test("a place's name is never written on the ground of a place inside it", () =>
     }
   }
   assert.ok(looked > 20);
+});
+
+test("no name is put under a panel or over the domes of the landmark", () => {
+  const panels = [{ x: 0, y: 0, w: 270, h: 500 }, { x: 0, y: 560, w: 270, h: 240 }, { x: 700, y: 740, w: 500, h: 60 }];
+  let seen = 0, led = 0;
+  for (const n of [2, 9, 30]) {
+    const model = layoutMap(buildModel(stack(n, 4))), city = model.empire.children[0];
+    for (const place of [city, ...city.children]) for (const k of [0.6, 1, 2]) {
+      const cam = at(model, place); cam.scale *= k;
+      const b = domeOf(city.landmark), p = cam.toScreen(b.x, b.y), dome = { x: p.x, y: p.y, w: b.w * cam.scale, h: b.h * cam.scale };
+      const labels = chooseLabels(model, cam, view, { ...opts, titleOf: () => "a title", blocked: panels });
+      apart(labels);
+      for (const l of labels) {
+        seen++;
+        if (l.lead) { led++; assert.ok(l.lead.x >= 0 && l.lead.x <= view.width && l.lead.y >= 0 && l.lead.y <= view.height); }
+        for (const o of [...panels, dome]) assert.ok(l.x + l.w <= o.x || o.x + o.w <= l.x || l.y + l.h <= o.y || o.y + o.h <= l.y, `${l.node.name} is hidden, or hides the dome`);
+      }
+    }
+  }
+  assert.ok(seen > 60 && led > 0, `${seen} labels, ${led} of them on a line`);
+});
+
+test("a place says its address range once there is room for it", () => {
+  const model = layoutMap(buildModel(stack(2, 3)));
+  const net = model.nodes.get((NET + "virtualNetworks/n").toLowerCase()), rangeOf = (n) => (n === net ? "10.0.0.0/16" : "");
+  const label = (scale) => chooseLabels(model, at(model, net, scale), view, { ...opts, rangeOf }).find((l) => l.node === net);
+  assert.equal(label(0.6).range, "10.0.0.0/16");
+  assert.equal(label(0.12).range, "");
+  assert.ok(label(0.6).w > chooseLabels(model, at(model, net, 0.6), view, opts).find((l) => l.node === net).w);
 });

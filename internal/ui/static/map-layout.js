@@ -3,32 +3,65 @@
 // Units are plots: a building is one plot, and every piece of land is as big
 // as what stands on it. Sizes are settled from the inside out, places from
 // the outside in, and both depend only on which resources there are.
+//
+// The empire is a point of land with the sea on its two front sides, as the
+// real city's was. The capital stands on the point, at x = 0 and y = 0. The
+// other cities stand along the two shores behind it, and what lies outside
+// all of them -- an office, an inn -- is in the country between.
 
 import { placeSquares, project } from "./map-geo.js";
+import { tableOf } from "./map-clouds.js";
+import { SOPHIA } from "./map-sophia.js";
 
 // Bare ground inside a boundary, on every side.
-const MARGIN = { city: 1, network: 1, district: 0.5, ward: 0.5, compound: 0.25 };
+const MARGIN = { city: 1, network: 1, district: 0.5, ward: 0.5, compound: 0.5 };
 const GAP = 3;          // between one city and the next
-const BEYOND = 3;       // from a city's back wall to what lies outside it
+const COUNTRY = 2;      // from the cities to what lies outside them
+
+// Houses stand in blocks of two by two with a street between the blocks.
+export const BLOCK = 2, STREET = 0.5;
+export const lot = (p) => p + Math.floor(p / BLOCK) * STREET;
 
 const isCompound = (n) => n.building && n.children.length > 0;
 
 export function layoutMap(model) {
+  const cities = model.empire.children;
+  // The capital, and otherwise whoever there is.
+  const front = ["azure", "aws", "gcp"].map((c) => cities.find((n) => n.cloud === c && !n.outlying)).find(Boolean) || cities[0];
+  // A landmark is for the city on the point, and stands for that city.
+  if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, w: SOPHIA.w, h: SOPHIA.h };
   measure(model.empire);
-  let x = 0;
-  for (const city of model.empire.children) {
-    // Every city has its front wall on the shore, which is the line y = 0.
-    put(city, x, -city.h);
-    x += city.w + GAP;
+  const left = [], right = [];
+  for (const c of cities) {
+    if (c === front) continue;
+    const side = c.cloud === "aws" ? right : c.cloud === "gcp" ? left : left.length <= right.length ? left : right;
+    side.push(c);
   }
-  model.empire.w = Math.max(1, x - GAP);
-  const far = Math.min(0, ...model.empire.children.map((c) => c.y - (c.behind || 0)));
-  model.empire.x = 0;
-  model.empire.y = far;
-  model.empire.h = -far;
-  model.shore = 0;
-  model.quay = Math.max(1, ...model.empire.children.map((c) => c.quay || 0));
-  model.world = worldOf(model);
+  let west = 0, north = 0;
+  if (front) { settle(front, -front.w, -front.h, "y"); west = -front.w - GAP; north = -front.h - GAP; }
+  let deepLeft = front ? front.h : 0, deepRight = front ? front.w : 0;
+  for (const c of left) { settle(c, west - c.w, -c.h, "y"); west -= c.w + GAP; deepLeft = Math.max(deepLeft, c.h); }
+  for (const c of right) { settle(c, -c.w, north - c.h, "x"); north -= c.h + GAP; deepRight = Math.max(deepRight, c.w); }
+
+  // The country: everything that lies outside, in one field with a road's
+  // width between, counted from its front corner so that a newcomer does not
+  // push the others away from the cities.
+  const outside = cities.flatMap((c) => c.children.filter((k) => k.zone === "beyond"));
+  if (outside.length) {
+    const items = outside.map((n) => ({ key: n.key, w: n.w + 1, h: n.h + 1, n }));
+    placeSquares(items, 1, { tight: true });
+    for (const it of items) put(it.n, -deepRight - COUNTRY - it.px - it.w, -deepLeft - COUNTRY - it.py - it.h);
+  }
+
+  const all = [...cities, ...outside];
+  const e = model.empire;
+  e.x = Math.min(-1, ...all.map((n) => n.x));
+  e.y = Math.min(-1, ...all.map((n) => n.y));
+  e.w = -e.x; e.h = -e.y;
+  model.quay = Math.max(1, ...cities.map((c) => c.quay || 0));
+  model.frame = frameOf([...all, ...cities.flatMap((c) => c.children.filter((k) => k.zone === "shore"))], 0.6);
+  const pad = 700;
+  model.world = { x: model.frame.x - pad, y: model.frame.y - pad * 0.6, w: model.frame.w + 2 * pad, h: model.frame.h + 1.2 * pad };
   return model;
 }
 
@@ -38,34 +71,68 @@ function measure(n) {
   if (n.building && !n.children.length) { n.w = n.h = 1; return; }
 
   const inside = n.children.filter((c) => !c.zone);
-  const margin = MARGIN[isCompound(n) ? "compound" : n.kind];
-  // A compound's owner stands among its parts, on a plot of its own.
-  const items = inside.slice();
-  if (isCompound(n)) {
-    n.seat = { key: n.key, w: 1, h: 1 };
-    items.push(n.seat);
+  const margin = n.margin = MARGIN[isCompound(n) ? "compound" : n.kind];
+  const spare = [];
+  n.streets = !inside.some((c) => !c.building) && !n.landmark;
+  if (n.streets) {
+    const items = inside.slice();
+    // A compound's owner stands in the middle of its parts.
+    if (isCompound(n)) { n.seat = { key: n.key, w: 1, h: 1, centre: true }; items.push(n.seat); }
+    const side = placeSquares(items, n.building ? 1 : 2, { free: spare });
+    n.side = side;
+    // Whole plots, so that whatever holds this one can put it on its grid.
+    n.w = n.h = Math.ceil(lot(side - 1) + 1 + 2 * margin);
+    n.free = spare.map(([x, y]) => [lot(x), lot(y)]);
+  } else {
+    // Land in land: each piece has a road on its two front sides.
+    const items = inside.map((c) => ({ key: c.key, w: c.w + (c.building ? 0 : 1), h: c.h + (c.building ? 0 : 1), c }));
+    // At the back of the city, where it rises over the rest and hides none of it.
+    const mark = n.landmark && { key: n.landmark.key, w: n.landmark.w + 1, h: n.landmark.h + 1, c: n.landmark, back: true };
+    if (mark) items.push(mark);
+    pack(items, spare);
+    for (const it of items) { it.c.px = it.px; it.c.py = it.py; }
+    const far = (at, size) => Math.max(2, ...items.map(({ c }) => c[at] + c[size]));
+    const w = far("px", "w"), h = far("py", "h");
+    n.w = w + 2 * margin; n.h = h + 2 * margin;
+    n.free = spare.filter(([x, y]) => x < w && y < h);
   }
-  const side = placeSquares(items);
-  n.margin = margin;
-  // Whole plots, so that whatever holds this one can put it on its grid.
-  n.w = n.h = Math.ceil(side + 2 * margin);
-  n.margin = (n.w - side) / 2;
+  if (n.kind === "network") {
+    // Openings in the walls: the great gate in front and a small one beside.
+    n.gates = { front: Math.floor(n.w / 2), side: Math.floor(n.h / 2) };
+  }
+  if (n.kind === "city") n.quay = strip(n.children.filter((c) => c.zone === "shore"), n.cloud === "aws" ? n.h : n.w);
+}
 
-  if (n.kind !== "city") return;
-  n.quay = strip(n.children.filter((c) => c.zone === "shore"), n.w);
-  n.behind = strip(n.children.filter((c) => c.zone === "beyond"), n.w, 2);
-  if (n.behind) n.behind += BEYOND;
+// pack puts pieces of land as close together as they go, biggest first, each
+// where the whole stays smallest. Like everything here it depends only on
+// which pieces there are.
+function pack(items, spare) {
+  if (items.length > 60) { placeSquares(items, 2, { tight: true, free: spare }); return; }
+  const order = items.slice().sort((a, b) => Number(Boolean(b.back)) - Number(Boolean(a.back)) || b.w * b.h - a.w * a.h || (a.key < b.key ? -1 : 1));
+  const done = [];
+  let W = 0, H = 0;
+  for (const it of order) {
+    let best = null;
+    for (const x of new Set([0, ...done.map((d) => d.px + d.w)])) for (const y of new Set([0, ...done.map((d) => d.py + d.h)])) {
+      if (done.some((d) => x < d.px + d.w && d.px < x + it.w && y < d.py + d.h && d.py < y + it.h)) continue;
+      const w = Math.max(W, x + it.w), h = Math.max(H, y + it.h), cost = [Math.max(w, h) + 0.4 * Math.min(w, h), x + y, x];
+      if (!best || cost[0] < best.cost[0] || (cost[0] === best.cost[0] && (cost[1] < best.cost[1] || (cost[1] === best.cost[1] && cost[2] < best.cost[2])))) best = { x, y, w, h, cost };
+    }
+    it.px = best.x; it.py = best.y; W = best.w; H = best.h;
+    done.push(it);
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!done.some((d) => x >= d.px && x < d.px + d.w && y >= d.py && y < d.py + d.h)) spare.push([x, y]);
 }
 
 // strip lines things up along a city's edge and returns how deep the strip
 // is. Each asks for the place its ID hashes to, as everywhere else.
-function strip(items, width, least = 1) {
+function strip(items, width) {
   if (!items.length) return 0;
   // Every cell is as big as the biggest thing in the row.
-  const spacing = Math.max(least, ...items.map((it) => it.w));
+  const spacing = Math.max(...items.map((it) => it.w));
   const cells = Math.max(1, Math.floor(width / spacing));
   let rows = 1;
-  while (rows * cells * 0.5 < items.length) rows++;
+  while (rows * cells * 0.6 < items.length && rows * cells < items.length + 1) rows++;
   const square = Math.max(cells, rows);
   const taken = new Set();
   const sorted = items.slice().sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -82,30 +149,39 @@ function strip(items, width, least = 1) {
   return Math.max(...sorted.map((it) => it.stripY + it.h));
 }
 
+// settle puts a city on its shore: `face` is the axis its sea lies along.
+function settle(city, x, y, face) {
+  city.face = face;
+  city.gate = face === "y" ? { x: x + city.w / 2, y: y + city.h, dx: 0, dy: 1 } : { x: x + city.w, y: y + city.h / 2, dx: 1, dy: 0 };
+  put(city, x, y);
+}
+
 function put(n, x, y) {
   n.x = x;
   n.y = y;
   const m = n.margin || 0;
-  if (n.seat) n.spot = { x: x + m + n.seat.px, y: y + m + n.seat.py };
+  const at = n.streets ? lot : (p) => p;
+  if (n.seat) n.spot = { x: x + m + lot(n.seat.px), y: y + m + lot(n.seat.py) };
   else if (n.building) n.spot = { x, y };
+  if (n.landmark) { n.landmark.x = x + m + n.landmark.px; n.landmark.y = y + m + n.landmark.py; }
   for (const c of n.children) {
-    if (c.zone === "shore") put(c, x + c.stripX, y + n.h + c.stripY);
-    else if (c.zone === "beyond") put(c, x + c.stripX, y - BEYOND - c.stripY - c.h);
-    else put(c, x + m + c.px, y + m + c.py);
+    if (c.zone === "beyond") continue;
+    if (c.zone === "shore") n.face === "x" ? put(c, x + n.w + c.stripY, y + c.stripX) : put(c, x + c.stripX, y + n.h + c.stripY);
+    else put(c, x + m + at(c.px), y + m + at(c.py));
   }
 }
 
-// worldOf is the drawing's bounds in world pixels, sea included.
-function worldOf(model) {
-  const e = model.empire;
-  const pad = 3, sea = model.quay + 7;
-  const corners = [
-    project(e.x - pad, e.y - pad), project(e.x + e.w + pad, e.y - pad),
-    project(e.x - pad, sea), project(e.x + e.w + pad, sea),
-  ];
-  const xs = corners.map((p) => p.x), ys = corners.map((p) => p.y);
-  const x = Math.min(...xs), y = Math.min(...ys) - 120;
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, sea, pad };
+function frameOf(nodes, pad) {
+  if (!nodes.length) return { x: -400, y: -300, w: 800, h: 500 };
+  const b = nodes.map(boundsOf);
+  const x = Math.min(...b.map((k) => k.x)) - pad * 128, y = Math.min(...b.map((k) => k.y));
+  return { x, y, w: Math.max(...b.map((k) => k.x + k.w)) + pad * 128 - x, h: Math.max(...b.map((k) => k.y + k.h)) + pad * 64 - y };
+}
+
+// domeOf is the box a landmark's domes fill above its ground, in world pixels.
+export function domeOf(mark) {
+  const p = project(mark.x + 2.96, mark.y + 2);
+  return { x: p.x - 170, y: p.y - 232, w: 380, h: 250 };
 }
 
 // boundsOf is a piece of land or a building in world pixels, for flying to.

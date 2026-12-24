@@ -9,31 +9,34 @@ export const TERRAFORM = "aws_";
 export const TITLE = "AWS";
 export const SEAT = { greek: "Εμπόριον", english: "the trading port" };
 export const BANNER = 0xc8641b;
+export const LANDMARK = "";
+export const ROOF = "#c4552d", GROUND = 0xead3ac;
 
 export const KIND_OF = [
   [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
-  [/^nimbus\.kubernetes\/nodes$/, "barracks"],
-  [/^nimbus\.kubernetes\/deployments$/, "workshop"],
+  [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
+  [/^nimbus\.kubernetes\/deployments$/, "refectory"],
   [/^nimbus\.kubernetes\/services$/, "market"],
-  [/^aws::eks::cluster$/, "basilica"],
-  [/^aws::eks::(nodegroup|fargateprofile)$/, "barracks"],
-  [/^aws::eks::accessentry$/, "chrysobull"],
+  [/^aws::eks::cluster$/, "monastery"],
+  [/^aws::eks::(nodegroup|fargateprofile)$/, "insula"],
+  [/^aws::eks::accessentry$|^aws::iam::policy$/, "chrysobull"],
   [/^aws::ec2::instance$/, "house"],
   [/^aws::ec2::keypair$/, "seal"],
   [/^aws::ec2::(internetgateway|eip)$/, "harbour"],
   [/^aws::ec2::natgateway$/, "customs"],
   [/^aws::ec2::(securitygroup|networkacl)$/, "guard"],
   [/^aws::ec2::route/, "milion"],
-  [/^aws::lambda::function$/, "workshop"],
-  [/^aws::lambda::eventsourcemapping$/, "dromos"],
+  [/^aws::lambda::function$/, "scriptorium"],
+  [/^aws::lambda::eventsourcemapping$/, "dovecote"],
   [/^aws::(lambda|eks)::/, "cell"],
   [/^aws::s3::/, "granary"],
-  [/^aws::dynamodb::/, "cistern"],
-  [/^aws::sqs::/, "dromos"],
+  [/^aws::dynamodb::/, "church"],
+  [/^aws::sqs::/, "xenodocheion"],
   [/^aws::logs::/, "library"],
-  [/^aws::iam::policy$/, "chrysobull"],
-  [/^aws::iam::/, "seal"],
+  [/^aws::iam::/, "mint"],
 ];
+
+export const kindFrom = () => null;
 
 const first = (list) => (Array.isArray(list) ? list : []);
 

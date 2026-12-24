@@ -7,7 +7,7 @@ import * as gcp from "./map-gcp.js";
 
 const TABLES = { azure, aws, gcp };
 const EMPTY = {
-  TERRAFORM: "", TITLE: "", SEAT: { greek: "", english: "" }, BANNER: 0x7a6a4a, KIND_OF: [], EDGE_KINDS: [],
+  TERRAFORM: "", TITLE: "", SEAT: { greek: "", english: "" }, BANNER: 0x7a6a4a, ROOF: "#8a7750", GROUND: 0xe0d2a8, LANDMARK: "", KIND_OF: [], EDGE_KINDS: [], kindFrom: () => null,
   placeOf: () => null, followPlace: () => [], statusOf: () => [], looksLikeID: () => false,
   isCatalogue: () => false, isSelf: () => false, resolve: () => null, aliases: () => [], outside: () => [], roadOf: () => null, facts: () => [],
   eventNames: () => [], eventSender: () => null,
@@ -28,6 +28,8 @@ export function cloudOfAddress(address) {
 
 export function kindOf(r) {
   const type = String((r && r.type) || "").toLowerCase();
+  const special = tableOf(r && r.cloud).kindFrom(r || {}, type);
+  if (special) return special;
   for (const [pattern, kind] of tableOf(r && r.cloud).KIND_OF) if (pattern.test(type)) return kind;
   return "building";
 }

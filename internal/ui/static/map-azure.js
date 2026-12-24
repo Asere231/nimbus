@@ -12,17 +12,26 @@ export const TERRAFORM = "azurerm_";
 export const TITLE = "Azure";
 export const SEAT = { greek: "Κωνσταντινούπολις", english: "the capital" };
 export const BANNER = 0x1f4e9c;
+export const ROOF = "#6f8fa3", GROUND = 0xe6d8b6;
+// The capital has a landmark, which stands for the subscription itself.
+export const LANDMARK = "sophia";
 
 // The first pattern that matches decides, so the narrow ones come first.
 export const KIND_OF = [
   [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
-  [/^nimbus\.kubernetes\/nodes$/, "barracks"],
-  [/^nimbus\.kubernetes\/deployments$/, "workshop"],
+  [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
+  [/^nimbus\.kubernetes\/deployments$/, "refectory"],
   [/^nimbus\.kubernetes\/services$/, "market"],
-  [/^microsoft\.containerservice\/managedclusters$/, "basilica"],
-  [/^microsoft\.containerservice\/managedclusters\/agentpools$/, "barracks"],
-  [/^microsoft\.compute\/disks|\/snapshots$|\/images$/, "granary"],
-  [/^microsoft\.compute\/sshpublickeys$/, "seal"],
+  [/^microsoft\.containerservice\/managedclusters$/, "monastery"],
+  [/^microsoft\.containerservice\/managedclusters\/agentpools$/, "insula"],
+  [/^microsoft\.(resources\/deployments|management\/managementgroups)$/, "palace"],
+  [/^microsoft\.authorization\/locks$/, "fortress"],
+  [/\/(authorizationrules|cacertificates|sshpublickeys)$/, "seal"],
+  [/\/networkrulesets$|\/firewallrules$/, "guard"],
+  [/^microsoft\.compute\/(disks|snapshots|images|galleries)/, "pithos"],
+  [/^microsoft\.compute\/(availabilitysets|proximityplacementgroups|hostgroups)$/, "hippodrome"],
+  [/^microsoft\.compute\/virtualmachines\/extensions$/, "cell"],
+  [/^microsoft\.compute\/virtualmachinescalesets$/, "insula"],
   [/^microsoft\.compute\//, "house"],
   [/^microsoft\.network\/virtualnetworks\/virtualnetworkpeerings$|^microsoft\.network\/connections$/, "bridge"],
   [/^microsoft\.network\/publicip/, "harbour"],
@@ -30,23 +39,41 @@ export const KIND_OF = [
   [/^microsoft\.network\/expressroute/, "causeway"],
   [/^microsoft\.network\/(virtualhubs|virtualwans)/, "forum"],
   [/^microsoft\.network\/(virtualnetworkgateways|vpngateways|bastionhosts)/, "gatehouse"],
-  [/^microsoft\.network\/private(endpoints|linkservices)/, "postern"],
+  [/^microsoft\.network\/private(endpoints|linkservices)|\/privateendpointconnections$/, "postern"],
   [/^microsoft\.network\/natgateways$/, "customs"],
   [/^microsoft\.network\/(loadbalancers|applicationgateways|frontdoors)|^microsoft\.cdn\//, "market"],
-  [/^microsoft\.network\/(networksecuritygroups|azurefirewalls|firewallpolicies|applicationsecuritygroups|.*waf)/, "guard"],
-  [/^microsoft\.network\/(routetables|dnszones|privatednszones|trafficmanagerprofiles)/, "milion"],
+  [/^microsoft\.network\/(azurefirewalls|firewallpolicies|.*waf)/, "fortress"],
+  [/^microsoft\.network\/(networksecuritygroups|applicationsecuritygroups)/, "guard"],
+  [/^microsoft\.network\/routetables/, "milion"],
+  [/^microsoft\.network\/(dnszones|privatednszones|trafficmanagerprofiles)/, "lighthouse"],
+  [/^microsoft\.network\/networkwatchers/, "watchtower"],
   [/^microsoft\.network\/networkinterfaces$/, "jetty"],
   [/^microsoft\.apimanagement\/service$/, "market"],
-  [/^microsoft\.(web|app|logic|containerinstance|batch)\//, "workshop"],
+  [/^microsoft\.(app|containerinstance|batch)\//, "shipyard"],
+  [/^microsoft\.(web|logic)\//, "workshop"],
+  [/^microsoft\.storage\/storageaccounts\/managementpolicies$/, "chrysobull"],
+  [/^microsoft\.storage\/.*\/queues$/, "xenodocheion"],
+  [/^microsoft\.storage\/.*\/tables$/, "church"],
+  [/^microsoft\.storage\/.*\/shares$/, "cistern"],
   [/^microsoft\.storage\//, "granary"],
-  [/^microsoft\.containerregistry\//, "arsenal"],
-  [/^microsoft\.(sql|dbfor[a-z]+|documentdb|cache)\//, "cistern"],
+  [/^microsoft\.containerregistry\//, "kiln"],
+  [/^microsoft\.cache\//, "baths"],
+  [/^microsoft\.(sql|dbfor[a-z]+|documentdb)\//, "church"],
   [/^microsoft\.keyvault\//, "treasury"],
-  [/^microsoft\.managedidentity\//, "seal"],
-  [/^microsoft\.authorization\//, "chrysobull"],
-  [/^microsoft\.(eventgrid|eventhub|servicebus|relay)\//, "dromos"],
-  [/^microsoft\.(insights|operationalinsights|operationsmanagement|alertsmanagement)\//, "library"],
+  [/^microsoft\.managedidentity\//, "mint"],
+  [/^microsoft\.authorization\/|\/permissionbindings$|\/subscriptions\/rules$/, "chrysobull"],
+  [/\/eventsubscriptions$|^microsoft\.eventgrid\/namespaces\/client|\/topics\/subscriptions$|\/consumergroups$/, "dovecote"],
+  [/^microsoft\.servicebus\/namespaces\/queues$/, "xenodocheion"],
+  [/^microsoft\.eventhub\//, "aqueduct"],
+  [/^microsoft\.(eventgrid|servicebus|relay)\//, "dromos"],
+  [/^microsoft\.(insights\/(actiongroups|metricalerts|autoscalesettings)|alertsmanagement\/)/, "watchtower"],
+  [/^microsoft\.(insights|operationalinsights|operationsmanagement)\//, "library"],
+  [/^microsoft\.(recoveryservices|dataprotection)\//, "hospital"],
 ];
+
+// A site says itself, in `kind`, that it runs functions.
+export const kindFrom = (r, type) =>
+  (/^microsoft\.web\/sites(\/slots)?$/.test(type) && /functionapp/i.test((r.body || {}).kind || "") ? "scriptorium" : null);
 
 const props = (r) => (r.body || {}).properties || {};
 const first = (list) => (Array.isArray(list) ? list : []);

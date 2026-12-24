@@ -10,24 +10,31 @@ export const TERRAFORM = "google_";
 export const TITLE = "Google Cloud";
 export const SEAT = { greek: "Πανδιδακτήριον", english: "the scholars' city" };
 export const BANNER = 0x2f7d5b;
+export const LANDMARK = "";
+export const ROOF = "#4f8f6d", GROUND = 0xdfdcb6;
 
 export const KIND_OF = [
   [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
-  [/^nimbus\.kubernetes\/nodes$/, "barracks"],
-  [/^nimbus\.kubernetes\/deployments$/, "workshop"],
+  [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
+  [/^nimbus\.kubernetes\/deployments$/, "refectory"],
   [/^nimbus\.kubernetes\/services$/, "market"],
-  [/^container\.googleapis\.com\/cluster$/, "basilica"],
-  [/^container\.googleapis\.com\/nodepool$/, "barracks"],
+  [/^container\.googleapis\.com\/cluster$/, "monastery"],
+  [/^container\.googleapis\.com\/nodepool$/, "insula"],
   [/^compute\.googleapis\.com\/instance$/, "house"],
   [/^compute\.googleapis\.com\/firewall$/, "guard"],
   [/^compute\.googleapis\.com\/(route|router)$/, "milion"],
   [/^run\.googleapis\.com\/(revision|execution)$/, "cell"],
-  [/^(run|cloudfunctions)\.googleapis\.com\//, "workshop"],
+  [/^run\.googleapis\.com\//, "shipyard"],
+  [/^cloudfunctions\.googleapis\.com\//, "scriptorium"],
   [/^storage\.googleapis\.com\//, "granary"],
   [/^cloudkms\.googleapis\.com\//, "treasury"],
-  [/^iam\.googleapis\.com\//, "seal"],
+  [/^iam\.googleapis\.com\//, "mint"],
+  [/^pubsub\.googleapis\.com\/subscription$/, "dovecote"],
+  [/^pubsub\.googleapis\.com\/snapshot$/, "pithos"],
   [/^pubsub\.googleapis\.com\//, "dromos"],
 ];
+
+export const kindFrom = () => null;
 
 const first = (list) => (Array.isArray(list) ? list : []);
 const short = (s) => String(s).toLowerCase()

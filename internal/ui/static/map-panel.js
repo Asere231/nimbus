@@ -192,7 +192,7 @@ export function drawLegend(model, links, picture) {
   const box = $("#map-legend-body");
   box.innerHTML = "";
   make("h3", "", "Reading the map", box);
-  make("p", "", "A city is a subscription, an account or a project. Its red walls are a network, the tiled squares inside are subnets, and the gardens outside hold what names no subnet. Every building is one resource, under its real name.", box);
+  make("p", "", "A city is a subscription, an account or a project. Walls with a moat are a network, the coloured quarters inside them are subnets, and the open quarters outside hold what names no subnet. Every building is one resource, under its real name. Roofs tell the clouds apart: grey-blue lead for Azure, red tile for AWS, green copper for GCP. A pale building on a dashed plot is kept on record with nothing running behind it. Hagia Sophia, the great church of the capital, stands for the Azure subscription itself.", box);
   const here = new Set(everyBuilding(model).map((n) => n.kind));
   const list = make("ul", "legend-kinds", undefined, box);
   for (const [k, v] of Object.entries(KINDS)) {
@@ -211,10 +211,10 @@ export function drawLegend(model, links, picture) {
     make("span", "", k, li);
   }
   if (!kinds.length) make("li", "muted", "none", el);
-  make("p", "", "A line is drawn only where a field of one resource names another. Select a resource to see the field.", box);
+  make("p", "", "A connection is drawn only where a field of one resource names another. Select a resource to see the field. It follows the streets and gates because that is easier to read; the streets themselves are not data. A peering, a VPN and a dedicated circuit are resources, and are built as stone roads.", box);
   make("p", "", "On a badge, ! means anyone can reach it, and + ~ - are what a loaded plan will create, change and destroy.", box);
   make("h4", "", "What moves", box);
-  make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate.", box);
+  make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);
   make("h4", "", "Keys", box);
   make("p", "", "Arrows move, + and - zoom, 0 shows everything, / searches, N and P step through what stands here, Escape clears the selection.", box);
 }

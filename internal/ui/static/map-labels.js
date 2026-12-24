@@ -8,7 +8,7 @@
 // that is selected has its whole name, over a neighbour's if it must be.
 
 import { project, unproject } from "./map-geo.js";
-import { boundsOf } from "./map-layout.js";
+import { boundsOf, domeOf } from "./map-layout.js";
 
 export const NAME_FROM = 0.6;    // the scale at which buildings get names
 export const BADGE_FROM = 0.3;   // and type badges alone
@@ -18,7 +18,7 @@ const LINE = 14;
 // A place needs to be this wide on screen before it is worth naming.
 const ROOM = { city: 0, network: 70, ward: 70, district: 54 };
 
-export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", lit = null, selected = null } = {}) {
+export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", lit = null, selected = null, blocked = [], rangeOf = () => "", guarded = null } = {}) {
   const out = [];
   const grid = new Map();
   const cell = 64;
@@ -39,6 +39,13 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
     const b = boundsOf(n), p = cam.toScreen(b.x, b.y);
     return onScreen({ x: p.x, y: p.y, w: b.w * cam.scale, h: b.h * cam.scale });
   };
+
+  // Ground that no label may use: the panels, the words on a way, the domes of
+  // the landmark.
+  const keep = (b) => boxes(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); return false; });
+  for (const b of blocked) keep(b);
+  const domes = (n) => { const b = domeOf(n.landmark), p = cam.toScreen(b.x, b.y); return { x: p.x, y: p.y, w: b.w * cam.scale, h: b.h * cam.scale }; };
+  for (const n of model.empire.children) if (n.landmark && !n.absent) { const b = domes(n); if (onScreen(b)) keep(b); }
 
   const buildings = [], places = [];
   const visit = (n) => {
@@ -103,8 +110,12 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
     const big = n.kind === "city";
     const text = middle(n.name, Math.max(90, Math.min(260, wide * 0.8)), measure);
     const count = String(n.count);
+    // The range of addresses, once there is room to read it.
+    const range = !big && wide > 260 ? rangeOf(n) : "", rw = range ? measure(range, "range") + 10 : 0;
     const mark = markOf(n), mw = mark ? measure(mark, "badge") + 12 : 0;
-    const w = mw + Math.max(measure(text, big ? "city" : "place") + measure(count, "count") + 32, big ? measure(titleOf(n), "greek") + 22 : 0);
+    // A shield before the name of a place that has guards at its gate.
+    const gw = guarded && guarded.has(n.key) ? 18 : 0;
+    const w = gw + mw + rw + Math.max(measure(text, big ? "city" : "place") + measure(count, "count") + 32, big ? measure(titleOf(n), "greek") + 22 : 0);
     const h = big ? 36 : 20;
     const corner = (gx, gy) => { const q = project(gx, gy); return cam.toScreen(q.x, q.y); };
     // On top of its own back corner, and otherwise on its own ground. Never
@@ -115,17 +126,26 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
       [corner(n.x + n.w * 0.6, n.y + n.h * 0.12), 0, -h / 2], [corner(n.x + n.w, n.y + n.h), 0, -h - 7],
       [corner(n.x + n.w / 2, n.y + n.h / 2), 0, -h / 2],
     ];
+    // Over its landmark, where it has one.
+    if (n.landmark) { const b = domes(n); at.unshift([{ x: b.x + b.w / 2, y: b.y }, 0, -h - 2]); }
+    // And when all of those are taken, off to a side, on a line to its corner.
+    const own = corner(n.x, n.y), aside = [];
+    for (const [dx, dy] of [[0, -h - 24], [w * 0.6, -h - 12], [-w * 0.6, -h - 12], [0, -h - 48], [w * 0.7, -h - 40], [-w * 0.7, -h - 40]]) aside.push([own, dx, dy, own]);
+    // A city has open country behind it, so its name goes there before it goes
+    // on its own streets.
+    if (big) at.splice(n.landmark ? 2 : 1, 0, ...aside); else at.push(...aside);
     const inside = (c, g) => g.x > c.x && g.x < c.x + c.w && g.y > c.y && g.y < c.y + c.h;
     const ground = (x, y) => { const q = cam.toWorld(x, y); return unproject(q.x, q.y); };
     // A name on the ground of a place inside this one would be read as its name.
     const others = n.children.filter((c) => !c.building && !c.zone);
     // The city around everything in view is named on the edge of the view.
     if (big && inside(n, ground(view.width / 2, 0))) at.push([{ x: view.width / 2, y: 2 }, 0, 0]);
-    for (const [p, dx, dy] of at) {
-      const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, mark, mw, x: p.x - w / 2 + dx, y: p.y + dy, w, h };
+    for (const [p, dx, dy, lead] of at) {
+      const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, mark, mw, gw, range, x: p.x - w / 2 + dx, y: p.y + dy, w, h };
+      if (lead) { if (lead.x < 0 || lead.y < 0 || lead.x > view.width || lead.y > view.height) continue; l.lead = lead; }
       // Kept whole on the screen, so a place that fills it is still named.
       if (l.y < 0 && l.y > -h * 3) l.y = 2;
-      if (l.y > 2 && dy !== -h && others.some((c) => inside(c, ground(l.x + w / 2, l.y + h / 2)))) continue;
+      if (l.y > 2 && dy !== -h && !lead && others.some((c) => inside(c, ground(l.x + w / 2, l.y + h / 2)))) continue;
       if (onScreen(l) && clear(l)) { put(l); break; }
     }
   }

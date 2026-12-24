@@ -8,33 +8,50 @@
 // imperial post, the Milion the stone that every road was measured from.
 
 export const KINDS = {
-  basilica:   { greek: "Βασιλική", english: "cluster", group: "compute" },
-  barracks:   { greek: "Στρατών", english: "node pool or node", group: "compute" },
-  house:      { greek: "Οικία", english: "virtual machine", group: "compute" },
-  workshop:   { greek: "Εργαστήριον", english: "app or function", group: "compute" },
-  cell:       { greek: "Κελλίον", english: "pod, version or part", group: "compute" },
-  granary:    { greek: "Ωρείον", english: "storage", group: "data" },
-  cistern:    { greek: "Κινστέρνα", english: "database", group: "data" },
-  arsenal:    { greek: "Αποθήκη", english: "image registry", group: "data" },
-  library:    { greek: "Βιβλιοθήκη", english: "logs and monitoring", group: "watch" },
-  treasury:   { greek: "Θησαυροφυλάκιον", english: "keys and secrets", group: "identity" },
-  seal:       { greek: "Σφραγίς", english: "identity", group: "identity" },
-  chrysobull: { greek: "Χρυσόβουλλον", english: "policy or grant", group: "identity" },
-  dromos:     { greek: "Δρόμος", english: "queue, topic or events", group: "messaging" },
-  guard:      { greek: "Φρουρά", english: "firewall or security group", group: "network" },
-  gatehouse:  { greek: "Πύλη", english: "VPN or network gateway", group: "network" },
-  postern:    { greek: "Παραπόρτιον", english: "private endpoint", group: "network" },
-  customs:    { greek: "Κομμέρκιον", english: "NAT gateway", group: "network" },
-  market:     { greek: "Αγορά", english: "load balancer or service", group: "network" },
-  milion:     { greek: "Μίλιον", english: "routes or DNS", group: "network" },
-  jetty:      { greek: "Αποβάθρα", english: "network interface", group: "network" },
-  bridge:     { greek: "Γέφυρα", english: "peering or connection", group: "network" },
-  harbour:    { greek: "Λιμήν", english: "public address or internet gateway", group: "network" },
-  causeway:   { greek: "Μέση Οδός", english: "dedicated circuit", group: "network" },
-  forum:      { greek: "Φόρος", english: "transit hub", group: "network" },
-  ally:       { greek: "Σύμμαχος Πόλις", english: "on-premises site", group: "network" },
-  inn:        { greek: "Πανδοχείον", english: "outside service", group: "network" },
-  building:   { greek: "Κτίσμα", english: "other resource", group: "other" },
+  monastery:    { greek: "Μονή", english: "cluster", group: "compute" },
+  refectory:    { greek: "Τράπεζα", english: "deployment of pods", group: "compute" },
+  dormitory:    { greek: "Κοιτών", english: "node", group: "compute" },
+  insula:       { greek: "Συνοικία", english: "node pool or scale set", group: "compute" },
+  cell:         { greek: "Κελλίον", english: "pod, version or part", group: "compute" },
+  house:        { greek: "Οικία", english: "virtual machine", group: "compute" },
+  hippodrome:   { greek: "Ιππόδρομος", english: "placement or availability group", group: "compute" },
+  workshop:     { greek: "Εργαστήριον", english: "web app or workflow", group: "compute" },
+  scriptorium:  { greek: "Γραφείον", english: "function", group: "compute" },
+  shipyard:     { greek: "Νεώριον", english: "container app or job", group: "compute" },
+  granary:      { greek: "Ωρείον", english: "object storage", group: "data" },
+  pithos:       { greek: "Πιθεών", english: "disk, image or snapshot", group: "data" },
+  church:       { greek: "Ναός", english: "database or table", group: "data" },
+  baths:        { greek: "Λουτρόν", english: "cache", group: "data" },
+  cistern:      { greek: "Κινστέρνα", english: "file share", group: "data" },
+  kiln:         { greek: "Κεραμείον", english: "image registry", group: "data" },
+  library:      { greek: "Βιβλιοθήκη", english: "logs and traces", group: "watch" },
+  watchtower:   { greek: "Σκοπιά", english: "alert, action or scaling rule", group: "watch" },
+  hospital:     { greek: "Ξενών", english: "backup or recovery", group: "watch" },
+  treasury:     { greek: "Θησαυροφυλάκιον", english: "keys and secrets", group: "identity" },
+  mint:         { greek: "Χαραγή", english: "identity", group: "identity" },
+  seal:         { greek: "Σφραγίς", english: "key pair, certificate or shared key", group: "identity" },
+  chrysobull:   { greek: "Χρυσόβουλλον", english: "policy or grant", group: "identity" },
+  palace:       { greek: "Παλάτιον", english: "management", group: "identity" },
+  dromos:       { greek: "Δρόμος", english: "topic or event service", group: "messaging" },
+  xenodocheion: { greek: "Ξενοδοχείον", english: "queue", group: "messaging" },
+  dovecote:     { greek: "Περιστερεών", english: "subscription or client", group: "messaging" },
+  aqueduct:     { greek: "Αγωγός", english: "event stream", group: "messaging" },
+  guard:        { greek: "Φρουρά", english: "security group or rule", group: "network" },
+  fortress:     { greek: "Φρούριον", english: "firewall or lock", group: "network" },
+  gatehouse:    { greek: "Πύλη", english: "VPN or network gateway", group: "network" },
+  postern:      { greek: "Παραπόρτιον", english: "private endpoint", group: "network" },
+  customs:      { greek: "Κομμέρκιον", english: "NAT gateway", group: "network" },
+  market:       { greek: "Αγορά", english: "load balancer or service", group: "network" },
+  milion:       { greek: "Μίλιον", english: "routes", group: "network" },
+  lighthouse:   { greek: "Φάρος", english: "DNS or traffic manager", group: "network" },
+  jetty:        { greek: "Αποβάθρα", english: "network interface", group: "network" },
+  bridge:       { greek: "Γέφυρα", english: "peering or connection", group: "network" },
+  harbour:      { greek: "Λιμήν", english: "public address or internet gateway", group: "network" },
+  causeway:     { greek: "Βασιλική Οδός", english: "dedicated circuit", group: "network" },
+  forum:        { greek: "Φόρος", english: "transit hub", group: "network" },
+  ally:         { greek: "Σύμμαχος Πόλις", english: "on-premises site", group: "network" },
+  inn:          { greek: "Πανδοχείον", english: "outside service", group: "network" },
+  building:     { greek: "Κτίσμα", english: "other resource", group: "other" },
 };
 
 // What the pieces of land are called.
@@ -60,6 +77,9 @@ export const ZONES = {
 
 export const greekOf = (kind) => (KINDS[kind] || KINDS.building).greek;
 export const englishOf = (kind) => (KINDS[kind] || KINDS.building).english;
+// A church or a bath house with nobody in it: the resource is kept on record
+// and no database or cache is running behind it.
+export const noEngine = (n) => (n.kind === "church" || n.kind === "baths") && Boolean(n.r) && !n.r.ghost && n.r.backing === "state";
 export const groupOf = (kind) => (KINDS[kind] || KINDS.building).group;
 
 // How a connection is drawn, by its words. Colour never says it alone: each

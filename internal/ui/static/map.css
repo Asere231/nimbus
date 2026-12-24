@@ -71,8 +71,8 @@
 .map-legend h3 { margin: 0 0 6px; } .map-legend h4 { margin: 16px 0 4px; }
 .map-legend p { margin: 0 0 8px; max-width: 60ch; }
 .legend-kinds, .legend-edges { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 4px; }
-.legend-kinds li { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 10px; }
-.legend-kinds canvas { width: 50px; height: 50px; background: #d9b459; border-radius: 4px; }
+.legend-kinds li { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 10px; }
+.legend-kinds canvas { width: 60px; height: 69px; background: #dcb964; border-radius: 4px; }
 .legend-kinds .greek { display: block; color: var(--accent); }
 .legend-edges li { display: flex; align-items: center; gap: 10px; }
 .map-stroke { display: inline-block; width: 30px; height: 0; background: none; box-shadow: 0 0 0 3px #e9dcb8; flex: none; }
@@ -80,6 +80,16 @@
 .council { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--bg-2); border: 2px solid #b8871a; border-radius: 6px; padding: 5px 16px 5px 10px; font-size: 13px; max-width: 60%; }
 .council .greek { font-size: 17px; color: var(--accent); }
 .council[hidden] { display: none; }
+/* Panels are framed as an icon is, with gold tesserae at the corners. */
+.map-side, .map-legend, .council, .map-tip, #map-failed {
+  --t: linear-gradient(#e8b93a, #e8b93a);
+  --r: linear-gradient(#b4573a, #b4573a);
+  background-image: var(--t), var(--t), var(--t), var(--t), var(--r), var(--r), var(--r), var(--r);
+  background-size: 6px 6px; background-repeat: no-repeat;
+  background-position: 0 0, 100% 0, 0 100%, 100% 100%, 8px 0, calc(100% - 8px) 0, 8px 100%, calc(100% - 8px) 100%;
+  border-width: 2px;
+}
+.map-side-toggle { background: transparent; border-bottom: 1px solid var(--line); }
 /* Beside the list of places and not over it. */
 @media (max-width: 1400px) { .council { left: 276px; transform: none; max-width: calc(100% - 290px); } }
 
@@ -107,6 +117,13 @@
   .council { top: 50px; left: 50%; transform: translateX(-50%); max-width: 94%; }
 }
 @media (max-width: 620px) {
+  /* The map comes first: one row to choose and search, one of filters. */
+  .mode-map .layout { grid-template-rows: 1fr 27%; }
+  .mode-map .canvas-toolbar { flex-wrap: wrap; gap: 6px 8px; }
+  .mode-map #filter { width: auto; flex: 1 1 100px; min-width: 0; }
+  .mode-map .canvas-toolbar .exports { display: none; }
+  #map-filters { scrollbar-width: none; } #map-filters::-webkit-scrollbar { display: none; }
+  .mode-map .top { padding-top: 6px; padding-bottom: 6px; }
   .map-low, #map-lines, #map-reads, #map-pause { display: none; }
   .map-tools { max-width: 100%; }
 }

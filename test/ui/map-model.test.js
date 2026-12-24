@@ -243,9 +243,14 @@ test("every styled type is some building, and the telling ones are the right one
   const want = { azure: { "microsoft.network/natgateways": "customs", "microsoft.network/privateendpoints": "postern",
     "microsoft.network/publicipaddresses": "harbour", "microsoft.network/loadbalancers": "market",
     "microsoft.keyvault/vaults": "treasury", "microsoft.compute/virtualmachines": "house",
-    "microsoft.network/virtualnetworks/virtualnetworkpeerings": "bridge" },
-  aws: { "aws::ec2::natgateway": "customs", "aws::ec2::internetgateway": "harbour", "aws::eks::cluster": "basilica" },
-  gcp: { "compute.googleapis.com/firewall": "guard", "pubsub.googleapis.com/topic": "dromos" } };
+    "microsoft.network/virtualnetworks/virtualnetworkpeerings": "bridge", "microsoft.app/containerapps": "shipyard",
+    "microsoft.storage/storageaccounts": "granary", "microsoft.cache/redis": "baths", "microsoft.eventhub/namespaces": "aqueduct",
+    "microsoft.dbforpostgresql/flexibleservers": "church", "microsoft.managedidentity/userassignedidentities": "mint" },
+  aws: { "aws::ec2::natgateway": "customs", "aws::ec2::internetgateway": "harbour", "aws::eks::cluster": "monastery", "aws::lambda::function": "scriptorium", "aws::sqs::queue": "xenodocheion" },
+  gcp: { "compute.googleapis.com/firewall": "guard", "pubsub.googleapis.com/topic": "dromos", "pubsub.googleapis.com/subscription": "dovecote" } };
+  // A site says itself that it runs functions.
+  assert.equal(kindOf({ cloud: "azure", type: "Microsoft.Web/sites", body: { kind: "functionapp,linux" } }), "scriptorium");
+  assert.equal(kindOf({ cloud: "azure", type: "Microsoft.Web/sites", body: { kind: "app,linux" } }), "workshop");
   for (const [cloud, m] of Object.entries(want)) {
     for (const [type, kind] of Object.entries(m)) assert.equal(kindOf({ cloud, type }), kind, type);
   }

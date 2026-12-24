@@ -32,40 +32,48 @@ export function hash32(text, seed = 0) {
 
 // The sides a plot of land may have. Coarse on purpose: a ward keeps its
 // size, and so its layout, until it really has outgrown it.
-const SIDES = [2, 3, 4, 5, 6, 8, 10, 13, 16, 18, 20, 22, 25, 28, 32, 40, 50, 64, 80, 100, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1024];
+const SIDES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 50, 64, 80, 100, 128, 160, 200, 256, 320, 400, 512, 640, 800, 1024];
 
-// How much of a plot may be built on. The rest is streets and gardens, and it
-// is also what keeps a newcomer from having to push anyone aside.
-//
-// Land that holds other land -- a few big squares -- is packed closer: it
-// changes seldom, and loose packing there is what makes a map too big to see.
-const FILL = 0.5, FILL_LAND = 0.72;
+// How much of a plot may be built on. The rest is gardens, and it is also
+// what keeps a newcomer from having to push anyone aside.
+const FILL = 0.8;
 
 // placeSquares gives every item a place (px, py) and returns the side of the
-// square that holds them all.
+// square that holds them all, with the ground nobody took in `free`.
 //
 // Each item asks for the plots its own ID hashes to, in order, and takes the
 // first free one. Items ask in a fixed order -- biggest first, then by hash --
 // so the answer depends on WHICH items there are and never on when they
 // arrived. That is also why a newcomer can move a neighbour: if it asks
 // earlier and wants the same plot, the neighbour takes its next choice.
-export function placeSquares(items, minSide = 2) {
+//
+// With `tight` the square is the smallest they fit in. That is for land that
+// holds other land -- a few big squares -- which changes seldom, and where
+// loose packing is what makes a map too big to see.
+export function placeSquares(items, minSide = 1, { tight = false, free = null } = {}) {
   let area = 0, widest = 0;
   for (const it of items) { area += it.w * it.h; widest = Math.max(widest, it.w, it.h); }
   const order = items.map((it) => ({ it, h: hash32(it.key) }))
-    .sort((a, b) => b.it.w * b.it.h - a.it.w * a.it.h || a.h - b.h || (a.it.key < b.it.key ? -1 : 1));
-  const fill = items.length && items.every((it) => it.w > 1) ? FILL_LAND : FILL;
-  let i = SIDES.findIndex((s) => s >= minSide && s >= widest && s * s * fill >= area);
+    .sort((a, b) => Number(Boolean(b.it.centre || b.it.back)) - Number(Boolean(a.it.centre || a.it.back)) ||
+      b.it.w * b.it.h - a.it.w * a.it.h || a.h - b.h || (a.it.key < b.it.key ? -1 : 1));
+  if (tight) {
+    for (let side = Math.max(minSide, widest, Math.ceil(Math.sqrt(area))); ; side += Math.max(1, side >> 5)) {
+      if (tryPlace(order, side, 24, free) || tryPlace(order, side, 0, free)) return side;
+    }
+  }
+  // One or two things need no garden to choose from.
+  const enough = (s) => (items.length < 3 ? s * s >= area : s * s * FILL >= area);
+  let i = SIDES.findIndex((s) => s >= minSide && s >= widest && enough(s));
   if (i < 0) i = SIDES.length - 1;
   for (; ; i++) {
     const side = SIDES[i] || SIDES[SIDES.length - 1] * 2 ** (i - SIDES.length + 1);
-    if (tryPlace(order, side, 24) || tryPlace(order, side, 0)) return side;
+    if (tryPlace(order, side, 24, free) || tryPlace(order, side, 0, free)) return side;
   }
 }
 
 // With no probes at all everything is packed from the corner, which is the
 // second try: it fits where scattered squares would not.
-function tryPlace(order, side, probes) {
+function tryPlace(order, side, probes, spare) {
   const taken = new Uint8Array(side * side);
   const free = (x, y, w, h) => {
     for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) if (taken[r * side + c]) return false;
@@ -74,6 +82,7 @@ function tryPlace(order, side, probes) {
   for (const { it } of order) {
     const nx = side - it.w + 1, ny = side - it.h + 1;
     let x = 0, y = 0, found = false;
+    if (it.centre || it.back) { x = it.back ? 0 : nx >> 1; y = it.back ? 0 : ny >> 1; found = free(x, y, it.w, it.h); }
     for (let k = 0; k < probes && !found; k++) {
       // Scaled rather than taken modulo, so a plot keeps its rough position
       // when the land around it grows.
@@ -90,6 +99,7 @@ function tryPlace(order, side, probes) {
     for (let r = y; r < y + it.h; r++) taken.fill(1, r * side + x, r * side + x + it.w);
     it.px = x; it.py = y;
   }
+  if (spare) { spare.length = 0; for (let i = 0; i < taken.length; i++) if (!taken[i]) spare.push([i % side, Math.floor(i / side)]); }
   return true;
 }
 

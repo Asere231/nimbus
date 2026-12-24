@@ -4,7 +4,7 @@
 
 import { project } from "./map-geo.js";
 import { centreOf } from "./map-layout.js";
-import { edgeStyle, greekOf, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
+import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseLabels } from "./map-labels.js";
@@ -14,7 +14,7 @@ const SANS = 'ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial
 export const GREEK = '"Palatino Linotype", Palatino, "Book Antiqua", "Iowan Old Style", Georgia, serif';
 const FONTS = {
   name: `600 12px ${SANS}`, badge: `700 10px ${SANS}`, place: `600 12px ${SANS}`, count: `600 11px ${SANS}`,
-  city: `650 14px ${SANS}`, greek: `italic 12px ${GREEK}`, edge: `600 11px ${SANS}`,
+  city: `650 14px ${SANS}`, greek: `italic 12px ${GREEK}`, range: `500 11px ui-monospace, Consolas, monospace`, edge: `600 11px ${SANS}`,
 };
 const INK = "#2a0b2e", PAPER = "#fbf3dc", GOLD = "#d9a521", PURPLE = "#3b0f3b";
 
@@ -44,56 +44,37 @@ export function createOverlay(canvas) {
     if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
   };
 
-  // curve is a connection's path on screen: a low arch, so that two resources
-  // side by side do not have their line hidden by their own walls.
-  function curve(cam, a, b) {
-    const p = centreOf(a), q = centreOf(b);
-    const s = cam.toScreen(p.x, p.y), t = cam.toScreen(q.x, q.y);
-    const d = Math.hypot(t.x - s.x, t.y - s.y);
-    return { s, t, c: { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 - Math.min(160, d * 0.24) - 8 }, d };
-  }
-  const along = ({ s, c, t }, k) => ({
-    x: (1 - k) ** 2 * s.x + 2 * (1 - k) * k * c.x + k * k * t.x,
-    y: (1 - k) ** 2 * s.y + 2 * (1 - k) * k * c.y + k * k * t.y,
-  });
-
-  function edges(cam, view, list, model, { labels, faint }) {
-    const written = [];
-    for (const e of list) {
-      const a = model.nodes.get(e.from), b = model.nodes.get(e.to);
-      if (!a || !b) continue;
-      const k = curve(cam, a, b);
-      if (Math.max(k.s.x, k.t.x) < 0 || Math.min(k.s.x, k.t.x) > view.width || Math.max(k.s.y, k.t.y) < 0 || Math.min(k.s.y, k.t.y, k.c.y) > view.height) continue;
-      const style = edgeStyle(e.kind);
+  // The ways themselves are painted on the ground by the scene. Here are the
+  // two things that have to be read: which end is which, and what it is.
+  function edges(cam, list, { labels, faint }) {
+    const seen = (p) => p.x > -20 && p.y > -20 && p.x < cam.view.width + 20 && p.y < cam.view.height + 20;
+    const at = (t, d) => { const w = t.at(d), s = cam.toScreen(w.x, w.y); return { ...s, angle: w.angle }; };
+    for (const { trace: t, style, built } of list) {
+      if (t.length * cam.scale < 30 || built) continue;
+      const p = at(t, t.length - 58), z = 5 + style.wide, r = p.angle;
+      if (!seen(p)) continue;
       g.globalAlpha = faint ? 0.5 : 1;
-      g.beginPath(); g.moveTo(k.s.x, k.s.y); g.quadraticCurveTo(k.c.x, k.c.y, k.t.x, k.t.y);
-      if (!faint) { g.setLineDash([]); g.strokeStyle = PAPER; g.lineWidth = style.wide + 3; g.lineCap = "round"; g.stroke(); }
-      g.setLineDash(style.dash); g.strokeStyle = style.color; g.lineWidth = style.wide; g.lineCap = "butt"; g.stroke();
-      g.setLineDash([]);
-      if (k.d > 26) {
-        const tip = along(k, 0.93), back = along(k, 0.86), r = Math.atan2(tip.y - back.y, tip.x - back.x), z = 5 + style.wide;
-        g.beginPath(); g.moveTo(tip.x + Math.cos(r) * z, tip.y + Math.sin(r) * z);
-        g.lineTo(tip.x + Math.cos(r + 2.5) * z, tip.y + Math.sin(r + 2.5) * z); g.lineTo(tip.x + Math.cos(r - 2.5) * z, tip.y + Math.sin(r - 2.5) * z);
-        g.closePath(); g.fillStyle = style.color; g.fill(); if (!faint) { g.strokeStyle = PAPER; g.lineWidth = 1.2; g.stroke(); }
-      }
+      g.beginPath(); g.moveTo(p.x + Math.cos(r) * z, p.y + Math.sin(r) * z);
+      g.lineTo(p.x + Math.cos(r + 2.5) * z, p.y + Math.sin(r + 2.5) * z); g.lineTo(p.x + Math.cos(r - 2.5) * z, p.y + Math.sin(r - 2.5) * z);
+      g.closePath(); g.fillStyle = style.color; g.fill(); g.strokeStyle = PAPER; g.lineWidth = 1.2; g.stroke();
       g.globalAlpha = 1;
-      if (labels) written.push([k, e, style]);
     }
-    // Words after every line, and each moved along its own line until it is
-    // clear of the others.
+    if (!labels) return;
+    // Each word is moved along its own way until it is clear of the others.
     const taken = [];
-    for (const [k, e, style] of written) {
+    for (const { trace: t, e, style } of list) {
       const text = e.kind + (e.state ? `: ${e.state}` : "");
       const w = measure(text, "edge") + 12;
-      for (const at of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
-        const p = along(k, at), box = { x: p.x - w / 2, y: p.y - 9, w, h: 18 };
-        if (at !== 0.78 && taken.some((o) => box.x < o.x + o.w && o.x < box.x + box.w && box.y < o.y + o.h && o.y < box.y + box.h)) continue;
+      for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+        const p = at(t, t.length * k), box = { x: p.x - w / 2, y: p.y - 9, w, h: 18 };
+        if (!seen(p) || taken.some((x) => box.x < x.x + x.w && x.x < box.x + box.w && box.y < x.y + x.h && x.y < box.y + box.h)) continue;
         taken.push(box);
         plate(box.x, box.y, w, 18, PAPER, style.color, 9, 1.5);
         write(text, p.x, p.y + 4, "edge", INK, "center");
         break;
       }
     }
+    return taken;
   }
 
   // badge is a type's letters. Its frame says how much of the resource is
@@ -140,8 +121,16 @@ export function createOverlay(canvas) {
     y += 16;
     if (l.greek) {
       g.font = FONTS.greek; g.textAlign = "center"; g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = "rgba(251,243,220,.85)";
-      g.strokeText(greekOf(n.kind), cx, y + 11); write(greekOf(n.kind), cx, y + 11, "greek", PURPLE, "center");
+      const what = greekOf(n.kind) + (noEngine(n) ? ", no engine" : "");
+      g.strokeText(what, cx, y + 11); write(what, cx, y + 11, "greek", PURPLE, "center");
     }
+  }
+
+  // leader joins a name that had to stand aside to the corner of its place.
+  function leader(l) {
+    const x = Math.max(l.x + 6, Math.min(l.x + l.w - 6, l.lead.x)), y = l.lead.y > l.y + l.h ? l.y + l.h : l.y;
+    for (const [w, c] of [[4, INK], [1.8, "#f5d77a"]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(l.lead.x, l.lead.y); g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
+    g.beginPath(); g.arc(l.lead.x, l.lead.y, 3.4, 0, 7); g.fillStyle = "#f5d77a"; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.4; g.stroke();
   }
 
   function placeLabel(l, opts) {
@@ -155,16 +144,17 @@ export function createOverlay(canvas) {
       g.fillStyle = banner; g.fillRect(l.x + 1.5, l.y + 1.5, 5, l.h - 3);
       write(titleOf(n), l.x + 12, l.y + 14, "greek", "#f5d77a");
     }
-    write(l.lines[0].text, l.x + (city ? 12 : 8), base, city ? "city" : "place", "#fdf4dd");
+    write(l.lines[0].text, l.x + (city ? 12 : 8) + l.gw, base, city ? "city" : "place", "#fdf4dd");
     const cw = measure(l.count, "count") + 9;
     plate(l.x + l.w - cw - 5, base - 11, cw, 14, "#fdf4dd", null, 7);
     write(l.count, l.x + l.w - cw / 2 - 5, base, "count", INK, "center");
+    if (l.range) write(l.range, l.x + l.gw + 16 + measure(l.lines[0].text, "place"), base, "range", "#f5d77a");
     if (l.mark) {
       plate(l.x + l.w - cw - l.mw - 3, base - 11, l.mw - 4, 14, "#2f6db5", "#fff", 3, 1);
       write(l.mark, l.x + l.w - cw - l.mw / 2 - 5, base - 0.5, "badge", "#fff", "center");
     }
     if (opts.guarded && opts.guarded.has(n.key)) {
-      const x = l.x - 9, y = l.y + 2;
+      const x = l.x + 11, y = l.y + 1.5;
       g.beginPath(); g.moveTo(x - 7, y); g.lineTo(x + 7, y); g.lineTo(x + 7, y + 8); g.quadraticCurveTo(x + 6, y + 14, x, y + 17); g.quadraticCurveTo(x - 6, y + 14, x - 7, y + 8); g.closePath();
       g.fillStyle = "#a83222"; g.fill(); g.strokeStyle = PAPER; g.lineWidth = 1.5; g.stroke();
     }
@@ -204,15 +194,17 @@ export function createOverlay(canvas) {
       // Short enough for the smallest label: ! is open to anyone, and + ~ - are
       // Terraform's own marks for what a plan will do.
       const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n)].filter(Boolean).join(" ");
+      const rangeOf = (n) => { const f = n.r && !n.r.ghost && tableOf(n.cloud).facts(n.r).find(([k]) => /^Address/.test(k)); return f ? String(f[1]) : ""; };
       const markOf = (n) => (planned(n) ? "plan " + planned(n) : "");
       const dpr = canvas.width / cam.view.width;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, cam.view.width, cam.view.height);
       const sel = model.nodes.get(o.selected);
       if (sel && !sel.building) outline(cam, sel);
-      edges(cam, cam.view, o.roads, model, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0 });
-      edges(cam, cam.view, o.lines, model, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines });
-      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf: signed, markOf, titleOf, lit: o.lit, selected: o.selected });
+      const words = [...(edges(cam, o.roads, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0 }) || []),
+        ...(edges(cam, o.lines, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines }) || [])];
+      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf: signed, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, blocked: [...(o.panels || []), ...words] });
+      for (const l of labels) if (l.lead) leader(l);
       for (const l of labels) {
         g.globalAlpha = o.bright && !o.bright(l.node) ? 0.28 : 1;
         if (l.kind === "building") buildingLabel(l, o); else placeLabel(l, o);
@@ -227,7 +219,7 @@ export function createOverlay(canvas) {
   };
 
   function seaName(cam, model) {
-    const e = model.empire, w = project(e.x + e.w / 2, model.quay + 2.6), p = cam.toScreen(w.x, w.y);
+    const along = model.empire.w / 2, w = project(-along, model.quay + 2.2), p = cam.toScreen(w.x, w.y);
     g.font = `italic ${Math.max(13, Math.min(34, 60 * cam.scale + 8))}px ${GREEK}`; g.textAlign = "center";
     g.save(); g.translate(p.x, p.y); g.transform(1, 0.5, 0, 1, 0, 0);
     g.fillStyle = "rgba(245,226,170,.92)"; g.fillText("Θάλασσα, the internet", 0, 0); g.restore();

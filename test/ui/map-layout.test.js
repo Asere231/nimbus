@@ -169,3 +169,33 @@ test("things ask for their plots in the same order however they are listed", () 
   const a = where(items()), b = where(items().reverse());
   for (const k of Object.keys(a)) assert.deepEqual(a[k], b[k], k);
 });
+
+const cloudy = (cloud, id, type) => ({ cloud, id, type, name: id, parentId: "", backing: "state", body: {} });
+test("the capital stands on the point and the other cities on the two shores beside it", () => {
+  const list = [...town(20, 3), cloudy("aws", "arn:aws:iam::000000000000:root", "AWS::Account"), cloudy("gcp", "http://localhost:4703/v1/projects/p", "cloudresourcemanager.googleapis.com/Project")];
+  const model = placed(list), by = Object.fromEntries(model.empire.children.map((c) => [c.cloud, c]));
+  assert.equal(Object.keys(by).length, 3);
+  const { azure, aws, gcp } = by;
+  assert.deepEqual([azure.x + azure.w, azure.y + azure.h], [0, 0], "the front corner of the capital is the point");
+  assert.equal(gcp.y + gcp.h, 0); assert.ok(gcp.x + gcp.w < azure.x, "one to its left");
+  assert.equal(aws.x + aws.w, 0); assert.ok(aws.y + aws.h < azure.y, "one to its right");
+  // Whoever is alone has the point to themselves.
+  const alone = placed([cloudy("aws", "arn:aws:iam::000000000000:root", "AWS::Account")]).empire.children[0];
+  assert.deepEqual([alone.x + alone.w, alone.y + alone.h], [0, 0]);
+});
+
+test("Hagia Sophia stands in the capital, stands on nobody, and is no resource", () => {
+  const list = [...town(40, 6), cloudy("aws", "arn:aws:iam::000000000000:root", "AWS::Account")];
+  const model = placed(list);
+  const marked = model.empire.children.filter((c) => c.landmark);
+  assert.deepEqual(marked.map((c) => c.cloud), ["azure"]);
+  const city = marked[0], m = city.landmark;
+  assert.ok(m.x >= city.x && m.y >= city.y && m.x + m.w <= city.x + city.w && m.y + m.h <= city.y + city.h);
+  for (const c of city.children) assert.ok(c.x + c.w <= m.x || m.x + m.w <= c.x || c.y + c.h <= m.y || m.y + m.h <= c.y, c.name + " is under it");
+  assert.ok(!model.nodes.has(m.key));
+  assert.equal(everyBuilding(model).length, 40);
+  for (const n of everyBuilding(model)) assert.ok(m.w * m.h > n.w * n.h, "the largest building on the map");
+  // A second subscription is a city like any other.
+  const two = placed([...town(3), res("/subscriptions/t", "Microsoft.Resources/subscriptions", "t", "")]);
+  assert.equal(two.empire.children.filter((c) => c.landmark).length, 1);
+});

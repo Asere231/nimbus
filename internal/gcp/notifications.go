@@ -181,9 +181,10 @@ func (s *Server) addNotification(w http.ResponseWriter, r *http.Request, bucket 
 	if err := readJSON(r, &body); err != nil {
 		return badRequest("%v", err)
 	}
-	topic, ok := strings.CutPrefix(str(body["topic"]), "//pubsub.googleapis.com/")
+	// Terraform sends the topic's plain name, and reads the long one back.
+	topic := strings.TrimPrefix(str(body["topic"]), "//pubsub.googleapis.com/")
 	name := lastSegment(topic)
-	if !ok || topic != "projects/"+s.cfg.ProjectID+"/topics/"+name {
+	if topic != "projects/"+s.cfg.ProjectID+"/topics/"+name {
 		return badRequest("Invalid topic %q: it is //pubsub.googleapis.com/projects/%s/topics/{name}", str(body["topic"]), s.cfg.ProjectID)
 	}
 	if _, aerr := s.loadPubSub("topics", name); aerr != nil {
@@ -207,7 +208,7 @@ func (s *Server) addNotification(w http.ResponseWriter, r *http.Request, bucket 
 	if len(mapOf(body["custom_attributes"])) > 10 {
 		return badRequest("A notification has up to 10 custom attributes")
 	}
-	rule := map[string]any{"topic": body["topic"], "payload_format": format}
+	rule := map[string]any{"topic": "//pubsub.googleapis.com/" + topic, "payload_format": format}
 	for _, field := range []string{"event_types", "custom_attributes", "object_name_prefix"} {
 		if body[field] != nil {
 			rule[field] = body[field]

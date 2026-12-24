@@ -408,7 +408,7 @@ func TestNotifications(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		`{"payload_format":"NONE"}`, `{"topic":"projects/nimbus-local/topics/all","payload_format":"NONE"}`, `{"topic":"//pubsub.googleapis.com/projects/other/topics/all","payload_format":"NONE"}`,
+		`{"payload_format":"NONE"}`, `{"topic":"nimbus-local/topics/all","payload_format":"NONE"}`, `{"topic":"//pubsub.googleapis.com/projects/other/topics/all","payload_format":"NONE"}`,
 		`{` + topic + `all"}`, `{` + topic + `all","payload_format":"XML"}`, `{` + topic + `all","payload_format":"NONE","event_types":["OBJECT_READ"]}`, `{`,
 		`{` + topic + `all","payload_format":"NONE","custom_attributes":{"1":"","2":"","3":"","4":"","5":"","6":"","7":"","8":"","9":"","10":"","11":""}}`,
 	} {
@@ -737,5 +737,22 @@ func TestCORS(t *testing.T) {
 	}
 	if rec := web(t, s, "GET", "/b/o", "", "Origin", "https://z.example"); rec.Code != http.StatusOK || allow(rec) != "" {
 		t.Errorf("a GET from elsewhere: %d %v", rec.Code, rec.Header())
+	}
+}
+
+func TestANotificationsTopicMayBeItsPlainName(t *testing.T) {
+	s := newTestServer(t)
+	bucket(t, s, "")
+	must(t, s, "PUT", "/v1/projects/nimbus-local/topics/t", "{}")
+	const name = "projects/nimbus-local/topics/t"
+	for _, sent := range []string{name, "//pubsub.googleapis.com/" + name} {
+		made := must(t, s, "POST", "/storage/v1/b/b/notificationConfigs", `{"topic":"`+sent+`","payload_format":"NONE"}`)
+		if made["topic"] != "//pubsub.googleapis.com/"+name {
+			t.Errorf("%s: %v", sent, made)
+		}
+	}
+	put(t, s, "o", "x")
+	if n := s.messages.depth(name); n != 0 {
+		t.Errorf("a topic that keeps nothing holds %d", n)
 	}
 }

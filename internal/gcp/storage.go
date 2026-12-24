@@ -84,9 +84,11 @@ func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []st
 	// and an empty list is also what keeps force_destroy working. This is
 	// the S3 sub-resource lesson in its most expensive form yet: it is not
 	// enough for an unimplemented sub-resource to fail politely.
-	if len(rest) == 2 && rest[0] != "" && rest[1] == "anywhereCaches" {
+	// `gcloud storage rm -r` asks for managed folders the same way, and gives
+	// up on a 404 with the bucket and everything in it still there.
+	if len(rest) == 2 && rest[0] != "" && r.Method == http.MethodGet && (rest[1] == "anywhereCaches" || rest[1] == "managedFolders") {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"kind": "storage#anywhereCaches", "items": []any{},
+			"kind": "storage#" + rest[1], "items": []any{},
 		})
 		return ""
 	}

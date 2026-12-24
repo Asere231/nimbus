@@ -175,3 +175,21 @@ func TestAScopeRefusesNothingWithEnforcementOff(t *testing.T) {
 		t.Errorf("an empty scope was refused with enforcement off:\n%s", rec.Body)
 	}
 }
+
+// The scope gcloud --impersonate-service-account asks for, and all it is for.
+func TestTheIAMScopeIsForIAM(t *testing.T) {
+	s := newEnforcingServer(t, "")
+	token, email := mintedBearerWithScope(t, s, "low", scopePrefix+"iam")
+	ownerOf(t, s, email)
+	must(t, s, "POST", "/v1/projects/nimbus-local/serviceAccounts", `{"accountId":"top"}`)
+	top := "/v1/projects/-/serviceAccounts/top@nimbus-local.iam.gserviceaccount.com"
+	if code, body := gcpAs(t, s, "", "POST", top+":setIamPolicy", `{"policy":{"bindings":[{"role":"roles/iam.serviceAccountTokenCreator","members":["serviceAccount:`+email+`"]}]}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, body := gcpAs(t, s, token, "POST", top+":generateAccessToken", `{"scope":["https://www.googleapis.com/auth/cloud-platform"]}`); code != 200 {
+		t.Errorf("impersonating: %d %s", code, body)
+	}
+	if code, _ := gcpAs(t, s, token, "GET", "/v1/projects/nimbus-local/topics", ""); code != 403 {
+		t.Errorf("Pub/Sub with it: %d", code)
+	}
+}

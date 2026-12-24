@@ -109,6 +109,13 @@ var oauthScopes = map[string]oauthScope{
 		description: "View and manage your keys and secrets stored in Cloud Key Management Service",
 		service:     "cloudkms",
 	},
+	// Not on that page, but named by every method of the IAM API and of the
+	// Service Account Credentials API as one of the two scopes it takes (read
+	// 2026-12-24). It is the one gcloud asks for to impersonate an account.
+	scopePrefix + "iam": {
+		description: "(in the IAM reference, without a description)",
+		service:     "iam",
+	},
 	scopePrefix + "pubsub": {
 		description: "View and manage Pub/Sub topics and subscriptions",
 		service:     "pubsub",

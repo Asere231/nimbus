@@ -677,6 +677,12 @@ func TestAnywhereCachesAnswersAnEmptyListSoForceDestroyWorks(t *testing.T) {
 	if !ok || len(items) != 0 {
 		t.Errorf("items = %v; an empty list is what keeps force_destroy working", doc["items"])
 	}
+	if doc := must(t, s, http.MethodGet, "/storage/v1/b/nimbus-data/managedFolders?alt=json", ""); doc["kind"] != "storage#managedFolders" || doc["items"] == nil {
+		t.Errorf("managed folders, which gcloud storage rm -r asks for: %v", doc)
+	}
+	if rec, _ := call(t, s, http.MethodPost, "/storage/v1/b/nimbus-data/managedFolders", `{"name":"x/"}`); rec.Code != 404 {
+		t.Errorf("making one: %d", rec.Code)
+	}
 }
 
 // waitFor polls a condition for a few seconds. Several things here finish

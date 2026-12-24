@@ -107,18 +107,21 @@ var gcpRoles = map[string]gcpRole{
 	"roles/storage.objectAdmin": {
 		Permissions: []string{
 			"resourcemanager.projects.{get,list}",
+			"storage.managedFolders.{create,delete,get,list,update}",
 			"storage.objects.*",
 		},
 	},
 	"roles/storage.objectViewer": {
 		Permissions: []string{
 			"resourcemanager.projects.{get,list}",
+			"storage.managedFolders.{get,list}",
 			"storage.objects.{get,list}",
 		},
 	},
 	"roles/storage.objectCreator": {
 		Permissions: []string{
 			"resourcemanager.projects.{get,list}",
+			"storage.managedFolders.create",
 			"storage.objects.{create,createContext}",
 		},
 	},

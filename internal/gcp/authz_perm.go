@@ -206,6 +206,9 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 			return kmsPermission(r, p)
 		}
 	case apiStorage:
+		if n == 5 && read && (last == "anywhereCaches" || last == "managedFolders") {
+			return "storage." + last + ".list", parts[3]
+		}
 		if n == 5 && last == "storageLayout" && read {
 			return "storage.objects.list", parts[3]
 		}

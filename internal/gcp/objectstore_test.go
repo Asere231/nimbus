@@ -36,10 +36,10 @@ func TestObjectsSurviveARestartWithTheirMetadata(t *testing.T) {
 
 	before := newObjectStore(dir)
 	for _, name := range names {
-		if _, err := before.put(s, "nimbus-data", name,
+		if _, err := before.put(s.plainRules("nimbus-data"), name,
 			[]byte("contents of "+name), map[string]any{
 				"contentType": "text/plain",
-			}, false); err != nil {
+			}, nil); err != nil {
 			t.Fatalf("put %q: %v", name, err)
 		}
 	}

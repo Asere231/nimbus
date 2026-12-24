@@ -3,7 +3,7 @@
   "read": "2026-12-24",
   "rolesSource": "docs.cloud.google.com/iam/docs/roles-permissions/{service}, each permission's own row: compute, storage, pubsub, container, iam, run, cloudfunctions, cloudbuild, serviceusage, resourcemanager",
   "requestsSource": "each method's REST page under docs.cloud.google.com; docs.cloud.google.com/pubsub/docs/access-control; docs.cloud.google.com/storage/docs/access-control/iam-json",
-  "divergence": {"why": "In Google Cloud a new bucket carries bindings for projectOwner, projectEditor and projectViewer, and these come from there, not from the basic roles. Nimbus has no such bindings, so its basic roles hold them.", "permissions": {"storage.anywhereCaches.list": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.get": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.getIamPolicy": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.setIamPolicy": ["roles/owner"], "storage.buckets.update": ["roles/editor", "roles/owner"], "storage.objects.create": ["roles/editor", "roles/owner"], "storage.objects.get": ["roles/editor", "roles/owner", "roles/viewer"], "storage.objects.list": ["roles/editor", "roles/owner", "roles/viewer"], "storage.objects.update": ["roles/editor", "roles/owner"]}},
+  "divergence": {"why": "In Google Cloud a new bucket carries bindings for projectOwner, projectEditor and projectViewer, and these come from there, not from the basic roles. Nimbus has no such bindings, so its basic roles hold them.", "permissions": {"storage.anywhereCaches.list": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.enableObjectRetention": ["roles/editor"], "storage.buckets.get": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.getIamPolicy": ["roles/editor", "roles/owner", "roles/viewer"], "storage.buckets.setIamPolicy": ["roles/owner"], "storage.buckets.update": ["roles/editor", "roles/owner"], "storage.objects.create": ["roles/editor", "roles/owner"], "storage.objects.get": ["roles/editor", "roles/owner", "roles/viewer"], "storage.objects.list": ["roles/editor", "roles/owner", "roles/viewer"], "storage.objects.overrideUnlockedRetention": ["roles/editor", "roles/owner"], "storage.objects.restore": ["roles/editor", "roles/owner"], "storage.objects.setRetention": ["roles/editor", "roles/owner"], "storage.objects.update": ["roles/editor", "roles/owner"]}},
   "requests": [
     {"request": "GET /compute/v1/projects/p/global/networks", "permission": "compute.networks.list", "resource": "the project"},
     {"request": "POST /compute/v1/projects/p/global/networks", "permission": "compute.networks.create", "resource": "the project"},
@@ -195,7 +195,11 @@
     {"request": "POST /v2/projects/p/locations/l/functions/f:setIamPolicy", "permission": "cloudfunctions.functions.setIamPolicy", "resource": "f"},
     {"request": "GET /v2/projects/p/locations/l/functions/f:getIamPolicy", "permission": "cloudfunctions.functions.getIamPolicy", "resource": "f"},
     {"request": "GET /v1/projects/p/locations/l/services/s:getIamPolicy", "permission": "run.services.getIamPolicy", "resource": "s"},
-    {"request": "POST /v1/projects/p/locations/l/services/s:setIamPolicy", "permission": "run.services.setIamPolicy", "resource": "s"}
+    {"request": "POST /v1/projects/p/locations/l/services/s:setIamPolicy", "permission": "run.services.setIamPolicy", "resource": "s"},
+    {"request": "POST /storage/v1/b/b/lockRetentionPolicy", "permission": "storage.buckets.update", "resource": "b"},
+    {"request": "PUT /storage/v1/b/b/o/a", "permission": "storage.objects.update", "resource": "b/a"},
+    {"request": "POST /storage/v1/b/b/o/a/restore", "permission": "storage.objects.restore", "resource": "b/a"},
+    {"request": "GET /storage/v1/b/b/o/x%2F%2Frestore", "permission": "storage.objects.get", "resource": "b/x//restore"}
   ],
   "permissions": [
     {"permission": "cloudbuild.builds.get", "roles": ["roles/cloudfunctions.admin", "roles/cloudfunctions.developer", "roles/cloudfunctions.viewer", "roles/editor", "roles/owner", "roles/viewer"]},
@@ -671,6 +675,7 @@
     {"permission": "storage.anywhereCaches.list", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner"]},
     {"permission": "storage.buckets.create", "roles": ["roles/editor", "roles/owner", "roles/storage.admin"]},
     {"permission": "storage.buckets.delete", "roles": ["roles/editor", "roles/owner", "roles/storage.admin"]},
+    {"permission": "storage.buckets.enableObjectRetention", "roles": ["roles/owner", "roles/storage.admin", "roles/storage.legacyBucketOwner"]},
     {"permission": "storage.buckets.get", "roles": ["roles/storage.admin", "roles/storage.bucketViewer", "roles/storage.legacyBucketOwner", "roles/storage.legacyBucketReader", "roles/storage.legacyBucketWriter"]},
     {"permission": "storage.buckets.getIamPolicy", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner"]},
     {"permission": "storage.buckets.list", "roles": ["roles/editor", "roles/owner", "roles/storage.admin", "roles/storage.bucketViewer", "roles/viewer"]},
@@ -680,6 +685,9 @@
     {"permission": "storage.objects.delete", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner", "roles/storage.legacyBucketWriter", "roles/storage.objectAdmin", "roles/storage.objectUser"]},
     {"permission": "storage.objects.get", "roles": ["roles/storage.admin", "roles/storage.legacyObjectOwner", "roles/storage.legacyObjectReader", "roles/storage.objectAdmin", "roles/storage.objectUser", "roles/storage.objectViewer"]},
     {"permission": "storage.objects.list", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner", "roles/storage.legacyBucketReader", "roles/storage.legacyBucketWriter", "roles/storage.objectAdmin", "roles/storage.objectUser", "roles/storage.objectViewer"]},
+    {"permission": "storage.objects.overrideUnlockedRetention", "roles": ["roles/storage.admin", "roles/storage.legacyObjectOwner", "roles/storage.objectAdmin"]},
+    {"permission": "storage.objects.restore", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner", "roles/storage.legacyBucketWriter", "roles/storage.objectAdmin", "roles/storage.objectUser"]},
+    {"permission": "storage.objects.setRetention", "roles": ["roles/storage.admin", "roles/storage.legacyBucketOwner", "roles/storage.legacyBucketWriter", "roles/storage.legacyObjectOwner", "roles/storage.objectAdmin"]},
     {"permission": "storage.objects.update", "roles": ["roles/storage.admin", "roles/storage.legacyObjectOwner", "roles/storage.objectAdmin", "roles/storage.objectUser"]}
   ]
 }

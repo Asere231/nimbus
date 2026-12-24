@@ -1,489 +1,299 @@
 package gcp
 
 import (
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
+	"time"
 )
 
-// Objects, and the three ways a client uploads one.
-//
-// GCS has one download path and three upload protocols, and a client picks
-// between them by size and by whether it is streaming:
-//
-//   - `uploadType=media`: the body IS the bytes, the name is a query
-//     parameter. The simplest, and what a small `gcloud storage cp` uses.
-//   - `uploadType=multipart`: a multipart/related body whose first part is
-//     the object's JSON metadata and whose second is the bytes. This is
-//     what the Terraform provider sends.
-//   - `uploadType=resumable`: a POST with the metadata that answers with a
-//     session URI in `Location`, then one or more PUTs to that URI carrying
-//     `Content-Range`. Each incomplete PUT answers **308** with a `Range`
-//     header saying how much arrived. Anything large goes this way.
-//
-// All three end in the same place: bytes in the object store, one metadata
-// document, and `md5Hash` and `crc32c` computed from the content. Those two
-// are DIGESTS, not settings -- unlike Azure's Content-MD5, which must never
-// be invented, GCS always reports them and a client compares them to decide
-// whether an upload needs repeating.
+// Objects: the JSON API at /storage/v1/b/{bucket}/o. Uploads are in
+// object_upload.go, downloads in object_download.go, listings in
+// object_list.go, and what refuses a write in object_rules.go.
 
-func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, bucket, object string) string {
-	// A SIGNED URL carries its own authorization, so it is checked here
-	// rather than in the authorization path: it names no principal, there
-	// is nothing for `--enforce-iam` to resolve, and it is enforced
-	// unconditionally -- the same reasoning a SAS follows on the Azure
-	// side and a presigned URL's expiry on the AWS one. A request with no
-	// signature is untouched. See signedurl.go.
-	if aerr := s.verifySignedURL(r, bucket, object); aerr != nil {
-		writeError(w, aerr)
-		return "signed URL refused: " + aerr.Message
+// objectPath is an object's address, read from the ESCAPED path. An object's
+// name is one segment there, with its own slashes as %2F, which is the only
+// thing that tells the object "a/compose" from the verb on the object "a".
+// A name sent with bare slashes is accepted where nothing else can be meant.
+type objectPath struct {
+	bucket string
+	name   string
+	verb   string // compose, restore, rewriteTo, copyTo or acl
+	// What a copy is to be written as.
+	destBucket, destName string
+	entity               string // of an ACL entry
+}
+
+func objectPathOf(r *http.Request) (objectPath, bool) {
+	raw := r.URL.EscapedPath()
+	_, rest, ok := strings.Cut(raw, "/b/")
+	if !ok {
+		return objectPath{}, false
 	}
-	if _, aerr := s.loadBucket(bucket); aerr != nil {
-		writeError(w, aerr)
-		return "storage object: no bucket"
+	bucket, rest, _ := strings.Cut(rest, "/")
+	p := objectPath{bucket: unescapeSegment(bucket)}
+	if rest == "o" || rest == "o/" {
+		return p, true
 	}
+	rest, ok = strings.CutPrefix(rest, "o/")
+	if !ok {
+		return p, false
+	}
+	segs := strings.Split(rest, "/")
+	n := len(segs)
+	if n >= 2 && segs[1] == "acl" && n <= 3 {
+		p.verb, p.name = "acl", unescapeSegment(segs[0])
+		if n == 3 {
+			p.entity = unescapeSegment(segs[2])
+		}
+		return p, true
+	}
+	if r.Method == http.MethodPost {
+		if last := segs[n-1]; n >= 2 && (last == "compose" || last == "restore") {
+			p.verb, p.name = last, decodeSegments(segs[:n-1])
+			return p, true
+		}
+		for i := 1; i+3 < n; i++ {
+			if (segs[i] == "rewriteTo" || segs[i] == "copyTo") && segs[i+1] == "b" && segs[i+3] == "o" {
+				p.verb, p.name = segs[i], decodeSegments(segs[:i])
+				p.destBucket, p.destName = unescapeSegment(segs[i+2]), decodeSegments(segs[i+4:])
+				return p, true
+			}
+		}
+	}
+	p.name = decodeSegments(segs)
+	return p, true
+}
+
+func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, p objectPath) string {
+	rules, _, aerr := s.rulesOf(p.bucket)
+	note := ""
+	if aerr == nil {
+		note, aerr = s.objectRequest(w, r, p, rules)
+	}
+	if aerr != nil {
+		writeError(w, aerr)
+		return "storage object: " + aerr.Message
+	}
+	return note
+}
+
+func (s *Server) objectRequest(w http.ResponseWriter, r *http.Request, p objectPath, rules bucketRules) (string, *apiError) {
 	q := r.URL.Query()
-	generation := q.Get("generation")
-
-	switch r.Method {
-	case http.MethodGet:
-		if object == "" {
-			return s.listObjects(w, r, bucket)
-		}
-		// One path, two answers: `alt=media` returns the BYTES, anything
-		// else returns the metadata. A client that wanted metadata and got
-		// bytes fails to parse them with no clue why.
-		if q.Get("alt") == "media" {
-			return s.downloadObject(w, bucket, object, generation)
-		}
-		return s.getObjectMeta(w, r, bucket, object, generation)
-
-	case http.MethodPost:
-		if object != "" {
-			writeError(w, badRequest("POST to an object name is not an upload"))
-			return "storage object: bad post"
-		}
-		return s.uploadObject(w, r, bucket)
-
-	case http.MethodPut:
-		// A PUT lands here only as a resumable session's data leg.
-		return s.resumableChunk(w, r, bucket)
-
-	case http.MethodPatch:
-		return s.patchObject(w, r, bucket, object)
-
-	case http.MethodDelete:
-		// Deleting an object that is not there SUCCEEDS, which is what
-		// makes a destroy idempotent -- the bucket is the thing that
-		// refuses, not the object.
-		//
-		// A delete naming a GENERATION removes that one permanently, which
-		// is how a client empties a versioned bucket. Without one, against
-		// a versioned bucket, the live generation is ARCHIVED: the object
-		// reads 404 and its history is still listable. GCS has no delete
-		// marker, so there is no new generation to report -- a real
-		// difference from S3 rather than a simplification.
-		if generation != "" {
-			s.objects.deleteGeneration(bucket, object, generation)
-		} else {
-			s.objects.delete(bucket, object, s.bucketVersioned(bucket))
+	when, aerr := readPreconditions(q, "if")
+	if aerr != nil {
+		return "", aerr
+	}
+	uploading := strings.HasPrefix(r.URL.Path, "/upload/")
+	switch {
+	case p.verb == "restore":
+		return "", s.restoreObject(w, r, p, rules, when)
+	case p.verb != "":
+		return "", notFound("Nimbus does not implement %s on an object yet", p.verb)
+	case uploading && p.name == "":
+		return "", s.serveUpload(w, r, rules, when)
+	case p.name == "" && r.Method == http.MethodGet:
+		return "", s.listObjects(w, r, rules)
+	case p.name == "":
+		return "", badRequest("An object is created by an upload, under /upload/storage/v1")
+	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		return "", s.getObject(w, r, rules, p.name, when)
+	case r.Method == http.MethodPost:
+		return "", badRequest("POST to an object name is not an upload")
+	case r.Method == http.MethodPatch || r.Method == http.MethodPut:
+		return "", s.updateObject(w, r, rules, p.name, when)
+	case r.Method == http.MethodDelete:
+		if aerr := s.objects.delete(rules, p.name, q.Get("generation"), when.check); aerr != nil {
+			return "", aerr
 		}
 		w.WriteHeader(http.StatusNoContent)
-		return ""
+		return "", nil
 	}
-	writeError(w, notFound("Nimbus does not implement %s on an object yet", r.Method))
-	return "storage object " + r.Method
+	return "", notFound("Nimbus does not implement %s on an object yet", r.Method)
 }
 
-// uploadObject handles POST .../o, which is all three upload types.
-func (s *Server) uploadObject(w http.ResponseWriter, r *http.Request, bucket string) string {
+// mayAlso is a permission a request needs besides the one its path asks for,
+// decided where the request has been read far enough to know.
+func (s *Server) mayAlso(r *http.Request, permission, resource string) *apiError {
+	if !s.cfg.EnforceIAM {
+		return nil
+	}
+	p := s.resolvePrincipal(r)
+	if p.Unrestricted {
+		return nil
+	}
+	denial, _ := s.mayDo(r, p, permission, resource)
+	return denial
+}
+
+// objectDoc is an object as this client is shown it: its links lead back to
+// where it asked, and what is worked out from the bucket is filled in.
+func (s *Server) objectDoc(r *http.Request, b bucketRules, meta map[string]any) map[string]any {
+	doc := dropPrivate(cloneMap(meta))
+	if meta["eventBasedHold"] != true {
+		if until := b.protectedUntil(meta); !until.IsZero() {
+			doc["retentionExpirationTime"] = until.UTC().Format("2006-01-02T15:04:05.000Z")
+		}
+	}
+	if r.URL.Query().Get("projection") != "full" {
+		delete(doc, "acl")
+		delete(doc, "owner")
+	}
+	return s.relinked(r, doc)
+}
+
+func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b bucketRules, name string, when preconditions) *apiError {
 	q := r.URL.Query()
-	switch q.Get("uploadType") {
-	case "resumable":
-		return s.startResumable(w, r, bucket)
-	case "multipart":
-		return s.uploadMultipart(w, r, bucket)
-	default:
-		// `media`, and an upload with no uploadType at all, which some
-		// clients send.
-		name := q.Get("name")
-		if name == "" {
-			writeError(w, badRequest("Required parameter 'name' not specified"))
-			return "storage upload: no name"
+	if q.Get("softDeleted") == "true" {
+		for _, meta := range s.objects.generations(b.name, true) {
+			if str(meta["name"]) == name && str(meta["generation"]) == q.Get("generation") {
+				writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))
+				return nil
+			}
 		}
-		data, err := io.ReadAll(io.LimitReader(r.Body, maxObject))
-		if err != nil {
-			writeError(w, badRequest("%v", err))
-			return "storage upload: unreadable"
-		}
-		meta := map[string]any{"contentType": r.Header.Get("Content-Type")}
-		return s.storeObject(w, r, bucket, name, data, meta)
+		return noSuchObject(b.name, name)
 	}
+	data, meta, ok := s.objects.version(b.name, name, q.Get("generation"))
+	if !ok {
+		return noSuchObject(b.name, name)
+	}
+	if aerr := when.check(meta); aerr != nil {
+		return aerr
+	}
+	if aerr := matchETag(r, str(meta["etag"])); aerr != nil {
+		return aerr
+	}
+	if q.Get("alt") == "media" {
+		return serveContent(w, r, data, meta)
+	}
+	w.Header().Set("ETag", str(meta["etag"]))
+	writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))
+	return nil
 }
 
-// uploadMultipart reads multipart/related: metadata first, then bytes.
-func (s *Server) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket string) string {
-	boundary := boundaryOf(r.Header.Get("Content-Type"))
-	if boundary == "" {
-		writeError(w, badRequest("a multipart upload needs a boundary, and %q has none",
-			r.Header.Get("Content-Type")))
-		return "storage upload: no boundary"
-	}
-	mr := multipart.NewReader(io.LimitReader(r.Body, maxObject), boundary)
-
-	meta := map[string]any{}
-	var data []byte
-	for i := 0; ; i++ {
-		part, err := mr.NextPart()
-		if err == io.EOF {
-			break
+// matchETag honours If-Match and If-None-Match on a read.
+func matchETag(r *http.Request, etag string) *apiError {
+	has := func(header string) bool {
+		for _, one := range strings.Split(r.Header.Get(header), ",") {
+			if one = strings.Trim(strings.TrimSpace(one), `"`); one == "*" || one == etag {
+				return true
+			}
 		}
-		if err != nil {
-			writeError(w, badRequest("reading the upload: %v", err))
-			return "storage upload: bad multipart"
-		}
-		body, err := io.ReadAll(part)
-		part.Close()
-		if err != nil {
-			writeError(w, badRequest("reading the upload: %v", err))
-			return "storage upload: bad part"
-		}
-		// The FIRST part is the metadata and the second is the content --
-		// by order, not by name: the parts of a multipart/related upload
-		// carry no names at all.
-		if i == 0 {
-			_ = json.Unmarshal(body, &meta)
-			continue
-		}
-		data = body
-		if ct := part.Header.Get("Content-Type"); ct != "" && meta["contentType"] == nil {
-			meta["contentType"] = ct
-		}
-	}
-	name := str(meta["name"])
-	if name == "" {
-		name = r.URL.Query().Get("name")
-	}
-	if name == "" {
-		writeError(w, badRequest("Required parameter 'name' not specified"))
-		return "storage upload: no name"
-	}
-	return s.storeObject(w, r, bucket, name, data, meta)
-}
-
-// startResumable answers with the session URI a client then PUTs to.
-//
-// The URI goes in the `Location` header and carries an `upload_id`; the
-// client treats it as opaque, which is what lets Nimbus point it back at
-// its own port.
-func (s *Server) startResumable(w http.ResponseWriter, r *http.Request, bucket string) string {
-	var meta map[string]any
-	if err := readJSON(r, &meta); err != nil {
-		writeError(w, badRequest("%v", err))
-		return "storage resumable: bad metadata"
-	}
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	name := str(meta["name"])
-	if name == "" {
-		name = r.URL.Query().Get("name")
-	}
-	if name == "" {
-		writeError(w, badRequest("Required parameter 'name' not specified"))
-		return "storage resumable: no name"
-	}
-	if ct := r.Header.Get("X-Upload-Content-Type"); ct != "" && meta["contentType"] == nil {
-		meta["contentType"] = ct
-	}
-	if denial := s.mayOverwrite(r, bucket, name); denial != nil {
-		writeError(w, denial) // before the client sends all its bytes
-		return "denied: storage.objects.delete, to overwrite " + bucket + "/" + name
-	}
-	id := s.objects.newUpload(bucket, name, meta)
-	w.Header().Set("Location", fmt.Sprintf("%s/upload/storage/v1/b/%s/o?uploadType=resumable&upload_id=%s",
-		s.base(), bucket, id))
-	writeJSON(w, http.StatusOK, map[string]any{})
-	return ""
-}
-
-// resumableChunk takes one PUT of a session.
-//
-// An incomplete chunk answers **308 Resume Incomplete** with a `Range`
-// header of the bytes held so far; the final one answers 200 with the
-// object. A client that is told 200 too early stops sending and the object
-// is silently truncated.
-func (s *Server) resumableChunk(w http.ResponseWriter, r *http.Request, bucket string) string {
-	id := r.URL.Query().Get("upload_id")
-	up := s.objects.upload(id)
-	if up == nil {
-		writeError(w, notFound("No such upload session: %s", id))
-		return "storage resumable: no session"
-	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxObject))
-	if err != nil {
-		writeError(w, badRequest("%v", err))
-		return "storage resumable: unreadable"
-	}
-
-	total, complete := parseContentRange(r.Header.Get("Content-Range"), len(data))
-	up.data = append(up.data, data...)
-	if !complete && total >= 0 && int64(len(up.data)) < total {
-		// 308, and the Range header is INCLUSIVE of both ends: bytes 0-99
-		// means a hundred bytes.
-		w.Header().Set("Range", fmt.Sprintf("bytes=0-%d", len(up.data)-1))
-		w.Header().Set("X-Range-MD5", "")
-		w.WriteHeader(308)
-		return ""
-	}
-	s.objects.finishUpload(id)
-	return s.storeObject(w, r, bucket, up.name, up.data, up.meta)
-}
-
-// parseContentRange reads `bytes {start}-{end}/{total}`, where the total
-// may be `*` while the client still does not know it.
-func parseContentRange(header string, chunk int) (total int64, complete bool) {
-	if header == "" {
-		// No Content-Range at all means the whole object in one PUT.
-		return int64(chunk), true
-	}
-	spec := strings.TrimPrefix(header, "bytes ")
-	_, size, ok := strings.Cut(spec, "/")
-	if !ok || size == "*" {
-		return -1, false
-	}
-	n, err := strconv.ParseInt(size, 10, 64)
-	if err != nil {
-		return -1, false
-	}
-	return n, false
-}
-
-// storeObject is where all three upload paths end.
-func (s *Server) storeObject(w http.ResponseWriter, r *http.Request, bucket, name string, data []byte, meta map[string]any) string {
-	if denial := s.mayOverwrite(r, bucket, name); denial != nil {
-		writeError(w, denial)
-		return "denied: storage.objects.delete, to overwrite " + bucket + "/" + name
-	}
-	doc, aerr := s.objects.put(s, bucket, name, data, meta, s.bucketVersioned(bucket))
-	if aerr != nil {
-		writeError(w, aerr)
-		return "storage upload: " + aerr.Message
-	}
-	writeJSON(w, http.StatusOK, s.relinked(r, doc))
-	return ""
-}
-
-// bucketVersioned reads versioning.enabled off the bucket.
-//
-// Read per request rather than cached: the provider's
-// google_storage_bucket is a separate resource from its objects, so
-// versioning can be turned on between two writes in one apply.
-func (s *Server) bucketVersioned(bucket string) bool {
-	doc, aerr := s.loadBucket(bucket)
-	if aerr != nil {
 		return false
 	}
-	v, _ := doc["versioning"].(map[string]any)
-	enabled, _ := v["enabled"].(bool)
-	return enabled
+	if r.Header.Get("If-Match") != "" && !has("If-Match") {
+		return preconditionFailed("The object's ETag is not the one asked for.")
+	}
+	if r.Header.Get("If-None-Match") != "" && has("If-None-Match") {
+		return errorf(http.StatusNotModified, "notModified", "FAILED_PRECONDITION", "Not Modified")
+	}
+	return nil
 }
 
-func (s *Server) getObjectMeta(w http.ResponseWriter, r *http.Request, bucket, name, generation string) string {
-	_, doc, ok := readGeneration(s.objects, bucket, name, generation)
-	if !ok {
-		writeError(w, errorf(http.StatusNotFound, "notFound", "NOT_FOUND",
-			"No such object: %s/%s", bucket, name))
-		return "storage object: not found"
+// updateObject changes an object's metadata. A PATCH merges and a PUT
+// replaces every field a client may write.
+func (s *Server) updateObject(w http.ResponseWriter, r *http.Request, b bucketRules, name string, when preconditions) *apiError {
+	var change map[string]any
+	if err := readJSON(r, &change); err != nil {
+		return badRequest("%v", err)
 	}
-	writeJSON(w, http.StatusOK, s.relinked(r, doc))
-	return ""
-}
-
-func (s *Server) downloadObject(w http.ResponseWriter, bucket, name, generation string) string {
-	data, doc, ok := readGeneration(s.objects, bucket, name, generation)
-	if !ok {
-		writeError(w, errorf(http.StatusNotFound, "notFound", "NOT_FOUND",
-			"No such object: %s/%s", bucket, name))
-		return "storage object: not found"
-	}
-	ct := str(doc["contentType"])
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("ETag", str(doc["etag"]))
-	// The hashes travel on the download too, in the header a client checks
-	// against what it read.
-	w.Header().Set("X-Goog-Hash", "crc32c="+str(doc["crc32c"])+",md5="+str(doc["md5Hash"]))
-	w.Header().Set("X-Goog-Generation", str(doc["generation"]))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-	return ""
-}
-
-func (s *Server) listObjects(w http.ResponseWriter, r *http.Request, bucket string) string {
 	q := r.URL.Query()
-	prefix := q.Get("prefix")
-	delimiter := q.Get("delimiter")
-
-	// versions=true lists ARCHIVED generations as well as live ones, each
-	// carrying the timeDeleted that says it is archived. This is the call
-	// the provider makes inside its force_destroy loop -- measured -- so
-	// answering it with only the live objects left a versioned bucket
-	// impossible to destroy once it really had a history.
-	if q.Get("versions") == "true" {
-		return s.listGenerations(w, r, bucket, prefix, delimiter)
-	}
-
-	var items []map[string]any
-	prefixes := map[string]bool{}
-	for _, name := range sortedNames(s.objects.names(bucket)) {
-		if prefix != "" && !strings.HasPrefix(name, prefix) {
-			continue
+	if change["retention"] != nil {
+		if aerr := s.mayAlso(r, "storage.objects.setRetention", b.name+"/"+name); aerr != nil {
+			return aerr
 		}
-		// A delimiter turns a flat key space into a listing with folders:
-		// everything up to the next delimiter after the prefix collapses
-		// into prefixes[]. An object name is not a path, but this is how a
-		// client draws one.
-		if delimiter != "" {
-			rest := strings.TrimPrefix(name, prefix)
-			if i := strings.Index(rest, delimiter); i >= 0 {
-				prefixes[prefix+rest[:i+len(delimiter)]] = true
-				continue
+	}
+	override := q.Get("overrideUnlockedRetention") == "true"
+	if override {
+		if aerr := s.mayAlso(r, "storage.objects.overrideUnlockedRetention", b.name+"/"+name); aerr != nil {
+			return aerr
+		}
+	}
+	meta, aerr := s.objects.change(b.name, name, q.Get("generation"), func(before map[string]any) (map[string]any, *apiError) {
+		if aerr := when.check(before); aerr != nil {
+			return nil, aerr
+		}
+		after := cloneMap(before)
+		if r.Method == http.MethodPut {
+			for field := range before {
+				if writableObjectField(field) && field != "storageClass" {
+					delete(after, field)
+				}
 			}
 		}
-		if doc, ok := s.objects.meta(bucket, name); ok {
-			items = append(items, doc)
+		for field, value := range change {
+			// An object's class changes by rewriting it.
+			if writableObjectField(field) && field != "storageClass" {
+				mergeField(after, field, value)
+			}
 		}
-	}
-	out := map[string]any{"kind": "storage#objects"}
-	if len(items) > 0 {
-		out["items"] = s.relinkedAll(r, items)
-	}
-	if len(prefixes) > 0 {
-		var list []string
-		for p := range prefixes {
-			list = append(list, p)
+		now := time.Now()
+		if aerr := b.changeRetention(before, after, override, now); aerr != nil {
+			return nil, aerr
 		}
-		out["prefixes"] = sortedNames(list)
+		if before["eventBasedHold"] == true && after["eventBasedHold"] != true {
+			after[retainedFrom] = now.UTC().Format(time.RFC3339Nano)
+		}
+		after["updated"] = timestamp()
+		after["metageneration"] = bumpString(before["metageneration"])
+		return after, nil
+	})
+	if aerr != nil {
+		return aerr
 	}
-	writeJSON(w, http.StatusOK, out)
-	return ""
+	writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))
+	return nil
 }
 
-func (s *Server) patchObject(w http.ResponseWriter, r *http.Request, bucket, name string) string {
-	var patch map[string]any
-	if err := readJSON(r, &patch); err != nil {
-		writeError(w, badRequest("%v", err))
-		return "storage object patch: bad body"
+// mergeField applies one field of a JSON merge patch: null removes it, an
+// object merges into the one that is there, anything else replaces it.
+func mergeField(doc map[string]any, field string, value any) {
+	if value == nil {
+		delete(doc, field)
+		return
 	}
-	doc, ok := s.objects.patchMeta(bucket, name, patch)
+	in, ok := value.(map[string]any)
 	if !ok {
-		writeError(w, errorf(http.StatusNotFound, "notFound", "NOT_FOUND",
-			"No such object: %s/%s", bucket, name))
-		return "storage object patch: not found"
+		doc[field] = value
+		return
 	}
-	writeJSON(w, http.StatusOK, s.relinked(r, doc))
-	return ""
+	merged := cloneMap(mapOf(doc[field]))
+	for k, v := range in {
+		mergeField(merged, k, v)
+	}
+	doc[field] = merged
 }
 
-// boundaryOf reads the boundary out of a Content-Type, leniently.
-//
-// `gcloud storage cp` sends
-//
-//	multipart/related; boundary='===============1505451749338133828=='
-//
-// with the boundary in SINGLE quotes. RFC 2045 allows a bare token or a
-// double-quoted string and nothing else, so `mime.ParseMediaType` refuses
-// it outright -- "mime: invalid media parameter" -- and the upload fails
-// with an error that blames the request rather than the quoting. The same
-// shape of problem as `az deployment` splicing a template into a body and
-// calling it JSON: the client is what it is, and a local emulator that
-// only accepts the standard spelling does not work with the standard
-// tools.
-//
-// So: try the strict parser first, and fall back to reading the parameter
-// by hand and stripping whichever quotes are around it.
-func boundaryOf(contentType string) string {
-	if _, params, err := mime.ParseMediaType(contentType); err == nil {
-		if b := params["boundary"]; b != "" {
-			return b
-		}
-	}
-	for _, part := range strings.Split(contentType, ";") {
-		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(key), "boundary") {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		// Only a MATCHING pair is stripped: a boundary legitimately ends
-		// in "==", and trimming those would corrupt it.
-		for _, q := range []string{"'", "\""} {
-			if len(value) >= 2 && strings.HasPrefix(value, q) && strings.HasSuffix(value, q) {
-				return value[1 : len(value)-1]
-			}
-		}
-		return value
-	}
-	return ""
-}
-
-// base64MD5 is how GCS reports md5Hash: base64 of the raw digest, not hex.
-func base64MD5(sum []byte) string { return base64.StdEncoding.EncodeToString(sum) }
-
-// readGeneration is the live generation, or a named one. One helper rather
-// than a branch at each call site, because the metadata read and the
-// download ask the same question and a generation is legal on both.
-func readGeneration(store *objectStore, bucket, name, generation string) ([]byte, map[string]any, bool) {
+func (s *Server) restoreObject(w http.ResponseWriter, r *http.Request, p objectPath, b bucketRules, when preconditions) *apiError {
+	generation := r.URL.Query().Get("generation")
 	if generation == "" {
-		return store.get(bucket, name)
+		return badRequest("Required parameter 'generation' not specified")
 	}
-	return store.getGeneration(bucket, name, generation)
+	if aerr := s.mayAlso(r, "storage.objects.create", b.name+"/"+p.name); aerr != nil {
+		return aerr
+	}
+	if aerr := s.mayOverwrite(r, b.name, p.name); aerr != nil {
+		return aerr
+	}
+	meta, aerr := s.objects.restore(b, p.name, generation, when.check)
+	if aerr != nil {
+		return aerr
+	}
+	writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))
+	return nil
 }
 
-// listGenerations answers GET .../o?versions=true: every generation of
-// every matching object, oldest first within a name.
-//
-// A separate function rather than a flag threaded through listObjects,
-// because the two answer different questions and the delimiter means
-// something slightly different in each -- a prefix collapsed here stands
-// for generations, not objects.
-func (s *Server) listGenerations(w http.ResponseWriter, r *http.Request, bucket, prefix, delimiter string) string {
-	var items []map[string]any
-	prefixes := map[string]bool{}
-	for _, doc := range s.objects.generations(bucket) {
-		name := str(doc["name"])
-		if prefix != "" && !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		if delimiter != "" {
-			rest := strings.TrimPrefix(name, prefix)
-			if i := strings.Index(rest, delimiter); i >= 0 {
-				prefixes[prefix+rest[:i+len(delimiter)]] = true
-				continue
-			}
-		}
-		items = append(items, doc)
+func decodeSegments(segs []string) string {
+	out := make([]string, 0, len(segs))
+	for _, seg := range segs {
+		out = append(out, unescapeSegment(seg))
 	}
-	out := map[string]any{"kind": "storage#objects"}
-	if len(items) > 0 {
-		out["items"] = s.relinkedAll(r, items)
+	return strings.Join(out, "/")
+}
+
+func unescapeSegment(seg string) string {
+	if decoded, err := url.PathUnescape(seg); err == nil {
+		return decoded
 	}
-	if len(prefixes) > 0 {
-		var list []string
-		for p := range prefixes {
-			list = append(list, p)
-		}
-		out["prefixes"] = sortedNames(list)
-	}
-	writeJSON(w, http.StatusOK, out)
-	return ""
+	return seg
 }

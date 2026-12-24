@@ -208,17 +208,19 @@ func TestAGenerationHistorySurvivesARestart(t *testing.T) {
 	s := newTestServer(t)
 
 	before := newObjectStore(dir)
-	first, _ := before.put(s, "vers", "a.txt", []byte("one"), nil, true)
-	second, _ := before.put(s, "vers", "a.txt", []byte("two"), nil, true)
-	before.delete("vers", "a.txt", true)
+	vers := s.plainRules("vers")
+	vers.versioned = true
+	first, _ := before.put(vers, "a.txt", []byte("one"), nil, nil)
+	second, _ := before.put(vers, "a.txt", []byte("two"), nil, nil)
+	before.delete(vers, "a.txt", "", nil)
 	// An object with one generation, to prove the ordinary case still
 	// writes to the unsuffixed path and loads from it.
-	before.put(s, "vers", "b.txt", []byte("only"), nil, true)
+	before.put(vers, "b.txt", []byte("only"), nil, nil)
 
 	after := newObjectStore(dir)
 	after.load()
 
-	gens := after.generations("vers")
+	gens := after.generations("vers", false)
 	if len(gens) != 3 {
 		t.Fatalf("after the restart: %d generations, want 3", len(gens))
 	}
@@ -249,7 +251,7 @@ func TestAGenerationHistorySurvivesARestart(t *testing.T) {
 
 	// And the counter survived: a write after the restart issues a number
 	// higher than anything on disk.
-	third, _ := after.put(s, "vers", "a.txt", []byte("three"), nil, true)
+	third, _ := after.put(vers, "a.txt", []byte("three"), nil, nil)
 	newest, _ := strconv.ParseInt(str(third["generation"]), 10, 64)
 	previous, _ := strconv.ParseInt(str(second["generation"]), 10, 64)
 	if newest <= previous {

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
 )
@@ -31,15 +32,15 @@ func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []st
 
 	switch {
 	case len(rest) == 0 && r.Method == http.MethodGet:
-		return s.listBuckets(w)
+		return s.bucketAnswer(w, s.listBuckets(w, r))
 	case len(rest) == 0 && r.Method == http.MethodPost:
 		return s.createBucket(w, r)
 	case len(rest) == 1 && r.Method == http.MethodGet:
-		return s.getBucket(w, rest[0])
+		return s.bucketAnswer(w, s.getBucket(w, r, rest[0]))
 	case len(rest) == 1 && (r.Method == http.MethodPatch || r.Method == http.MethodPut):
-		return s.patchBucket(w, r, rest[0])
+		return s.bucketAnswer(w, s.changeBucket(w, r, rest[0]))
 	case len(rest) == 1 && r.Method == http.MethodDelete:
-		return s.deleteBucket(w, r, rest[0])
+		return s.bucketAnswer(w, s.deleteBucket(w, r, rest[0]))
 	}
 
 	// A bucket's own IAM policy, and a FOURTH convention for IAM in one
@@ -96,17 +97,20 @@ func (s *Server) serveStorage(w http.ResponseWriter, r *http.Request, parts []st
 	// why it is rejoined rather than read as one segment -- "img/logo.svg"
 	// is one object, not two.
 	if len(rest) >= 2 && rest[1] == "o" {
-		bucket := rest[0]
-		// Compose is a VERB on the destination object, told from an
-		// object whose name happens to end in `/compose` by reading the
-		// escaped path -- see compose.go, the one place in this package
-		// where that distinction matters.
-		if dest, ok := composeTarget(r); ok {
-			return s.composeObject(w, r, bucket, dest)
+		p, ok := objectPathOf(r)
+		if !ok {
+			writeError(w, badRequest("Invalid object path %s", r.URL.Path))
+			return "storage object: bad path"
 		}
-		object := strings.Join(rest[2:], "/")
-		return s.serveObject(w, r, bucket, object)
+		if p.verb == "compose" {
+			return s.composeObject(w, r, p.bucket, p.name)
+		}
+		return s.serveObject(w, r, p)
 	}
+	if len(rest) == 2 && rest[1] == "lockRetentionPolicy" && r.Method == http.MethodPost {
+		return s.bucketAnswer(w, s.lockRetentionPolicy(w, r, rest[0]))
+	}
+
 	// A resumable upload session: /storage/v1/b/{b}/o with upload_id.
 	writeError(w, notFound("Nimbus does not implement %s %s yet", r.Method, r.URL.Path))
 	return "storage " + r.Method + " " + r.URL.Path
@@ -148,10 +152,9 @@ func (s *Server) fillBucket(body map[string]any, name string) {
 	body["updated"] = timestamp()
 	body["etag"] = etagOf(name)
 	body["versioning"] = orDefault(body["versioning"], map[string]any{"enabled": false})
-	body["iamConfiguration"] = orDefault(body["iamConfiguration"], map[string]any{
-		"uniformBucketLevelAccess": map[string]any{"enabled": false},
-		"publicAccessPrevention":   "inherited",
-	})
+	if body["iamConfiguration"] == nil {
+		_ = settleBucket(map[string]any{}, body, time.Now())
+	}
 }
 
 func (s *Server) saveBucket(doc map[string]any) *apiError {
@@ -187,99 +190,26 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request) string {
 		return "storage create: exists"
 	}
 
+	if r.URL.Query().Get("enableObjectRetention") == "true" {
+		if aerr := s.mayAlso(r, "storage.buckets.enableObjectRetention", name); aerr != nil {
+			writeError(w, aerr)
+			return "storage create: " + aerr.Message
+		}
+		body["objectRetention"] = map[string]any{"mode": "Enabled"}
+	} else {
+		delete(body, "objectRetention") // the query's to say, and no other's
+	}
+	if aerr := settleBucket(map[string]any{}, body, time.Now()); aerr != nil {
+		writeError(w, aerr)
+		return "storage create: " + aerr.Message
+	}
 	s.fillBucket(body, name)
 
 	if aerr := s.saveBucket(body); aerr != nil {
 		writeError(w, aerr)
 		return "storage create: " + aerr.Message
 	}
-	writeJSON(w, http.StatusOK, body)
-	return ""
-}
-
-func (s *Server) getBucket(w http.ResponseWriter, name string) string {
-	doc, aerr := s.loadBucket(name)
-	if aerr != nil {
-		writeError(w, aerr)
-		return "storage get: not found"
-	}
-	writeJSON(w, http.StatusOK, dropPrivate(doc))
-	return ""
-}
-
-func (s *Server) listBuckets(w http.ResponseWriter) string {
-	items := []map[string]any{}
-	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeBucket }) {
-		var doc map[string]any
-		if json.Unmarshal(res.Body, &doc) == nil {
-			items = append(items, dropPrivate(doc))
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"kind": "storage#buckets", "items": items})
-	return ""
-}
-
-// patchBucket merges the fields that were sent.
-//
-// Storage has no updateMask: a PATCH body simply carries the fields that
-// change, and a null clears one. The identity fields are never touched.
-func (s *Server) patchBucket(w http.ResponseWriter, r *http.Request, name string) string {
-	if !s.store.Exists(s.bucketLink(name)) {
-		writeError(w, errorf(http.StatusNotFound, "notFound", "NOT_FOUND",
-			"The specified bucket does not exist."))
-		return "storage patch: not found"
-	}
-	var patch map[string]any
-	if err := readJSON(r, &patch); err != nil {
-		writeError(w, badRequest("%v", err))
-		return "storage patch: bad body"
-	}
-	var updated map[string]any
-	err := s.store.Update(s.bucketLink(name), func(doc map[string]any) error {
-		for field, value := range patch {
-			switch field {
-			case "name", "id", "selfLink", "kind", "timeCreated", "projectNumber":
-				continue
-			}
-			if value == nil {
-				delete(doc, field)
-				continue
-			}
-			doc[field] = value
-		}
-		doc["updated"] = timestamp()
-		// metageneration counts WRITES to the bucket's metadata, and a
-		// client uses it for if-match. It is one of the few values here
-		// that is meant to change on every write.
-		doc["metageneration"] = bumpString(doc["metageneration"])
-		updated = dropPrivate(cloneMap(doc))
-		return nil
-	})
-	if err != nil {
-		writeError(w, internalError(err))
-		return "storage patch: " + err.Error()
-	}
-	writeJSON(w, http.StatusOK, updated)
-	return ""
-}
-
-func (s *Server) deleteBucket(w http.ResponseWriter, r *http.Request, name string) string {
-	if _, aerr := s.loadBucket(name); aerr != nil {
-		writeError(w, aerr)
-		return "storage delete: not found"
-	}
-	// A bucket with contents is REFUSED, as GCS refuses it. The provider's
-	// force_destroy works by listing and deleting the objects first --
-	// measured: it calls GET /b/{b}/o?versions=true before the delete --
-	// so a silent cascade here would quietly destroy a bucket that was
-	// meant to be kept. The same rule S3 taught in Milestone 7.
-	if n := s.objects.count(name); n > 0 {
-		writeError(w, errorf(http.StatusConflict, "conflict", "FAILED_PRECONDITION",
-			"The bucket you tried to delete is not empty."))
-		return "storage delete: not empty"
-	}
-	_, _ = s.store.Delete(s.bucketLink(name))
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, bucketDoc(r, body))
 	return ""
 }
 

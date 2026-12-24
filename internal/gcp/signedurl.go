@@ -236,7 +236,13 @@ func (s *Server) serveSignedDownload(w http.ResponseWriter, r *http.Request) str
 		writeError(w, forbidden("Nimbus serves a signed URL for GET and HEAD only, not %s", r.Method))
 		return "signed URL: " + r.Method + " not implemented"
 	}
-	return s.downloadObject(w, bucket, object, r.URL.Query().Get("generation"))
+	b := s.plainRules(bucket)
+	r.URL.RawQuery += "&alt=media" // the XML API answers the bytes
+	if aerr := s.getObject(w, r, b, object, preconditions{}); aerr != nil {
+		writeError(w, aerr)
+		return "signed URL: " + aerr.Message
+	}
+	return ""
 }
 
 func signedCredential(r *http.Request) string {

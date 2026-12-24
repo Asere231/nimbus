@@ -204,8 +204,23 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 		if n == 5 && last == "storageLayout" && read {
 			return "storage.objects.list", parts[3]
 		}
-		if dest, ok := composeTarget(r); ok && r.Method == http.MethodPost {
-			return "storage.objects.create", partAt(parts, 3) + "/" + dest
+		if n == 5 && last == "lockRetentionPolicy" {
+			return "storage.buckets.update", parts[3]
+		}
+		// Read from the escaped path, as the handler reads it: the segments
+		// here have lost what tells the object "a/restore" from the verb,
+		// and an empty segment of the name.
+		if p, ok := objectPathOf(r); ok && p.name != "" {
+			verb := verbFor(r, true, "")
+			switch {
+			case p.verb == "compose":
+				verb = "create"
+			case p.verb == "restore":
+				verb = "restore"
+			case r.Method == http.MethodPut:
+				verb = "update"
+			}
+			return "storage.objects." + verb, p.bucket + "/" + p.name
 		}
 	case apiGKE:
 		// A node pool has no permissions of its own: it is part of its

@@ -265,7 +265,7 @@ func (s *Server) mayOverwrite(r *http.Request, bucket, object string) *apiError 
 	if p.Unrestricted {
 		return nil
 	}
-	if _, _, exists := readGeneration(s.objects, bucket, object, ""); !exists {
+	if _, _, exists := s.objects.version(bucket, object, ""); !exists {
 		return nil
 	}
 	denial, _ := s.mayDo(r, p, "storage.objects.delete", bucket+"/"+object)

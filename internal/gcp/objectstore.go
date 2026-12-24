@@ -6,14 +6,17 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"hash/crc32"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/datadir"
+	"github.com/Asere231/nimbus/internal/fsname"
 )
 
 // Where object bytes live.
@@ -68,10 +71,14 @@ type storedObject struct {
 }
 
 type uploadSession struct {
+	mu     sync.Mutex // one request at a time
 	bucket string
 	name   string
 	meta   map[string]any
 	data   []byte
+	total  int64 // -1 while the client has not said
+	when   preconditions
+	done   map[string]any // the object, once it is stored
 }
 
 func newObjectStore(dataDir string) *objectStore {
@@ -86,66 +93,168 @@ func newObjectStore(dataDir string) *objectStore {
 	return s
 }
 
-// put stores a new generation of an object and returns its metadata.
+// put writes a new live version. check sees the live version it replaces, nil
+// for none, inside the lock that writes.
 //
-// With versioning on, the generation it replaces is ARCHIVED rather than
-// discarded. With versioning off, the live generation is discarded as it
-// always was -- and any archived generations from before versioning was
-// turned off stay, which is what real GCS does too.
-func (s *objectStore) put(srv *Server, bucket, name string, data []byte, meta map[string]any, versioned bool) (map[string]any, *apiError) {
+// The version in its way is archived in a bucket with versioning, kept for a
+// while in one with a soft delete policy, and otherwise gone; a hold or a
+// retention that forbids it refuses the write.
+func (s *objectStore) put(b bucketRules, name string, data []byte, meta map[string]any, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.data[bucket] == nil {
-		s.data[bucket] = map[string][]storedObject{}
+	return s.putLocked(b, name, data, meta, check)
+}
+
+func (s *objectStore) putLocked(b bucketRules, name string, data []byte, meta map[string]any, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
+	now := time.Now()
+	gens := s.data[b.name][name]
+	if check != nil {
+		if aerr := check(liveMeta(gens)); aerr != nil {
+			return nil, aerr
+		}
 	}
 
 	doc := map[string]any{}
 	for k, v := range meta {
-		doc[k] = v
-	}
-	sum := md5.Sum(data)
-	// A generation is a microsecond timestamp in real GCS and must
-	// INCREASE with each write of the same name, because a client uses it
-	// for if-generation-match. Counting up from the HIGHEST generation
-	// seen keeps that true without depending on the clock's resolution --
-	// Windows's is a millisecond or worse, which this project has been
-	// bitten by before. The counter is per STORE rather than per object,
-	// which is also what real GCS does -- a generation there is a
-	// microsecond timestamp, so it rises across the whole bucket and is
-	// never reused.
-	generation := s.nextGeneration(s.data[bucket][name])
-
-	gens := s.data[bucket][name]
-	if i := liveIndex(gens); i >= 0 {
-		if versioned {
-			gens[i].meta["timeDeleted"] = timestamp()
-		} else {
-			gens = append(gens[:i:i], gens[i+1:]...)
+		if v != nil && writableObjectField(k) {
+			doc[k] = v
 		}
 	}
-
-	doc["kind"] = "storage#object"
+	if aerr := checkStorageClass(str(doc["storageClass"])); aerr != nil {
+		return nil, aerr
+	}
+	if b.defaultHold && doc["eventBasedHold"] == nil && doc["retention"] == nil {
+		doc["eventBasedHold"] = true
+	}
 	doc["name"] = name
-	doc["bucket"] = bucket
-	doc["id"] = bucket + "/" + name + "/" + strconv.FormatInt(generation, 10)
-	doc["selfLink"] = srv.bucketLink(bucket) + "/o/" + name
-	doc["mediaLink"] = srv.bucketLink(bucket) + "/o/" + name + "?alt=media"
-	doc["generation"] = strconv.FormatInt(generation, 10)
+	if aerr := b.changeRetention(nil, doc, false, now); aerr != nil {
+		return nil, aerr
+	}
+	if aerr := checkDigests(meta, data); aerr != nil {
+		return nil, aerr
+	}
+
+	gens, aerr := b.retire(gens, now)
+	if aerr != nil {
+		return nil, aerr
+	}
+	sum := md5.Sum(data)
+	generation := strconv.FormatInt(s.nextGeneration(gens), 10)
+	doc["kind"] = "storage#object"
+	doc["bucket"] = b.name
+	doc["id"] = b.name + "/" + name + "/" + generation
+	doc["selfLink"] = b.link + "/o/" + url.PathEscape(name)
+	doc["mediaLink"] = b.link + "/o/" + url.PathEscape(name) + "?alt=media"
+	doc["generation"] = generation
 	doc["metageneration"] = "1"
 	doc["size"] = strconv.Itoa(len(data))
 	doc["md5Hash"] = base64MD5(sum[:])
 	doc["crc32c"] = crc32cBase64(data)
-	doc["etag"] = etagOf(bucket + "/" + name + "/" + strconv.FormatInt(generation, 10))
-	doc["storageClass"] = orDefaultString(str(doc["storageClass"]), "STANDARD")
-	doc["timeCreated"] = timestamp()
-	doc["updated"] = timestamp()
+	doc["etag"] = etagOf(b.name + "/" + name + "/" + generation)
+	doc["storageClass"] = orDefaultString(str(doc["storageClass"]), orDefaultString(b.storageClass, "STANDARD"))
+	at := now.UTC().Format("2006-01-02T15:04:05.000Z")
+	for _, field := range []string{"timeCreated", "updated", "timeStorageClassUpdated", "timeFinalized"} {
+		doc[field] = at
+	}
 	if str(doc["contentType"]) == "" {
 		doc["contentType"] = "application/octet-stream"
 	}
 
-	s.data[bucket][name] = append(gens, storedObject{meta: doc, data: data})
-	s.flush(bucket, name)
+	if s.data[b.name] == nil {
+		s.data[b.name] = map[string][]storedObject{}
+	}
+	s.data[b.name][name] = append(gens, storedObject{meta: doc, data: data})
+	s.flush(b.name, name)
 	return doc, nil
+}
+
+// retire takes the live version out of the way: archived, soft-deleted or
+// gone. It answers a new slice and leaves the one it was given alone, so a
+// refusal later changes nothing.
+func (b bucketRules) retire(gens []storedObject, now time.Time) ([]storedObject, *apiError) {
+	i := liveIndex(gens)
+	if i < 0 {
+		return gens, nil
+	}
+	if b.versioned {
+		// Retention does not stop a version being made noncurrent
+		// (docs.cloud.google.com/storage/docs/bucket-lock); a hold does.
+		unretained := b
+		unretained.retention = 0
+		live := cloneMap(gens[i].meta)
+		delete(live, "retention")
+		if aerr := unretained.mayRemove(live, now); aerr != nil {
+			return nil, aerr
+		}
+		out := append([]storedObject{}, gens...)
+		out[i].meta = with(gens[i].meta, "timeDeleted", now.UTC().Format("2006-01-02T15:04:05.000Z"))
+		return out, nil
+	}
+	return b.remove(gens, i, now)
+}
+
+// remove takes one version away for good, or for as long as the bucket's soft
+// delete policy says.
+func (b bucketRules) remove(gens []storedObject, i int, now time.Time) ([]storedObject, *apiError) {
+	if aerr := b.mayRemove(gens[i].meta, now); aerr != nil {
+		return nil, aerr
+	}
+	if b.softDelete <= 0 {
+		return append(append([]storedObject{}, gens[:i]...), gens[i+1:]...), nil
+	}
+	out := append([]storedObject{}, gens...)
+	meta := with(gens[i].meta, "softDeleteTime", now.UTC().Format("2006-01-02T15:04:05.000Z"))
+	meta["hardDeleteTime"] = now.Add(b.softDelete).UTC().Format("2006-01-02T15:04:05.000Z")
+	out[i].meta = meta
+	return out, nil
+}
+
+// with is a copy of a document with one field more. A stored document is
+// never changed in place, because a response may still be reading it.
+func with(doc map[string]any, field string, value any) map[string]any {
+	out := cloneMap(doc)
+	out[field] = value
+	return out
+}
+
+func liveMeta(gens []storedObject) map[string]any {
+	if i := liveIndex(gens); i >= 0 {
+		return gens[i].meta
+	}
+	return nil
+}
+
+// writableObjectField reports what a client may say about an object
+// (docs.cloud.google.com/storage/docs/json_api/v1/objects/insert, read
+// 2026-12-24). The rest is the service's to say.
+func writableObjectField(field string) bool {
+	switch field {
+	case "acl", "cacheControl", "contentDisposition", "contentEncoding", "contentLanguage", "contentType",
+		"contexts", "customTime", "eventBasedHold", "metadata", "retention", "storageClass", "temporaryHold":
+		return true
+	}
+	return false
+}
+
+func checkStorageClass(class string) *apiError {
+	switch class {
+	case "", "STANDARD", "NEARLINE", "COLDLINE", "ARCHIVE", "MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY":
+		return nil
+	}
+	return badRequest("The storage class %s does not exist", class)
+}
+
+// checkDigests refuses an upload whose bytes are not the ones the client says
+// it sent.
+func checkDigests(meta map[string]any, data []byte) *apiError {
+	sum := md5.Sum(data)
+	if want := str(meta["md5Hash"]); want != "" && want != base64MD5(sum[:]) {
+		return badRequest("Provided MD5 hash \"%s\" doesn't match calculated MD5 hash \"%s\".", want, base64MD5(sum[:]))
+	}
+	if want := str(meta["crc32c"]); want != "" && want != crc32cBase64(data) {
+		return badRequest("Provided CRC32C \"%s\" doesn't match calculated CRC32C \"%s\".", want, crc32cBase64(data))
+	}
+	return nil
 }
 
 // liveIndex is where the live generation sits, or -1 if the object has
@@ -153,7 +262,7 @@ func (s *objectStore) put(srv *Server, bucket, name string, data []byte, meta ma
 // live, which is what makes "the object" a well-defined thing to GET.
 func liveIndex(gens []storedObject) int {
 	for i := len(gens) - 1; i >= 0; i-- {
-		if _, archived := gens[i].meta["timeDeleted"]; !archived {
+		if gens[i].meta["timeDeleted"] == nil && !softDeleted(gens[i].meta) {
 			return i
 		}
 	}
@@ -201,11 +310,19 @@ func (s *objectStore) getGeneration(bucket, name, generation string) ([]byte, ma
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, o := range s.data[bucket][name] {
-		if str(o.meta["generation"]) == generation {
+		if str(o.meta["generation"]) == generation && !softDeleted(o.meta) {
 			return o.data, o.meta, true
 		}
 	}
 	return nil, nil, false
+}
+
+// version is the live version, or the generation named.
+func (s *objectStore) version(bucket, name, generation string) ([]byte, map[string]any, bool) {
+	if generation == "" {
+		return s.get(bucket, name)
+	}
+	return s.getGeneration(bucket, name, generation)
 }
 
 func (s *objectStore) meta(bucket, name string) (map[string]any, bool) {
@@ -216,119 +333,147 @@ func (s *objectStore) meta(bucket, name string) (map[string]any, bool) {
 // generations is every generation of every object in a bucket, objects in
 // name order and generations oldest first -- which is the order GCS lists
 // them in with versions=true.
-func (s *objectStore) generations(bucket string) []map[string]any {
+func (s *objectStore) generations(bucket string, soft bool) []map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []map[string]any{}
 	for _, name := range sortedNames(s.namesLocked(bucket)) {
 		for _, o := range s.data[bucket][name] {
-			out = append(out, o.meta)
+			if softDeleted(o.meta) == soft {
+				out = append(out, o.meta)
+			}
 		}
 	}
 	return out
 }
 
-func (s *objectStore) patchMeta(bucket, name string, patch map[string]any) (map[string]any, bool) {
+// change replaces one version's document with what fn answers. generation ""
+// is the live version.
+func (s *objectStore) change(bucket, name, generation string, fn func(meta map[string]any) (map[string]any, *apiError)) (map[string]any, *apiError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	gens := s.data[bucket][name]
-	i := liveIndex(gens)
+	i := findGeneration(gens, generation)
 	if i < 0 {
-		return nil, false
+		return nil, noSuchObject(bucket, name)
 	}
-	o := gens[i]
-	for field, value := range patch {
-		switch field {
-		case "name", "bucket", "id", "selfLink", "generation", "md5Hash", "crc32c", "size":
-			continue // identity and digests are not patchable
-		}
-		if value == nil {
-			delete(o.meta, field)
-			continue
-		}
-		o.meta[field] = value
+	next, aerr := fn(gens[i].meta)
+	if aerr != nil {
+		return nil, aerr
 	}
-	o.meta["updated"] = timestamp()
-	o.meta["metageneration"] = bumpString(o.meta["metageneration"])
-	gens[i] = o
+	out := append([]storedObject{}, gens...)
+	out[i].meta = next
+	s.data[bucket][name] = out
 	s.flush(bucket, name)
-	return o.meta, true
+	return next, nil
 }
 
-// markComposite records that the live generation was COMPOSED.
-//
-// Separate from patchMeta deliberately. That one refuses to touch
-// `md5Hash` because a digest is not a client setting -- correct, and the
-// wrong tool here, where the point is precisely that a composite object
-// HAS no md5: real GCS cannot compute one for a composition and omits
-// it, reporting only the composable `crc32c`. A client that verifies an
-// md5 it was given finds none, which is right; one handed an invented
-// md5 would compare it against its own and report corruption that is not
-// there.
-//
-// It also does not bump `metageneration`: the object was just created,
-// so its metadata is at its first version, and going through the patch
-// path reported `2` for a freshly composed object.
-func (s *objectStore) markComposite(bucket, name string, components int) (map[string]any, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	gens := s.data[bucket][name]
-	i := liveIndex(gens)
-	if i < 0 {
-		return nil, false
+func findGeneration(gens []storedObject, generation string) int {
+	if generation == "" {
+		return liveIndex(gens)
 	}
-	o := gens[i]
-	o.meta["componentCount"] = components
-	delete(o.meta, "md5Hash")
-	gens[i] = o
-	s.flush(bucket, name)
-	return o.meta, true
-}
-
-// delete removes the live generation, or ARCHIVES it when the bucket is
-// versioned. Deleting an object that is not live succeeds either way,
-// which is what makes a destroy idempotent.
-func (s *objectStore) delete(bucket, name string, versioned bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	gens := s.data[bucket][name]
-	i := liveIndex(gens)
-	if i < 0 {
-		return
-	}
-	if versioned {
-		gens[i].meta["timeDeleted"] = timestamp()
-	} else {
-		gens = append(gens[:i:i], gens[i+1:]...)
-		if len(gens) == 0 {
-			delete(s.data[bucket], name)
-		} else {
-			s.data[bucket][name] = gens
-		}
-	}
-	s.flush(bucket, name)
-}
-
-// deleteGeneration removes one generation PERMANENTLY, which is how a
-// client empties a versioned bucket.
-func (s *objectStore) deleteGeneration(bucket, name, generation string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	gens := s.data[bucket][name]
 	for i, o := range gens {
-		if str(o.meta["generation"]) != generation {
-			continue
+		if str(o.meta["generation"]) == generation && !softDeleted(o.meta) {
+			return i
 		}
-		gens = append(gens[:i:i], gens[i+1:]...)
-		if len(gens) == 0 {
-			delete(s.data[bucket], name)
-		} else {
-			s.data[bucket][name] = gens
-		}
-		s.flush(bucket, name)
-		return true
 	}
-	return false
+	return -1
+}
+
+func softDeleted(meta map[string]any) bool { return meta["softDeleteTime"] != nil }
+
+func noSuchObject(bucket, name string) *apiError {
+	return notFound("No such object: %s/%s", bucket, name)
+}
+
+// markComposite records that an object was composed. It has no md5Hash: the
+// service cannot compute one, and a client that finds one compares it.
+func (s *objectStore) markComposite(bucket, name string, components int) (map[string]any, *apiError) {
+	return s.change(bucket, name, "", func(meta map[string]any) (map[string]any, *apiError) {
+		meta = with(meta, "componentCount", components)
+		delete(meta, "md5Hash")
+		return meta, nil
+	})
+}
+
+// delete removes the live version, or the one named.
+func (s *objectStore) delete(b bucketRules, name, generation string, check func(meta map[string]any) *apiError) *apiError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gens := s.data[b.name][name]
+	i := findGeneration(gens, generation)
+	if i < 0 {
+		return noSuchObject(b.name, name)
+	}
+	if check != nil {
+		if aerr := check(gens[i].meta); aerr != nil {
+			return aerr
+		}
+	}
+	var next []storedObject
+	var aerr *apiError
+	if generation == "" {
+		next, aerr = b.retire(gens, time.Now())
+	} else {
+		next, aerr = b.remove(gens, i, time.Now())
+	}
+	if aerr != nil {
+		return aerr
+	}
+	s.keep(b.name, name, next)
+	return nil
+}
+
+func (s *objectStore) keep(bucket, name string, gens []storedObject) {
+	if len(gens) == 0 {
+		delete(s.data[bucket], name)
+	} else {
+		s.data[bucket][name] = gens
+	}
+	s.flush(bucket, name)
+}
+
+// restore makes a soft-deleted version live again, as a new generation
+// (docs.cloud.google.com/storage/docs/json_api/v1/objects/restore, read
+// 2026-12-24).
+func (s *objectStore) restore(b bucketRules, name, generation string, check func(live map[string]any) *apiError) (map[string]any, *apiError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.data[b.name][name] {
+		if str(o.meta["generation"]) == generation && softDeleted(o.meta) {
+			return s.putLocked(b, name, o.data, o.meta, check)
+		}
+	}
+	return nil, noSuchObject(b.name, name)
+}
+
+// purge drops what a soft delete policy has kept long enough.
+func (s *objectStore) purge(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for bucket, names := range s.data {
+		for name, gens := range names {
+			var next []storedObject
+			for _, o := range gens {
+				if t, err := time.Parse(time.RFC3339, str(o.meta["hardDeleteTime"])); err != nil || now.Before(t) {
+					next = append(next, o)
+				}
+			}
+			if len(next) != len(gens) {
+				s.keep(bucket, name, next)
+			}
+		}
+	}
+}
+
+// forget drops everything a deleted bucket still kept.
+func (s *objectStore) forget(bucket string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name := range s.data[bucket] {
+		s.keep(bucket, name, nil)
+	}
+	delete(s.data, bucket)
 }
 
 // names is the LIVE objects, which is what an ordinary listing shows. An
@@ -369,18 +514,23 @@ func (s *objectStore) count(bucket string) int {
 	defer s.mu.RUnlock()
 	n := 0
 	for _, gens := range s.data[bucket] {
-		n += len(gens)
+		for _, o := range gens {
+			if !softDeleted(o.meta) {
+				n++
+			}
+		}
 	}
 	return n
 }
 
 // --- resumable sessions ----------------------------------------------------
 
-func (s *objectStore) newUpload(bucket, name string, meta map[string]any) string {
+func (s *objectStore) newUpload(up *uploadSession) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := hexID(32)
-	s.uploads[id] = &uploadSession{bucket: bucket, name: name, meta: meta}
+	up.total = -1
+	s.uploads[id] = up
 	return id
 }
 
@@ -408,11 +558,11 @@ func (s *objectStore) finishUpload(id string) {
 // parses these names back: load reads the bucket, the name and the
 // generation out of the metadata, so the filename only has to be unique.
 func (s *objectStore) pathFor(bucket, name string) string {
-	return filepath.Join(s.dir, sanitise(bucket), numericID(name)+".obj")
+	return filepath.Join(s.dir, fsname.EncodeFlat(bucket), numericID(name)+".obj")
 }
 
 func (s *objectStore) pathForGeneration(bucket, name, generation string) string {
-	return filepath.Join(s.dir, sanitise(bucket),
+	return filepath.Join(s.dir, fsname.EncodeFlat(bucket),
 		numericID(name)+"-g"+generation+".obj")
 }
 
@@ -484,6 +634,10 @@ func (s *objectStore) load() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ignored := 0
+	// Files under the directory name an older Nimbus used, which left out
+	// every dot: "my.bucket" and "mybucket" shared one directory, and an
+	// object of one name in both was one file.
+	var moved [][3]string
 	for _, b := range buckets {
 		if !b.IsDir() {
 			ignored++
@@ -534,6 +688,9 @@ func (s *objectStore) load() {
 			}
 			s.data[bucket][name] = append(s.data[bucket][name],
 				storedObject{meta: meta, data: data})
+			if b.Name() != fsname.EncodeFlat(bucket) {
+				moved = append(moved, [3]string{metaPath, bucket, name})
+			}
 		}
 	}
 	// Oldest generation first, which is the order every reader assumes --
@@ -551,6 +708,11 @@ func (s *objectStore) load() {
 				return a < b
 			})
 		}
+	}
+	for _, m := range moved {
+		s.flush(m[1], m[2])
+		_ = os.Remove(m[0])
+		_ = os.Remove(strings.TrimSuffix(m[0], ".json"))
 	}
 	datadir.ReportIgnored("cloud storage", s.dir, ignored)
 }

@@ -314,6 +314,7 @@ func (s *Server) Start() func() {
 	// per message. Three seconds, the cadence the other two stores of
 	// this kind use. See pubsubdisk.go.
 	go s.startBacklogFlusher(ctx)
+	go s.sweepObjects(ctx)
 	return cancel
 }
 
@@ -341,6 +342,20 @@ func (s *Server) startBacklogFlusher(ctx context.Context) {
 			return
 		case <-t.C:
 			s.messages.flush()
+		}
+	}
+}
+
+// sweepObjects does what waits for the clock in Cloud Storage.
+func (s *Server) sweepObjects(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			s.objects.purge(now)
 		}
 	}
 }

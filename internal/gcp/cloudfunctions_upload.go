@@ -98,7 +98,7 @@ func (s *Server) serveFunctionUpload(w http.ResponseWriter, r *http.Request) str
 	}
 	// Not versioned: the source bucket is Nimbus's own, and a redeploy
 	// keeping every archive it ever built would grow without bound.
-	if _, aerr := s.objects.put(s, functionSourceBucket, object, data, nil, false); aerr != nil {
+	if _, aerr := s.objects.put(s.plainRules(functionSourceBucket), object, data, nil, nil); aerr != nil {
 		writeError(w, aerr)
 		return "function upload: " + aerr.Code
 	}

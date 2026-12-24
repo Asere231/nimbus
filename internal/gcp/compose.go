@@ -2,9 +2,7 @@ package gcp
 
 import (
 	"net/http"
-	"net/url"
 	"strconv"
-	"strings"
 )
 
 // Composite objects: concatenating objects server-side.
@@ -44,60 +42,10 @@ import (
 // composeMaxSources is GCS's own limit for one call.
 const composeMaxSources = 32
 
-// composeTarget reports the destination object when a request is a
-// compose call, reading the ESCAPED path so an object named `x/compose`
-// is not mistaken for the verb.
-//
-// `parts` is the already-decoded split, used only for the destination,
-// which is why its own ambiguity does not matter: by the time this
-// returns true, the final `compose` has been proven to be a segment of
-// its own.
+// composeTarget answers the object a compose request writes.
 func composeTarget(r *http.Request) (string, bool) {
-	if r.Method != http.MethodPost {
-		return "", false
-	}
-	escaped := strings.Split(strings.Trim(r.URL.EscapedPath(), "/"), "/")
-	if len(escaped) < 2 || escaped[len(escaped)-1] != "compose" {
-		return "", false
-	}
-	// Everything between the `o` and the verb is the destination, rejoined
-	// because the name may hold slashes, and percent-decoded segment by
-	// segment for the same reason the rest of this package works on
-	// decoded names.
-	oAt := -1
-	for i, seg := range escaped {
-		if seg == "o" {
-			oAt = i
-		}
-	}
-	if oAt < 0 || oAt+1 > len(escaped)-2 {
-		return "", false
-	}
-	name := decodeSegments(escaped[oAt+1 : len(escaped)-1])
-	if name == "" {
-		return "", false
-	}
-	return name, true
-}
-
-// decodeSegments percent-decodes each segment and rejoins with slashes,
-// which is how an encoded `a%2Fb` and a literal `a/b` become one name.
-func decodeSegments(segs []string) string {
-	out := make([]string, 0, len(segs))
-	for _, seg := range segs {
-		out = append(out, unescapeSegment(seg))
-	}
-	return strings.Join(out, "/")
-}
-
-func unescapeSegment(seg string) string {
-	// A stray `%` is legal in an object name and `url.PathUnescape`
-	// refuses it, so a failed decode keeps the segment exactly as it
-	// arrived rather than dropping the request.
-	if decoded, err := url.PathUnescape(seg); err == nil {
-		return decoded
-	}
-	return seg
+	p, ok := objectPathOf(r)
+	return p.name, ok && p.verb == "compose" && p.name != ""
 }
 
 // composeObject joins the sources into the destination.
@@ -116,9 +64,15 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 		writeError(w, badRequest("the compose request is not readable JSON: %v", err))
 		return "compose: bad body"
 	}
-	if _, aerr := s.loadBucket(bucket); aerr != nil {
+	b, _, aerr := s.rulesOf(bucket)
+	if aerr != nil {
 		writeError(w, aerr)
 		return "compose: no bucket"
+	}
+	when, aerr := readPreconditions(r.URL.Query(), "if")
+	if aerr != nil {
+		writeError(w, aerr)
+		return "compose: bad precondition"
 	}
 	if denial := s.mayOverwrite(r, bucket, dest); denial != nil {
 		writeError(w, denial)
@@ -151,14 +105,7 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 			writeError(w, badRequest("a source object has no name"))
 			return "compose: unnamed source"
 		}
-		var data []byte
-		var meta map[string]any
-		var ok bool
-		if gen := asDecimal(src.Generation); gen != "" {
-			data, meta, ok = s.objects.getGeneration(bucket, src.Name, gen)
-		} else {
-			data, meta, ok = s.objects.get(bucket, src.Name)
-		}
+		data, meta, ok := s.objects.version(bucket, src.Name, asDecimal(src.Generation))
 		if !ok {
 			writeError(w, notFound("No such object: %s/%s", bucket, src.Name))
 			return "compose: missing source " + src.Name
@@ -193,7 +140,11 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 	for k, v := range req.Destination {
 		meta[k] = v
 	}
-	out, aerr := s.objects.put(s, bucket, dest, joined, meta, s.bucketVersioned(bucket))
+	if len(joined) > maxObject {
+		writeError(w, tooLarge())
+		return "compose: too large"
+	}
+	out, aerr := s.objects.put(b, dest, joined, meta, when.check)
 	if aerr != nil {
 		writeError(w, aerr)
 		return "compose: " + aerr.Message
@@ -206,10 +157,10 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 	// verifies an md5 it was given will find none, which is correct; one
 	// that finds an invented md5 would compare it against its own and
 	// report corruption that is not there.
-	if updated, ok := s.objects.markComposite(bucket, dest, components); ok {
+	if updated, aerr := s.objects.markComposite(bucket, dest, components); aerr == nil {
 		out = updated
 	}
-	writeJSON(w, http.StatusOK, s.relinked(r, out))
+	writeJSON(w, http.StatusOK, s.objectDoc(r, b, out))
 	return ""
 }
 

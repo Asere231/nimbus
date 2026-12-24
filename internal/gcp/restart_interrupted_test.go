@@ -140,7 +140,7 @@ func (u unfinished) put(t *testing.T, s *Server, body string) {
 	w, _ := zw.Create("main.py")
 	_, _ = w.Write([]byte("def hello(r): return 'hi'"))
 	_ = zw.Close()
-	if _, aerr := s.objects.put(s, "code", "src.zip", archive.Bytes(), nil, false); aerr != nil {
+	if _, aerr := s.objects.put(s.plainRules("code"), "src.zip", archive.Bytes(), nil, nil); aerr != nil {
 		t.Fatal(aerr.Message)
 	}
 }

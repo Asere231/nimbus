@@ -535,8 +535,21 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 			notFound(w, t)
 			return ""
 		}
-		if existing != nil {
-			body = mergeMaps(deepCopy(existing), body)
+		for _, field := range []string{"id", "name", "type", "location", "properties"} {
+			if v, sent := body[field]; sent && v == nil {
+				writeError(w, 400, "InvalidRequestContent", "%q is null, and it cannot be removed.", field)
+				return ""
+			}
+		}
+		// A site's config/web is part of the site, and afterSiteConfigPut
+		// merges what was sent into it. Merged here with what an earlier
+		// patch sent, it undid whatever the site had been given since.
+		if !eq(t.Type, typeSiteConfig) || !eq(t.Name, "web") {
+			base := map[string]any{}
+			if existing != nil {
+				base = deepCopy(existing)
+			}
+			body = mergeMaps(base, body)
 		}
 	}
 
@@ -1374,14 +1387,22 @@ func deepCopy(m map[string]any) map[string]any {
 	return out
 }
 
-// mergeMaps applies a PATCH body: nested objects merge, everything else replaces.
+// mergeMaps applies a PATCH body as JSON Merge Patch does (RFC 7396): nested
+// objects merge, a null removes the field, everything else replaces. Azure's
+// REST API guidelines ask for exactly that: "A field with a value of null
+// instructs the service to delete the field."
 func mergeMaps(dst, src map[string]any) map[string]any {
 	for k, v := range src {
+		if v == nil {
+			delete(dst, k)
+			continue
+		}
 		if sv, ok := v.(map[string]any); ok {
-			if dv, ok := dst[k].(map[string]any); ok {
-				dst[k] = mergeMaps(dv, sv)
-				continue
+			dv, _ := dst[k].(map[string]any)
+			if dv == nil {
+				dv = map[string]any{}
 			}
+			v = mergeMaps(dv, sv)
 		}
 		dst[k] = v
 	}

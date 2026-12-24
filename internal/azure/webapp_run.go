@@ -261,23 +261,11 @@ func (s *Server) reprovisionSite(siteID string) {
 // function apps as much as web apps. So `web` MERGES into siteConfig and
 // `appsettings` REPLACES siteConfig.appSettings, for every site.
 //
-// An explicit null in a `web` write is SKIPPED rather than clearing the
-// field, and the reason first written here -- that az sends whole
-// SiteConfig objects full of nulls for fields it did not mean to touch --
-// is NOT true of az 2.90.0: measured on 2026-12-15, `az webapp config
-// set` and `az webapp config container set` each send ZERO nulls, and so
-// does azurerm 4.81.0. What is true is that no client needs a null in
-// order to clear anything. az cannot clear at all -- `--startup-file ""`
-// is dropped client-side and the OLD value is sent back, so Nimbus never
-// sees the clear -- and azurerm clears with an EMPTY STRING, which is not
-// nil and passes straight through: measured, removing `app_command_line`
-// sent `"appCommandLine":""`, the field cleared and the next plan was
-// clean. App settings are replaced wholesale, so they need no null
-// either. Only a hand-written `az rest` null is affected, and Microsoft's
-// Update Configuration page states NOTHING about null values, merge
-// semantics or JSON Merge Patch (read 2026-12-15) -- so honouring one
-// would be a guess about ARM that no client is waiting for. Recorded as
-// a Known limit instead.
+// An explicit null in a `web` write removes the field. No client needs it
+// to (measured 2026-12-15: az 2.90.0 and azurerm 4.81.0 send no nulls, and
+// azurerm clears with an empty string), and Microsoft's Update Configuration
+// page says nothing of nulls. Azure's REST API guidelines do, for every PATCH:
+// see mergeMaps. It was skipped until 2026-12-24.
 //
 // The site is run again only when what it runs changed: a container site
 // since 2026-12-11, a code site and a function app since 2026-12-12.
@@ -308,11 +296,15 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 		switch what {
 		case "web":
 			for k, v := range props {
-				if v == nil || k == "provisioningState" {
-					continue
+				switch {
+				case k == "provisioningState":
+				case v == nil:
+					delete(cfg, k)
+				default:
+					cfg[k] = v
 				}
-				cfg[k] = v
 			}
+			dropNulls(cfg)
 			textSettings(cfg)
 		case "appsettings":
 			list := []any{}
@@ -334,6 +326,15 @@ func afterSiteConfigPut(s *Server, t target, body map[string]any) {
 		}
 		return nil
 	})
+	if what == "web" {
+		// The write is answered with the configuration as a read gives it.
+		if view, ok := s.siteConfigView(t.ParentID, t.Name); ok {
+			_ = s.store.Update(t.ID, func(b map[string]any) error {
+				b["properties"] = view["properties"]
+				return nil
+			})
+		}
+	}
 	if runs && before != after {
 		s.reprovisionSite(t.ParentID)
 	}

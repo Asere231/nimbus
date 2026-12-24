@@ -80,7 +80,9 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request, b bucketRul
 		if e.meta == nil {
 			prefixes = append(prefixes, e.key)
 		} else {
-			items = append(items, s.objectDoc(r, b, e.meta))
+			doc := s.objectDoc(r, b, e.meta)
+			withoutHashes(doc)
+			items = append(items, doc)
 		}
 	}
 	if len(items) > 0 {

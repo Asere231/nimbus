@@ -115,6 +115,10 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 				return "compose: precondition failed on " + src.Name
 			}
 		}
+		if aerr := s.unseal(r, csekHeaders, meta); aerr != nil {
+			writeError(w, aerr)
+			return "compose: " + aerr.Message
+		}
 		joined = append(joined, data...)
 		// A source that is ITSELF composite contributes its components,
 		// not one -- which is what makes the 1024-component ceiling a
@@ -150,6 +154,10 @@ func (s *Server) composeObject(w http.ResponseWriter, r *http.Request, bucket, d
 	// that finds an invented md5 would compare it against its own and
 	// report corruption that is not there.
 	b.components, b.owner = components, s.ownerOf(r)
+	if aerr := s.sealWith(r, &b, r.URL.Query().Get("kmsKeyName")); aerr != nil {
+		writeError(w, aerr)
+		return "compose: " + aerr.Message
+	}
 	out, aerr := s.objects.put(b, dest, joined, meta, when.check)
 	if aerr != nil {
 		writeError(w, aerr)

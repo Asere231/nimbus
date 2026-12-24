@@ -166,6 +166,9 @@ func resourcePath(r *http.Request, permission, resource string) string {
 	if !ok || strings.HasPrefix(permission, "storage.") {
 		return ""
 	}
+	if strings.HasPrefix(permission, "cloudkms.") && !strings.HasSuffix(permission, ".create") {
+		return resource // which is a path already
+	}
 	segs := strings.Split("projects/"+path, "/")
 	last := len(segs) - 1
 	segs[last], _, _ = strings.Cut(segs[last], ":")

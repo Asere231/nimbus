@@ -264,6 +264,8 @@ A resource's id **is its self link**, so ids embed the port.
 | `compute.googleapis.com/Router` | hook |
 | `compute.googleapis.com/Subnetwork` | hook |
 | `cloudfunctions.googleapis.com/Function` | **runs** |
+| `cloudkms.googleapis.com/CryptoKey` | hook |
+| `cloudkms.googleapis.com/KeyRing` | hook |
 | `container.googleapis.com/Cluster` | **runs** |
 | `container.googleapis.com/NodePool` | **runs** |
 | `iam.googleapis.com/ServiceAccount` | hook |

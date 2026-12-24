@@ -363,6 +363,8 @@ var policyScope = map[string][]string{
 	TypeBucket:         {"storage."},
 	TypeRunService:     {"run."},
 	TypeFunction:       {"cloudfunctions."},
+	TypeKeyRing:        {"cloudkms."},
+	TypeCryptoKey:      {"cloudkms."},
 	TypeServiceAccount: {"iam.serviceaccounts.", "iam.serviceaccountkeys."},
 }
 

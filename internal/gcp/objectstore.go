@@ -84,6 +84,7 @@ type uploadSession struct {
 	when   preconditions
 	by     authz.Principal // who began it
 	owner  string
+	seal   objectSeal
 	done   map[string]any // the object, once it is stored
 }
 
@@ -180,6 +181,7 @@ func (s *objectStore) putLocked(b bucketRules, name string, data []byte, meta ma
 		doc["componentCount"] = b.components
 		delete(doc, "md5Hash")
 	}
+	b.seal.onto(doc)
 	event := objectEvent{kind: eventFinalize, meta: doc}
 	if live := liveMeta(before); live != nil {
 		event.other = str(live["generation"])
@@ -470,6 +472,9 @@ func (s *objectStore) restore(b bucketRules, name, generation string, keepACL bo
 			meta := o.meta
 			if !keepACL {
 				meta = with(meta, "acl", nil)
+			}
+			if b.seal = sealOf(meta); b.seal.allowedIn(b) != nil {
+				return nil, b.seal.allowedIn(b)
 			}
 			b.components, _ = strconv.Atoi(asDecimal(meta["componentCount"]))
 			return s.putLocked(b, name, o.data, meta, check)

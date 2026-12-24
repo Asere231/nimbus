@@ -105,6 +105,10 @@ var oauthScopes = map[string]oauthScope{
 		description: "View your Google Compute Engine resources",
 		service:     "compute", readOnly: true,
 	},
+	scopePrefix + "cloudkms": {
+		description: "View and manage your keys and secrets stored in Cloud Key Management Service",
+		service:     "cloudkms",
+	},
 	scopePrefix + "pubsub": {
 		description: "View and manage Pub/Sub topics and subscriptions",
 		service:     "pubsub",

@@ -201,6 +201,10 @@ func sourcedPermission(r *http.Request, parts []string) (permission, resource st
 		case n == 6 && (parts[4] == "zones" || parts[4] == "regions"):
 			return "compute." + parts[4] + ".get", last
 		}
+	case apiKMS:
+		if p, ok := kmsPathOf(parts); ok {
+			return kmsPermission(r, p)
+		}
 	case apiStorage:
 		if n == 5 && last == "storageLayout" && read {
 			return "storage.objects.list", parts[3]

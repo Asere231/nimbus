@@ -400,6 +400,9 @@ func (s *Server) explain(p authz.Principal, action, resource string) authz.Check
 		name = strings.Replace(rest, "/o/", "/", 1)
 	} else if i := strings.Index(resource, "projects/"); i >= 0 {
 		path = resource[i:]
+		if strings.Contains(path, "/keyRings/") {
+			resource, name = path, path
+		}
 	}
 	check := authz.Explain(p, resource, []string{action}, s.rulesFor(p.ID), resourceAttributes(action, name, path))[0]
 	if !check.Allowed && s.aclGrants(p.ID, action, name) {

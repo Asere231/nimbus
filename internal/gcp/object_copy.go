@@ -32,6 +32,15 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, p objectPath
 		return aerr
 	}
 
+	// A move changes no bytes, so its one key is the object's.
+	headers := csekSourceHeaders
+	if p.verb == "moveTo" && r.Header.Get(csekSourceHeaders+"Key") == "" {
+		headers = csekHeaders
+	}
+	if aerr := s.unseal(r, headers, meta); aerr != nil {
+		return aerr
+	}
+
 	// With no body the copy is described as the source is, but for its
 	// ACL, its holds, its retention and its class; with one, as the body
 	// says. A move keeps everything.
@@ -61,6 +70,11 @@ func (s *Server) copyObject(w http.ResponseWriter, r *http.Request, p objectPath
 		to.components = int(n)
 	}
 	if aerr := s.mayWriteObject(r, to, p.destName, next); aerr != nil {
+		return aerr
+	}
+	if p.verb == "moveTo" {
+		to.seal = sealOf(meta)
+	} else if aerr := s.sealWith(r, &to, q.Get("destinationKmsKeyName")); aerr != nil {
 		return aerr
 	}
 	doc, aerr := s.objects.put(to, p.destName, data, next, when.check)

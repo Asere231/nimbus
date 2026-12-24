@@ -30,6 +30,9 @@ type bucketRules struct {
 	defaultACL   []any         // of new objects
 	owner        string        // the entity that is writing
 	components   int           // of a composed object
+	location     string
+	encryption   map[string]any // the bucket's settings
+	seal         objectSeal     // of the object being written
 }
 
 func (s *Server) rulesOf(name string) (bucketRules, map[string]any, *apiError) {
@@ -41,7 +44,8 @@ func (s *Server) rulesOf(name string) (bucketRules, map[string]any, *apiError) {
 }
 
 func (s *Server) rulesFrom(name string, doc map[string]any) bucketRules {
-	r := bucketRules{name: name, link: s.bucketLink(name), storageClass: str(doc["storageClass"])}
+	r := bucketRules{name: name, link: s.bucketLink(name), storageClass: str(doc["storageClass"]),
+		location: str(doc["location"]), encryption: mapOf(doc["encryption"])}
 	r.versioned = mapOf(doc["versioning"])["enabled"] == true
 	r.defaultHold = doc["defaultEventBasedHold"] == true
 	r.retention = time.Duration(decimalOf(mapOf(doc["retentionPolicy"])["retentionPeriod"])) * time.Second

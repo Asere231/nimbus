@@ -128,6 +128,9 @@ func (s *Server) xmlRequest(w http.ResponseWriter, r *http.Request) *apiError {
 	if aerr := matchETag(r, str(meta["etag"])); aerr != nil {
 		return aerr
 	}
+	if aerr := s.unseal(r, csekHeaders, meta); aerr != nil {
+		return aerr
+	}
 	if v := q.Get("response-content-disposition"); v != "" {
 		meta = with(meta, "contentDisposition", v)
 	}
@@ -153,12 +156,15 @@ func (s *Server) xmlWrite(w http.ResponseWriter, r *http.Request, b bucketRules,
 	if aerr := s.mayWriteObject(r, b, object, meta); aerr != nil {
 		return aerr
 	}
+	if aerr := s.sealWith(r, &b, r.Header.Get("X-Goog-Encryption-Kms-Key-Name")); aerr != nil {
+		return aerr
+	}
 	if r.Method == http.MethodPost {
 		_, live, _ := s.objects.version(b.name, object, "")
 		if aerr := when.check(live); aerr != nil {
 			return aerr
 		}
-		id := s.objects.newUpload(&uploadSession{bucket: b.name, name: object, meta: meta, when: when, by: s.resolvePrincipal(r), owner: b.owner})
+		id := s.objects.newUpload(&uploadSession{bucket: b.name, name: object, meta: meta, when: when, by: s.resolvePrincipal(r), owner: b.owner, seal: b.seal})
 		w.Header().Set("Location", s.requestBase(r)+r.URL.EscapedPath()+"?upload_id="+id)
 		w.Header().Set("X-GUploader-UploadID", id)
 		w.WriteHeader(http.StatusCreated)

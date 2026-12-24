@@ -16,6 +16,8 @@ export const TYPES = {
   "compute.googleapis.com/router": ["RTR", "#a5d6ff", "Cloud Router"],
   "iam.googleapis.com/serviceaccount": ["SA", "#bc8cff", "Service account"],
   "storage.googleapis.com/bucket": ["GCS", "#ea4335", "Storage bucket"],
+  "cloudkms.googleapis.com/keyring": ["RING", "#9aa0a6", "Key ring"],
+  "cloudkms.googleapis.com/cryptokey": ["KEY", "#bdc1c6", "Encryption key"],
   "container.googleapis.com/cluster": ["GKE", "#4285f4", "GKE cluster"],
   "container.googleapis.com/nodepool": ["POOL", "#669df6", "Node pool"],
   "pubsub.googleapis.com/topic": ["TOPIC", "#fbbc04", "Pub/Sub topic"],
@@ -29,7 +31,7 @@ export const TYPES = {
 // in it, then the things that merely belong to the project.
 export const ORDER = ["project", "network", "subnetwork", "instance", "firewall", "route",
   "router", "cluster", "nodepool", "service", "revision", "topic", "subscription",
-  "bucket", "serviceaccount"];
+  "bucket", "keyring", "cryptokey", "serviceaccount"];
 
 // GCP has no addressing-only types to hide, unlike ARM's blobServices.
 export const PASSTHROUGH = null;

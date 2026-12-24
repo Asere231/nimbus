@@ -143,6 +143,9 @@ func (s *Server) objectDoc(r *http.Request, b bucketRules, meta map[string]any) 
 			doc["retentionExpirationTime"] = until.UTC().Format("2006-01-02T15:04:05.000Z")
 		}
 	}
+	if s.unseal(r, csekHeaders, meta) != nil {
+		withoutHashes(doc)
+	}
 	delete(doc, "acl")
 	if wantsACL(r) && !b.uniform {
 		k := aclKind{collection: "acl", bucket: b.name, object: str(meta["name"]), generation: str(meta["generation"])}
@@ -174,7 +177,17 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b bucketRules
 		return aerr
 	}
 	if q.Get("alt") == "media" {
+		if aerr := s.unseal(r, csekHeaders, meta); aerr != nil {
+			return aerr
+		}
 		return serveContent(w, r, data, meta)
+	}
+	if given, aerr := suppliedKey(r, csekHeaders); aerr != nil {
+		return aerr
+	} else if given != "" {
+		if aerr := s.unseal(r, csekHeaders, meta); aerr != nil {
+			return aerr
+		}
 	}
 	w.Header().Set("ETag", str(meta["etag"]))
 	writeJSON(w, http.StatusOK, s.objectDoc(r, b, meta))

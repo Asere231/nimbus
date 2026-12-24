@@ -64,6 +64,10 @@ func (s *Server) resourceRulesFor(member string) []authz.Rule {
 			body = s.withTeamPolicy(body)
 		}
 		noPublic := res.Type == TypeBucket && publicAccessPrevented(body)
+		bound := res.Name
+		if res.Type == TypeKeyRing || res.Type == TypeCryptoKey {
+			bound = res.ID // a key's name is unique in its ring only
+		}
 		for _, field := range []string{iamPolicyField, runPolicyField} {
 			policy, _ := body[field].(map[string]any)
 			scope := policyScope[res.Type]
@@ -78,7 +82,7 @@ func (s *Server) resourceRulesFor(member string) []authz.Rule {
 				}
 				rule := compileBinding(
 					fmt.Sprintf("the IAM policy on %s binding #%d (%s)", res.Name, i+1, str(b["role"])),
-					str(b["role"]), res.Name, b["condition"])
+					str(b["role"]), bound, b["condition"])
 				rule.scope = scope
 				rules = append(rules, rule)
 			}

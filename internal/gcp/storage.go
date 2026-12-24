@@ -212,7 +212,10 @@ func (s *Server) createBucket(w http.ResponseWriter, r *http.Request) string {
 		delete(body, "objectRetention") // the query's to say, and no other's
 	}
 	full := body["acl"] != nil || body["defaultObjectAcl"] != nil || r.URL.Query().Get("projection") == "full"
-	aerr := settleBucket(map[string]any{}, body, time.Now())
+	aerr := s.mayDefaultTo(body, str(body["location"]))
+	if aerr == nil {
+		aerr = settleBucket(map[string]any{}, body, time.Now())
+	}
 	if aerr == nil {
 		aerr = s.settleBucketACL(r, body, body)
 	}

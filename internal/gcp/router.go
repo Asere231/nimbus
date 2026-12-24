@@ -52,6 +52,7 @@ const (
 	// override it reads them from the REAL Google.
 	apiServiceUsage = "serviceusage"
 	apiCloudBuild   = "cloudbuild"
+	apiKMS          = "cloudkms"
 )
 
 // pubsubCollections are the segments that mean Pub/Sub when they follow a
@@ -140,6 +141,8 @@ func apiForV1(parts []string) string {
 		return apiIAM
 	case contains(pubsubCollections, rest):
 		return apiPubSub
+	case rest == "locations" && strings.HasPrefix(partAt(parts, 5), "keyRings"):
+		return apiKMS
 	case rest == "locations" && len(parts) == 4:
 		// A BARE locations list -- /v1/projects/{p}/locations -- is Cloud
 		// Functions', which `gcloud functions list` reads before listing

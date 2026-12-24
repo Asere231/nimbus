@@ -30,6 +30,11 @@ func serveContent(w http.ResponseWriter, r *http.Request, data []byte, meta map[
 	for k, v := range mapOf(meta["metadata"]) {
 		h.Set("X-Goog-Meta-"+k, str(v))
 	}
+	if seal := sealOf(meta); seal.csek != "" {
+		h.Set("X-Goog-Encryption-Algorithm", "AES256")
+		h.Set("X-Goog-Encryption-Key-Sha256", seal.csek)
+		h.Set("Cache-Control", "private, max-age=0")
+	}
 	// A composed object has no md5Hash, and saying it is empty is worse than
 	// not saying it.
 	hashes := []string{"crc32c=" + str(meta["crc32c"])}

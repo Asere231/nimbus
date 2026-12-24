@@ -398,6 +398,7 @@ func gcpRegister(args []string) {
 		{"config", "set", "api_endpoint_overrides/compute", base + "/compute/v1/"},
 		{"config", "set", "api_endpoint_overrides/storage", base + "/storage/v1/"},
 		{"config", "set", "api_endpoint_overrides/pubsub", base + "/"},
+		{"config", "set", "api_endpoint_overrides/cloudkms", base + "/"},
 		{"config", "set", "api_endpoint_overrides/cloudresourcemanager", base + "/"},
 		{"config", "set", "api_endpoint_overrides/run", runBase},
 		{"config", "set", "api_endpoint_overrides/cloudfunctions", base + "/"},

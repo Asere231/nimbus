@@ -87,6 +87,9 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRul
 	if aerr := s.mayWriteObject(r, b, name, meta); aerr != nil {
 		return aerr
 	}
+	if aerr := s.sealWith(r, &b, q.Get("kmsKeyName")); aerr != nil {
+		return aerr
+	}
 	if q.Get("uploadType") != "resumable" {
 		return s.storeObject(w, r, b, name, data, meta, when)
 	}
@@ -96,7 +99,7 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, b bucketRul
 	if aerr := when.check(live); aerr != nil {
 		return aerr
 	}
-	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when, by: s.resolvePrincipal(r), owner: b.owner})
+	id := s.objects.newUpload(&uploadSession{bucket: b.name, name: name, meta: meta, when: when, by: s.resolvePrincipal(r), owner: b.owner, seal: b.seal})
 	// Where to go next, so it is built from where the client came in.
 	w.Header().Set("Location", s.requestBase(r)+"/upload/storage/v1/b/"+url.PathEscape(b.name)+
 		"/o?uploadType=resumable&name="+url.QueryEscape(name)+"&upload_id="+id)
@@ -295,7 +298,7 @@ func (s *Server) resumeUpload(w http.ResponseWriter, r *http.Request, b bucketRu
 		return aerr
 	}
 	headerDigests(r, up.meta)
-	b.owner = up.owner
+	b.owner, b.seal = up.owner, up.seal
 	doc, aerr := s.objects.put(b, up.name, up.data, up.meta, up.when.check)
 	if aerr != nil {
 		return aerr

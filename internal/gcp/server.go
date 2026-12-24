@@ -151,6 +151,10 @@ type Server struct {
 	// Nil when Nimbus has no key, and then a target_audience request is
 	// refused by name rather than answered with something unsigned.
 	signing *core.SigningKey
+	// kmsSecret is what Cloud KMS key material is worked out from, and kmsMu
+	// keeps two creates of one name apart.
+	kmsSecret []byte
+	kmsMu     sync.Mutex
 	// operations are kept here rather than in the store; see
 	// operations.go for why. lros are the other kind -- see lro.go.
 	operations *operations
@@ -226,7 +230,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s := &Server{cfg: cfg, store: store, bus: bus, scratch: scratchFor(cfg.DataDir, "gcp"),
 		objects: newObjectStore(cfg.DataDir), operations: newOperations(),
 		lros: newLROs(), messages: newMessageStore(pubsubDir(cfg.DataDir)),
-		tokens: newTokenRegistry(), signing: cfg.SigningKey}
+		tokens: newTokenRegistry(), signing: cfg.SigningKey, kmsSecret: kmsSecretFrom(cfg.SigningKey)}
 
 	k3sCfg := k3s.Config{
 		Image:       cfg.K3sImage,
@@ -358,6 +362,7 @@ func (s *Server) sweepObjects(ctx context.Context) {
 		case now := <-t.C:
 			s.objects.purge(now)
 			s.sweepLifecycle(now)
+			s.sweepKMS(now)
 		}
 	}
 }
@@ -503,6 +508,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) string {
 			return s.serveStorage(w, r, parts[1:])
 		}
 		return s.serveStorage(w, r, parts)
+	case apiKMS:
+		return s.serveKMS(w, r, parts)
 	case apiIAM:
 		if parts[0] == "iam" {
 			return s.serveIAM(w, r, parts[1:])

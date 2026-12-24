@@ -106,6 +106,13 @@ func (s *Server) changeBucket(w http.ResponseWriter, r *http.Request, name strin
 			return aerr
 		}
 	}
+	doc, aerr := s.loadBucket(name)
+	if aerr == nil {
+		aerr = s.mayDefaultTo(change, str(doc["location"]))
+	}
+	if aerr != nil {
+		return aerr
+	}
 	return s.updateBucket(w, r, name, func(doc map[string]any) *apiError {
 		if aerr := when.check(doc); aerr != nil {
 			return aerr
@@ -236,6 +243,9 @@ func settleBucket(before, doc map[string]any, now time.Time) *apiError {
 	}
 	doc["iamConfiguration"] = iam
 
+	if aerr := settleEncryption(mapOf(before["encryption"]), doc, now); aerr != nil {
+		return aerr
+	}
 	if aerr := checkLifecycle(doc); aerr != nil {
 		return aerr
 	}

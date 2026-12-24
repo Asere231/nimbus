@@ -108,6 +108,7 @@ func (s *Server) notifyObject(e objectEvent) {
 		if attrs["payloadFormat"] == "JSON_API_V1" {
 			shown := dropPrivate(cloneMap(e.meta))
 			delete(shown, "acl")
+			withoutHashes(shown)
 			payload, _ := json.MarshalIndent(shown, "", "  ")
 			msg.Data = base64.StdEncoding.EncodeToString(payload)
 		}

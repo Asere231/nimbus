@@ -389,9 +389,13 @@ func (s *Server) provisionFunction(location, name, opName string) {
 	}
 	build := mapOf(body["buildConfig"])
 	bucket, object := sourceOf(build)
-	archive, _, ok := s.objects.get(bucket, object)
+	archive, meta, ok := s.objects.get(bucket, object)
 	if !ok {
 		s.failFunction(id, opName, fmt.Sprintf("the source archive gs://%s/%s is gone", bucket, object))
+		return
+	}
+	if aerr := s.unseal(nil, "", meta); aerr != nil {
+		s.failFunction(id, opName, fmt.Sprintf("the source archive gs://%s/%s cannot be read: %s", bucket, object, aerr.Message))
 		return
 	}
 	base, err := runtimeImage(str(build["runtime"]))

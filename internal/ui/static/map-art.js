@@ -870,7 +870,7 @@ const BIG = { sophia: (p) => paintSophia(p), sophiaGlow: (p) => paintSophia(p, {
 const ACROSS = 5, DOWN = 4;
 export function createAtlas(makeCanvas, sharp) {
   const pages = [], cells = new Map();
-  let used = ACROSS * DOWN;
+  let used = ACROSS * DOWN, open = -1; // the page being filled
   return {
     sharp, pages,
     get(name, o = {}) {
@@ -884,13 +884,12 @@ export function createAtlas(makeCanvas, sharp) {
         g.scale(sharp, sharp); g.translate(b.ax, b.ay);
         BIG[name](pen(g));
         const at = pages.push({ canvas, dirty: true }) - 1;
-        if (used < ACROSS * DOWN) used = ACROSS * DOWN; // the page before it is closed
         cell = { page: at, x: 0, y: 0, w: canvas.width, h: canvas.height, ax: b.ax / b.cellW, ay: b.ay / b.cellH };
         cells.set(key, cell);
         return cell;
       }
-      if (used === ACROSS * DOWN) { pages.push({ canvas: makeCanvas(ACROSS * CELL_W * sharp, DOWN * CELL_H * sharp), dirty: true }); used = 0; }
-      const page = pages[pages.length - 1], g = page.canvas.getContext("2d");
+      if (used === ACROSS * DOWN) { pages.push({ canvas: makeCanvas(ACROSS * CELL_W * sharp, DOWN * CELL_H * sharp), dirty: true }); used = 0; open = pages.length - 1; }
+      const page = pages[open], g = page.canvas.getContext("2d");
       const x = (used % ACROSS) * CELL_W, y = Math.floor(used / ACROSS) * CELL_H;
       used++;
       g.save(); g.scale(sharp, sharp);
@@ -902,7 +901,7 @@ export function createAtlas(makeCanvas, sharp) {
       }
       g.restore();
       page.dirty = true;
-      cell = { page: pages.length - 1, x: x * sharp, y: y * sharp, w: CELL_W * sharp, h: CELL_H * sharp, ax: ANCHOR_X / CELL_W, ay: ANCHOR_Y / CELL_H };
+      cell = { page: open, x: x * sharp, y: y * sharp, w: CELL_W * sharp, h: CELL_H * sharp, ax: ANCHOR_X / CELL_W, ay: ANCHOR_Y / CELL_H };
       cells.set(key, cell);
       return cell;
     },

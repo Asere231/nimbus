@@ -7,6 +7,9 @@
 - **Added**: the visualizer opens on an animated map of every cloud at once, a
   Byzantine empire with the real name and type on every building. It pans,
   zooms, searches, replays runs, and works by keyboard and from a list.
+- **Added**: connections run as roads, along the streets and through the city
+  gates. Hagia Sophia stands for the Azure subscription.
+- `docs/CONSTANTINOPLE-CATALOGUE.md` says what each building is modelled on.
 - **Added**: every connection says which field it came from. Unknown ones are
   not guessed.
 - **Added**: couriers for recorded API calls and deliveries. Pause and the

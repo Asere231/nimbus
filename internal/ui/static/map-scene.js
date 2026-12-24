@@ -129,7 +129,7 @@ export async function createScene(host) {
 
   // ---- the country and the sea ----
   function country(model, stand) {
-    const e = model.empire, cities = e.children.filter((c) => !c.absent), FAR = 240;
+    const e = model.empire, cities = e.children.filter((c) => !c.absent), FAR = 240 + 3 * Math.max(e.w, e.h);
     const outside = cities.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && !k.absent));
     // The coast runs straight in front of a city and wanders between them.
     const shoreAt = (axis, a) => {

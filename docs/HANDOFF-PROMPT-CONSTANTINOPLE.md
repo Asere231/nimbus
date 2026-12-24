@@ -6,6 +6,19 @@ Written 2026-12-24 on Windows. It assumes you have no context from earlier sessi
 - **Branch:** `constantinople`, in its own worktree at `C:\Users\Bryan\Desktop\nimbus-constantinople`. It starts from `main` at `b079d9a`.
 - **`main` is untouched.** Nothing is merged or pushed to it until Bryan approves the screenshots. If he rejects the redesign, delete the branch (here and on GitHub) and the worktree, and `main` is as it was.
 
+## The second round
+
+Bryan asked for better art, a fuller city and connections drawn as roads, all of it modelled on real pictures. What changed since the first round (`d913bf2`):
+
+- **A catalogue**, `docs/CONSTANTINOPLE-CATALOGUE.md`: every building, what it stands for, and the 124 pictures it was modelled on, with their sources. The pictures were for reference only. None is in the repository.
+- **The empire is one place now.** The Azure city stands on a point of land with the sea on two sides, GCP and AWS stand on the shores beside it, and an office or a host outside stands in the country behind.
+- **Hagia Sophia** is the landmark of the Azure city, the largest building, and visible from the farthest zoom. It has its own file, `map-sophia.js`: the dome with its ring of 40 windows, half domes, buttresses, atrium, and an apse with the Theotokos. Bryan asked for it as a church, so it has crosses and nothing from after 1453. It stands for the subscription and is not counted as a resource.
+- **Connections are roads** (`map-ways.js`). A route follows the streets and passes a wall only at a gate. A VPN, a circuit and a peering are built of stone, others are painted lines. The route itself means nothing, and the legend says so.
+- **Blocks and streets**, farms and groves, moats, and 38 kinds of building.
+- **Life** (`map-life.js`): ships, gulls, waves, smoke and people. None of it is data. It stops with "Pause motion", with reduced motion, and in a hidden tab.
+- **Names** keep clear of each other, of the panels and of the dome. One that has to stand aside has a line to its place.
+- **On a phone** the map opens on the chosen cloud's city.
+
 ## State
 
 - Built and checked on Windows. **Not done yet:** it has to be checked on the Mac first (list below), and Bryan has to approve the pictures.
@@ -55,21 +68,23 @@ Selecting something shows its connections both ways and dims the rest. Each conn
 
 ## Checks on Windows
 
-- **Tests:** `gofmt -l`, `go vet ./...`, `go test ./...` and the UI tests (168) pass. `go test -race` cannot run on Windows; CI does it.
-- **Teeth:** 27 faults were put into a copy of the tree, one at a time, and each was confirmed to be in effect. A test failed for every one, in the end: six first broke nothing, and the missing cases were added.
-- **Real clients:** Terraform applied and destroyed the azure-aks, aws-serverless, gcp-run-pubsub and azure-basic examples together, with kubectl on the cluster. `/api/resources` gave 34 resources without the system namespaces and 45 with them, and the map's own count followed.
-- **`az` controls:** storage upload, download, snapshot, lease and delete behave as before.
+- **Tests:** `gofmt -l`, `go vet ./...`, `go test ./...` and the UI tests (184) pass. `go test -race` cannot run on Windows; CI does it.
+- **Teeth:** 27 faults in the first round and 29 in the second were put into a copy of the tree, one at a time, and each was confirmed to be in effect. A test failed for every one, in the end: six and then four first broke nothing, and the missing cases were added. The harbour fault below came after that run; its test failed before the fix.
+- **Real clients:** Terraform applied and destroyed the azure-aks, aws-serverless, gcp-run-pubsub and azure-basic examples together, with kubectl on the cluster. `/api/resources` gave 34 resources without the system namespaces and 45 with them, and the map's own count followed. In the second round the same four were applied again: 29 on the map and 29 from the API, 14 Lambda calls answered 200, and riders were seen on the streets while more calls ran. All four were destroyed.
+- **`az` controls:** in the first round, storage upload, download, snapshot, lease and delete behaved as before. In the second, `az cloud show`, `group list` and `aks list` did.
 - **A plan and a public bucket:** a real `terraform plan -destroy` marks networks and subnets on the map, and a bucket with a public policy is marked "Public".
-- **Speed:** 4,981 resources are laid out in 185 ms. A benchmark before the map was built drew 5,000 pictures in about 13 ms with PixiJS, against 124 ms with Canvas 2D and 183 ms with SVG. In the finished map a frame took about 34 ms at that size, measured in a small browser pane and with the wait for the next frame included.
+- **Speed:** 4,564 resources are built in about 116 ms, and the page went on at over 100 frames a second while the map moved. First round: 4,981 resources in 185 ms. A benchmark before the map was built drew 5,000 pictures in about 13 ms with PixiJS, against 124 ms with Canvas 2D and 183 ms with SVG. In the finished map a frame took about 34 ms at that size, measured in a small browser pane and with the wait for the next frame included.
 - **Review:** the whole diff was reviewed twice. Eight faults were fixed, among them: hiding system pods drew them as deleted, and a push subscription could be joined to the wrong Cloud Run service. Looking at the pictures afterwards found one more, a city's name written over its network.
+- **Review, second round:** three faults were fixed. With AWS alone, public addresses could stand past the end of the quay. The scenery stood still for good once the tab had been hidden. The land ran out behind a very large city. The last two have no test, because they are in the drawing code. The land was looked at again with 4,564 resources after the fix; the hidden tab was not tried by hand.
 
 ## What to check on the Mac
 
 1. `node --test 'test/ui/*.test.js'`, `go vet ./...`, `go test ./...`, and `go test -race ./internal/core ./internal/ui ./internal/engines/k3s`.
 2. Build, start, and open `http://localhost:4700/?fixture` in Safari and in Chrome. Look at each zoom level, the Greek text (it uses the system's own fonts) and the trackpad: two fingers or a pinch zoom, and a drag moves the map. Say whether two fingers should move it instead.
-3. Turn on Reduce Motion in System Settings and reload: nothing should move.
-4. Apply `examples/terraform/azure-aks` on a live server, tick and untick "system namespaces", and see that nothing is drawn as deleted.
-5. Replay a run, export a PNG, switch to Classic and back, and reload.
+3. Look at Hagia Sophia from the farthest zoom to the nearest, and at the ships and people. Hide the tab, come back, and see that they still move.
+4. Turn on Reduce Motion in System Settings and reload: nothing should move.
+5. Apply `examples/terraform/azure-aks` on a live server, tick and untick "system namespaces", and see that nothing is drawn as deleted.
+6. Replay a run, export a PNG, switch to Classic and back, and reload.
 
 Neither Safari nor a real trackpad was tried on Windows, and neither was a screen reader.
 

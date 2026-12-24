@@ -165,6 +165,10 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 		return &apiError{Status: 404, Code: "NoSuchKey",
 			Message: "The specified key does not exist.", Resource: "/" + bucketName + "/" + key}
 	}
+	failed, unchanged := failedCondition(r, "", info)
+	if failed != "" && !unchanged {
+		return preconditionFailed(failed)
+	}
 	writeVersionID(w, b, info.VersionID)
 	w.Header().Set("Content-Type", info.ContentType)
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
@@ -189,6 +193,12 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request, b *bucket, ke
 		// exactly as it is written: Go would canonicalise it otherwise and
 		// a client doing a literal lookup would miss it.
 		w.Header()["x-amz-meta-"+k] = []string{v}
+	}
+	if unchanged {
+		w.Header().Del("Content-Length")
+		w.Header().Del("Content-Type")
+		w.WriteHeader(http.StatusNotModified)
+		return nil
 	}
 	if !withBody {
 		// A HEAD carries the whole object's size and no body, ranged or

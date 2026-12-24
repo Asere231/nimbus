@@ -69,28 +69,45 @@ func matchETag(etag string, current *objectInfo) *apiError {
 	return nil
 }
 
-// sourceCondition is the four x-amz-copy-source-if-* headers. An ETag
-// condition decides alone when a date one is beside it, as the CopyObject
-// page has it.
+// sourceCondition is the four x-amz-copy-source-if-* headers.
 func sourceCondition(r *http.Request, src objectInfo) *apiError {
-	get := func(name string) string { return r.Header.Get("x-amz-copy-source-if-" + name) }
-	date := func(name string) (time.Time, bool) {
-		t, err := http.ParseTime(get(name))
-		return t, err == nil
-	}
-	if etag := get("match"); etag != "" {
-		if !sameETag(etag, src.ETag) {
-			return preconditionFailed("x-amz-copy-source-If-Match")
-		}
-	} else if t, ok := date("unmodified-since"); ok && src.LastModified.After(t) {
-		return preconditionFailed("x-amz-copy-source-If-Unmodified-Since")
-	}
-	if etag := get("none-match"); etag != "" {
-		if sameETag(etag, src.ETag) {
-			return preconditionFailed("x-amz-copy-source-If-None-Match")
-		}
-	} else if t, ok := date("modified-since"); ok && !src.LastModified.After(t) {
-		return preconditionFailed("x-amz-copy-source-If-Modified-Since")
+	if header, _ := failedCondition(r, "x-amz-copy-source-", src); header != "" {
+		return preconditionFailed(header)
 	}
 	return nil
+}
+
+// failedCondition is the first of four conditions, on an object's ETag and on
+// when it was written, that does not hold. An ETag decides alone when a date
+// is beside it, as the GetObject and CopyObject pages have it. unchanged says
+// that the caller already has what it asks for, which a read answers with 304.
+func failedCondition(r *http.Request, prefix string, info objectInfo) (header string, unchanged bool) {
+	etag := func(name string) (sent, matches bool) {
+		v := r.Header.Get(prefix + name)
+		for _, one := range strings.Split(v, ",") {
+			matches = matches || strings.TrimSpace(one) == "*" || sameETag(one, info.ETag)
+		}
+		return v != "", matches
+	}
+	// An HTTP date has whole seconds, and an object's time has more.
+	written := info.LastModified.Truncate(time.Second)
+	date := func(name string) (time.Time, bool) {
+		t, err := http.ParseTime(r.Header.Get(prefix + name))
+		return t, err == nil
+	}
+	if sent, matches := etag("If-Match"); sent {
+		if !matches {
+			return prefix + "If-Match", false
+		}
+	} else if t, ok := date("If-Unmodified-Since"); ok && written.After(t) {
+		return prefix + "If-Unmodified-Since", false
+	}
+	if sent, matches := etag("If-None-Match"); sent {
+		if matches {
+			return prefix + "If-None-Match", true
+		}
+	} else if t, ok := date("If-Modified-Since"); ok && !written.After(t) {
+		return prefix + "If-Modified-Since", true
+	}
+	return "", false
 }

@@ -176,7 +176,7 @@ func (s *Server) serveWebsite(w http.ResponseWriter, r *http.Request, name strin
 			w.WriteHeader(http.StatusMovedPermanently)
 			return ""
 		}
-		if aerr := s.getObject(w, r, b, key, r.Method == http.MethodGet); aerr != nil && aerr.Status != http.StatusNotModified {
+		if aerr := s.getObject(w, r, b, key, r.Method == http.MethodGet); aerr != nil {
 			return fail(websiteFault{aerr.Status, aerr.Code, aerr.Message, key})
 		}
 		return ""

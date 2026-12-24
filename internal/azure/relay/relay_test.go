@@ -128,6 +128,25 @@ func TestAListenerThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// A sender that is told its listener left may try again at once, and must not
+// be given to that listener.
+func TestAListenerIsOffTheListBeforeItsSendersHear(t *testing.T) {
+	r, addr := serve(t)
+	done := make(chan int)
+	for i := range 300 {
+		l := listen(t, r, addr)
+		go func() { code, _ := get(t, addr, "/h", ""); done <- code }()
+		l.JSON()
+		l.Close(1000)
+		if code := <-done; code != 502 {
+			t.Fatalf("round %d: %d", i, code)
+		}
+		if n := r.Listeners(id); n != 0 {
+			t.Fatalf("round %d: %d listeners after it left", i, n)
+		}
+	}
+}
+
 func TestListenersTakeTurns(t *testing.T) {
 	r, addr := serve(t)
 	seen := make(chan int, 10)

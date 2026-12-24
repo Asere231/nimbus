@@ -169,7 +169,6 @@ func (r *Relay) Listen(w http.ResponseWriter, req *http.Request, id string, unti
 	h.listeners = append(h.listeners, l)
 	r.mu.Unlock()
 	defer func() {
-		close(l.gone)
 		r.mu.Lock()
 		for i, one := range h.listeners {
 			if one == l {
@@ -178,6 +177,7 @@ func (r *Relay) Listen(w http.ResponseWriter, req *http.Request, id string, unti
 			}
 		}
 		r.mu.Unlock()
+		close(l.gone) // now its senders hear: one that tries again must not find it
 		c.CloseWith(1000, "")
 	}()
 	ends := make(chan time.Time, 1)

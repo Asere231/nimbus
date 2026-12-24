@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { buildModel, tally, everyBuilding } from "../../internal/ui/static/map-model.js";
 import { layoutMap, boundsOf } from "../../internal/ui/static/map-layout.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
-import { camera } from "../../internal/ui/static/map-geo.js";
+import { camera, project, unproject } from "../../internal/ui/static/map-geo.js";
 import { chooseLabels, middle, NAME_FROM } from "../../internal/ui/static/map-labels.js";
 import { groundOf, goneAt, stateAt } from "../../internal/ui/static/replay.js";
 
@@ -125,4 +125,26 @@ test("a place that a plan will change says so, and is still clear of the rest", 
   const l = labels.find((x) => x.node === net);
   assert.equal(l.mark, "plan -");
   assert.ok(l.w > plain.w, "the mark has room of its own");
+});
+
+// The city's own corner is off the screen when its network fills the view, and
+// its name written over the network would read as the name of something there.
+test("a place's name is never written on the ground of a place inside it", () => {
+  let looked = 0;
+  for (const n of [1, 3, 8]) {
+    const model = layoutMap(buildModel(stack(n, 3)));
+    for (const place of model.nodes.values()) {
+      if (place.building || place.kind === "empire") continue;
+      const cam = at(model, place);
+      for (const l of chooseLabels(model, cam, view, { ...opts, titleOf: () => "title" })) {
+        if (l.kind !== "place") continue;
+        const w = cam.toWorld(l.x + l.w / 2, l.y + l.h / 2), g = unproject(w.x, w.y);
+        const on = l.node.children.find((c) => !c.building && !c.zone && g.x > c.x && g.x < c.x + c.w && g.y > c.y && g.y < c.y + c.h);
+        // A name hangs on its own back corner or on the edge of the view.
+        if (l.y > 2 && Math.abs(cam.toScreen(...Object.values(project(l.node.x, l.node.y))).y - l.y - l.h) > 1) assert.ok(!on, l.node.name + " is written on " + (on && on.name));
+        looked++;
+      }
+    }
+  }
+  assert.ok(looked > 20);
 });

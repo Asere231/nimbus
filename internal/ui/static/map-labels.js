@@ -7,7 +7,7 @@
 // is room for them on its own plot, whatever else has to give way. The one
 // that is selected has its whole name, over a neighbour's if it must be.
 
-import { project } from "./map-geo.js";
+import { project, unproject } from "./map-geo.js";
 import { boundsOf } from "./map-layout.js";
 
 export const NAME_FROM = 0.6;    // the scale at which buildings get names
@@ -115,10 +115,17 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
       [corner(n.x + n.w * 0.6, n.y + n.h * 0.12), 0, -h / 2], [corner(n.x + n.w, n.y + n.h), 0, -h - 7],
       [corner(n.x + n.w / 2, n.y + n.h / 2), 0, -h / 2],
     ];
+    const inside = (c, g) => g.x > c.x && g.x < c.x + c.w && g.y > c.y && g.y < c.y + c.h;
+    const ground = (x, y) => { const q = cam.toWorld(x, y); return unproject(q.x, q.y); };
+    // A name on the ground of a place inside this one would be read as its name.
+    const others = n.children.filter((c) => !c.building && !c.zone);
+    // The city around everything in view is named on the edge of the view.
+    if (big && inside(n, ground(view.width / 2, 0))) at.push([{ x: view.width / 2, y: 2 }, 0, 0]);
     for (const [p, dx, dy] of at) {
       const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, mark, mw, x: p.x - w / 2 + dx, y: p.y + dy, w, h };
       // Kept whole on the screen, so a place that fills it is still named.
       if (l.y < 0 && l.y > -h * 3) l.y = 2;
+      if (l.y > 2 && dy !== -h && others.some((c) => inside(c, ground(l.x + w / 2, l.y + h / 2)))) continue;
       if (onScreen(l) && clear(l)) { put(l); break; }
     }
   }

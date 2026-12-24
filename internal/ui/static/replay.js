@@ -50,6 +50,28 @@ export function stateAt(events, count, live = new Map(), baseline = []) {
   return out;
 }
 
+// groundOf is everything a run ever held, for a view that lays the ground out
+// once and then builds on it. goneAt is what had been deleted by a step.
+export function groundOf(events, live, baseline) {
+  const out = new Map();
+  const put = (r, when) => { const key = String(r.id || "").toLowerCase(); if (key && !out.has(key)) out.set(key, live.get(key) || card(r, when)); };
+  for (const r of baseline || []) put(r);
+  for (const e of steps(events)) {
+    if (e.kind === "resource") put({ cloud: e.cloud, id: e.resourceId, type: e.resourceType, name: e.name, parentId: e.parentId }, e.time);
+  }
+  return out;
+}
+
+export function goneAt(events, count) {
+  const gone = new Set();
+  for (const e of steps(events).slice(0, Math.max(0, count))) {
+    if (e.kind === "reset") { gone.clear(); continue; }
+    const key = String(e.resourceId || "").toLowerCase();
+    if (e.action === "delete") gone.add(key); else gone.delete(key);
+  }
+  return gone;
+}
+
 // card is the stand-in for a resource that is not in the store any more:
 // built from what the event or the baseline knows about it.
 //

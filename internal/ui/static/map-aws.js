@@ -1,0 +1,164 @@
+// What the map needs to know about AWS. See map-azure.js for what each of
+// these is for and for the rule they all follow: read a field, say which.
+//
+// AWS names things with ARNs, or with bare ids inside EC2, so a reference is
+// an exact match against one of those.
+
+export const TERRAFORM = "aws_";
+
+export const TITLE = "AWS";
+export const SEAT = { greek: "Εμπόριον", english: "the trading port" };
+export const BANNER = 0xc8641b;
+
+export const KIND_OF = [
+  [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
+  [/^nimbus\.kubernetes\/nodes$/, "barracks"],
+  [/^nimbus\.kubernetes\/deployments$/, "workshop"],
+  [/^nimbus\.kubernetes\/services$/, "market"],
+  [/^aws::eks::cluster$/, "basilica"],
+  [/^aws::eks::(nodegroup|fargateprofile)$/, "barracks"],
+  [/^aws::eks::accessentry$/, "chrysobull"],
+  [/^aws::ec2::instance$/, "house"],
+  [/^aws::ec2::keypair$/, "seal"],
+  [/^aws::ec2::(internetgateway|eip)$/, "harbour"],
+  [/^aws::ec2::natgateway$/, "customs"],
+  [/^aws::ec2::(securitygroup|networkacl)$/, "guard"],
+  [/^aws::ec2::route/, "milion"],
+  [/^aws::lambda::function$/, "workshop"],
+  [/^aws::lambda::eventsourcemapping$/, "dromos"],
+  [/^aws::(lambda|eks)::/, "cell"],
+  [/^aws::s3::/, "granary"],
+  [/^aws::dynamodb::/, "cistern"],
+  [/^aws::sqs::/, "dromos"],
+  [/^aws::logs::/, "library"],
+  [/^aws::iam::policy$/, "chrysobull"],
+  [/^aws::iam::/, "seal"],
+];
+
+const first = (list) => (Array.isArray(list) ? list : []);
+
+export function placeOf(r) {
+  const b = r.body || {};
+  if (b.subnetId) return [b.subnetId, "subnetId"];
+  for (const [name, list] of [
+    ["resourcesVpcConfig.subnetIds", first((b.resourcesVpcConfig || {}).subnetIds)],
+    ["VpcConfig.SubnetIds", first((b.VpcConfig || {}).SubnetIds)],
+    ["subnets", first(b.subnets)],
+  ]) {
+    // In exactly one subnet, or in no particular one.
+    if (list.length === 1) return [list[0], name];
+  }
+  const vpc = (b.resourcesVpcConfig || {}).vpcId || (b.VpcConfig || {}).VpcId || b.vpcId;
+  return vpc ? [vpc, b.vpcId ? "vpcId" : "the VPC configuration"] : null;
+}
+export const followPlace = () => [];
+
+export function statusOf(r) {
+  const b = r.body || {};
+  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return [["status", b.status]];
+  return [
+    ["instanceState.name", (b.instanceState || {}).name], ["TableStatus", b.TableStatus],
+    ["State", b.State], ["status", b.status], ["state", b.state],
+  ].filter(([, v]) => typeof v === "string");
+}
+
+export const EDGE_KINDS = [
+  [/groupSet|securityGroup/i, "guarded by"],
+  [/routeSet/i, "routes to"],
+  [/associationSet/i, "routes for"],
+  [/attachmentSet/i, "opens"],
+  [/subnet|vpc/i, "network"],
+  [/eventSourceArn/i, "reads from"],
+  [/functionArn/i, "calls"],
+  [/logGroup/i, "logs to"],
+  [/role/i, "identity"],
+  [/polic/i, "policy"],
+  [/iamInstanceProfile/i, "identity"],
+  [/keyName/, "key pair"],
+  [/queue|topic|destination|deadLetter/i, "delivers to"],
+];
+
+// AWS's own managed policies and layers, which no account holds.
+export const isCatalogue = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:aws:/i.test(s) || /^arn:aws:iam::\d+:root$/i.test(s);
+
+// EC2 is addressed by a bare id and also writes its own ARN, which ends in it.
+export const isSelf = (s, r) => s.toLowerCase().endsWith("/" + String(r.id).toLowerCase());
+
+export const looksLikeID = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:\d*:.+/i.test(s) ||
+  /^(vpc|subnet|sg|igw|nat|rtb|i|eni)-[0-9a-f]{8,}$/i.test(s);
+
+// An ARN may name a part of a resource: a table's stream, a function's alias.
+// The part is tried first and then the thing it belongs to.
+export function resolve(text, has) {
+  if (!looksLikeID(text)) return null;
+  const id = text.toLowerCase();
+  if (has(id)) return id;
+  let whole = null;
+  if (/^arn:aws:dynamodb:/.test(id)) whole = id.replace(/\/(stream|index)\/.*$/, "");
+  if (/^arn:aws:lambda:/.test(id)) whole = id.split(":").slice(0, 7).join(":");
+  if (/^arn:aws:s3:::/.test(id)) whole = id.split("/")[0];
+  if (/^arn:aws:logs:/.test(id)) whole = id.replace(/(:\*)?$/, ":*");
+  return whole && whole !== id && has(whole) ? whole : null;
+}
+
+// The log group's name is how a function names it.
+export function aliases(r) {
+  const b = r.body || {};
+  if (/^aws::logs::loggroup$/i.test(r.type) && b.logGroupName) return ["loggroup:" + b.logGroupName];
+  if (/^aws::ec2::keypair$/i.test(r.type) && b.keyName) return ["keypair:" + b.keyName];
+  return [];
+}
+// named turns a bare name into the alias above, for the fields whose meaning
+// is documented. A name anywhere else is only a word.
+export function named(field, value) {
+  if (/(^|\.)LoggingConfig\.LogGroup$/.test(field)) return "loggroup:" + value;
+  if (field === "keyName") return "keypair:" + value;
+  return null;
+}
+
+export const outside = () => [];
+export const roadOf = () => null;
+
+export function facts(r) {
+  const b = r.body || {}, out = [];
+  const add = (k, v, f) => { if (v !== undefined && v !== null && v !== "") out.push([k, String(v), f]); };
+  add("Address range", b.cidrBlock, "cidrBlock");
+  add("Zone", b.availabilityZone || (b.placement || {}).availabilityZone, "availabilityZone");
+  add("Type", b.instanceType, "instanceType");
+  add("Private address", b.privateIpAddress, "privateIpAddress");
+  add("Runtime", b.Runtime, "Runtime");
+  add("Memory", b.MemorySize && b.MemorySize + " MB", "MemorySize");
+  add("Versioning", b.versioning, "versioning");
+  add("Version", b.version, "version");
+  return out;
+}
+
+// S3 and the REST services name the resource in the path. Every Query service
+// posts to "/", so a call to EC2 or IAM names nothing and is not placed.
+export function eventNames(e) {
+  const p = String(e.path || "");
+  if (p.startsWith("arn:")) return [p];
+  const fn = p.match(/^\/\d{4}-\d\d-\d\d\/functions\/([^/]+)/);
+  if (fn) {
+    const name = decodeURIComponent(fn[1]);
+    return [name.startsWith("arn:") ? name : "arn:aws:lambda:us-east-1:000000000000:function:" + name];
+  }
+  const eks = p.match(/^\/clusters\/([^/]+)/);
+  const bucket = p.match(/^\/([^/]+)/);
+  const out = [];
+  if (eks) out.push("arn:aws:eks:us-east-1:000000000000:cluster/" + eks[1]);
+  if (bucket) out.push("arn:aws:s3:::" + bucket[1]);
+  return out;
+}
+
+// The sender, where the server's own note names one.
+export function eventSender(e) {
+  const n = String(e.note || "");
+  let m;
+  if (e.action === "notification" && (m = n.match(/^s3 (\S+) to /))) return "arn:aws:s3:::" + m[1];
+  if (e.action === "delivery" && (m = n.match(/^access logs of ([^\s:]+)/))) return "arn:aws:s3:::" + m[1];
+  if (e.action === "destination" && (m = n.match(/^lambda (\S+) to /))) {
+    return "arn:aws:lambda:us-east-1:000000000000:function:" + m[1];
+  }
+  return null;
+}

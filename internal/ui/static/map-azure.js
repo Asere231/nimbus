@@ -1,0 +1,215 @@
+// What the map needs to know about Azure: which building a type is, which
+// subnet a resource stands in, and what it says about the world outside.
+//
+// Everything here READS a field the API reported. Nothing is worked out from
+// a name or from what is usual, and every answer carries the field it came
+// from, so the inspector can show it.
+
+// Terraform's prefix for this cloud, which is how a plan says whose a
+// resource is.
+export const TERRAFORM = "azurerm_";
+
+export const TITLE = "Azure";
+export const SEAT = { greek: "Κωνσταντινούπολις", english: "the capital" };
+export const BANNER = 0x1f4e9c;
+
+// The first pattern that matches decides, so the narrow ones come first.
+export const KIND_OF = [
+  [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
+  [/^nimbus\.kubernetes\/nodes$/, "barracks"],
+  [/^nimbus\.kubernetes\/deployments$/, "workshop"],
+  [/^nimbus\.kubernetes\/services$/, "market"],
+  [/^microsoft\.containerservice\/managedclusters$/, "basilica"],
+  [/^microsoft\.containerservice\/managedclusters\/agentpools$/, "barracks"],
+  [/^microsoft\.compute\/disks|\/snapshots$|\/images$/, "granary"],
+  [/^microsoft\.compute\/sshpublickeys$/, "seal"],
+  [/^microsoft\.compute\//, "house"],
+  [/^microsoft\.network\/virtualnetworks\/virtualnetworkpeerings$|^microsoft\.network\/connections$/, "bridge"],
+  [/^microsoft\.network\/publicip/, "harbour"],
+  [/^microsoft\.network\/localnetworkgateways$/, "ally"],
+  [/^microsoft\.network\/expressroute/, "causeway"],
+  [/^microsoft\.network\/(virtualhubs|virtualwans)/, "forum"],
+  [/^microsoft\.network\/(virtualnetworkgateways|vpngateways|bastionhosts)/, "gatehouse"],
+  [/^microsoft\.network\/private(endpoints|linkservices)/, "postern"],
+  [/^microsoft\.network\/natgateways$/, "customs"],
+  [/^microsoft\.network\/(loadbalancers|applicationgateways|frontdoors)|^microsoft\.cdn\//, "market"],
+  [/^microsoft\.network\/(networksecuritygroups|azurefirewalls|firewallpolicies|applicationsecuritygroups|.*waf)/, "guard"],
+  [/^microsoft\.network\/(routetables|dnszones|privatednszones|trafficmanagerprofiles)/, "milion"],
+  [/^microsoft\.network\/networkinterfaces$/, "jetty"],
+  [/^microsoft\.apimanagement\/service$/, "market"],
+  [/^microsoft\.(web|app|logic|containerinstance|batch)\//, "workshop"],
+  [/^microsoft\.storage\//, "granary"],
+  [/^microsoft\.containerregistry\//, "arsenal"],
+  [/^microsoft\.(sql|dbfor[a-z]+|documentdb|cache)\//, "cistern"],
+  [/^microsoft\.keyvault\//, "treasury"],
+  [/^microsoft\.managedidentity\//, "seal"],
+  [/^microsoft\.authorization\//, "chrysobull"],
+  [/^microsoft\.(eventgrid|eventhub|servicebus|relay)\//, "dromos"],
+  [/^microsoft\.(insights|operationalinsights|operationsmanagement|alertsmanagement)\//, "library"],
+];
+
+const props = (r) => (r.body || {}).properties || {};
+const first = (list) => (Array.isArray(list) ? list : []);
+
+// placeOf returns [the subnet or network a resource says it is in, the field
+// that says so], or null. A web app's virtualNetworkSubnetId is left out on
+// purpose: it is where the app's OUTGOING calls enter the network, and the
+// app itself does not stand there. It is still drawn, as a connection.
+export function placeOf(r) {
+  const p = props(r);
+  for (const [name, list] of [
+    ["ipConfigurations", p.ipConfigurations], ["gatewayIPConfigurations", p.gatewayIPConfigurations],
+    ["frontendIPConfigurations", p.frontendIPConfigurations],
+  ]) {
+    for (let i = 0; i < first(list).length; i++) {
+      const id = (((list[i] || {}).properties || {}).subnet || {}).id;
+      if (id) return [id, `properties.${name}[${i}].properties.subnet.id`];
+    }
+  }
+  if (p.subnet && p.subnet.id) return [p.subnet.id, "properties.subnet.id"];
+  if (p.vnetConfiguration && p.vnetConfiguration.infrastructureSubnetId) {
+    return [p.vnetConfiguration.infrastructureSubnetId, "properties.vnetConfiguration.infrastructureSubnetId"];
+  }
+  if (p.network && p.network.delegatedSubnetResourceId) {
+    return [p.network.delegatedSubnetResourceId, "properties.network.delegatedSubnetResourceId"];
+  }
+  if (typeof p.subnetId === "string" && p.subnetId) return [p.subnetId, "properties.subnetId"];
+  const pools = [...new Set(first(p.agentPoolProfiles).map((a) => a && a.vnetSubnetID).filter(Boolean))];
+  // Pools in two subnets put the cluster in neither.
+  if (pools.length === 1) return [pools[0], "properties.agentPoolProfiles[].vnetSubnetID"];
+  return null;
+}
+
+// followPlace is for a resource that names its place through another one: a
+// virtual machine names its network interfaces, and those name the subnet.
+export function followPlace(r) {
+  const nics = first((props(r).networkProfile || {}).networkInterfaces);
+  return nics.map((n, i) => [n && n.id, `properties.networkProfile.networkInterfaces[${i}].id`]).filter((x) => x[0]);
+}
+
+// status is the words the API used, most telling first.
+export function statusOf(r) {
+  const p = props(r);
+  if (String(r.type || "").toLowerCase().startsWith("nimbus.kubernetes/")) return [["properties.status", p.status]];
+  const out = [["properties.provisioningState", p.provisioningState]];
+  for (const f of ["state", "status", "runningStatus", "connectionStatus", "peeringState", "circuitProvisioningState"]) {
+    if (typeof p[f] === "string") out.push(["properties." + f, p[f]]);
+  }
+  return out;
+}
+
+// The words for a connection, by the last named field of its path.
+export const EDGE_KINDS = [
+  [/networkSecurityGroup/i, "guarded by"],
+  [/routeTable/i, "routes from"],
+  [/managedEnvironmentId|environmentId|serverFarmId/i, "runs in"],
+  [/remoteVirtualNetwork/i, "peering"],
+  [/privateLinkServiceId/i, "private link"],
+  [/publicIP/i, "public address"],
+  [/subnet/i, "network"],
+  [/networkInterfaces/i, "network"],
+  [/workspace/i, "logs to"],
+  [/destination|deadLetter|endpoint/i, "delivers to"],
+  [/identit/i, "identity"],
+  [/^properties\.scope$/i, "grants on"],
+  [/^properties\.(topic|source)$/i, "events from"],
+];
+
+// Names of things Azure keeps itself, which no subscription ever holds.
+export const isCatalogue = (s) => /\/providers\/microsoft\.authorization\/(roledefinitions|policydefinitions)\//i.test(s);
+
+// A resource writing down its own name is not naming another one.
+export const isSelf = () => false;
+
+export const looksLikeID = (s) => /^\/subscriptions\/[^/]+\/resourcegroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+/i.test(s);
+
+// resolve finds the resource a string names. ARM names the parts of a
+// resource with its own ID and two more segments each, and a part is not
+// stored by itself, so those are walked back to the resource they belong to.
+export function resolve(text, has) {
+  if (!/^\/(subscriptions|providers)\//i.test(text)) return null;
+  let id = text.toLowerCase().replace(/\/+$/, "");
+  while (looksLikeID(id)) {
+    if (has(id)) return id;
+    id = id.split("/").slice(0, -2).join("/");
+  }
+  return null;
+}
+
+// aliases are the other exact names a resource goes by: its hostnames.
+export function aliases(r) {
+  const p = props(r);
+  const out = [];
+  for (const h of [p.defaultHostName, p.fqdn, p.loginServer, p.fullyQualifiedDomainName, p.hostName,
+    ((p.configuration || {}).ingress || {}).fqdn]) {
+    if (typeof h === "string" && h) out.push(h);
+  }
+  return out;
+}
+
+// outside lists what a resource says about places Nimbus does not hold:
+// [the hostname or address, the field, the words for the connection].
+export function outside(r) {
+  const p = props(r), type = String(r.type || "").toLowerCase();
+  const out = [];
+  if (type.endsWith("/eventsubscriptions")) {
+    for (const holder of ["destination", "deliveryWithResourceIdentity.destination"]) {
+      const d = holder.split(".").reduce((o, k) => (o || {})[k], p) || {};
+      const url = (d.properties || {}).endpointBaseUrl || (d.properties || {}).endpointUrl;
+      if (url) out.push([url, `properties.${holder}.properties.endpointBaseUrl`, "delivers to"]);
+    }
+  }
+  if (type === "microsoft.network/trafficmanagerprofiles/externalendpoints" && p.target) {
+    out.push([p.target, "properties.target", "sends traffic to"]);
+  }
+  if (type.startsWith("microsoft.apimanagement/service/") && (p.serviceUrl || (type.endsWith("/backends") && p.url))) {
+    out.push([p.serviceUrl || p.url, p.serviceUrl ? "properties.serviceUrl" : "properties.url", "calls"]);
+  }
+  return out;
+}
+
+// roadOf describes a resource that IS a connection between two others.
+export function roadOf(r) {
+  const p = props(r), type = String(r.type || "").toLowerCase();
+  if (type === "microsoft.network/virtualnetworks/virtualnetworkpeerings") {
+    return {
+      kind: "peering", state: p.peeringState || "", stateField: "properties.peeringState",
+      a: String(r.id).split(/\/virtualNetworkPeerings\//i)[0], aField: "the peering's own ID",
+      b: (p.remoteVirtualNetwork || {}).id || "", bField: "properties.remoteVirtualNetwork.id",
+      note: "Peering joins these two networks only. It does not carry on to a third.",
+    };
+  }
+  if (type === "microsoft.network/connections") {
+    const far = p.localNetworkGateway2 ? "localNetworkGateway2" : p.peer ? "peer" : "virtualNetworkGateway2";
+    return {
+      kind: far === "peer" ? "dedicated circuit" : "VPN", state: p.connectionStatus || "", stateField: "properties.connectionStatus",
+      a: (p.virtualNetworkGateway1 || {}).id || "", aField: "properties.virtualNetworkGateway1.id",
+      b: (p[far] || {}).id || "", bField: `properties.${far}.id`, note: p.connectionType ? "Type " + p.connectionType : "",
+    };
+  }
+  return null;
+}
+
+// facts are the lines worth reading without opening the body.
+export function facts(r) {
+  const p = props(r), out = [];
+  const add = (k, v, f) => { if (v !== undefined && v !== null && v !== "") out.push([k, String(v), f]); };
+  add("Address space", first((p.addressSpace || {}).addressPrefixes).join(", "), "properties.addressSpace.addressPrefixes");
+  add("Address range", p.addressPrefix || first(p.addressPrefixes).join(", "), "properties.addressPrefix");
+  const sp = p.serviceProviderProperties || {};
+  add("Bandwidth", sp.bandwidthInMbps && sp.bandwidthInMbps + " Mbps", "properties.serviceProviderProperties.bandwidthInMbps");
+  add("Provider", sp.serviceProviderName, "properties.serviceProviderProperties.serviceProviderName");
+  add("Gateway address", p.gatewayIpAddress, "properties.gatewayIpAddress");
+  add("Public address", p.ipAddress, "properties.ipAddress");
+  add("Size", (p.hardwareProfile || {}).vmSize, "properties.hardwareProfile.vmSize");
+  add("Hostname", aliases(r)[0], "the hostname it reports");
+  add("SKU", ((r.body || {}).sku || {}).name, "sku.name");
+  add("Rules", Array.isArray(p.securityRules) ? p.securityRules.length : "", "properties.securityRules");
+  return out;
+}
+
+// eventKeys are the names a recorded event may carry for a resource. ARM's
+// request path is the resource's own ID.
+export const eventNames = (e) => [e.path];
+// What a delivery's note says sent it. Event Grid's names only the target.
+export const eventSender = () => null;

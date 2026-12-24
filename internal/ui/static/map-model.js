@@ -1,0 +1,257 @@
+// From a flat map of resources to an empire: which city, which walls, which
+// district, which building. Pure.
+//
+//   city      a subscription, an account or a project
+//   network   the walls: a VNet or a VPC
+//   district  a subnet
+//   ward      the commons: everything that names no subnet, by resource group
+//             where a cloud has those
+//
+// A resource stands in a district only when it SAYS so. One that names no
+// subnet stands in the commons, one that names a network and no subnet stands
+// inside the walls and outside every district, and one whose subnet is not
+// here stands in the commons with a note. Nothing is placed by guessing.
+//
+// Every resource in the map is counted exactly once: as a building, as a
+// piece of land, or as one of the `unseen` that exist only so an API has
+// something to address. test/ui/map-model.test.js pins that sum.
+
+import { isRoot, isPassthrough, groupType, networkShape, displayName } from "./types.js";
+import { networkKeyOf } from "./network.js";
+import { tableOf, kindOf, statusOf, CLOUD_ORDER } from "./map-clouds.js";
+import { ZONES } from "./map-kinds.js";
+
+const lower = (s) => String(s || "").toLowerCase();
+
+//
+// `present` is for replaying a run: the ground is laid out for everything the
+// run ever held, so that nothing moves from step to step, and what is not
+// there yet, or no longer, is marked absent -- not drawn, listed or counted.
+export function buildModel(resources, { present = null } = {}) {
+  const nodes = new Map();
+  const unseen = [];
+  const empire = { key: "empire", kind: "empire", r: null, name: "Empire", children: [], parent: null };
+  nodes.set(empire.key, empire);
+
+  const add = (parent, node) => {
+    node.children = [];
+    node.parent = parent;
+    parent.children.push(node);
+    nodes.set(node.key, node);
+    return node;
+  };
+  const land = new Map(); // resource key -> the land node it is
+
+  // Land first, so that a building can find where it stands whatever order
+  // the resources came in. Keys are sorted for the same reason.
+  const all = [...resources.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const typeIs = (r, t) => Boolean(t) && lower(r.type) === t;
+
+  for (const [key, r] of all) {
+    if (isRoot(r.type, r.cloud)) {
+      land.set(key, add(empire, { key, kind: "city", r, cloud: r.cloud, name: displayName(r) }));
+    }
+  }
+
+  // up walks to the nearest ancestor that satisfies `want`.
+  const up = (r, want) => {
+    let id = lower(r.parentId);
+    for (let guard = 0; id && guard < 16; guard++) {
+      const p = resources.get(id);
+      if (!p) return null;
+      if (want(p)) return p;
+      id = lower(p.parentId);
+    }
+    return null;
+  };
+
+  // A resource whose parents lead to no root is not put in one city of
+  // several: it gets a settlement of its own, labelled so.
+  const cityOf = (r) => {
+    const root = up(r, (p) => isRoot(p.type, p.cloud));
+    const found = root && land.get(lower(root.id));
+    if (found) return found;
+    // With one city in its cloud there is nowhere else it could belong.
+    const cities = empire.children.filter((c) => c.r && c.cloud === r.cloud);
+    if (cities.length === 1) return cities[0];
+    const key = "outlying:" + r.cloud;
+    return nodes.get(key) || add(empire, {
+      key, kind: "city", r: null, cloud: r.cloud, outlying: true,
+      name: `${tableOf(r.cloud).TITLE || r.cloud}: no parent reported`,
+    });
+  };
+
+  for (const [key, r] of all) {
+    if (typeIs(r, (networkShape(r.cloud) || {}).networkType)) {
+      land.set(key, add(cityOf(r), { key, kind: "network", r, cloud: r.cloud, name: displayName(r) }));
+    } else if (typeIs(r, groupType(r.cloud))) {
+      land.set(key, add(cityOf(r), { key, kind: "ward", r, cloud: r.cloud, name: displayName(r) }));
+    }
+  }
+  const strandedSubnets = new Set();
+  for (const [key, r] of all) {
+    const shape = networkShape(r.cloud);
+    if (!shape || !typeIs(r, shape.subnetType)) continue;
+    const net = land.get(networkKeyOf(r, resources, shape));
+    if (net) land.set(key, add(net, { key, kind: "district", r, cloud: r.cloud, name: displayName(r) }));
+    else strandedSubnets.add(key);
+  }
+
+  const wardOf = (r) => {
+    const group = up(r, (p) => typeIs(p, groupType(p.cloud)));
+    if (group && land.has(lower(group.id))) return land.get(lower(group.id));
+    const city = cityOf(r);
+    const key = "commons:" + city.key;
+    return nodes.get(key) || add(city, { key, kind: "ward", r: null, cloud: r.cloud, name: "Commons" });
+  };
+
+  // The names a place may be given by: an ID, or the other ways a cloud
+  // writes the same one.
+  const alias = new Map();
+  for (const [key, r] of all) for (const a of tableOf(r.cloud).aliases(r)) alias.set(lower(a), key);
+  const has = (id) => resources.has(id) || alias.has(id);
+  const find = (cloud, text) => {
+    const id = tableOf(cloud).resolve(String(text), has);
+    return id ? (resources.has(id) ? id : alias.get(id)) : null;
+  };
+
+  const placeFor = (r) => {
+    const table = tableOf(r.cloud);
+    const direct = table.placeOf(r);
+    if (direct) {
+      const key = find(r.cloud, direct[0]);
+      if (key && land.has(key)) return { land: land.get(key), field: direct[1] };
+      return { missing: String(direct[0]), field: direct[1] };
+    }
+    for (const [id, field] of table.followPlace(r)) {
+      const via = resources.get(find(r.cloud, id) || "");
+      const next = via && table.placeOf(via);
+      const key = next && find(r.cloud, next[0]);
+      if (key && land.has(key)) return { land: land.get(key), field: `${field}, then ${next[1]}` };
+    }
+    return null;
+  };
+
+  const buildings = new Map();
+  for (const [key, r] of all) {
+    if (land.has(key)) continue;
+    if (isPassthrough(r.type, r.cloud)) { unseen.push(r); continue; }
+    const kind = kindOf(r);
+    buildings.set(key, { key, kind, r, cloud: r.cloud, name: displayName(r), status: statusOf(r), building: true });
+  }
+
+  // A part of something -- a container in a storage account, a pod in a
+  // cluster -- stands in its owner's courtyard.
+  const attach = (node) => {
+    if (node.parent) return node;
+    const r = node.r;
+    const place = strandedSubnets.has(node.key) ? { missing: "its network" } : placeFor(r);
+    if (place && place.missing) node.note = `${place.missing} is not in this Nimbus`;
+    if (place && place.land) {
+      node.why = `stands here because of ${place.field}`;
+      node.placed = place.land.kind;
+      return add(place.land, node);
+    }
+    const owner = up(r, (p) => !isPassthrough(p.type, p.cloud));
+    const yard = owner && buildings.get(lower(owner.id));
+    if (yard && yard !== node) {
+      node.why = `part of ${yard.name}`;
+      return add(attach(yard), node);
+    }
+    const zone = ZONES[node.kind];
+    if (zone) {
+      node.zone = zone;
+      node.why = zone === "shore" ? "on the shore, facing the internet" : "beyond the walls";
+      return add(cityOf(r), node);
+    }
+    // A child of a network that is not a subnet stands inside the walls.
+    const inLand = owner && land.get(lower(owner.id));
+    if (inLand && (inLand.kind === "network" || inLand.kind === "district")) {
+      node.why = `belongs to ${inLand.name}`;
+      return add(inLand, node);
+    }
+    node.why = "names no subnet, so it stands in the commons";
+    return add(wardOf(r), node);
+  };
+  for (const node of buildings.values()) attach(node);
+
+  addInns(empire, nodes, add, resources, buildings, land, alias);
+
+  if (present) {
+    for (const n of nodes.values()) {
+      if (!n.r) continue;
+      n.absent = !present(n.key);
+      // A run records that something changed, not what state it was in.
+      if (n.building) n.status = { state: "none", text: "not recorded for this moment", field: "" };
+    }
+    // What stands for no resource is there when something in it is.
+    const settle = (n) => {
+      let any = Boolean(n.r) && !n.absent;
+      for (const c of n.children) any = settle(c) || any;
+      if (!n.r) n.absent = !any && n !== empire;
+      return any;
+    };
+    settle(empire);
+  }
+
+  // The number of resources in every place, its own included.
+  const count = (n) => {
+    n.count = (n.r && !n.r.ghost && !n.absent ? 1 : 0);
+    for (const c of n.children) n.count += count(c);
+    return n.count;
+  };
+  count(empire);
+  empire.children.sort((a, b) => CLOUD_ORDER.indexOf(a.cloud) - CLOUD_ORDER.indexOf(b.cloud) ||
+    Number(Boolean(a.outlying)) - Number(Boolean(b.outlying)) || (a.key < b.key ? -1 : 1));
+  // byName is an exact name and nothing else, for matching an event's path.
+  const byName = (id) => (resources.has(lower(id)) ? lower(id) : alias.get(lower(id)) || null);
+  return { empire, nodes, unseen: present ? unseen.filter((r) => present(lower(r.id))) : unseen, resources, find, byName };
+}
+
+// hostOf is the host in a URL or a bare hostname. Only the host is ever kept:
+// a webhook's URL often carries its password in the query.
+export function hostOf(text) {
+  const s = String(text || "").trim();
+  const m = s.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^/@?#]*@)?([^/?#]+)/i) || s.match(/^([a-z0-9.-]+(?::\d+)?)$/i);
+  return m ? m[1].toLowerCase() : "";
+}
+
+// An inn stands for a service outside, and is NOT a resource: it is there
+// because a resource names its host. It carries no count.
+function addInns(empire, nodes, add, resources, buildings, land, alias) {
+  const hosts = new Map();
+  for (const [name, key] of alias) if (hostOf(name)) hosts.set(hostOf(name), key);
+  for (const node of [...buildings.values()]) {
+    for (const [target, field, words] of tableOf(node.cloud).outside(node.r)) {
+      const host = hostOf(target);
+      if (!host) continue;
+      const held = hosts.get(host);
+      (node.reaches = node.reaches || []).push({ to: held || "inn:" + host, field, words, host });
+      if (held || nodes.has("inn:" + host)) continue;
+      let city = node;
+      while (city.kind !== "city") city = city.parent;
+      add(city, {
+        key: "inn:" + host, kind: "inn", r: null, cloud: node.cloud, name: host, zone: "beyond",
+        building: true, status: { state: "none", text: "outside Nimbus", field: "" },
+        why: "named by a resource here; Nimbus does not hold it",
+      });
+    }
+  }
+}
+
+export function everyBuilding(model) {
+  return [...model.nodes.values()].filter((n) => n.building && !n.absent);
+}
+
+// tally is what the counts line says, and it has to add up to the API's list.
+export function tally(model) {
+  const t = { total: 0, buildings: 0, land: 0, unseen: model.unseen.length, planned: 0, outside: 0 };
+  for (const n of model.nodes.values()) {
+    if (n.absent) continue;
+    if (!n.r) { if (n.kind === "inn") t.outside++; continue; }
+    if (n.r.ghost) { t.planned++; continue; }
+    if (n.building) t.buildings++; else t.land++;
+  }
+  t.total = t.buildings + t.land + t.unseen;
+  return t;
+}

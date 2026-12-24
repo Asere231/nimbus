@@ -88,6 +88,7 @@ function card(r, when) {
     location: "",
     backing: "state",
     body: {},
+    unrecorded: true,
     createdAt: when || null,
     updatedAt: when || null,
   };

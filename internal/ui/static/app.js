@@ -187,6 +187,7 @@ function drop(key) {
   state.all.delete(key);
   state.resources.delete(key);
   state.rev++;
+  state.deleted.add(key);
   if (state.selected === key) state.selected = null;
 }
 
@@ -328,11 +329,14 @@ $("#reset").addEventListener("click", async () => {
 // The clusters' own pods are left out of the graph, the feed, the runs and
 // every count until this is on. A new stream is opened with it, and the feed
 // is filled again from the start.
+let systemAsked = 0;
 $("#show-system").addEventListener("change", (ev) => {
   api.includeSystem(ev.target.checked);
   disconnect();
   clearFeed();
-  loadAll().catch(() => {}).finally(connect);
+  // Clicked twice before the first answer, only the last click connects.
+  const mine = ++systemAsked;
+  loadAll().catch(() => {}).finally(() => { if (mine === systemAsked) connect(); });
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));

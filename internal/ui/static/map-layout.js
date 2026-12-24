@@ -116,6 +116,22 @@ export function boundsOf(n) {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
+// fallen is where ruins go after a rebuild: one for each building that was
+// DELETED. A building can also leave the map because it is not being shown,
+// and that leaves nothing.
+export function fallen(old, model, deleted) {
+  const out = [];
+  const covers = (c, x, y) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
+  for (const key of deleted) {
+    const n = old.nodes.get(key), p = n && n.parent && model.nodes.get(n.parent.key);
+    if (!p || !n.spot || model.nodes.has(key)) continue;
+    const spot = { x: n.spot.x + p.x - n.parent.x, y: n.spot.y + p.y - n.parent.y };
+    if (p.children.some((c) => covers(c, spot.x + 0.5, spot.y + 0.5))) continue; // built over already
+    out.push({ name: n.name, spot, at: centreOf({ spot }) });
+  }
+  return out;
+}
+
 // centreOf is where a line to a node ends: the foot of the building, or the
 // middle of the land.
 export function centreOf(n) {

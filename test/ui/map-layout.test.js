@@ -162,3 +162,10 @@ test("the camera zooms about the pointer and cannot lose the map", () => {
   for (let i = 0; i < 100; i++) cam.zoomAt(0, 0, 0.5);
   assert.ok(cam.scale >= cam.min);
 });
+
+test("things ask for their plots in the same order however they are listed", () => {
+  const items = () => Array.from({ length: 30 }, (_, i) => ({ key: "k" + i, w: 1, h: 1 }));
+  const where = (list) => { placeSquares(list); return Object.fromEntries(list.map((i) => [i.key, [i.px, i.py]])); };
+  const a = where(items()), b = where(items().reverse());
+  for (const k of Object.keys(a)) assert.deepEqual(a[k], b[k], k);
+});

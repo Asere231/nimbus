@@ -97,7 +97,7 @@ export function buildLinks(model) {
 
   // A resource that reaches a service outside.
   for (const n of model.nodes.values()) {
-    for (const x of n.reaches || []) add(n.key, x.to, x.words, x.field, { host: x.host });
+    for (const x of n.reaches || []) if (!x.to) miss(n.key, x.host, x.field); else add(n.key, x.to, x.words, x.field, { host: x.host });
   }
 
   // What a thing is part of, when nothing above already joins the two.

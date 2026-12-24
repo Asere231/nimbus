@@ -6,7 +6,7 @@ import { project } from "./map-geo.js";
 import { centreOf } from "./map-layout.js";
 import { edgeStyle, greekOf, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
-import { typeStyle, tierOf } from "./types.js";
+import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseLabels } from "./map-labels.js";
 import { MARKS } from "./plan.js";
 
@@ -130,10 +130,11 @@ export function createOverlay(canvas) {
     badge(l, cx - bw / 2, y);
     const mark = STATE_MARKS[n.status.state] || "";
     const plan = opts.planOf ? opts.planOf(n) : "";
-    const extra = [mark, plan && !n.r.ghost ? "plan " + MARKS[plan] : ""].filter(Boolean).join(", ");
+    const open = n.r && exposure(n.r);
+    const extra = [open && open.label, mark, plan && !n.r.ghost ? "plan " + MARKS[plan] : ""].filter(Boolean).join(", ");
     if (extra) {
       const w = measure(extra, "badge") + 8;
-      plate(cx + bw / 2 + 2, y + 1, w, 14, mark ? STATE_COLORS[n.status.state] : "#2f6db5", null, 3);
+      plate(cx + bw / 2 + 2, y + 1, w, 14, open ? "#b3261e" : mark ? STATE_COLORS[n.status.state] : "#2f6db5", null, 3);
       write(extra, cx + bw / 2 + 6, y + 11.6, "badge", "#fff");
     }
     y += 16;
@@ -158,6 +159,10 @@ export function createOverlay(canvas) {
     const cw = measure(l.count, "count") + 9;
     plate(l.x + l.w - cw - 5, base - 11, cw, 14, "#fdf4dd", null, 7);
     write(l.count, l.x + l.w - cw / 2 - 5, base, "count", INK, "center");
+    if (l.mark) {
+      plate(l.x + l.w - cw - l.mw - 3, base - 11, l.mw - 4, 14, "#2f6db5", "#fff", 3, 1);
+      write(l.mark, l.x + l.w - cw - l.mw / 2 - 5, base - 0.5, "badge", "#fff", "center");
+    }
     if (opts.guarded && opts.guarded.has(n.key)) {
       const x = l.x - 9, y = l.y + 2;
       g.beginPath(); g.moveTo(x - 7, y); g.lineTo(x + 7, y); g.lineTo(x + 7, y + 8); g.quadraticCurveTo(x + 6, y + 14, x, y + 17); g.quadraticCurveTo(x - 6, y + 14, x - 7, y + 8); g.closePath();
@@ -195,6 +200,11 @@ export function createOverlay(canvas) {
     measure,
     resize(w, h, dpr) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.width = w + "px"; canvas.style.height = h + "px"; },
     draw(cam, model, o) {
+      const planned = (n) => (o.planOf && o.planOf(n) ? MARKS[o.planOf(n)] : "");
+      // Short enough for the smallest label: ! is open to anyone, and + ~ - are
+      // Terraform's own marks for what a plan will do.
+      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n)].filter(Boolean).join(" ");
+      const markOf = (n) => (planned(n) ? "plan " + planned(n) : "");
       const dpr = canvas.width / cam.view.width;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, cam.view.width, cam.view.height);
@@ -202,7 +212,7 @@ export function createOverlay(canvas) {
       if (sel && !sel.building) outline(cam, sel);
       edges(cam, cam.view, o.roads, model, { labels: cam.scale > 0.15 && !o.lines.length, faint: o.lines.length > 0 });
       edges(cam, cam.view, o.lines, model, { labels: o.nameLines && cam.scale > 0.16, faint: !o.nameLines });
-      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf, titleOf, lit: o.lit, selected: o.selected });
+      const labels = chooseLabels(model, cam, cam.view, { measure, badgeOf: signed, markOf, titleOf, lit: o.lit, selected: o.selected });
       for (const l of labels) {
         g.globalAlpha = o.bright && !o.bright(l.node) ? 0.28 : 1;
         if (l.kind === "building") buildingLabel(l, o); else placeLabel(l, o);

@@ -115,3 +115,14 @@ test("a replay builds on ground that does not move, and counts only what stood",
   assert.ok(goneAt(events, events.length).has(last.id.toLowerCase()));
   assert.equal(goneAt(events, events.length - 1).size, 0);
 });
+
+test("a place that a plan will change says so, and is still clear of the rest", () => {
+  const model = layoutMap(buildModel(stack(5, 3)));
+  const net = model.nodes.get((NET + "virtualNetworks/n").toLowerCase());
+  const plain = chooseLabels(model, at(model, net), view, opts).find((l) => l.node === net);
+  const labels = chooseLabels(model, at(model, net), view, { ...opts, markOf: (n) => (n.kind === "network" || n.kind === "district" ? "plan -" : "") });
+  apart(labels);
+  const l = labels.find((x) => x.node === net);
+  assert.equal(l.mark, "plan -");
+  assert.ok(l.w > plain.w, "the mark has room of its own");
+});

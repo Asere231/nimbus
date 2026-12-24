@@ -146,7 +146,10 @@ export function buildModel(resources, { present = null } = {}) {
     if (node.parent) return node;
     const r = node.r;
     const place = strandedSubnets.has(node.key) ? { missing: "its network" } : placeFor(r);
-    if (place && place.missing) node.note = `${place.missing} is not in this Nimbus`;
+    // Nothing can be said from a body that nobody has.
+    const unknown = r.ghost ? "planned: where it will stand is known once it is created"
+      : r.unrecorded ? "its settings are not on record any more, so where it stood is not known" : "";
+    if (place && place.missing && !unknown) node.note = `${place.missing} is not in this Nimbus`;
     if (place && place.land) {
       node.why = `stands here because of ${place.field}`;
       node.placed = place.land.kind;
@@ -170,7 +173,7 @@ export function buildModel(resources, { present = null } = {}) {
       node.why = `belongs to ${inLand.name}`;
       return add(inLand, node);
     }
-    node.why = "names no subnet, so it stands in the commons";
+    node.why = unknown || "names no subnet, so it stands in the commons";
     return add(wardOf(r), node);
   };
   for (const node of buildings.values()) attach(node);
@@ -219,15 +222,22 @@ export function hostOf(text) {
 // An inn stands for a service outside, and is NOT a resource: it is there
 // because a resource names its host. It carries no count.
 function addInns(empire, nodes, add, resources, buildings, land, alias) {
-  const hosts = new Map();
-  for (const [name, key] of alias) if (hostOf(name)) hosts.set(hostOf(name), key);
+  // Several resources can share a host -- every Cloud Run service here does --
+  // so what is compared is the whole address, up to the end of a segment.
+  const bare = (s) => String(s).toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/\/+$/, "");
+  const held = [...alias].filter(([name]) => hostOf(name)).map(([name, key]) => ({ at: bare(name), host: hostOf(name), key }))
+    .sort((a, b) => b.at.length - a.at.length);
   for (const node of [...buildings.values()]) {
     for (const [target, field, words] of tableOf(node.cloud).outside(node.r)) {
       const host = hostOf(target);
       if (!host) continue;
-      const held = hosts.get(host);
-      (node.reaches = node.reaches || []).push({ to: held || "inn:" + host, field, words, host });
-      if (held || nodes.has("inn:" + host)) continue;
+      const text = bare(target);
+      const found = held.find((h) => text === h.at || (text.startsWith(h.at) && /[/?#]/.test(text[h.at.length])));
+      // An address of this Nimbus that nothing here answers on is not a
+      // service outside.
+      const ours = !found && held.some((h) => h.host === host);
+      (node.reaches = node.reaches || []).push({ to: found ? found.key : ours ? null : "inn:" + host, field, words, host });
+      if (found || ours || nodes.has("inn:" + host)) continue;
       let city = node;
       while (city.kind !== "city") city = city.parent;
       add(city, {

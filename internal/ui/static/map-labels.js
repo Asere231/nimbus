@@ -18,7 +18,7 @@ const LINE = 14;
 // A place needs to be this wide on screen before it is worth naming.
 const ROOM = { city: 0, network: 70, ward: 70, district: 54 };
 
-export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", titleOf = () => "", lit = null, selected = null } = {}) {
+export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", lit = null, selected = null } = {}) {
   const out = [];
   const grid = new Map();
   const cell = 64;
@@ -103,7 +103,8 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ti
     const big = n.kind === "city";
     const text = middle(n.name, Math.max(90, Math.min(260, wide * 0.8)), measure);
     const count = String(n.count);
-    const w = Math.max(measure(text, big ? "city" : "place") + measure(count, "count") + 32, big ? measure(titleOf(n), "greek") + 22 : 0);
+    const mark = markOf(n), mw = mark ? measure(mark, "badge") + 12 : 0;
+    const w = mw + Math.max(measure(text, big ? "city" : "place") + measure(count, "count") + 32, big ? measure(titleOf(n), "greek") + 22 : 0);
     const h = big ? 36 : 20;
     const corner = (gx, gy) => { const q = project(gx, gy); return cam.toScreen(q.x, q.y); };
     // On top of its own back corner, and otherwise on its own ground. Never
@@ -115,7 +116,7 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ti
       [corner(n.x + n.w / 2, n.y + n.h / 2), 0, -h / 2],
     ];
     for (const [p, dx, dy] of at) {
-      const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, x: p.x - w / 2 + dx, y: p.y + dy, w, h };
+      const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, mark, mw, x: p.x - w / 2 + dx, y: p.y + dy, w, h };
       // Kept whole on the screen, so a place that fills it is still named.
       if (l.y < 0 && l.y > -h * 3) l.y = 2;
       if (onScreen(l) && clear(l)) { put(l); break; }

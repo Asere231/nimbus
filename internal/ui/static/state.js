@@ -7,6 +7,7 @@ export const state = {
   view: "topology", // which canvas view is showing: see render.js
   resources: new Map(), // the current cloud's: lowercased id -> resource
   all: new Map(),       // every cloud's, which is what the map shows
+  deleted: new Set(),   // ids a delete event named since the map was last built
   rev: 0,               // goes up whenever `all` changes
   selected: null,
   entered: new Set(),   // ids to animate in on next render

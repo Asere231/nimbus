@@ -4,7 +4,7 @@
 // clicked on the ground can be reached from it.
 
 import { $ } from "./dom.js";
-import { typeStyle, TIER_LABELS, tierOf } from "./types.js";
+import { typeStyle, TIER_LABELS, tierOf, exposure } from "./types.js";
 import { KINDS, PLACES, GROUPS, greekOf, englishOf, groupOf, edgeStyle, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { connectionsOf } from "./map-links.js";
@@ -50,6 +50,7 @@ export function drawPlaces(model, here, { go, matches, selected }) {
       if (n.building && n.status.state !== "ok" && n.status.state !== "none") {
         make("span", "place-state", n.status.text, what).style.color = STATE_COLORS[n.status.state];
       }
+      if (n.r && exposure(n.r)) make("span", "place-state", exposure(n.r).label, what).style.color = STATE_COLORS.failed;
       if (n.children.length) make("span", "place-count", String(n.count), b).title = `${n.count} resources, this one included`;
       b.addEventListener("click", () => go(n));
     }
@@ -84,6 +85,8 @@ export function drawConnections(model, links, n, { go, showAll }) {
   fact("Stands in", trailOf(n).slice(1, -1).map((p) => p.name).join(", ") || "the empire");
   if (n.why) fact("Why there", n.why);
   if (n.note) fact("Note", n.note);
+  const open = n.r && exposure(n.r);
+  if (open) fact(open.label, open.reason);
   if (n.building) fact("State", n.status.text, n.status.field && "read from " + n.status.field);
   if (n.r) for (const [k, v, field] of tableOf(n.cloud).facts(n.r)) fact(k, v, "read from " + field);
   if (n.children.length) fact("Holds", `${n.count} resources, this one included`);
@@ -139,6 +142,8 @@ export function drawHover(n, links, x, y, view) {
     make("span", "", n.status.text, s);
     if (n.r && !n.r.ghost) make("div", "muted", TIER_LABELS[tierOf(n.r)], tip);
   } else if (n.count) make("div", "", `${n.count} resources`, tip);
+  const open = n.r && exposure(n.r);
+  if (open) make("div", "tip-note", `${open.label}: ${open.reason}`, tip);
   if (n.r && n.r.location) make("div", "muted", n.r.location, tip);
   if (n.note) make("div", "tip-note", n.note, tip);
   const c = connectionsOf(links, n.key), k = c.out.length + c.in.length + c.across.length;
@@ -206,6 +211,7 @@ export function drawLegend(model, links, picture) {
   }
   if (!kinds.length) make("li", "muted", "none", el);
   make("p", "", "A line is drawn only where a field of one resource names another. Select a resource to see the field.", box);
+  make("p", "", "On a badge, ! means anyone can reach it, and + ~ - are what a loaded plan will create, change and destroy.", box);
   make("h4", "", "What moves", box);
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate.", box);
   make("h4", "", "Keys", box);

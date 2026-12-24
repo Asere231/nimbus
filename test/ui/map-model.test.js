@@ -15,6 +15,8 @@ import { TYPES as azureTypes } from "../../internal/ui/static/types-azure.js";
 import { TYPES as awsTypes } from "../../internal/ui/static/types-aws.js";
 import { TYPES as gcpTypes } from "../../internal/ui/static/types-gcp.js";
 
+import { layoutMap, fallen } from "../../internal/ui/static/map-layout.js";
+import { groundOf } from "../../internal/ui/static/replay.js";
 const fixture = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
 const asMap = (list) => new Map(list.map((r) => [r.id.toLowerCase(), r]));
 const SUB = "/subscriptions/s", RG = SUB + "/resourceGroups/rg", NET = RG + "/providers/Microsoft.Network/";
@@ -266,4 +268,61 @@ test("the map reaches for nothing on the network", () => {
       .filter((h) => !["www.w3.org", "www.pixijs.com", "www.opensource.org"].includes(h));
     assert.deepEqual(hosts, [], f + " names an outside host");
   }
+});
+
+test("two services on one host are told apart by the rest of the address", () => {
+  const g = (id, type, body, parentId = "projects/p") => ({ cloud: "gcp", id, type, name: id.split("/").pop(), parentId, backing: "real", body });
+  const at = (n) => "http://localhost:4703/_nimbus/run/" + n;
+  const list = [g("projects/p", "cloudresourcemanager.googleapis.com/Project", {}, "")];
+  for (const n of ["a", "ab", "b"]) list.push(g("projects/p/locations/l/services/" + n, "run.googleapis.com/Service", { uri: at(n) }));
+  const sub = (n, to) => list.push(g("projects/p/subscriptions/" + n, "pubsub.googleapis.com/Subscription", { pushConfig: { pushEndpoint: to } }));
+  sub("exact", at("a")); sub("path", at("a") + "/orders"); sub("nobody", at("abc")); sub("away", "https://hooks.example/x");
+  const model = buildModel(asMap(list)), links = buildLinks(model);
+  const to = (n) => links.edges.filter((e) => e.from === "projects/p/subscriptions/" + n && e.kind === "delivers to").map((e) => e.to);
+  assert.deepEqual(to("exact"), ["projects/p/locations/l/services/a"]);
+  assert.deepEqual(to("path"), ["projects/p/locations/l/services/a"]);
+  assert.deepEqual(to("nobody"), [], "an address of ours that nothing answers on is not a service outside");
+  assert.equal(links.missing.get("projects/p/subscriptions/nobody")[0].text, "localhost:4703");
+  assert.deepEqual(to("away"), ["inn:hooks.example"]);
+});
+
+test("nothing is claimed about where a resource stood when its body is gone", () => {
+  const vm = az(RG + "/providers/Microsoft.Compute/virtualMachines/vm", "Microsoft.Compute/virtualMachines");
+  const why = (extra) => buildModel(asMap([...base, { ...vm, ...extra }])).nodes.get(vm.id.toLowerCase()).why;
+  assert.match(why({}), /names no subnet/);
+  assert.match(why({ unrecorded: true }), /not on record/);
+  assert.match(why({ ghost: true }), /planned/);
+  const gone = [...groundOf([{ kind: "resource", action: "create", resourceId: vm.id, resourceType: vm.type, name: "vm" }], new Map(), []).values()];
+  assert.equal(gone[0].unrecorded, true);
+});
+
+test("a planned resource is not in any count", () => {
+  const vm = az(RG + "/vm", "Microsoft.Compute/virtualMachines");
+  const m = buildModel(asMap([...base, { ...vm, ghost: true }]));
+  assert.equal(m.empire.count, 2);
+  assert.deepEqual([tally(m).total, tally(m).planned], [2, 1]);
+});
+
+test("a path that can be read two ways names neither", () => {
+  const a = (id, type) => ({ cloud: "aws", id, type, name: id.split(/[:/]/).pop(), parentId: "root", backing: "real", body: {} });
+  const list = [{ ...a("root", "AWS::Account"), parentId: "" }, a("arn:aws:s3:::clusters", "AWS::S3::Bucket")];
+  const eks = a("arn:aws:eks:us-east-1:000000000000:cluster/x", "AWS::EKS::Cluster");
+  const to = (l) => courierFor({ kind: "request", cloud: "aws", method: "GET", path: "/clusters/x", status: 200 }, buildModel(asMap(l))).to;
+  assert.equal(to(list), "arn:aws:s3:::clusters");
+  assert.equal(to([...list, eks]), null);
+});
+
+test("a Kubernetes service's kind is not a state", () => {
+  for (const cloud of ["azure", "aws", "gcp"]) {
+    const of = (type) => statusOf({ cloud, type: "Nimbus.Kubernetes/" + type, body: { status: "ClusterIP", properties: { status: "ClusterIP" } } });
+    assert.equal(of("services").state, "none", cloud);
+    assert.equal(of("pods").text, "ClusterIP", cloud);
+  }
+});
+
+test("ruins are left by a delete and not by hiding", () => {
+  const pod = (n) => az(RG + "/kubernetes/pods/x/" + n, "Nimbus.Kubernetes/pods");
+  const old = layoutMap(buildModel(asMap([...base, pod("a"), pod("b")]))), now = layoutMap(buildModel(asMap(base)));
+  assert.equal(fallen(old, now, new Set()).length, 0);
+  assert.deepEqual(fallen(old, now, new Set([pod("a").id.toLowerCase()])).map((r) => r.name), ["a"]);
 });

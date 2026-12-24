@@ -10,7 +10,7 @@ import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
 import { camera, unproject } from "./map-geo.js";
 import { buildModel, everyBuilding, tally } from "./map-model.js";
-import { layoutMap, boundsOf, centreOf } from "./map-layout.js";
+import { layoutMap, boundsOf, centreOf, fallen } from "./map-layout.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
 import { courierFor, gateOf } from "./map-traffic.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
@@ -95,7 +95,7 @@ export function updateMap() {
   }
   if (!model) return;
   for (const [set, color] of [[state.entered, "#2f7d5b"], [state.flashed, "#d9a521"]]) {
-    for (const key of set) { const n = model.nodes.get(key); if (n) pulses.push({ node: n, color, from: performance.now() }); }
+    for (const key of set) { const n = model.nodes.get(key); if (n) { pulses.push({ node: n, color, from: performance.now() }); set.delete(key); } }
     if (!rebuildTimer) set.clear();
   }
   if (state.replay && state.current !== built.current) {
@@ -170,6 +170,7 @@ function rebuild(now) {
     }
   } else if (old && !old.replaying) fall(old);
   else ruins = [];
+  state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
   if (!touched) fitAll();
   scene.setModel(model, ruins);
@@ -194,12 +195,7 @@ function fall(old) {
   const now = performance.now();
   ruins = ruins.filter((r) => now - r.from < RUINS_MS);
   if (!model.empire.children.length) return;
-  for (const n of old.nodes.values()) {
-    if (!n.building || !n.r || n.r.ghost || model.nodes.has(n.key) || !model.nodes.has(n.parent.key) || ruins.length > 60) continue;
-    const p = model.nodes.get(n.parent.key), spot = { x: n.spot.x + p.x - n.parent.x, y: n.spot.y + p.y - n.parent.y };
-    if (p.children.some((c) => within(c, spot.x + 0.5, spot.y + 0.5))) continue; // built over already
-    ruins.push({ name: n.name, spot, at: centreOf({ spot }), from: now });
-  }
+  for (const r of fallen(old, model, state.deleted).slice(0, 60)) ruins.push({ ...r, from: now });
   if (ruins.length) setTimeout(clearRuins, RUINS_MS + 50);
 }
 function clearRuins() {
@@ -325,8 +321,8 @@ function ride(c, t) {
 function showTraffic() {
   const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
   $("#map-traffic").textContent = !calls.seen
-    ? "No API calls since this page opened. Nimbus routes no packets, so there is no network traffic data."
-    : `${n(calls.seen, "event", "events")} since this page opened: ${n(calls.placed, "call", "calls")} to a resource, ${calls.gate} naming none, ${n(calls.deliveries, "delivery", "deliveries")}` +
+    ? "No API calls while this map has been showing. Nimbus routes no packets, so there is no network traffic data."
+    : `${n(calls.seen, "event", "events")} while this map has been showing: ${n(calls.placed, "call", "calls")} to a resource, ${calls.gate} naming none, ${n(calls.deliveries, "delivery", "deliveries")}` +
       (calls.skipped ? `, ${calls.skipped} too many to draw` : "") + ". No network traffic data.";
 }
 

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
 import { kindOf } from "../../internal/ui/static/map-clouds.js";
+import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { pictureNames } from "../../internal/ui/static/map-art.js";
 import { isRoot, isPassthrough, groupType, networkShape } from "../../internal/ui/static/types.js";
 import { TYPES as azure } from "../../internal/ui/static/types-azure.js";
@@ -48,4 +49,10 @@ test("every picture an entry was modelled on is listed with where it is from", (
   const cited = new Set([...text.matchAll(/\(#picture-(\d+)\)/g)].map((m) => m[1]));
   assert.ok(cited.size > 100);
   for (const n of cited) assert.match(text, new RegExp(`<a id="picture-${n}"></a>.*https://commons\\.wikimedia\\.org/`), "picture " + n);
+});
+
+test("all the scenery of the 3D world is in the catalogue", () => {
+  const part = text.split(/^## The 3D world$/m)[1].split(/^## /m)[0];
+  for (const kind of [...Object.keys(SCENERY), "wall", "outer", "tower", "bastion", "gate", "sophia"]) assert.ok(part.includes("`" + kind + "`"), kind + " has no entry");
+  for (const [, n] of part.matchAll(/\| (W\d+) \|/g)) assert.match(part, new RegExp("^- \\*\\*" + n + "\\.\\*\\* .*https://", "m"), n + " has no source");
 });

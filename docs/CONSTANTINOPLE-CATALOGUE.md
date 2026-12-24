@@ -991,6 +991,44 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 - **Zoom:** District and building: badge.
 - **Modelled on:** [picture 60](#picture-60): the plainest houses of Serjilla
 
+## The 3D world
+
+The 3D world builds the same resources in the same forms, and adds the city they stand in. **Everything marked scenery stands for nothing**: it has no name and no badge, cannot be selected and is not counted, and the legend says so. A resource is told from it by its stone foot, its cloud's roof, its lit windows and its name.
+
+`internal/ui/static/world-models.js` draws the resources, `world-scenery.js` the scenery, `world-sophia.js` the church. All of it is drawn in code from these measures. No model or picture was copied.
+
+| What | In the code | The real one | Here | Form, and what is invented | Source |
+| --- | --- | --- | --- | --- | --- |
+| sophia in 3D | `sophia` | 81 by 73 m, dome 55 m high | 2.5 times that: about 140 m to the dome | The one building made larger than life against the rest, so that she is vast. At her real size she would be only twice as high as the houses. A ring of gold runs round the foot of the dome. | W1 |
+| Theodosian walls | `wall`, `outer`, `tower`, `bastion`, `gate` | inner wall 12 m, its towers 15 to 20 m, outer wall 8.5 to 9 m, moat 20 m wide | 2.5 times: 29 m, 45 m, 13 m. The corner towers, 63 m with their flag, are invented | A network. The tall blind arches on the inner wall are invented, to make its height read. The gate is after the Golden Gate, whose size was not found, so its size is ours. | W2 |
+| Plain house | `tenement`, `mass` | not found | 12 to 28 m, on streets of about 7 m | **Scenery.** Four wings round a yard, shops at the street, arched windows without light, brown-red tiles. The number of floors and the width of the streets rest on no source: they were chosen so that a street feels narrow. From far away it is drawn as two boxes. | - |
+| Stone foot | `plinth` | - | 4 m | What a resource stands on, so that it stands over the plain houses. It belongs to the resource. Invented. | - |
+| Μέση, the great avenue | `stoa`, `standards` | about 25 m wide, with covered walks on both sides | 24 m | **Scenery.** From the square of the church to the shore. Banners with a gold cross, in the city's colour. | W3 |
+| Αὐγουσταῖον, the square before the church | `augustaion` | the column's height is disputed, from 30 to over 50 m | 62 m, with the rider | **Scenery.** Justinian on horseback on his column, a senate house, fountains. The senate house is invented. | W4 |
+| Aqueduct of Valens | `valens`, `valensgate` | 971 m long, 29 m high | 36 m high | **Scenery.** Two rows of arches, in from the hills. That the avenue goes under it by one wide arch is ours. | W5 |
+| Great Palace | `terraces` | not found | 140 by 140 m, three terraces | **Scenery.** A throne hall under a gold dome, wings, a pool, cypresses. Its plan is invented; that it went down towards the sea in terraces is general knowledge. | - |
+| Hippodrome | `arena` | obelisk 18.5 m, 25.6 m with its foot; Serpent Column about 8 m | track and seats 132 by 290 m, obelisk 36 m | **Scenery.** Seats on three sides, starting gates with four gilded horses, the obelisk, the Serpent Column and the built obelisk on the spine, the emperor's box on the palace side. | W6 |
+| Forum of Constantine | `constantine` | column about 40 m | round, 118 m across; column 50 m, with the statue 58 m | **Scenery.** Two floors of columns in a ring, an arch where the avenue goes in and out, the porphyry column with bands of gold wreaths. | W7 |
+| Forum of Theodosius | `tauri` | 120 by 100 m by the smaller estimate; column 40 to 50 m | 116 m square, column 46 m | **Scenery**, seen only in a capital long enough for a second forum. A column with a spiral after Trajan's, two arches, a basilica. | W8 |
+| Open cistern | `cisterna` | Aspar 152 m square, Aetius 244 by 85 m | 142 by 70 m | **Scenery.** A lake within walls, open to the sky and without columns, as Aspar's and Aetius' were. | W9 |
+| Lighthouse | `pharos` | - | 54 m on its rock | **Scenery.** Before the point of the capital, with a faint beam that turns. Invented after ancient lighthouses. The small `pharos` on a plot is a DNS zone or a traffic manager and has its entry above. | - |
+| Stalls and cranes | `stall`, `crane` | - | 3.4 m and 17 m | **Scenery.** Striped awnings with fruit; a crane with a treadwheel. Invented in the style of the period. | - |
+| Suburbs, Golden Horn, far shore |  | - | - | **Scenery.** Plain houses thinning into the fields on the land side, an arm of the sea on the capital's far side, hills across the strait. Shapes are ours; only their places relative to the city follow the real ones. | - |
+
+**Light:** a low golden sun from the west, long shadows, haze that is golden towards the sun, and lamplight in every healthy resource. **People** are 1.7 m high, and so are the eyes of whoever stands in a street.
+
+### Read for the measures
+
+- **W1.** World History Encyclopedia, [Hagia Sophia](https://www.worldhistory.org/Hagia_Sophia/).
+- **W2.** World History Encyclopedia, [Theodosian Walls](https://www.worldhistory.org/Theodosian_Walls/).
+- **W3.** Wikipedia, [Divanyolu Street](https://en.wikipedia.org/wiki/Divanyolu_Street), the Mese's successor.
+- **W4.** Wikipedia, [Column of Justinian](https://en.wikipedia.org/wiki/Column_of_Justinian). The estimates of its height contradict each other.
+- **W5.** Wikipedia, [Aqueduct of Valens](https://en.wikipedia.org/wiki/Aqueduct_of_Valens).
+- **W6.** World History Encyclopedia, [The Hippodrome of Constantinople](https://www.worldhistory.org/article/1158/the-hippodrome-of-constantinople/).
+- **W7.** Wikipedia, [Column of Constantine](https://en.wikipedia.org/wiki/Column_of_Constantine).
+- **W8.** Wikipedia, [Forum of Theodosius](https://en.wikipedia.org/wiki/Forum_of_Theodosius).
+- **W9.** Wikipedia, [Cistern of Aspar](https://en.wikipedia.org/wiki/Cistern_of_Aspar) and [Cistern of Aetius](https://en.wikipedia.org/wiki/Cistern_of_Aetius).
+
 ## Items in the brief that are drawn as part of something else
 
 - **Palace, terraces and Chrysotriklinos:** `palace`: management groups and template deployments.

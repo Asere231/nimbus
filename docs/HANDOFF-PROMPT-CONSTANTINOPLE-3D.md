@@ -1,20 +1,46 @@
 # Handoff: Constantinople in 3D
 
-Written 2026-12-24 on Windows. Branch `constantinople-3d`, made from
+Written 2026-12-24 on Windows, after the second round ("grandeur"). Branch `constantinople-3d`, made from
 `constantinople` (the 2D map, itself unmerged). Worktree
 `C:\Users\Bryan\Desktop\nimbus-constantinople-3d`. Main and the 2D branch are
 unchanged.
 
 ## Where it stands
 
-The 3D prototype is built. Bryan has to choose: 3D, 2D, or neither. **Nothing
-is merged, and nothing may be until he has seen the pictures and said so AND a
-Mac check has passed.** If he says no, delete the branch and its worktree.
+Two rounds are built. The first made the world; Bryan's verdict was "3D better
+but misses grandiose wow effect, scale still small, model village on table".
+The second round is about scale, density, light and camera. His test for it:
+**would this pass as a real city in a game?** Bryan has to judge the pictures.
+**Nothing is merged, and nothing may be until he has approved them AND a Mac
+check has passed.** If he says no, delete the branch and its worktree.
 
-The page has three views, **3D, Map, Classic**. It opens in 3D on this branch;
-the choice is kept in `localStorage` under `nimbus.view` (a new key, so that a
-choice made on the 2D branch does not hide the new view). `?3d`, `?map` and
+The page has three views, **3D, Map, Classic**, and opens in 3D on this branch.
+The choice is kept in `localStorage` under `nimbus.view`. `?3d`, `?map` and
 `?classic` open one directly.
+
+## What the second round did
+
+- **Scale.** Hagia Sophia 2.5 times her real size, about 140 m to the dome
+  (Bryan's choice). Inner wall 29 m, towers 45 m, corner towers 63 m. Plain
+  houses 12 to 28 m on streets of about 7 m, the avenue 24 m.
+- **City.** Every plot without a resource has a plain house, now and then a
+  square, orchard or market. The capital has a strip of its own: church, square,
+  aqueduct, palace, open cistern, race course and forums along the avenue to
+  the shore. All of it is scenery: no name, no click, no count, and the legend
+  says so. A resource stands on a stone foot under its cloud's roof, lit.
+- **Land.** Cities 26 plots (624 m) apart, thinning suburbs, the Golden Horn, a
+  far shore, cliffs, higher hills, a lighthouse with a beam.
+- **Light.** Low sun, haze golden towards it, clouds, glitter on the sea.
+- **Camera.** Wider (60 degrees) and lower. In a street the eye comes closer
+  and does not jump on a roof. The first view is over the quay, up the avenue.
+- **Opening flight**, 17 seconds, once in a browser tab. Any key, press or
+  wheel turn ends it, "Skip the flight" goes to the first view, "Fly in" repeats
+  it. Not flown with reduced motion, in a replay or with Pause motion.
+- **Labels.** From more than 1,100 m only the cities are named. Nothing is
+  written over Hagia Sophia unless she fills 40% of the screen. What is
+  selected always has its name.
+- **The 2D map did not change**: a checksum of its layout, taken from the 2D
+  branch, is a test. `layoutMap(model, { grand: true })` is the 3D layout.
 
 ## How it is made
 
@@ -30,12 +56,15 @@ holds a scene and a camera for each.
 | `world-models.js` | all 41 kinds, walls, towers, gate, ships, trees (pure) |
 | `world-sophia.js`, `world-icon.js` | Hagia Sophia and the mosaic of her apse |
 | `world-town.js` | what stands where, from the layout (pure) |
+| `world-scenery.js` | the plain houses, monuments, stalls, cranes, lighthouse (pure) |
+| `world-flight.js` | the first view and the opening flight (pure) |
 | `world-labels.js` | which names float where, on the 2D map's collision grid (pure) |
 | `world-scene.js` | Three.js: light, sea, sky, materials, copies, ribbons |
 
-- **Scale:** a plot is 24 m, streets 12 m, the inner wall 12 m with its
-  battlements over that, towers about 20 m, Hagia Sophia about 55 m to the
-  dome and 62 m with her cross.
+- **Scale:** a plot is 24 m. The catalogue's section "The 3D world" has every
+  measure beside the real one, with its source.
+- **Plain houses** have painted windows (`PAT.facade`, in the graphics card) and
+  are two boxes from 900 m on, so ten thousand cost little.
 - **The 3D camera answers in the 2D map's own pixels** (`x`, `y`, `scale`,
   `toScreen`, `toWorld`), which is why the panels, search, filters, minimap
   and replay work for both. A plot's diagonal is 128 of those pixels.
@@ -66,35 +95,40 @@ done by hand, once; the project still has no build step.
 
 ## Measured
 
-The real page, window 1920×1080 (canvas 1490×771), vsync off, turning all the
-time, names and all. Median time of a picture in milliseconds:
+The real page, window 1920x1080, vsync off, turning all the time, names and
+all, on the built-in Radeon, which the browser picks by itself. Median time of
+a picture in milliseconds, and pictures a second at worst:
 
-| Resources | Empire | City | Street | Built in |
-|---|---|---|---|---|
-| 1,000, built-in Radeon | 9.1 | 9.8 | 5.6 | 386 ms |
-| 5,000, Radeon | 14.3 | 9.4 | 9.9 | 497 ms |
-| 10,000, Radeon | 21.2 | 14.3 | 11.7 | 617 ms |
-| 10,000, RTX 3060 | 8.6 | 9.9 | 9.2 | 857 ms |
+| Resources | Empire | City | Street | Worst | Floor |
+|---|---|---|---|---|---|
+| 1,000 | 9.8 | 10.8 | 9.4 | 93 | 60 |
+| 5,000 | 16.7 | 12.0 | 12.7 | 60 | 45 |
+| 10,000 | 25.7 | 19.6 | 17.0 | 39 | 30 |
 
-So at worst about 47 pictures a second, with 10,000 resources on the slower
-chip. The browser picks the built-in Radeon by itself. **No phone was
+No detail had to be cut. The RTX was not measured in this round. **No phone was
 measured**: the phone layout was checked in a narrow window on this PC only.
 
 ## Proven
 
-- Node tests for the camera, land, floor, clicks, models, town and labels, and
-  33 injections, all caught. Three were not at first; their tests were fixed.
-- `TestEveryModuleImportResolves` reaches Three.js.
-- Live, with `--clouds azure,aws,gcp`: `azure-aks`, `azure-basic`,
-  `aws-serverless` and `gcp-run-pubsub` applied together. The API gave 29
-  resources and the world showed 29 (15 Azure, 8 AWS, 6 GCP). `aws dynamodb
-  create-table` sent a rider and built a house; `az network nsg delete` left
-  ruins; `kubectl apply` built the pods. `az group list` and `az network vnet
-  list` answered as before. All destroyed, no container left.
-- A real browser: a click picked the right building 31 of 31 times; drag,
-  right drag, two fingers, keys, wheel, filters, pause, the three views and
-  the remembered choice. With WebGL switched off the page says so and Classic
-  still draws.
+- 233 Node tests, and 19 faults put into copies of the files, all caught. Three
+  were not at first; their tests were repaired. `gofmt`, `go vet` and the
+  whole `go test ./...` are clean. `-race` cannot run on Windows; CI does it.
+- A real browser, about 35 checks: a click picks the right building 31 of 31
+  times; the flight, everything that ends it, changing view in mid-flight, a
+  replay in mid-flight; drag, fingers, keys, filters, riders, pause, the views.
+- Live, on ports 4710 to 4715, because another Nimbus held 4700 to 4705:
+  `azure-basic`, `azure-storage`, `aws-basic` and `gcp-run-pubsub` applied
+  together. The API gave 31 resources and the world showed 31. `aws dynamodb
+  create-table` sent a rider and built a house, `delete-table` left a ruin. All
+  destroyed, no container left. **Not repeated live in this round:** `kubectl`
+  and `az` writes, which the first round proved.
+- Two reviews of the difference found five real faults, all fixed: the 2D map
+  broke when chosen in mid-flight; buttons and keys did not end the flight; nor
+  did a replay; suburb houses stood in the aqueduct; labels cost 15 ms a frame
+  with 200 connections (now 2.6).
+- Only the live run showed that the flight never started on a real server: the
+  page is drawn once before it has heard of any resource. Only the browser run
+  showed that a building holding others was flown to without a clear view.
 
 ## Decisions worth knowing
 
@@ -103,7 +137,12 @@ measured**: the phone layout was checked in a narrow window on this PC only.
 - Only the two seaward sides of a network have the double wall and moat, as on
   the 2D map. The other sides have the single high wall, because the next
   network's ground begins there.
-- Flying to a building turns the camera if another building is in the way.
+- Flying to a building turns the camera if another building is in the way, and
+  goes up over the roofs if every side is blocked.
+- The time-of-day control was left out: Bryan wanted it only if it cost nothing,
+  and lamps, haze, sea and sky would each need a second set of colours.
+- A road is not drawn between the cities, though the plan had one: it would look
+  like a connection. Real connections run there as roads.
 - In 3D a rider starts on the quay and not out at sea.
 - A rider is drawn larger the farther it is, or nobody would see it.
 - The replay with the council works in 3D: buildings appear in order.
@@ -112,10 +151,13 @@ measured**: the phone layout was checked in a narrow window on this PC only.
 
 ## Known limits
 
-- The country has fields, groves and hills, but no roads between the cities;
-  a road there would look like a connection.
-- Empty plots are gardens. Houses that stand for nothing were not added, so a
-  small deployment is a green city and not a dense one.
+- Seen from high up (Fit), the city's straight corner on the sea still looks a
+  little like a model. It is the front corner of the layout. The other views do not.
+- The country has fields, groves and hills, but no roads between the cities.
+- The opening flight needs the Azure city; with only AWS or Google Cloud the page
+  opens in a view of that city, without a flight.
+- House heights, street width, the palace's plan and the gate's size rest on no
+  source. The catalogue says so for each.
 - "All connections" with many thousands of them was not measured in 3D.
 - People walk on straight lines and do not turn to face their way.
 

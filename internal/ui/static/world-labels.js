@@ -15,6 +15,10 @@ import { SOPHIA_SCALE } from "./world-sophia.js";
 export const NAMES_TO = 260, BADGES_TO = 380;  // metres
 const PLACES_TO = 1100;
 const MOST = 90;                               // names of buildings at once
+// Places to try for a name with no room over its roof, the nearest first.
+const ASIDE = [];
+for (let dx = -480; dx <= 480; dx += 40) for (let dy = -360; dy <= 360; dy += 24) ASIDE.push([dx, dy]);
+ASIDE.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 const ROOM = { network: 90, ward: 90, district: 64 };
 const RISE = { city: 26, network: 50, ward: 40, district: 40 };
 
@@ -73,9 +77,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     // The chosen one, and what it is connected to, are named wherever there is
     // room, with a line to the roof: the nearest free place on the screen.
     if (rank < 2 && full) {
-      const f = forms[0], free = [];
-      for (let dx = -480; dx <= 480; dx += 40) for (let dy = -360; dy <= 360; dy += 24) free.push([dx, dy]);
-      free.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+      const f = forms[0], free = rank ? ASIDE.slice(0, 90) : ASIDE;
       const px = Math.max(f.w / 2 + 4, Math.min(view.width - f.w / 2 - 4, p.x)), py = Math.max(f.h + 4, Math.min(view.height - 4, p.y));
       for (const [dx, dy] of free) {
         const l = { node: n, kind: "building", badge, bw, ...f, size, x: px + dx - f.w / 2, y: py + dy - f.h, fade: 1, lead: { x: p.x, y: p.y } };

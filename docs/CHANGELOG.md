@@ -5,8 +5,12 @@
 ### The map in 3D (2026-12-24)
 
 - **Added**: a 3D view beside the map and Classic, and the page opens in it.
-  The same empire at the size of a real city: fly over it, come down to a
-  street, walk round Hagia Sophia. The choice of view is remembered.
+  The same empire as a real city: fly in from the sea, come down to a street,
+  walk round Hagia Sophia. The choice of view is remembered.
+- **Added**: plain houses, an avenue with forums, a race course, an aqueduct and
+  suburbs fill the city. They are scenery: no name, no click, no count.
+- **Added**: an opening flight, once in a visit. Any input ends it, and reduced
+  motion leaves it out.
 - Same resources, facts, connections and riders as the 2D map. Drawn with
   Three.js r188, vendored, so it works offline.
 

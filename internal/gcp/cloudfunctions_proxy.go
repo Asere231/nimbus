@@ -31,6 +31,14 @@ func (s *Server) serveFunctionProxy(w http.ResponseWriter, r *http.Request) stri
 		return "function proxy: no function named"
 	}
 
+	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeFunction && r.Name == name }) {
+		if denial, note := s.mayInvoke(r, res, FunctionProxyPrefix+name); denial != nil {
+			writeError(w, denial)
+			return "function proxy: " + note
+		}
+		break
+	}
+
 	fn, location := s.findRunningFunction(name)
 	if fn == nil {
 		// The two cases are different and the difference is the answer: a

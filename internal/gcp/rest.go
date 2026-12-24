@@ -97,7 +97,13 @@ func readJSON(r *http.Request, into any) error {
 	if len(strings.TrimSpace(string(body))) == 0 {
 		return nil
 	}
-	return json.Unmarshal(body, into)
+	if err := json.Unmarshal(body, into); err != nil {
+		return err
+	}
+	if doc, ok := into.(*map[string]any); ok {
+		dropPrivate(*doc) // a client does not write Nimbus's own fields
+	}
+	return nil
 }
 
 // writeJSON sends a JSON response.

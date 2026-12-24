@@ -60,6 +60,14 @@ func (s *Server) serveRunProxy(w http.ResponseWriter, r *http.Request) string {
 	// through here and resolves to that revision's own container -- so
 	// there is one path rather than a special case for "split" that
 	// could drift from the ordinary one.
+	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeRunService && r.Name == name }) {
+		if denial, note := s.mayInvoke(r, res, RunProxyPrefix+name); denial != nil {
+			writeError(w, denial)
+			return "run proxy: " + note
+		}
+		break
+	}
+
 	if svc, location, aerr := s.pickRunningRevision(name); aerr != nil {
 		writeError(w, aerr)
 		return "run proxy: " + aerr.Message

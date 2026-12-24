@@ -129,7 +129,7 @@ func (s *Server) serveFunctions(w http.ResponseWriter, r *http.Request, parts []
 		name, verb := trimVerb(rest[1])
 		switch {
 		case verb != "":
-			e = notFound("Nimbus does not emulate the %q verb on a function yet", verb)
+			e = s.functionVerb(w, r, location, name, verb)
 		case r.Method == http.MethodGet:
 			e = s.getFunction(w, location, name)
 		case r.Method == http.MethodPatch:
@@ -147,6 +147,16 @@ func (s *Server) serveFunctions(w http.ResponseWriter, r *http.Request, parts []
 		return "functions " + r.Method + ": " + e.Code
 	}
 	return ""
+}
+
+func (s *Server) functionVerb(w http.ResponseWriter, r *http.Request, location, name, verb string) *apiError {
+	if _, aerr := s.loadFunction(location, name); aerr != nil {
+		return aerr
+	}
+	if aerr, ok := s.serveIAMVerb(w, r, resourcePolicyPlace(s.functionName(location, name)), name, verb); ok {
+		return aerr
+	}
+	return notFound("Nimbus does not emulate the %q verb on a function yet", verb)
 }
 
 func (s *Server) loadFunction(location, name string) (map[string]any, *apiError) {
@@ -301,7 +311,7 @@ func (s *Server) getFunction(w http.ResponseWriter, location, name string) *apiE
 	if aerr != nil {
 		return aerr
 	}
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, dropPrivate(body))
 	return nil
 }
 
@@ -312,7 +322,7 @@ func (s *Server) listFunctions(w http.ResponseWriter, location string) *apiError
 	}) {
 		var body map[string]any
 		if json.Unmarshal(res.Body, &body) == nil {
-			items = append(items, body)
+			items = append(items, dropPrivate(body))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"functions": items})

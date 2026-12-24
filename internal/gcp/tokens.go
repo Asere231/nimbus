@@ -1,7 +1,9 @@
 package gcp
 
 import (
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -150,6 +152,43 @@ func (s *Server) mintIDToken(email, audience string) string {
 		return ""
 	}
 	return si + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+// verifyIDToken answers the account an ID token of ours names, or why it
+// names none. audience decides whether the token was made for this receiver.
+func (s *Server) verifyIDToken(raw string, audience func(string) bool) (email, why string) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return "", "the bearer token is not an ID token. Ask for one with the service's URL as its audience"
+	}
+	if s.signing == nil {
+		return "", "Nimbus has no key to verify an ID token with"
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	var claims struct {
+		Audience string `json:"aud"`
+		Email    string `json:"email"`
+		Expires  int64  `json:"exp"`
+	}
+	if decodeJWTPart(parts[0], &header) != nil || decodeJWTPart(parts[1], &claims) != nil {
+		return "", "the ID token cannot be read"
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err != nil || header.Alg != "RS256" || header.Kid != s.signing.KeyID() ||
+		rsa.VerifyPKCS1v15(s.signing.RSAPublicKey(), crypto.SHA256, sum[:], sig) != nil {
+		return "", "the ID token's signature does not verify"
+	}
+	if time.Now().Unix() > claims.Expires {
+		return "", "the ID token has expired"
+	}
+	if !audience(claims.Audience) {
+		return "", "the ID token is for " + claims.Audience + " and not for this service"
+	}
+	return claims.Email, ""
 }
 
 // JWKSPath is where the public half of the ID-token signing key lives.

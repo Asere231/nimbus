@@ -82,6 +82,36 @@ var rolesThatGrantIAM = map[string]bool{
 	"roles/run.viewer":               false,
 	"roles/cloudfunctions.developer": false,
 	"roles/cloudfunctions.viewer":    false,
+
+	// Added 2026-12-24, each from its own row on Google's pages.
+	"roles/cloudkms.admin":                       true,
+	"roles/resourcemanager.projectIamAdmin":      true,
+	"roles/storage.legacyBucketOwner":            true,
+	"roles/storage.legacyObjectOwner":            true,
+	"roles/iam.workloadIdentityPoolAdmin":        true,
+	"roles/run.invoker":                          false,
+	"roles/run.developer":                        false,
+	"roles/run.jobsExecutor":                     false,
+	"roles/run.jobsExecutorWithOverrides":        false,
+	"roles/run.servicesInvoker":                  false,
+	"roles/iam.serviceAccountUser":               false,
+	"roles/iam.serviceAccountTokenCreator":       false,
+	"roles/iam.serviceAccountOpenIdTokenCreator": false,
+	"roles/iam.workloadIdentityUser":             false,
+	"roles/iam.workloadIdentityPoolViewer":       false,
+	"roles/pubsub.subscriber":                    false,
+	"roles/pubsub.editor":                        false,
+	"roles/pubsub.viewer":                        false,
+	"roles/cloudkms.cryptoKeyEncrypterDecrypter": false,
+	"roles/cloudkms.cryptoKeyEncrypter":          false,
+	"roles/cloudkms.cryptoKeyDecrypter":          false,
+	"roles/cloudkms.viewer":                      false,
+	"roles/storage.objectUser":                   false,
+	"roles/storage.legacyBucketReader":           false,
+	"roles/storage.legacyBucketWriter":           false,
+	"roles/storage.legacyObjectReader":           false,
+	"roles/storage.bucketViewer":                 false,
+	"roles/cloudfunctions.invoker":               false,
 	// A key admin hands out CREDENTIALS, not access policy. Google's own
 	// definition carries no setIamPolicy, and it is worth keeping apart:
 	// managing the keys of an account and managing who may use that
@@ -132,6 +162,9 @@ func TestNoBundledRoleGrantsIAMByAccident(t *testing.T) {
 			// A role scoped to one collection is only expected to grant IAM
 			// within it; the probes outside it must always refuse.
 			expected := want && roleReaches(name, probe)
+			if name == "roles/storage.legacyBucketOwner" && probe == "storage.objects.setIamPolicy" {
+				expected = false // writes objects, and Google's row leaves it out
+			}
 			if got && !expected {
 				t.Errorf("%s grants %s and should not -- setIamPolicy is the permission that "+
 					"hands out every other permission, so an approximation loose about it is a "+
@@ -436,6 +469,36 @@ var googleGrants = map[string][]string{
 	"roles/cloudfunctions.admin":     {"cloudfunctions.functions.delete", "run.services.delete"},
 	"roles/cloudfunctions.developer": {"cloudfunctions.functions.delete", "run.services.delete"},
 	"roles/cloudfunctions.viewer":    nil,
+
+	// Added 2026-12-24, computed from each permission's own row.
+	"roles/run.invoker":                          nil,
+	"roles/run.developer":                        {"run.services.delete"},
+	"roles/run.jobsExecutor":                     nil,
+	"roles/run.jobsExecutorWithOverrides":        nil,
+	"roles/run.servicesInvoker":                  nil,
+	"roles/iam.serviceAccountUser":               {"iam.serviceAccounts.actAs"},
+	"roles/iam.serviceAccountTokenCreator":       {"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken", "iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob", "iam.serviceAccounts.implicitDelegation"},
+	"roles/iam.serviceAccountOpenIdTokenCreator": {"iam.serviceAccounts.getOpenIdToken"},
+	"roles/iam.workloadIdentityUser":             {"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken"},
+	"roles/iam.workloadIdentityPoolAdmin":        nil,
+	"roles/iam.workloadIdentityPoolViewer":       nil,
+	"roles/pubsub.subscriber":                    nil,
+	"roles/pubsub.editor":                        {"pubsub.topics.delete", "pubsub.subscriptions.delete"},
+	"roles/pubsub.viewer":                        nil,
+	"roles/cloudkms.admin":                       nil,
+	"roles/cloudkms.cryptoKeyEncrypterDecrypter": nil,
+	"roles/cloudkms.cryptoKeyEncrypter":          nil,
+	"roles/cloudkms.cryptoKeyDecrypter":          nil,
+	"roles/cloudkms.viewer":                      nil,
+	"roles/storage.objectUser":                   {"storage.objects.delete"},
+	"roles/storage.legacyBucketReader":           nil,
+	"roles/storage.legacyBucketWriter":           {"storage.objects.delete"},
+	"roles/storage.legacyBucketOwner":            {"storage.objects.delete"},
+	"roles/storage.legacyObjectReader":           nil,
+	"roles/storage.legacyObjectOwner":            nil,
+	"roles/storage.bucketViewer":                 nil,
+	"roles/cloudfunctions.invoker":               nil,
+	"roles/resourcemanager.projectIamAdmin":      nil,
 }
 
 func TestEveryBundledRoleMatchesGooglesListOnTheAuditedPermissions(t *testing.T) {

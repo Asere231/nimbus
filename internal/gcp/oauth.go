@@ -201,6 +201,9 @@ func (s *Server) publicKeyFor(email, kid string) (*rsa.PublicKey, *apiError) {
 	if aerr != nil {
 		return nil, badRequest("no service account %s", email)
 	}
+	if s.accountDisabled("serviceAccount:" + email) {
+		return nil, badRequest("the service account %s is disabled", email)
+	}
 	if kid == "" {
 		return nil, badRequest("the assertion header names no key (kid)")
 	}

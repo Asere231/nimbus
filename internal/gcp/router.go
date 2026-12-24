@@ -146,6 +146,10 @@ func apiForV1(parts []string) string {
 		// anything. GKE's locations always carry a location and a
 		// collection after them, so the length is what separates them.
 		return apiFunctions
+	case rest == "locations" && isRunCollection(partAt(parts, 5)):
+		// gcloud reads and writes a service's IAM policy through Cloud Run's
+		// v1 API, in this shape and no other.
+		return apiRun
 	case rest == "locations" || rest == "zones":
 		// GKE is no longer the only /v1 service with a location level:
 		// Cloud Build's default-service-account lookup sits at the same
@@ -166,6 +170,11 @@ func apiForV1(parts []string) string {
 		return apiGKE
 	}
 	return apiResourceManager
+}
+
+func isRunCollection(segment string) bool {
+	name, _ := trimVerb(segment)
+	return name == "services" || name == "jobs"
 }
 
 func contains(haystack []string, needle string) bool {

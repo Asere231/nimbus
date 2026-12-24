@@ -1,7 +1,6 @@
 package gcp
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -104,71 +103,15 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request, v3 bool) s
 	return ""
 }
 
-// projectIAM is getIamPolicy and setIamPolicy. With --enforce-iam the policy
-// decides (authz.go).
+// projectIAM is the project's policy. With --enforce-iam it decides (authz.go).
 func (s *Server) projectIAM(w http.ResponseWriter, r *http.Request, id, verb string) string {
-	switch verb {
-	case "getIamPolicy":
-		writeJSON(w, http.StatusOK, s.storedPolicy())
-		return ""
-	case "setIamPolicy":
-		var req struct {
-			Policy map[string]any `json:"policy"`
-		}
-		if err := readJSON(r, &req); err != nil {
-			writeError(w, badRequest("%v", err))
-			return "bad policy"
-		}
-		policy := req.Policy
-		if policy == nil {
-			policy = map[string]any{}
-		}
-		policy["version"] = 1
-		policy["etag"] = etagOf(s.cfg.ProjectID)
-		body, _ := json.Marshal(map[string]any{"iamPolicy": policy})
-		_ = s.store.Update(s.projectSelfLink(), func(doc map[string]any) error {
-			var wrapper map[string]any
-			_ = json.Unmarshal(body, &wrapper)
-			doc["iamPolicy"] = wrapper["iamPolicy"]
-			return nil
-		})
-		writeJSON(w, http.StatusOK, policy)
-		return ""
-	case "testIamPermissions":
-		// This answers "which of these may I do", and it has to tell the
-		// TRUTH once there is a truth to tell. It used to echo back
-		// whatever was asked about, because nothing was enforced -- which
-		// was honest then and would be a lie now: a client that trusts it
-		// and then gets a 403 has been misled by the one call whose job is
-		// to prevent that.
-		//
-		// With enforcement off it still echoes, because then everything
-		// really is permitted.
-		var req struct {
-			Permissions []string `json:"permissions"`
-		}
-		_ = readJSON(r, &req)
-		writeJSON(w, http.StatusOK, map[string]any{"permissions": s.heldPermissions(r, id, req.Permissions)})
-		return ""
+	aerr, ok := s.serveIAMVerb(w, r, s.projectPolicyPlace(), id, verb)
+	if !ok {
+		aerr = notFound("Nimbus does not implement the %q verb yet", verb)
 	}
-	e := notFound("Nimbus does not implement the %q verb yet", verb)
-	writeError(w, e)
-	return "resourcemanager " + verb
-}
-
-func (s *Server) storedPolicy() map[string]any {
-	res, err := s.store.Get(s.projectSelfLink())
-	if err == nil {
-		var doc map[string]any
-		if json.Unmarshal(res.Body, &doc) == nil {
-			if policy, ok := doc["iamPolicy"].(map[string]any); ok {
-				return policy
-			}
-		}
+	if aerr != nil {
+		writeError(w, aerr)
+		return "resourcemanager " + verb + ": " + aerr.Message
 	}
-	return map[string]any{
-		"version":  1,
-		"etag":     etagOf(s.cfg.ProjectID),
-		"bindings": []any{},
-	}
+	return ""
 }

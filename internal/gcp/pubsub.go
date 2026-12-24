@@ -1,7 +1,9 @@
 package gcp
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -336,30 +338,12 @@ func (s *Server) pubsubVerb(w http.ResponseWriter, r *http.Request, collection, 
 		return nil
 	case "modifyPushConfig":
 		return s.modifyPushConfig(w, name, req)
-	case "getIamPolicy":
-		writeJSON(w, http.StatusOK, s.getResourcePolicy(s.pubsubID(collection, name)))
-		return nil
-	case "setIamPolicy":
-		// This used to echo the policy back and store NOTHING, under a
-		// comment claiming it was recorded. A binding a client sets
-		// successfully and then reads back as absent is worse than no
-		// support at all, because it looks like it worked.
-		id := s.pubsubID(collection, name)
-		policy, _ := req["policy"].(map[string]any)
-		if err := s.setResourcePolicy(id, policy); err != nil {
-			return internalError(err)
-		}
-		writeJSON(w, http.StatusOK, s.getResourcePolicy(id))
-		return nil
-	case "testIamPermissions":
-		// The truth, now that there is a truth to tell -- the same fix
-		// the project policy's got in Milestone 14, for the same
-		// reason: this is the one call whose job is to stop a client
-		// being surprised by a 403.
-		writeJSON(w, http.StatusOK, map[string]any{
-			"permissions": s.heldPermissions(r, name, stringList(req["permissions"])),
-		})
-		return nil
+	case "getIamPolicy", "setIamPolicy", "testIamPermissions":
+		// The body was read above; hand it on.
+		raw, _ := json.Marshal(req)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		aerr, _ := s.serveIAMVerb(w, r, resourcePolicyPlace(s.pubsubID(collection, name)), name, verb)
+		return aerr
 	default:
 		// Refused with the construct named, rather than silently doing
 		// nothing: a `seek` that appeared to work and rewound nothing is

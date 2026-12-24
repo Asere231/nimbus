@@ -223,11 +223,25 @@ func (s *Server) serveSignedDownload(w http.ResponseWriter, r *http.Request) str
 	// Nimbus refuses it by name rather than ignoring the verb it was
 	// signed for: the signature covers the method, so honouring a GET
 	// signature on a PUT would be the one mistake that matters here.
+	// The signature says who asks, not that they may: the account has to hold
+	// the permission itself.
+	if s.cfg.EnforceIAM {
+		email, _, _ := strings.Cut(signedCredential(r), "/")
+		if denial, note := s.decide("serviceAccount:"+email, "storage.objects.get", bucket+"/"+object); denial != nil {
+			writeError(w, denial)
+			return "signed URL " + note
+		}
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, forbidden("Nimbus serves a signed URL for GET and HEAD only, not %s", r.Method))
 		return "signed URL: " + r.Method + " not implemented"
 	}
 	return s.downloadObject(w, bucket, object, r.URL.Query().Get("generation"))
+}
+
+func signedCredential(r *http.Request) string {
+	p, _ := readSignedURL(r.URL.Query())
+	return p.credential
 }
 
 // looksSignedDownload reports whether a request is an XML-API call
@@ -381,6 +395,9 @@ func (s *Server) signingKeysFor(email string) ([]*rsa.PublicKey, *apiError) {
 	keys, aerr := s.serviceAccountKeys(email)
 	if aerr != nil {
 		return nil, forbidden("the signed URL names %s, which is not a service account here", email)
+	}
+	if s.accountDisabled("serviceAccount:" + email) {
+		return nil, forbidden("the signed URL names %s, which is disabled", email)
 	}
 	if len(keys) == 0 {
 		return nil, forbidden("%s has no key, so it cannot have signed a URL. "+

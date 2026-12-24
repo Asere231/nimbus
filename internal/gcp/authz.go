@@ -42,6 +42,7 @@ import (
 // bindingRule is one binding -- a role held by a member -- ready to
 // evaluate.
 type bindingRule struct {
+	scope       []string // the permissions this resource's policy can speak of; see policyScope
 	source      string
 	resource    string // "" means the whole project
 	permissions []string
@@ -56,7 +57,7 @@ func (b *bindingRule) Source() string       { return b.source }
 func (b *bindingRule) Applies(req authz.Request) (bool, error) {
 	// Scope first, so a binding on another resource says nothing about
 	// this request -- including when its role is one Nimbus cannot read.
-	if !coversResource(b.resource, req.Resource) {
+	if !coversResource(b.resource, req.Resource) || !withinScope(b.scope, req.Action) {
 		return false, nil
 	}
 	if b.unsupported != nil {
@@ -91,422 +92,6 @@ func grantsPermission(permissions, excluded []string, permission string) bool {
 
 func eqFold(a, b string) bool { return strings.EqualFold(a, b) }
 
-// --- the role catalogue ---------------------------------------------------
-
-// gcpRole is a curated role: what it grants, and what it takes back.
-type gcpRole struct {
-	Permissions []string
-	Excluded    []string
-}
-
-// gcpRoles is the catalogue. WHICH roles are here is a curation -- the three
-// basic ones and those an example or a real configuration was seen to use --
-// and **any role not here REFUSES, naming itself**, the same choice as an
-// unknown AWS managed policy or Azure role definition.
-//
-// What each grants is Google's own list, from the per-permission tables at
-// docs.cloud.google.com/iam/docs/roles-permissions/{service} (read 2026-12-12),
-// for every collection Nimbus serves. testdata/iam_checked.json holds Google's
-// answer for each permission Nimbus asks for, and authz_checked_test.go fails
-// when a role here answers differently. A role's permissions on services
-// Nimbus does not have are left out.
-//
-// `{get,list}` is shorthand for one entry each; see expandBraces. `.*` is used
-// only where Google's list has every permission the collection has.
-var gcpRoles = map[string]gcpRole{
-	// Owner is everything but what Google's lists give to no basic role.
-	//
-	// All three basic roles DIVERGE on Cloud Storage. Google's tables give
-	// Owner, Editor and Viewer no access to a bucket's contents: a new bucket
-	// grants it to them, through the convenience values projectOwner,
-	// projectEditor and projectViewer, and that grant can be taken back.
-	// Nimbus's buckets come with no such bindings, so the basic roles carry
-	// the access themselves.
-	"roles/owner": {
-		Permissions: []string{"*"},
-		Excluded:    basicRoleExclusions,
-	},
-
-	// Editor is everything except handing out access, inside a cluster as
-	// well: it cannot change RBAC objects, approve a certificate or act as
-	// somebody else there.
-	"roles/editor": {
-		Permissions: []string{"*"},
-		Excluded: append([]string{
-			"*.setIamPolicy",
-			"*.createTagBinding",
-			"*.deleteTagBinding",
-			"iam.roles.create",
-			"iam.roles.update",
-			"container.certificateSigningRequests.approve",
-			"container.clusterRoleBindings.{create,delete,update}",
-			"container.clusterRoles.{bind,create,delete,escalate,update}",
-			"container.clusters.impersonate",
-			"container.localSubjectAccessReviews.create",
-			"container.roleBindings.{create,delete,update}",
-			"container.roles.{bind,create,delete,escalate,update}",
-			"container.serviceAccounts.createToken",
-			"container.subjectAccessReviews.create",
-			"iam.serviceAccounts.undelete",
-			"pubsub.subscriptions.getIamPolicy",
-			"pubsub.topics.getIamPolicy",
-			"resourcemanager.projects.delete",
-		}, basicRoleExclusions...),
-	},
-
-	// Read-only everywhere, and NOT a cluster's secrets, which an in-cluster
-	// request turns into `container.secrets.get`. It may not read who has
-	// access to a topic, either. The get<X> and create permissions are named
-	// one by one, because Google gives Viewer some and not others:
-	// container.deployments.getScale is one it does not have.
-	"roles/viewer": {
-		Permissions: []string{
-			"*.get",
-			"*.list",
-			"*.getIamPolicy",
-			"*.testIamPermissions",
-			"container.*.getStatus",
-			"compute.images.getFromFamily",
-			"container.pods.getLogs",
-			"container.replicaSets.getScale",
-			"container.replicationControllers.getScale",
-			"container.selfSubjectAccessReviews.create",
-			"container.selfSubjectRulesReviews.create",
-			"container.statefulSets.getScale",
-			"container.tokenReviews.create",
-		},
-		Excluded: []string{
-			"container.secrets.{get,list}",
-			"pubsub.subscriptions.getIamPolicy",
-			"pubsub.topics.getIamPolicy",
-		},
-	},
-
-	"roles/storage.admin": {
-		Permissions: []string{
-			"storage.*",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	"roles/storage.objectAdmin": {
-		Permissions: []string{
-			"resourcemanager.projects.{get,list}",
-			"storage.objects.*",
-		},
-	},
-	"roles/storage.objectViewer": {
-		Permissions: []string{
-			"resourcemanager.projects.{get,list}",
-			"storage.objects.{get,list}",
-		},
-	},
-	"roles/storage.objectCreator": {
-		Permissions: []string{
-			"resourcemanager.projects.{get,list}",
-			"storage.objects.{create,createContext}",
-		},
-	},
-
-	"roles/compute.admin": {
-		Permissions: []string{
-			"compute.*",
-			"resourcemanager.projects.{get,list}",
-			"serviceusage.services.{get,list,listApis,listDependentServices}",
-		},
-	},
-	// networkAdmin manages networks, reads firewalls and cannot change them,
-	// and CAN set a subnetwork's IAM policy, which is how a shared network is
-	// handed out.
-	"roles/compute.networkAdmin": {
-		Permissions: []string{
-			"compute.addresses.*",
-			"compute.disks.{listEffectiveTags,listTagBindings}",
-			"compute.firewalls.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.globalOperations.{get,list}",
-			"compute.images.{listEffectiveTags,listTagBindings}",
-			"compute.instanceGroupManagers.{get,list,listEffectiveTags,listTagBindings,update,use}",
-			"compute.instanceGroups.{get,list,listEffectiveTags,listTagBindings,update,use}",
-			"compute.instances.{get,getGuestAttributes,getScreenshot,getSerialPortOutput,list,listEffectiveTags,listReferrers,listTagBindings,updateSecurity,use,useReadOnly}",
-			"compute.machineTypes.*",
-			"compute.networks.*",
-			"compute.projects.get",
-			"compute.regionOperations.{get,list}",
-			"compute.regions.*",
-			"compute.routers.*",
-			"compute.routes.*",
-			"compute.snapshots.{listEffectiveTags,listTagBindings}",
-			"compute.subnetworks.*",
-			"compute.zoneOperations.{get,list}",
-			"compute.zones.*",
-			"resourcemanager.projects.{get,list}",
-			"serviceusage.services.{get,list,listApis,listDependentServices}",
-		},
-		Excluded: []string{
-			"compute.networks.setIamPolicy", // no such permission; the explainer asks
-		},
-	},
-	"roles/compute.viewer": {
-		Permissions: []string{
-			"compute.addresses.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.diskTypes.*",
-			"compute.disks.{get,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-			"compute.firewalls.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.globalOperations.{get,getIamPolicy,list}",
-			"compute.images.{get,getFromFamily,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-			"compute.instanceGroupManagers.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.instanceGroups.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.instances.{get,getEffectiveFirewalls,getGuestAttributes,getIamPolicy,getScreenshot,getSerialPortOutput,getShieldedInstanceIdentity,getShieldedVmIdentity,getVmExtensionState,list,listEffectiveTags,listReferrers,listTagBindings,listVmExtensionStates,troubleshoot}",
-			"compute.machineTypes.*",
-			"compute.networks.{get,getEffectiveFirewalls,getRegionEffectiveFirewalls,list,listEffectiveTags,listPeeringRoutes,listTagBindings}",
-			"compute.projects.get",
-			"compute.regionOperations.{get,getIamPolicy,list}",
-			"compute.regions.*",
-			"compute.routers.{get,getRoutePolicy,list,listBgpRoutes,listEffectiveTags,listRoutePolicies,listTagBindings}",
-			"compute.routes.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.snapshots.{get,getEffectiveRecycleBinRule,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-			"compute.subnetworks.{get,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-			"compute.zoneOperations.{get,getIamPolicy,list}",
-			"compute.zones.*",
-			"resourcemanager.projects.{get,list}",
-			"serviceusage.services.{get,list,listApis,listDependentServices}",
-		},
-	},
-
-	// Compute Instance Admin (v1), the role real configurations use to
-	// manage instances -- and the reason this entry exists at all: it was
-	// not bundled, so under --enforce-iam it was refused with "Nimbus does
-	// not bundle the role", and of the compute roles that WERE bundled only
-	// `compute.admin` (which is `compute.*`) could work an instance, so
-	// there was no narrower role to demonstrate an instance permission
-	// with.
-	//
-	// Google's own description (docs.cloud.google.com/compute/docs/access/iam,
-	// read 2026-12-10):
-	//
-	//	"Full control of Compute Engine instances, instance groups, disks,
-	//	snapshots, and images. Read access to all Compute Engine networking
-	//	resources. If you grant a user this role only at an instance level,
-	//	then that user cannot create new instances."
-	//
-	// The last sentence of the description is NOT modelled: Nimbus
-	// evaluates a binding's scope but has no notion of "granted at an
-	// instance level means no create", so a caller holding this role on
-	// one instance may still create instances here. Stated rather than
-	// quietly diverging.
-	//
-	// `roles/compute.instanceAdmin` (beta) is a different role on the same
-	// page and is deliberately NOT bundled: how it differs from v1 could
-	// not be verified, and a role the catalogue does not hold refuses and
-	// names itself, which is the honest answer.
-	"roles/compute.instanceAdmin.v1": {
-		Permissions: []string{
-			"compute.addresses.{createInternal,deleteInternal,get,list,listEffectiveTags,listTagBindings,use,useInternal}",
-			"compute.diskTypes.*",
-			"compute.disks.*",
-			"compute.firewalls.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.globalOperations.{get,list}",
-			"compute.images.*",
-			"compute.instanceGroupManagers.*",
-			"compute.instanceGroups.*",
-			"compute.instances.*",
-			"compute.machineTypes.*",
-			"compute.networks.{get,list,listEffectiveTags,listTagBindings,use,useExternalIp}",
-			"compute.projects.{get,setCommonInstanceMetadata}",
-			"compute.regionOperations.{get,list}",
-			"compute.regions.*",
-			"compute.routers.{get,getRoutePolicy,list,listBgpRoutes,listEffectiveTags,listRoutePolicies,listTagBindings}",
-			"compute.routes.{get,list,listEffectiveTags,listTagBindings}",
-			"compute.snapshots.*",
-			"compute.subnetworks.{get,list,listEffectiveTags,listTagBindings,use,useExternalIp}",
-			"compute.zoneOperations.{get,list}",
-			"compute.zones.*",
-			"resourcemanager.projects.{get,list}",
-			"serviceusage.services.{get,list,listApis,listDependentServices}",
-		},
-	},
-
-	"roles/pubsub.admin": {
-		Permissions: []string{
-			"pubsub.*",
-			"resourcemanager.projects.get",
-			"serviceusage.services.{get,list,listApis,listDependentServices}",
-		},
-	},
-	"roles/pubsub.publisher": {
-		Permissions: []string{
-			"pubsub.topics.publish",
-		},
-	},
-
-	// The container roles also decide what a member may do INSIDE a
-	// cluster (gke_access.go).
-	"roles/container.admin": {
-		Permissions: []string{
-			"container.*",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	// Read-only everywhere, and NOT secrets: Google's viewer has no
-	// container.secrets.* at all, so the catalogue's old `*.get`/`*.list`
-	// let a viewer read every secret in the cluster. No exec, attach,
-	// port-forward or logs either -- those are their own permissions.
-	"roles/container.viewer": {
-		Permissions: []string{
-			"container.*.get",
-			"container.*.list",
-			"container.*.getStatus",
-			"container.*.getScale",
-			"container.clusters.connect",
-			"container.tokenReviews.create",
-			"resourcemanager.projects.{get,list}",
-		},
-		Excluded: []string{
-			"container.localSubjectAccessReviews.list",
-			"container.secrets.{get,list}",
-			"container.selfSubjectAccessReviews.list",
-			"container.subjectAccessReviews.list",
-			"container.volumeSnapshots.getStatus",
-		},
-	},
-	// Reaches the cluster and nothing in it: in-cluster access comes from
-	// RBAC, which is how a team is given one namespace.
-	"roles/container.clusterViewer": {
-		Permissions: []string{
-			"container.clusters.{connect,get,list}",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	// Full access to the workloads in a cluster, secrets included, and
-	// none to the cluster itself or to the RBAC objects that would let it
-	// grant itself more: Google lists those, and admission webhooks,
-	// pod security policies and controller revisions, as read-only.
-	"roles/container.developer": {
-		Permissions: []string{
-			"container.*",
-			"resourcemanager.projects.{get,list}",
-		},
-		Excluded: []string{
-			"container.clusters.setIamPolicy", // nor this
-			"container.nodePools.*",
-			"container.certificateSigningRequests.{approve,getStatus}",
-			"container.clusterRoleBindings.{create,delete,update}",
-			"container.clusterRoles.{bind,create,delete,escalate,update}",
-			"container.clusters.{create,createTagBinding,delete,deleteTagBinding,getCredentials,impersonate,listEffectiveTags,listTagBindings,update}",
-			"container.controllerRevisions.{create,delete,update}",
-			"container.mutatingWebhookConfigurations.{create,delete,update}",
-			"container.operations.*",
-			"container.podSecurityPolicies.{create,delete,update,use}",
-			"container.roleBindings.{create,delete,update}",
-			"container.roles.{bind,create,delete,escalate,update}",
-			"container.validatingWebhookConfigurations.{create,delete,update}",
-		},
-	},
-
-	// serviceAccountAdmin MANAGES accounts and does not ACT as them.
-	// Google's published list (docs.cloud.google.com/iam/docs/
-	// roles-permissions/iam, read 2026-12-04) has 20 entries and none of
-	// the six excluded here, which are what impersonation is made of.
-	// The bare wildcard granted them
-	// all, so a role that may create an account could also become any
-	// account; caught by a test against the published list.
-	"roles/iam.serviceAccountAdmin": {
-		Permissions: []string{
-			"iam.serviceAccounts.{create,createTagBinding,delete,deleteTagBinding,disable,enable,get,getIamPolicy,list,listEffectiveTags,listTagBindings,setIamPolicy,undelete,update}",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	// KEYS are a separate permission family from the accounts that hold
-	// them -- `iam.serviceAccountKeys.*`, not `iam.serviceAccounts.*` --
-	// so serviceAccountAdmin above grants no key operation, which is what
-	// real GCP does too: handing out a key is handing out a credential,
-	// and it is deliberately a different grant from managing the account.
-	// Added in Milestone 26, when keys became a real surface.
-	"roles/iam.serviceAccountKeyAdmin": {
-		Permissions: []string{
-			"iam.serviceAccountKeys.*",
-			"iam.serviceAccounts.{get,list}",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	"roles/run.admin": {
-		Permissions: []string{
-			"run.*",
-			"resourcemanager.projects.{get,list}",
-		},
-	},
-	"roles/run.viewer": {
-		Permissions: []string{
-			"resourcemanager.projects.{get,list}",
-			"run.configurations.*",
-			"run.locations.list",
-			"run.operations.{get,list}",
-			"run.revisions.{get,list}",
-			"run.routes.{get,list}",
-			"run.services.{get,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-		},
-	},
-	// Cloud Functions' permissions are spelled `cloudfunctions.*`, which is
-	// what apiFor already calls the service -- so the classifier derives
-	// them with no table entry. These are the roles that grant them,
-	// transcribed from Google's published lists rather than recalled.
-	"roles/cloudfunctions.admin": {
-		Permissions: []string{
-			"cloudfunctions.*",
-			"cloudbuild.builds.{get,list}",
-			"resourcemanager.projects.{get,getIamPolicy,list}",
-			"run.configurations.*",
-			"run.locations.*",
-			"run.operations.*",
-			"run.revisions.*",
-			"run.routes.*",
-			"run.services.*",
-			"serviceusage.services.{get,list,listApis}",
-		},
-	},
-	// Developer DEPLOYS and does not hand out access.
-	"roles/cloudfunctions.developer": {
-		Permissions: []string{
-			"cloudbuild.builds.{get,list}",
-			"cloudfunctions.functions.{call,create,delete,generationUpgrade,get,invoke,list,sourceCodeGet,sourceCodeSet,update}",
-			"cloudfunctions.locations.list",
-			"resourcemanager.projects.{get,list}",
-			"run.configurations.*",
-			"run.locations.*",
-			"run.operations.*",
-			"run.revisions.*",
-			"run.routes.*",
-			"run.services.{create,delete,get,getIamPolicy,list,listEffectiveTags,listTagBindings,sshRead,sshRoot,update}",
-			"serviceusage.services.{get,list,listApis}",
-		},
-	},
-	// Viewer DOES read the policy. locations.list is not decoration:
-	// `gcloud functions list` reads it before listing anything.
-	"roles/cloudfunctions.viewer": {
-		Permissions: []string{
-			"cloudbuild.builds.{get,list}",
-			"cloudfunctions.functions.{get,getIamPolicy,list}",
-			"cloudfunctions.locations.list",
-			"resourcemanager.projects.{get,list}",
-			"run.configurations.*",
-			"run.locations.list",
-			"run.operations.{get,list}",
-			"run.revisions.{get,list}",
-			"run.routes.{get,list}",
-			"run.services.{get,getIamPolicy,list,listEffectiveTags,listTagBindings}",
-			"serviceusage.services.{get,list,listApis}",
-		},
-	},
-}
-
-// basicRoleExclusions are the permissions the "*" of Owner and Editor would
-// grant and Google's published lists give to neither (read 2026-12-04).
-var basicRoleExclusions = []string{
-	"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.getOpenIdToken",
-	"iam.serviceAccounts.signJwt", "iam.serviceAccounts.signBlob",
-	"iam.serviceAccounts.implicitDelegation",
-	"storage.objects.delete", "resourcemanager.projects.create",
-}
-
 // --- compiling a principal's bindings -------------------------------------
 
 // rulesFor gathers every binding naming a member and compiles each.
@@ -517,14 +102,14 @@ var basicRoleExclusions = []string{
 // there is no JSON policy to re-parse, so no cache is needed.
 func (s *Server) rulesFor(member string) []authz.Rule {
 	var rules []authz.Rule
-	policy := s.storedPolicy()
+	policy := s.readPolicy(s.projectPolicyPlace())
 	bindings, _ := policy["bindings"].([]any)
 	for i, raw := range bindings {
 		b, _ := raw.(map[string]any)
 		if b == nil {
 			continue
 		}
-		if !bindingNames(b, member) {
+		if !s.bindingNames(b, member, false) {
 			continue
 		}
 		rules = append(rules, compileBinding(
@@ -538,27 +123,6 @@ func (s *Server) rulesFor(member string) []authz.Rule {
 	return append(rules, s.resourceRulesFor(member)...)
 }
 
-// bindingNames reports whether a binding's members include this one.
-// Members are written exactly as a client sends them --
-// `serviceAccount:app@project.iam.gserviceaccount.com` -- which is also
-// how a caller claims an identity here, so no translation is needed.
-func bindingNames(b map[string]any, member string) bool {
-	members, _ := b["members"].([]any)
-	for _, m := range members {
-		if eqFold(str(m), member) {
-			return true
-		}
-		// allUsers and allAuthenticatedUsers are the two members that are
-		// not an identity. Honoured because a bucket made public with
-		// them really is readable by anyone.
-		switch str(m) {
-		case "allUsers", "allAuthenticatedUsers":
-			return true
-		}
-	}
-	return false
-}
-
 // compileBinding turns one binding into a rule. A role Nimbus does not
 // bundle REFUSES and names itself -- never grants nothing, which is
 // indistinguishable from a role that does not cover the permission.
@@ -566,7 +130,7 @@ func bindingNames(b map[string]any, member string) bool {
 // A condition is kept on the rule, which then cannot say yes by itself. It
 // was stored, read back and ignored until 2026-12-19: a binding that had
 // expired a year earlier still granted.
-func compileBinding(source, role, resource string, condition any) authz.Rule {
+func compileBinding(source, role, resource string, condition any) *bindingRule {
 	rule := &bindingRule{source: source, resource: resource}
 	if c, ok := condition.(map[string]any); ok && len(c) > 0 {
 		if rule.condition = str(c["expression"]); rule.condition == "" {
@@ -732,11 +296,24 @@ func (s *Server) mayDo(r *http.Request, p authz.Principal, permission, resource 
 			"denied: " + permission + " outside the token's scope -- " + held
 	}
 
+	return s.decide(p.ID, permission, resource)
+}
+
+// decide is one permission on one resource for one caller, whatever the
+// credential was. An empty caller is nobody: only allUsers names them.
+func (s *Server) decide(caller, permission, resource string) (*apiError, string) {
+	kind, name, _ := strings.Cut(caller, ":")
+	p := authz.Principal{ID: caller, Name: name, Kind: kind}
+	if caller == "" {
+		p = authz.Principal{ID: "an anonymous caller", Name: "anonymous", Kind: "anonymous"}
+	}
+	if s.accountDisabled(caller) {
+		why := "the service account is disabled"
+		return permissionDenied(p, permission, why), "denied: " + permission + " for " + caller + " -- " + why
+	}
 	d := authz.Evaluate(authz.Request{
-		Principal: p,
-		Action:    permission,
-		Resource:  resource,
-	}, s.rulesFor(p.ID))
+		Principal: p, Action: permission, Resource: resource,
+	}, s.rulesFor(caller))
 	if d.Allowed {
 		return nil, ""
 	}
@@ -768,13 +345,9 @@ func (s *Server) heldPermissions(r *http.Request, resource string, asked []strin
 	if p.Unrestricted {
 		return asked
 	}
-	rules := s.rulesFor(p.ID)
 	held := []string{}
 	for _, permission := range asked {
-		d := authz.Evaluate(authz.Request{
-			Principal: p, Action: permission, Resource: resource,
-		}, rules)
-		if d.Allowed {
+		if denial, _ := s.mayDo(r, p, permission, resource); denial == nil {
 			held = append(held, permission)
 		}
 	}

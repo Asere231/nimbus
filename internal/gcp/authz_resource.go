@@ -24,43 +24,10 @@ import (
 // grant nobody can see, and deleting the resource must take it with it.
 const iamPolicyField = "x-nimbus-iam"
 
-// storedResourcePolicy reads a resource's own policy, or nil.
-func storedResourcePolicy(res *core.Resource) map[string]any {
-	var body map[string]any
-	if json.Unmarshal(res.Body, &body) != nil {
-		return nil
-	}
-	policy, _ := body[iamPolicyField].(map[string]any)
-	return policy
-}
-
-// setResourcePolicy writes one, through core.Store.Update so that a
-// read-change-write cannot lose a concurrent change to the rest of the
-// body -- the lost-update rule this project already pays for elsewhere.
-func (s *Server) setResourcePolicy(id string, policy map[string]any) error {
-	if policy == nil {
-		policy = map[string]any{}
-	}
-	policy["etag"] = etagOf(id)
-	if _, ok := policy["version"]; !ok {
-		policy["version"] = 1
-	}
-	return s.store.Update(id, func(body map[string]any) error {
-		body[iamPolicyField] = policy
-		return nil
-	})
-}
-
-// getResourcePolicy reads one back, in the shape a client expects when a
-// resource has never had a policy set.
-func (s *Server) getResourcePolicy(id string) map[string]any {
-	if res, err := s.store.Get(id); err == nil {
-		if policy := storedResourcePolicy(res); policy != nil {
-			return policy
-		}
-	}
-	return map[string]any{"version": 1, "etag": etagOf(id)}
-}
+// runPolicyField is the policy on a function's underlying Cloud Run service,
+// which is what decides who may call the function's URL. The function has a
+// policy of its own beside it, for the Cloud Functions API.
+const runPolicyField = "x-nimbus-run-iam"
 
 // policyFromRequest decodes a setIamPolicy body.
 //
@@ -89,19 +56,29 @@ func policyFromRequest(r *http.Request) (map[string]any, *apiError) {
 func (s *Server) resourceRulesFor(member string) []authz.Rule {
 	var rules []authz.Rule
 	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Cloud == "gcp" }) {
-		policy := storedResourcePolicy(res)
-		if policy == nil {
+		var body map[string]any
+		if json.Unmarshal(res.Body, &body) != nil {
 			continue
 		}
-		bindings, _ := policy["bindings"].([]any)
-		for i, raw := range bindings {
-			b, _ := raw.(map[string]any)
-			if b == nil || !bindingNames(b, member) {
-				continue
+		noPublic := res.Type == TypeBucket && publicAccessPrevented(body)
+		for _, field := range []string{iamPolicyField, runPolicyField} {
+			policy, _ := body[field].(map[string]any)
+			scope := policyScope[res.Type]
+			if field == runPolicyField {
+				scope = policyScope[TypeRunService]
 			}
-			rules = append(rules, compileBinding(
-				fmt.Sprintf("the IAM policy on %s binding #%d (%s)", res.Name, i+1, str(b["role"])),
-				str(b["role"]), res.Name, b["condition"]))
+			bindings, _ := policy["bindings"].([]any)
+			for i, raw := range bindings {
+				b, _ := raw.(map[string]any)
+				if b == nil || !s.bindingNames(b, member, noPublic) {
+					continue
+				}
+				rule := compileBinding(
+					fmt.Sprintf("the IAM policy on %s binding #%d (%s)", res.Name, i+1, str(b["role"])),
+					str(b["role"]), res.Name, b["condition"])
+				rule.scope = scope
+				rules = append(rules, rule)
+			}
 		}
 	}
 	return rules

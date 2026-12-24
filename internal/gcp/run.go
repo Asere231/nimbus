@@ -258,7 +258,7 @@ func (s *Server) getService(w http.ResponseWriter, location, name string) *apiEr
 	if aerr != nil {
 		return aerr
 	}
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, dropPrivate(body))
 	return nil
 }
 
@@ -269,7 +269,7 @@ func (s *Server) listServices(w http.ResponseWriter, location string) *apiError 
 	}) {
 		var body map[string]any
 		if err := json.Unmarshal(res.Body, &body); err == nil {
-			out = append(out, body)
+			out = append(out, dropPrivate(body))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"services": out})
@@ -347,55 +347,17 @@ func (s *Server) deleteService(w http.ResponseWriter, location, name string) *ap
 // refuses a request for lacking a role, exactly as Azure RBAC and AWS IAM
 // do not. A local apply cannot prove a deployment's permissions are right.
 func (s *Server) serviceVerb(w http.ResponseWriter, r *http.Request, location, name, verb string) *apiError {
-	id := s.serviceName(location, name)
+	place := resourcePolicyPlace(s.serviceName(location, name))
 	if _, aerr := s.loadService(location, name); aerr != nil {
-		return aerr
+		// A function's URL is guarded by the Cloud Run service underneath it,
+		// which Nimbus keeps as the function itself.
+		if _, missing := s.loadFunction(location, name); missing != nil {
+			return aerr
+		}
+		place = policyPlace{id: s.functionName(location, name), field: runPolicyField}
 	}
-	switch verb {
-	case "getIamPolicy":
-		policy := map[string]any{"version": 1, "etag": etagOf(id)}
-		if res, err := s.store.Get(id); err == nil {
-			var body map[string]any
-			if json.Unmarshal(res.Body, &body) == nil {
-				if stored, ok := body["x-nimbus-iam"].(map[string]any); ok {
-					policy = stored
-				}
-			}
-		}
-		writeJSON(w, http.StatusOK, policy)
-		return nil
-	case "setIamPolicy":
-		var req map[string]any
-		if err := readJSON(r, &req); err != nil {
-			return badRequest("%v", err)
-		}
-		policy, _ := req["policy"].(map[string]any)
-		if policy == nil {
-			policy = map[string]any{}
-		}
-		policy["etag"] = etagOf(id)
-		if _, ok := policy["version"]; !ok {
-			policy["version"] = 1
-		}
-		if err := s.store.Update(id, func(body map[string]any) error {
-			body["x-nimbus-iam"] = policy
-			return nil
-		}); err != nil {
-			return internalError(err)
-		}
-		writeJSON(w, http.StatusOK, policy)
-		return nil
-	case "testIamPermissions":
-		// The truth, not an echo. Echoing was honest while nothing was
-		// enforced; now it would be a lie told by the one call whose
-		// job is to stop a client being surprised by a 403 -- the same
-		// correction the project policy's got in Milestone 14.
-		var req map[string]any
-		_ = readJSON(r, &req)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"permissions": s.heldPermissions(r, name, stringList(req["permissions"])),
-		})
-		return nil
+	if aerr, ok := s.serveIAMVerb(w, r, place, name, verb); ok {
+		return aerr
 	}
 	return notFound("Nimbus does not emulate the Cloud Run %s verb yet", verb)
 }

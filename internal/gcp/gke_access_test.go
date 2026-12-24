@@ -445,7 +445,11 @@ func TestIAMNeverGrantsANonResourceURL(t *testing.T) {
 func TestACallerThatIsNotAMemberIsGrantedNothing(t *testing.T) {
 	s := newGKEAccessServer(t)
 	s.cfg.EnforceIAM = true
-	setPolicy(t, s, map[string][]string{"roles/container.admin": {"allUsers"}})
+	// As a data directory from before such a binding was refused may hold it.
+	_ = s.store.Update(s.projectSelfLink(), func(b map[string]any) error {
+		b["iamPolicy"] = map[string]any{"bindings": []any{map[string]any{"role": "roles/container.admin", "members": []any{"allUsers"}}}}
+		return nil
+	})
 	for _, u := range []map[string]any{
 		{"username": "alice", "uid": "", "groups": []any{"system:authenticated"}},
 		{"username": "nimbus", "uid": "nimbus", "groups": []any{"system:masters"}},

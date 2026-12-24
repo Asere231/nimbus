@@ -203,14 +203,17 @@ func (s *Server) getBucket(w http.ResponseWriter, name string) string {
 		writeError(w, aerr)
 		return "storage get: not found"
 	}
-	writeJSON(w, http.StatusOK, doc)
+	writeJSON(w, http.StatusOK, dropPrivate(doc))
 	return ""
 }
 
 func (s *Server) listBuckets(w http.ResponseWriter) string {
-	items := []json.RawMessage{}
+	items := []map[string]any{}
 	for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeBucket }) {
-		items = append(items, json.RawMessage(res.Body))
+		var doc map[string]any
+		if json.Unmarshal(res.Body, &doc) == nil {
+			items = append(items, dropPrivate(doc))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": "storage#buckets", "items": items})
 	return ""
@@ -249,7 +252,7 @@ func (s *Server) patchBucket(w http.ResponseWriter, r *http.Request, name string
 		// client uses it for if-match. It is one of the few values here
 		// that is meant to change on every write.
 		doc["metageneration"] = bumpString(doc["metageneration"])
-		updated = doc
+		updated = dropPrivate(cloneMap(doc))
 		return nil
 	})
 	if err != nil {
@@ -321,39 +324,33 @@ func sortedNames(names []string) []string {
 }
 
 // bucketIAM serves GET and PUT on /b/{bucket}/iam.
-//
-// A bucket's policy grants on the bucket AND on its objects, which is
-// what everybody means by giving a service account access to a bucket --
-// see coversResource, where that containment lives.
 func (s *Server) bucketIAM(w http.ResponseWriter, r *http.Request, name string) string {
-	id := s.bucketLink(name)
-	if _, err := s.store.Get(id); err != nil {
-		writeError(w, notFound("Not Found (bucket=%s).", name))
+	place := policyPlace{id: s.bucketLink(name), field: iamPolicyField, kind: "bucket"}
+	if _, aerr := s.loadBucket(name); aerr != nil {
+		writeError(w, aerr)
 		return "no such bucket"
 	}
+	var out map[string]any
 	switch r.Method {
 	case http.MethodGet:
-		policy := s.getResourcePolicy(id)
-		policy["kind"] = "storage#policy"
-		policy["resourceId"] = "projects/_/buckets/" + name
-		writeJSON(w, http.StatusOK, policy)
-		return ""
+		out = s.readPolicy(place)
 	case http.MethodPut, http.MethodPost:
 		policy, aerr := policyFromRequest(r)
+		if aerr == nil {
+			delete(policy, "kind")
+			delete(policy, "resourceId")
+			out, aerr = s.writePolicy(place, policy)
+		}
 		if aerr != nil {
 			writeError(w, aerr)
-			return "bad policy"
+			return "bucket iam: " + aerr.Message
 		}
-		if err := s.setResourcePolicy(id, policy); err != nil {
-			writeError(w, internalError(err))
-			return "storing the policy"
-		}
-		out := s.getResourcePolicy(id)
-		out["kind"] = "storage#policy"
-		out["resourceId"] = "projects/_/buckets/" + name
-		writeJSON(w, http.StatusOK, out)
-		return ""
+	default:
+		writeError(w, notFound("Nimbus does not implement %s on a bucket's IAM policy", r.Method))
+		return "bucket iam " + r.Method
 	}
-	writeError(w, notFound("Nimbus does not implement %s on a bucket's IAM policy", r.Method))
-	return "bucket iam " + r.Method
+	out["kind"] = "storage#policy"
+	out["resourceId"] = "projects/_/buckets/" + name
+	writeJSON(w, http.StatusOK, out)
+	return ""
 }

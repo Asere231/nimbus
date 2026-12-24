@@ -132,6 +132,32 @@ func (s *Server) saveServiceAccount(sa *serviceAccount) *apiError {
 	return nil
 }
 
+// updateServiceAccount changes what a client may change and leaves the rest
+// of the record: the account's keys and its policy are kept in it, and
+// saving the account whole lost them.
+func (s *Server) updateServiceAccount(sa *serviceAccount) *apiError {
+	err := s.store.Update(s.saResourceID(sa.Email), func(body map[string]any) error {
+		body["displayName"], body["description"], body["disabled"] = sa.DisplayName, sa.Description, sa.Disabled
+		return nil
+	})
+	if err != nil {
+		return notFound("Unknown service account %s", sa.Email)
+	}
+	return nil
+}
+
+// accountDisabled reports whether a member is a service account that has been
+// switched off, which stops every credential it has, tokens already given out
+// included.
+func (s *Server) accountDisabled(member string) bool {
+	email, ok := strings.CutPrefix(member, "serviceAccount:")
+	if !ok {
+		return false
+	}
+	sa, aerr := s.loadServiceAccount(email)
+	return aerr == nil && sa.Disabled
+}
+
 func (s *Server) loadServiceAccount(ref string) (*serviceAccount, *apiError) {
 	// A client addresses an account by email, by unique id, or by the full
 	// resource name. Only the email is a stable key here, so the others are
@@ -167,11 +193,16 @@ func (s *Server) getServiceAccount(w http.ResponseWriter, ref string) string {
 }
 
 func (s *Server) listServiceAccounts(w http.ResponseWriter) string {
-	accounts := []json.RawMessage{}
+	accounts := []serviceAccount{}
 	for _, res := range s.store.List(func(r *core.Resource) bool {
 		return r.Type == TypeServiceAccount
 	}) {
-		accounts = append(accounts, json.RawMessage(res.Body))
+		// Decoded, or the listing would carry the keys and the policy that
+		// are kept beside the account.
+		var sa serviceAccount
+		if json.Unmarshal(res.Body, &sa) == nil {
+			accounts = append(accounts, sa)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": accounts})
 	return ""
@@ -201,7 +232,7 @@ func (s *Server) patchServiceAccount(w http.ResponseWriter, r *http.Request, ref
 	if mask.allows("description") {
 		sa.Description = req.ServiceAccount.Description
 	}
-	if aerr := s.saveServiceAccount(sa); aerr != nil {
+	if aerr := s.updateServiceAccount(sa); aerr != nil {
 		writeError(w, aerr)
 		return "iam patch: " + aerr.Message
 	}
@@ -223,8 +254,16 @@ func (s *Server) deleteServiceAccount(w http.ResponseWriter, ref string) string 
 
 func (s *Server) serviceAccountVerb(w http.ResponseWriter, r *http.Request, email, verb string) string {
 	switch verb {
-	case "getIamPolicy", "setIamPolicy":
-		return s.projectIAM(w, r, email, verb)
+	case "getIamPolicy", "setIamPolicy", "testIamPermissions":
+		sa, aerr := s.loadServiceAccount(email)
+		if aerr == nil {
+			aerr, _ = s.serveIAMVerb(w, r, resourcePolicyPlace(s.saResourceID(sa.Email)), sa.Email, verb)
+		}
+		if aerr != nil {
+			writeError(w, aerr)
+			return "iam " + verb + ": " + aerr.Message
+		}
+		return ""
 	case "enable", "disable":
 		sa, aerr := s.loadServiceAccount(email)
 		if aerr != nil {
@@ -232,7 +271,7 @@ func (s *Server) serviceAccountVerb(w http.ResponseWriter, r *http.Request, emai
 			return "iam " + verb + ": not found"
 		}
 		sa.Disabled = verb == "disable"
-		if aerr := s.saveServiceAccount(sa); aerr != nil {
+		if aerr := s.updateServiceAccount(sa); aerr != nil {
 			writeError(w, aerr)
 			return "iam " + verb
 		}

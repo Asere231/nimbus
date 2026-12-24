@@ -108,7 +108,8 @@ export function drawConnections(model, links, n, { go, showAll }) {
       make("span", "map-kind", e.kind, b);
       make("span", "map-other", t.name, b);
       if (t.cloud && t.cloud !== n.cloud) make("span", "map-cloud", tableOf(t.cloud).TITLE, b);
-      const why = [e.state && "state " + e.state, e.note, "from " + e.fields.join("; ")].filter(Boolean).join(". ");
+      // A note may end in a full stop of its own.
+      const why = [e.state && "state " + e.state, e.note, "from " + e.fields.join("; ")].filter(Boolean).map((s) => s.replace(/\.$/, "")).join(". ");
       make("span", "map-field", why, b);
       b.addEventListener("click", () => go(t));
     }

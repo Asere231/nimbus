@@ -339,13 +339,16 @@ func (h *Handler) authorizeBearer(r *http.Request, a *Account, svc Service) *acc
 		return refuse("AuthorizationPermissionMismatch", "Nimbus cannot work out which permission this operation "+
 			"needs, so it is refused: "+r.Method+" "+strconv.Quote(r.URL.Path)+" "+strconv.Quote(r.URL.RawQuery)+".")
 	}
-	if svc == ServiceDFS {
-		fs, path := splitBlobPath(r.URL.Path)
-		path = strings.Trim(path, "/")
-		op, _ := dfsOperation(r, fs, path)
-		n = h.needFor(r, a, svc, op, fs, path, oid)
+	op, path := sasOp{name: name}, ""
+	if svc == ServiceBlob || svc == ServiceDFS {
+		_, path = splitBlobPath(r.URL.Path)
 	}
-	if allowed, why := h.grants(oid, a.Name, scope, n, h.facts(r, a, svc, name)); !allowed {
+	if svc == ServiceDFS {
+		path = strings.Trim(path, "/")
+		op, _ = dfsOperation(r, scope, path)
+		n = h.needFor(r, a, svc, op, scope, path, oid)
+	}
+	if why, allowed := h.rolesOrACLs(r, a, svc, op, scope, path, oid, n); !allowed {
 		return bearerMismatch(oid, name, scope, a.Name, n, why)
 	}
 	return nil
@@ -367,7 +370,7 @@ func bearerMismatch(oid, op, scope, account string, n need, why string) *accessR
 // may be one the caller cannot see.
 func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *accessRefusal {
 	oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
-	container, _ := splitBlobPath(u.Path)
+	container, path := splitBlobPath(u.Path)
 	n, op := one(actBlobs+"read"), "read blob"
 	if u.Query().Get("comp") == "tags" { // copyTags asks this second question
 		n, op = one(actBlobs+"tags/read"), "get blob tags"
@@ -382,7 +385,7 @@ func (h *Handler) mayReadSource(r *http.Request, a *Account, u *url.URL) *access
 	if v := r.Header.Get(srcIfTagsHeader); v != "" {
 		read.Header.Set(ifTagsHeader, v)
 	}
-	if ok, why := h.grants(oid, a.Name, container, n, h.facts(read, a, h.sourceService(u), op)); !ok {
+	if why, ok := h.rolesOrACLs(read, a, h.sourceService(u), sasOp{name: op}, container, path, oid, n); !ok {
 		return bearerMismatch(oid, "reading the copy source", container, a.Name, n, why)
 	}
 	return nil

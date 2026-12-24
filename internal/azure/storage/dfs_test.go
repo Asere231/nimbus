@@ -815,11 +815,11 @@ func TestWhatADFSOperationAsksOfAPrincipal(t *testing.T) {
 	ask(t, l.h, l.a, ServiceDFS, "DELETE", "/fs/d/new/theirs", "")
 	same(t, "a tree all theirs", all(), 200)
 
-	// An ACL grants nothing: the limit docs/LIMITATIONS.md states.
+	// An ACL on the file is no way to it: the root directory is closed to bob.
 	granted = map[string]bool{}
 	ask(t, l.h, l.a, ServiceDFS, "PATCH", "/fs/d/new/f?action=setAccessControl", "", "x-ms-acl", "user::rwx,user:bob:rwx,group::rwx,other::rwx")
 	if rec := l.as("bob", "GET", "/d/new/f"); rec.Code != 403 {
-		t.Errorf("an ACL let bob read: %d", rec.Code)
+		t.Errorf("bob read through a directory that is closed: %d", rec.Code)
 	}
 }
 

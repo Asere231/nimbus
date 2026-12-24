@@ -428,7 +428,7 @@ func TestUnsupportedUserDelegationFormsAreRefusedByName(t *testing.T) {
 		named  string
 	}{
 		{"a stored policy", func(tok *sasToken) { tok.identifier = "readers" }, "si"},
-		{"an unauthorized oid", func(tok *sasToken) { tok.unauthorizedOID = "x" }, "suoid"},
+		{"an unauthorized oid on a plain account", func(tok *sasToken) { tok.unauthorizedOID = "x" }, "suoid"},
 		// srh and srq were here until 2026-12-08 and are IMPLEMENTED now.
 		// A refusal list is the one kind of test that rots as the code
 		// improves, so they moved to sas_extras_test.go rather than being

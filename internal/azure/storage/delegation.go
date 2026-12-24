@@ -324,16 +324,8 @@ func (t *sasToken) checkUserDelegationShape(svc Service) *accessRefusal {
 			", and a key for the " + serviceLabel(svc) + " service is sks=" + service +
 			". Nimbus issues delegation keys for the blob and file services, each for itself.")
 	}
-	// Signed and honoured by Azure, not by Nimbus. Each would change who may
-	// use the token or what the request must look like, so ignoring one
-	// would grant more than the token says. Refused instead.
-	//
-	// Only suoid is left: the service checks its POSIX access control list
-	// before allowing the operation, and Nimbus has no such lists. The other
-	// three identity fields are decided in delegateduser.go.
-	if t.unauthorizedOID != "" {
-		return authFailed("This user delegation SAS carries an unauthorized object id (suoid), whose POSIX " +
-			"access control list would have to be checked. Nimbus has none, so it is refused rather than ignored.")
+	if t.unauthorizedOID != "" && t.authorizedOID != "" {
+		return authFailed("This user delegation SAS carries both saoid and suoid, and only one of them may be there.")
 	}
 	if t.delegatedTenant != "" && t.delegatedOID == "" {
 		return authFailed("This user delegation SAS names a delegated user's tenant (skdutid) and no user (sduoid).")

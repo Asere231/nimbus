@@ -222,6 +222,13 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 		// answer 200 with fewer rows. Nothing is put there for a token
 		// with no range, so every other path is unchanged.
 		r = withTableRange(r, tok)
+		if hns && tok.keyObjectID != "" {
+			oid := tok.signedUser()
+			if oid == "" {
+				oid = tok.keyObjectID
+			}
+			defer h.ownWhatItMade(r, a, fs, path, oid)()
+		}
 		w = withHeaderOverrides(w, r, t.Service, tok)
 
 	case AuthBearer:
@@ -233,7 +240,8 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, t Target) string
 			return "storage bearer token refused (" + ref.Code + "): " + t.Account
 		}
 		if hns {
-			defer h.ownWhatItMade(r, a, fs, path)()
+			oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
+			defer h.ownWhatItMade(r, a, fs, path, oid)()
 		}
 
 	case AuthAnonymous:

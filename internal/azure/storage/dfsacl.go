@@ -12,11 +12,8 @@ import (
 // POSIX ownership and access control lists, on an account with a
 // hierarchical namespace.
 //
-// They are KEPT: stored, inherited, returned and persisted, exactly as a
-// client wrote them. They do not DECIDE. In Azure an ACL is consulted only for
-// a Microsoft Entra caller whose roles did not already allow the request, and
-// Nimbus stops at the roles -- so an ACL never grants anything here, which is
-// the direction that cannot let somebody in by mistake.
+// This file KEEPS them: stored, inherited, returned and persisted, exactly as a
+// client wrote them. What they allow is in aclcheck.go.
 //
 // The grammar and the defaults are from Path - Create and Path - Update
 // (learn.microsoft.com/rest/api/storageservices/datalakestoragegen2/path) and

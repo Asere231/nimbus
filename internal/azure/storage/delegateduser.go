@@ -17,7 +17,8 @@ import (
 //	         must have allowCrossTenantDelegationSas set
 //	saoid    a user the key's owner vouches for: the owner must hold
 //	         runAsSuperUser or manageOwnership, and no ACL is checked
-//	suoid    refused in delegation.go: it needs POSIX ACLs
+//	suoid    the same, but the service checks that user's POSIX ACLs before
+//	         every operation (checkSignedUser, aclcheck.go)
 //
 // All four are signed, so none can be edited or dropped. The page gives no
 // error codes for these checks; the ones here are Nimbus's choice.
@@ -67,11 +68,11 @@ var vouchingActions = []string{
 	"Microsoft.Storage/storageAccounts/blobServices/containers/blobs/manageOwnership/action",
 }
 
-// checkVouchedUser decides saoid, which is about the key's OWNER: whether they
-// may sign for somebody else. Like every role check it decides only under
+// checkVouchedUser decides the half of saoid and suoid that is about the key's
+// OWNER: whether they may sign for somebody else. Like every role check it decides only under
 // --enforce-iam.
 func (h *Handler) checkVouchedUser(r *http.Request, a *Account, svc Service, container string, tok *sasToken) *accessRefusal {
-	if tok.authorizedOID == "" || h.Authorize == nil {
+	if tok.signedUser() == "" || h.Authorize == nil {
 		return nil
 	}
 	for _, action := range vouchingActions {
@@ -82,7 +83,7 @@ func (h *Handler) checkVouchedUser(r *http.Request, a *Account, svc Service, con
 			return nil
 		}
 	}
-	return refuse("AuthorizationPermissionMismatch", "This SAS names an authorized object id (saoid), so the principal "+
+	return refuse("AuthorizationPermissionMismatch", "This SAS names an end user's object id (saoid or suoid), so the principal "+
 		"its key was issued to, "+tok.keyObjectID+", needs a role with "+strings.Join(vouchingActions, " or ")+
 		" on container "+strconv.Quote(container)+", and has none.")
 }

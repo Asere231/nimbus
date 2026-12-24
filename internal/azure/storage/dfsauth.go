@@ -209,11 +209,13 @@ func blobOperation(r *http.Request, svc Service, container, blob string) (sasOp,
 // ownWhatItMade remembers what a principal's request is about to create and
 // returns what gives it to them: "the owning user ... is the user who created
 // the item". A rename makes nothing.
-func (h *Handler) ownWhatItMade(r *http.Request, a *Account, fs, path string) func() {
+//
+// For a user delegation SAS the owner is the user the token names, "If the
+// object ID isn't specified ... the skoid parameter".
+func (h *Handler) ownWhatItMade(r *http.Request, a *Account, fs, path, oid string) func() {
 	if r.Method != http.MethodPut || r.Header.Get(renameSourceHeader) != "" {
 		return func() {}
 	}
-	oid, _, _ := bearerClaims(r.Header.Get("Authorization"))
 	path = strings.Trim(path, "/")
 	c := a.Container(fs)
 	if c == nil {

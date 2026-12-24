@@ -223,7 +223,7 @@ func (c *Container) missing(name string) []string {
 }
 
 // giveTo makes a principal the owner of what its request created. A Shared Key
-// or SAS request leaves $superuser there.
+// request, and one with a SAS signed by a key, leaves $superuser there.
 func (c *Container) giveTo(oid string, names []string) (any bool) {
 	for _, n := range names {
 		if b := c.Blob(n); b != nil && b.posix != nil && b.posix.Owner == superuser {

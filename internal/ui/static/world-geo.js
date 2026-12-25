@@ -162,7 +162,7 @@ let last = null;
 export function buildTerrain(model) {
   const e = model.empire, cities = e.children.filter((c) => !c.absent), { shore } = model.coast;
   const alone = e.children.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && k.frame && !k.absent)).map((k) => ({ x: k.mid.x, y: k.mid.y, r: Math.hypot(k.w, k.h) / 2 + 0.5 }));
-  const form = JSON.stringify([e.x, e.y, e.w, e.h, cities.map((c) => [c.key, c.a, c.b, c.r, c.frame, (c.basins || []).map((b) => [b.x, b.y, b.r])]), alone, model.coast.line]);
+  const form = JSON.stringify([e.x, e.y, e.w, e.h, cities.map((c) => [c.key, c.a, c.b, c.radius, c.frame, (c.basins || []).map((b) => [b.x, b.y, b.r])]), alone, model.coast.line]);
   if (last && last.form === form) return last;
   // away is how far a point is from everything that stands on level ground.
   const away = (x, y) => { let d = 1e9; for (const c of cities) d = Math.min(d, c.gap(x, y) - 1.6); for (const k of alone) d = Math.min(d, Math.hypot(x - k.x, y - k.y) - k.r); return Math.max(0, d); };

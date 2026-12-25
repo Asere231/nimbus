@@ -245,7 +245,7 @@ function tryCity(n, r, pieces, singles) {
     best.used = true; p.local = [best.x, best.y, best.turn];
   }
   infill(lots, { a, b, taken, roads, basins, gapAt, streetAt, seed });
-  Object.assign(n, { a, b, r, rim, gapAt, basins, roads, lots: lots.filter((s) => !s.used), avenue: { pts: main, w: big ? 1 : 0.7 }, street: roads });
+  Object.assign(n, { a, b, radius: r, rim, gapAt, basins, roads, lots: lots.filter((s) => !s.used), avenue: { pts: main, w: big ? 1 : 0.7 }, street: roads });
   return true;
 }
 
@@ -331,7 +331,7 @@ function stand(n, x, y, turn) {
     const many = Math.ceil((Math.max(n.a, n.b) * (to - from)) / 0.85), pts = [];
     for (let i = 0; i <= many; i++) {
       const t = from + ((to - from) * i) / many, far = Math.abs(t) > 1.25 ? (Math.abs(t) - 1.25) * 3 : 0;
-      const wide = 1.75 + 0.5 * Math.sin(t * 7 + n.r) + 0.3 * Math.sin(t * 17) + far * (0.6 + 0.4 * Math.sin(t * 11));
+      const wide = 1.75 + 0.5 * Math.sin(t * 7 + n.radius) + 0.3 * Math.sin(t * 17) + far * (0.6 + 0.4 * Math.sin(t * 11));
       pts.push({ ...edge(t, wide), rock: Math.abs(t) > 1.62 });
     }
     for (const b of n.basins) cut(pts, b);

@@ -177,6 +177,10 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-world .side .tabs { padding-right: 62px; } .mode-world .side .tab { padding: 8px; }
 .mode-world #world-traffic .map-traffic { margin: 0; border-radius: 0; background: rgba(0, 0, 0, .18); }
 .mode-world .timeline { display: none; position: absolute; z-index: 4; left: 50%; bottom: 52px; transform: translateX(-50%); width: min(680px, calc(100% - 24px)); padding: 6px 12px; background: var(--glass); border: 1.5px solid #b8871a; border-radius: 6px; }
+.mode-world.open-side .timeline { left: calc(50% - 89px); width: min(680px, calc(100% - 640px)); } .mode-world.open-legend .timeline { left: calc(50% - 68px); width: min(680px, calc(100% - 600px)); }
+.mode-world.open-side #map-filters, .mode-world.open-legend #map-filters { width: min(620px, calc(100vw - 706px)); }
+@media (max-width: 1130px) { .mode-world .timeline { left: calc(50% + 107px); width: calc(100% - 244px); } }
+@media (max-width: 1300px) { .mode-world .timeline { bottom: 86px; } }
 .mode-world.open-replay .timeline:not([hidden]), .mode-world .timeline.replaying { display: block; }
 .mode-world .timeline:not(.replaying) .tl-call { display: none; }
 .mode-world:has(#timeline[hidden]) #map-replay { display: none; }
@@ -198,5 +202,5 @@ body:not(.mode-world) .world-only { display: none !important; }
   .mode-world .map-tools { max-width: calc(100% - 144px); } .mode-world.open-side .map-tools, .mode-world.open-legend .map-tools { display: none; }
   .mode-world #map-lines, .mode-world #map-reads, .mode-world #map-pause { display: none; } .mode-world .btn[data-panel="mini"] { display: none; }
   .mode-world.open-side .map-low, .mode-world.open-legend .map-low { display: none; }
-  .mode-world .timeline { bottom: 84px; } .mode-world .tl-row { flex-wrap: wrap; }
+  .mode-world .timeline, .mode-world.open-side .timeline, .mode-world.open-legend .timeline { bottom: 84px; left: 50%; width: calc(100% - 16px); } .mode-world .tl-row { flex-wrap: wrap; }
 }

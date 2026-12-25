@@ -36,7 +36,7 @@ export function buildWays(model) {
   for (let r = 0; r < H; r++) for (let k = 0; k < W; k++) if (model.coast.shore(x0 + (k + 0.5) * CELL, y0 + (r + 0.5) * CELL) > 0.1) cost[r * W + k] = SEA;
   const plain = (h) => fill(cost, h, -0.42, -0.42, 0.84, 0.84, BUILT);
   for (const c of e.children) {
-    for (let r = Math.max(0, row(c.mid.y - c.r * 1.5)); r < Math.min(H, row(c.mid.y + c.r * 1.5)); r++) for (let k = Math.max(0, col(c.mid.x - c.r * 1.5)); k < Math.min(W, col(c.mid.x + c.r * 1.5)); k++) if (cost[r * W + k] === WILD && c.gap(x0 + (k + 0.5) * CELL, y0 + (r + 0.5) * CELL) < 1.6) cost[r * W + k] = OPEN;
+    for (let r = Math.max(0, row(c.mid.y - c.radius * 1.5)); r < Math.min(H, row(c.mid.y + c.radius * 1.5)); r++) for (let k = Math.max(0, col(c.mid.x - c.radius * 1.5)); k < Math.min(W, col(c.mid.x + c.radius * 1.5)); k++) if (cost[r * W + k] === WILD && c.gap(x0 + (k + 0.5) * CELL, y0 + (r + 0.5) * CELL) < 1.6) cost[r * W + k] = OPEN;
     for (const h of c.fabric) plain(h);
   }
   for (const h of model.suburbs) plain(h);

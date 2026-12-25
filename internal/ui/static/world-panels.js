@@ -15,23 +15,28 @@ export const PANELS = {
 };
 const FIRST = { places: false, filters: false, activity: false, inspect: false, legend: false, mini: true, replay: false };
 
-// toggled is the panels after one of them is opened or closed. The two that
-// share the drawer replace one another, and on a phone only one is open.
-export function toggled(open, name, on, phone) {
+// toggled is the panels after one of them is opened or closed, and `size` is
+// "wide", "narrow" or "phone". What is on the right shares its place. In a
+// narrow window whatever would lie on something else closes it, and on a phone
+// only one is open. The small map is never in the way.
+const RIGHT = ["activity", "inspect", "legend"];
+export function toggled(open, name, on, size) {
   const next = { ...open, [name]: on };
-  if (on) for (const k of Object.keys(PANELS)) if (k !== name && (phone ? k !== "mini" : (name === "activity" && k === "inspect") || (name === "inspect" && k === "activity") || (name === "legend" && /^(activity|inspect)$/.test(k)) || (/^(activity|inspect)$/.test(name) && k === "legend"))) next[k] = false;
+  if (!on || name === "mini") return next;
+  const both = (a, b) => size === "phone" || (RIGHT.includes(a) && RIGHT.includes(b)) || (size === "narrow" && (a === "filters" || b === "filters" || a === "replay" || b === "replay"));
+  for (const k of Object.keys(PANELS)) if (k !== name && k !== "mini" && both(name, k)) next[k] = false;
   return next;
 }
 
-let open = { ...FIRST }, changed = () => {}, auto = false, was = null;
-const phone = () => window.innerWidth < 700;
+let shown = false, open = { ...FIRST }, changed = () => {}, auto = false, was = null;
+const phone = () => window.innerWidth < 700, sizeNow = () => (phone() ? "phone" : window.innerWidth < 1300 ? "narrow" : "wide");
 
 export function initPanels(onChange) {
   changed = onChange;
   try { open = { ...FIRST, ...JSON.parse(localStorage.getItem("nimbus.panels") || "{}") }; } catch (_) { /* no storage */ }
   // What is about one resource is not opened again for none.
   open.inspect = false;
-  if (phone()) for (const k of Object.keys(open)) if (k !== "mini") open[k] = false;
+  if (sizeNow() !== "wide") for (const k of Object.keys(open)) if (k !== "mini") open[k] = false;
   for (const b of document.querySelectorAll("[data-panel]")) {
     b.title = `${b.title || PANELS[b.dataset.panel].name} (${PANELS[b.dataset.panel].key.toUpperCase()})`;
     b.addEventListener("click", () => setPanel(b.dataset.panel, !open[b.dataset.panel]));
@@ -51,7 +56,7 @@ export function initPanels(onChange) {
 const keep = () => { try { localStorage.setItem("nimbus.panels", JSON.stringify(open)); } catch (_) { /* no storage */ } };
 export function setPanel(name, on, byItself = false) {
   if (open[name] === on) return;
-  open = toggled(open, name, on, phone());
+  open = toggled(open, name, on, sizeNow());
   auto = byItself && on;
   keep();
   apply();
@@ -80,7 +85,9 @@ export function apply() {
   c.toggle("open-side", on && (open.activity || open.inspect));
   if (on && open.activity) switchTab("activity"); else if (on && open.inspect) switchTab("inspect");
   for (const b of document.querySelectorAll("[data-panel]")) b.setAttribute("aria-pressed", String(open[b.dataset.panel]));
-  if (on) $("#map-legend").hidden = !open.legend;
+  // The 2D map has a legend of its own, with other words, and opens it itself.
+  if (on || shown) { $("#map-legend").hidden = !on || !open.legend; $("#map-help").setAttribute("aria-expanded", "false"); }
+  shown = on;
   changed(open);
 }
 

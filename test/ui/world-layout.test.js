@@ -31,6 +31,15 @@ test("both pictures hold the same facts: the same things, counts, states and con
   assert.ok(ends(m).length > 60); assert.deepEqual(ends(m), ends(flat));
 });
 
+test("laying the world out leaves every place its own resource and its other facts", () => {
+  // A size once went into the field that holds the resource: the city then had
+  // no type, could not be found by it, and its badge was empty.
+  const plain = modelOf(list), was = new Map([...plain.nodes.values()].map((n) => [n.key, { r: n.r, kind: n.kind, name: n.name, cloud: n.cloud, status: n.status, count: n.count, building: n.building }]));
+  layoutWorld(plain);
+  for (const n of plain.nodes.values()) for (const [k, v] of Object.entries(was.get(n.key))) assert.equal(n[k], v, `${n.name}: ${k} was changed`);
+  assert.ok(plain.empire.children.filter((c) => c.r && typeof c.r.type === "string").length >= 3);
+});
+
 test("every resource has a place, inside the place that holds it", () => {
   let held = 0;
   for (const n of nodes) {
@@ -94,7 +103,7 @@ test("quarters and cities are turned each its own way", () => {
 test("cities stand on dry land, a journey apart, with the Golden Horn beside the capital", () => {
   for (const c of cities) assert.ok(m.coast.shore(c.mid.x, c.mid.y) < -3, c.name + " is in the sea");
   for (const n of nodes) if (n.at && n.zone !== "shore") assert.ok(m.coast.shore(n.at.x, n.at.y) < 0, n.name + " is in the sea");
-  for (const a of cities) for (const b of cities) if (a !== b) assert.ok(Math.hypot(a.mid.x - b.mid.x, a.mid.y - b.mid.y) - a.r - b.r > 40, `${a.name} and ${b.name}`);
+  for (const a of cities) for (const b of cities) if (a !== b) assert.ok(Math.hypot(a.mid.x - b.mid.x, a.mid.y - b.mid.y) - a.radius - b.radius > 40, `${a.name} and ${b.name}`);
   for (const p of m.coast.horn.mid.slice(2, -2)) assert.ok(m.coast.shore(p.x, p.y) > 0, "the Horn is water all the way");
 });
 

@@ -40,6 +40,8 @@ const bare = (s) => low(s).replace(/^[a-z+]+:\/\//, "").replace(/\/+$/, "");
 // belongs to it alone: a name of its own, or a path on a host that many share.
 export function addressesOf(r) {
   const out = new Set();
+  // An identity provider holds the address of an issuer elsewhere. It is not its own.
+  if (/oidcprovider$/i.test(r.type)) return out;
   for (const l of leaves(r.body || {})) {
     if (!ADDRESS.test(l.path.split(".").pop())) continue;
     const a = bare(l.text), host = a.split("/")[0], name = host.replace(/:\d+$/, "");

@@ -80,7 +80,7 @@ test("at building zoom every building on screen has its name and its badge", () 
 
 test("what is selected has its whole name, however crowded it is", () => {
   const model = layoutMap(buildModel(stack(2, 40)));
-  for (const n of [...everyBuilding(model)].slice(0, 20)) for (const scale of [0.35, NAME_FROM, 0.8]) {
+  for (const n of [...everyBuilding(model)].slice(0, 20)) for (const scale of [0.1, 0.25, 0.35, NAME_FROM, 0.8]) {
     const labels = chooseLabels(model, at(model, n, scale), view, { ...opts, selected: n.key });
     apart(labels);
     assert.equal(labels.find((l) => l.node === n).lines[0].text, n.name);

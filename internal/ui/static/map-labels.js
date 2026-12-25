@@ -47,6 +47,13 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
   const domes = (n) => { const b = domeOf(n.landmark), p = cam.toScreen(b.x, b.y); return { x: p.x, y: p.y, w: b.w * cam.scale, h: b.h * cam.scale }; };
   for (const n of model.empire.children) if (n.landmark && !n.absent) { const b = domes(n); if (onScreen(b)) keep(b); }
 
+  // The whole name of what is selected, whatever lies there already.
+  const whole = (n) => {
+    const w = project(n.spot.x + 0.5, n.spot.y + 0.5), p = cam.toScreen(w.x, w.y), badge = badgeOf(n), bw = measure(badge, "badge") + 20;
+    const text = middle(n.name, 320, measure), greek = cam.scale >= GREEK_FROM, wide = Math.max(bw + 2, measure(text, "name") + 10);
+    put({ node: n, kind: "building", row: false, greek, lines: [{ text, role: "name" }], badge, bw, x: p.x - wide / 2, y: p.y + 13 * cam.scale, w: wide, h: LINE + 17 + (greek ? LINE : 0) });
+  };
+
   const buildings = [], places = [];
   const visit = (n) => {
     if (n.absent) return;
@@ -77,12 +84,7 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
       const w = project(n.spot.x + 0.5, n.spot.y + 0.5);
       const p = cam.toScreen(w.x, w.y);
       const badge = badgeOf(n), bw = measure(badge, "badge") + 20;
-      if (n.key === selected) {
-        const text = middle(n.name, 320, measure), greek = cam.scale >= GREEK_FROM;
-        const wide = Math.max(bw + 2, measure(text, "name") + 10);
-        put({ node: n, kind: "building", row: false, greek, lines: [{ text, role: "name" }], badge, bw, x: p.x - wide / 2, y: p.y + 13 * cam.scale, w: wide, h: LINE + 17 + (greek ? LINE : 0) });
-        continue;
-      }
+      if (n.key === selected) { whole(n); continue; }
       const lines = named ? [{ text: middle(n.name, Math.max(12, room - bw - 8), measure), role: "name" }] : [];
       const width = Math.min(Math.max(room, bw), bw + (named ? measure(lines[0].text, "name") + 8 : 0));
       const l = { node: n, kind: "building", row: true, lines, badge, bw, x: p.x - width / 2, y: p.y + 13 * cam.scale, w: width, h: 15 };
@@ -100,6 +102,10 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
       Object.assign(l, big, { row: false, greek, lines: [{ text, role: "name" }] });
       boxes(l, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(l); return false; });
     }
+  } else {
+    // From far off no building is named but the one that is selected.
+    const n = selected && model.nodes.get(selected);
+    if (n && n.building && n.spot && !n.absent && seen(n)) whole(n);
   }
 
   const depth = { city: 0, network: 1, ward: 1, district: 2 };

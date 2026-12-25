@@ -46,7 +46,8 @@ export function buildWays(model) {
     const f = n.frame;
     if (n.kind === "network") {
       fill(cost, f, n.x, n.y, n.w, n.h, ROAD, 0.7);
-      fill(zone, f, n.x, n.y, n.w, n.h, ++walls);
+      // As thick as the walls are, so that no way cuts a corner of them.
+      fill(zone, f, n.x - 0.25, n.y - 0.25, n.w + 0.5, n.h + 0.5, ++walls);
       fill(gate, f, n.x + n.gates.front, n.y + n.h - 1.2, 1, 2.4, 1);
       fill(gate, f, n.x + n.w - 1.2, n.y + n.gates.side, 2.4, 1, 1);
     } else if (n.kind !== "city" && !n.building) fill(cost, f, n.x, n.y, n.w, n.h, ROAD);

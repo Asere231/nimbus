@@ -80,10 +80,10 @@ export function buildCoast({ capital, left, right }) {
     return out;
   };
   // Small headlands and coves, everywhere but along a quay.
-  const add = (points, city = null, name = "") => {
+  const add = (points, city = null, name = "", wild = 1) => {
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
-      if (!city && i && i < points.length - 1) { const a = points[i - 1], b = points[i + 1], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, w = (Math.sin(i * 0.9) * 0.35 + Math.sin(i * 0.37 + 1) * 0.6 + (roll(name, i) - 0.5) * 0.5) * Math.min(1, i / 4, (points.length - 1 - i) / 4); line.push({ x: p.x - ((b.y - a.y) / d) * w, y: p.y + ((b.x - a.x) / d) * w }); } else line.push({ x: p.x, y: p.y });
+      if (!city && i && i < points.length - 1) { const a = points[i - 1], b = points[i + 1], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, w = (Math.sin(i * 0.9) * 0.35 + Math.sin(i * 0.37 + 1) * 0.6 + (roll(name, i) - 0.5) * 0.5) * wild * Math.min(1, i / 4, (points.length - 1 - i) / 4); line.push({ x: p.x - ((b.y - a.y) / d) * w, y: p.y + ((b.x - a.x) / d) * w }); } else line.push({ x: p.x, y: p.y });
       if (city) { if (!quays.has(city)) quays.set(city, []); quays.get(city).push({ x: p.x, y: p.y, basin: Boolean(p.basin), rock: Boolean(p.rock) }); }
     }
   };
@@ -96,9 +96,15 @@ export function buildCoast({ capital, left, right }) {
   const first = L.length ? L[L.length - 1][0] : horn ? horn.far[0] : cape[0] || R[0][0];
   const start = { x: first.x - 330, y: first.y - 40 };
   let from = start;
-  const reach = (to, name, depth) => { const all = curve([from, ...wander(from, to, name, depth), to], 1.4); add(all.slice(line.length ? 1 : 0, -1), null, name); };
+  const reach = (to, name, depth, by = null) => { const all = curve([from, ...wander(from, by || to, name, depth), ...(by ? [by] : []), to], 1.4); add(all.slice(line.length ? 1 : 0, -1), null, name); };
   for (let i = L.length - 1; i >= 0; i--) { reach(L[i][0], "left" + i, 14); add(L[i], left[i]); from = last(); }
-  if (horn) { reach(horn.far[0], "galata", 7); add(horn.far, null, "bank"); add(horn.near.slice(1), null, "near"); from = last(); add(curve([from, cape[0]], 1).slice(1, -1), null, "neck"); } else if (cape.length) reach(cape[0], "cape", 9);
+  // Galata is a headland: the coast comes round it to the mouth of the Horn, and
+  // not over the Horn's own bank.
+  if (horn) {
+    const p = horn.far[0], q = horn.mid[0], d = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+    reach(p, "galata", 7, { x: p.x + ((p.x - q.x) / d) * 9, y: p.y + ((p.y - q.y) / d) * 9 });
+    /* near its end the two banks are close, and coves would close it */ add(horn.far, null, "bank", 0.3); add(horn.near.slice(1), null, "near", 0.3); from = last(); add(curve([from, cape[0]], 1).slice(1, -1), null, "neck");
+  } else if (cape.length) reach(cape[0], "cape", 9);
   if (cape.length) { add(cape, capital); from = last(); }
   for (let i = 0; i < R.length; i++) { reach(R[i][0], "right" + i, 14); add(R[i], right[i]); from = last(); }
   const end = { x: from.x - 40, y: from.y - 330 };
@@ -124,7 +130,7 @@ export function buildCoast({ capital, left, right }) {
 // land behind it, winding and growing narrower.
 function hornOf(c) {
   const { a, b } = c, at = (t, o) => ({ x: (b * c.rim(t) + o) * Math.sin(t), y: (a * c.rim(t) + o) * Math.cos(t) });
-  const mid = curve([at(-1.12, 7.2), at(-1.36, 6.2), at(-1.72, 5.9), { x: -b * 0.8 - 1, y: -a * 0.62 - 9 }, { x: -b * 0.98 - 3, y: -a * 0.8 - 20 }, { x: -b * 0.66 - 1, y: -a * 0.86 - 31 }, { x: -b * 0.86 - 2, y: -a * 0.9 - 42 }], 1.2);
+  const mid = curve([at(-1.12, 7.2), at(-1.36, 6.2), at(-1.72, 5.9), at(-1.99, 6.6), { x: -b * 0.8 - 1, y: -a * 0.62 - 9 }, { x: -b * 0.98 - 3, y: -a * 0.8 - 20 }, { x: -b * 0.66 - 1, y: -a * 0.86 - 31 }, { x: -b * 0.86 - 2, y: -a * 0.9 - 42 }], 1.2);
   const half = (t) => { const k = t * (HORN.length - 1), i = Math.min(HORN.length - 2, Math.floor(k)); return HORN[i] + (HORN[i + 1] - HORN[i]) * (k - i); };
   const world = (p) => ({ x: c.frame.x + p.x * c.frame.c - p.y * c.frame.s, y: c.frame.y + p.x * c.frame.s + p.y * c.frame.c });
   const far = beside(mid, (t) => -half(t)), near = beside(mid, half);

@@ -13,9 +13,11 @@ import { modelOf, blockOf } from "./world-models.js";
 import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { outOf } from "./world-layout.js";
+import { glowOf } from "./world-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
 
-const SUN = [-0.84, 0.25, 0.46], HAZE = 0xf0c48e, GOLD = 0xffc93c, PAPER = 0xfbf3dc, INK = 0x2a0b2e;
+const SUN = [-0.84, 0.25, 0.46], HAZE = 0xf0c48e, GOLD = 0xffc93c, INK = 0x2a0b2e;
+const PLAIN = 0.2;                      // how far scenery is toned down against a resource
 const NEAR = 260;                       // metres within which a building has its windows
 const PROPS = { bollard: 300, stele: 700, stoa: 3000, stall: 520, crane: 1500, fountain: 1200, standard: 2600, standards: 1500, tree: 3000, olive: 2400, pine: 3400, plinth: 2600, lamp: 420, cart: 480, goods: 420, farm: 5200, beacon: 5000 };
 const MASS = 620;                       // metres past which a plain house is two boxes
@@ -440,6 +442,7 @@ void main() {
     moving = { ship: mk("ship", ships), dromon: mk("dromon", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), puff: mk("puff", MOST_SMOKES * PUFFS) };
     moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
+    setRings();
     renderer.shadowMap.needsUpdate = stale = true;
     look(dim, null);
     return town;
@@ -464,72 +467,118 @@ void main() {
   // look says what is bright: everything, or only what is asked for.
   function look(bright) {
     dim = bright; stale = true;
-    if (town) for (const it of town.items) it.look[0] = !bright ? 0 : it.node ? (bright(it.node) ? 0 : 1) : 0.62;
+    if (town) for (const it of town.items) it.look[0] = it.node ? (!bright || bright(it.node) ? 0 : 1) : bright ? 0.62 : it.kind === "tenement" || it.kind === "farm" ? PLAIN : 0;
     for (const g of groups) for (const t of g.tiles) t.items.forEach((it, i) => { t.looks[i * 4] = it.look[0]; });
+    dimRings();
   }
 
-  // ---- ways and the mark on what is selected ----
-  // They are ribbons just over the ground. Those of the chosen resource are
-  // drawn a second time, faintly, over whatever stands before them.
-  const ribbon = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-  const through = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: 0.34, depthTest: false, depthWrite: false });
+  // ---- connections ----
+  // A ribbon is as wide on the screen from anywhere, with a pale edge, so that
+  // it stands out from roofs and sea alike. Those of what is chosen are drawn a
+  // second time, faintly, over whatever stands before them.
+  const lens = { uRes: { value: new T.Vector3(1, 1, 0) }, uMpp: { value: 1 }, uFar: { value: 0 } };
+  const ribbonOf = (veil) => new T.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: !veil, side: T.DoubleSide, uniforms: { ...lens, uVeil: { value: veil ? 0.3 : 1 } },
+    vertexShader: `attribute vec3 dir; attribute vec4 info; attribute vec4 paint; attribute vec2 dash; uniform vec2 uRes; uniform float uMpp; varying vec4 vPaint; varying vec4 vInfo; varying float vDash;
+void main() {
+  vec4 a = projectionMatrix * viewMatrix * vec4(position, 1.), b = projectionMatrix * viewMatrix * vec4(position + dir, 1.);
+  vec2 d = (b.xy * a.w - a.xy * b.w) * uRes; float l = length(d); d = l > 0. ? d / l : vec2(1., 0.);
+  // info: side, width, how far on (both in pixels), and metres along the way.
+  // One that is short on the screen is thinner, and its arrow smaller.
+  float small = clamp(dash.y / (uMpp * 150.), dash.x < 0. ? .3 : .45, 1.);
+  vec2 off = (vec2(-d.y, d.x) * info.x * info.y * .5 + d * info.z) * small;
+  a.xy += off * 2. / uRes * a.w; vPaint = paint; vInfo = info; vInfo.y *= small; vDash = dash.x; gl_Position = a;
+}`,
+    fragmentShader: `uniform float uMpp; uniform float uVeil; varying vec4 vPaint; varying vec4 vInfo; varying float vDash;
+void main() {
+  vec3 c = vPaint.rgb;
+  if (vDash >= 0.) {
+    float px = abs(vInfo.x) * vInfo.y * .5, edge = vInfo.y * .5 - max(1., vInfo.y * .24), on = vDash < 1. ? step(fract(vInfo.w / (uMpp * 26.)), vDash) : 1.;
+    c = mix(vec3(.96, .88, .68), c, on * (1. - smoothstep(edge - .6, edge + .4, px)));
+  }
+  gl_FragColor = vec4(c, vPaint.a * uVeil);
+  #include <colorspace_fragment>
+}` });
+  const ribbon = ribbonOf(false), through = ribbonOf(true);
   let ribbons = [];
-  function setWays(list, scale, selected) {
-    for (const m of ribbons) scene.remove(m);
-    if (ribbons.length) for (const m of ribbons) m.geometry.dispose();
-    ribbons = [];
-    if (!town) return;
-    const px = 1 / (scale * (128 / (PLOT * Math.SQRT2)));          // metres to a pixel of the screen
-    const sets = { plain: [[], []], chosen: [[], []] };
+  const clearOf = (list) => { for (const m of list) { scene.remove(m); m.geometry.dispose(); } list.length = 0; };
+  // setArcs is given each ribbon with its strength, and whether it is chosen.
+  function setArcs(list) {
+    clearOf(ribbons);
+    const sets = [new Strip(), new Strip()];
+    for (const a of list) {
+      const set = sets[a.chosen ? 1 : 0], p = a.pts, wide = (a.built ? 9 : 7) * (small ? 0.8 : 1) * (a.chosen ? 1.35 : a.strength < 0.5 ? 0.8 : 1), hue = [...linear(tone(parseInt(a.style.color.slice(1), 16), 0.12)), a.strength], pale = [0.9, 0.8, 0.55, a.strength];
+      const dirs = p.map((_, i) => { const u = p[Math.max(0, i - 1)], v = p[Math.min(p.length - 1, i + 1)], d = Math.hypot(v.x - u.x, v.y - u.y, v.z - u.z) || 1; return [(v.x - u.x) / d, (v.y - u.y) / d, (v.z - u.z) / d]; });
+      const on = a.style.dash.length ? Math.max(0.3, a.style.dash[0] / (a.style.dash[0] + a.style.dash[1])) : 1;
+      let far = 0;
+      for (let i = 1; i < p.length; i++) {
+        const was = far; far += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y, p[i].z - p[i - 1].z);
+        for (const [k, side] of [[i - 1, -1], [i - 1, 1], [i, 1], [i - 1, -1], [i, 1], [i, -1]]) set.add(p[k], dirs[k], [side, wide, 0, k === i ? far : was], hue, [on, a.long]);
+      }
+      // The head of an arrow where it ends, as large from anywhere.
+      const e = p[p.length - 1], d = dirs[p.length - 1];
+      for (const [w, back, tip, c] of [[wide * 3.6, -wide * 2.2, wide * 1.3, pale], [wide * 2.4, -wide * 1.8, wide * 0.6, hue]]) for (const [side, on2] of [[-1, back], [1, back], [0, tip]]) set.add(e, d, [side, w, on2, 0], c, [-1, a.long]);
+    }
+    const show = (set, material, order) => { if (!set.n) return; const m = new T.Mesh(set.mesh(), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); ribbons.push(m); };
+    show(sets[1], through, 6); show(sets[0], ribbon, 7); show(sets[1], ribbon, 8);
+  }
+  function Strip() { this.n = 0; this.data = [[], [], [], [], []]; }
+  Strip.prototype.add = function (p, d, info, paint, dash) { this.n++; const [a, b, c, e, f] = this.data; a.push(p.x, p.y, p.z); b.push(...d); c.push(...info); e.push(...paint); f.push(...dash); };
+  Strip.prototype.mesh = function () { return flat([["position", 3, this.data[0]], ["dir", 3, this.data[1]], ["info", 4, this.data[2]], ["paint", 4, this.data[3]], ["dash", 2, this.data[4]]]); };
+
+  // ---- what is a resource ----
+  // A ring of light in the cloud's colour lies round the foot of every
+  // resource. Scenery has none. From high up it shows through the roofs, and is
+  // never smaller than can be seen.
+  const ringOf = (veil) => new T.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: !veil, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12, uniforms: lens,
+    vertexShader: `attribute vec4 at; attribute vec4 paint; uniform float uMpp; varying vec2 vAt; varying vec4 vPaint; varying float vHalf;
+void main() { vHalf = max(${(PLOT * 0.62).toFixed(1)}, uMpp * 7.); vec2 q = at.xy * vHalf * 1.5; vAt = at.xy * 1.5; vPaint = paint;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position + vec3(q.x * at.z + q.y * at.w, 0., q.x * at.w * -1. + q.y * at.z), 1.); }`,
+    fragmentShader: `uniform float uFar; uniform float uMpp; varying vec2 vAt; varying vec4 vPaint; varying float vHalf;
+void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .2, line = max(.085, uMpp * 1.6 / vHalf);
+  float a = max(1. - smoothstep(line * .6, line, abs(d)), .55 * (1. - smoothstep(0., .5, abs(d))) * step(0., d) + .22 * step(d, 0.));
+  a *= vPaint.a${veil ? " * uFar" : ""}; if (a < .01) discard; gl_FragColor = vec4(mix(vPaint.rgb, vec3(1.), .35 * (1. - smoothstep(0., line * .5, abs(d)))), a);
+  #include <colorspace_fragment>
+}` });
+  const halo = ringOf(false), haloFar = ringOf(true);
+  let rings = [], ringed = [];
+  function setRings() {
+    clearOf(rings);
+    ringed = town.items.filter((it) => it.main && it.node);
+    if (!ringed.length) return;
+    const n = ringed.length * 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 4), paint = new Float32Array(n * 4); let k = 0;
+    for (const it of ringed) {
+      const y = Math.max(0, town.terrain.at(it.x, it.y)) + 1.1, c = linear(glowOf(it.node));
+      for (const [u, v] of [[-1, -1], [-1, 1], [1, 1], [-1, -1], [1, 1], [1, -1]]) { pos.set([it.X, y, it.Z], k * 3); at.set([u, v, it.c, it.s], k * 4); paint.set([...c, it.alpha < 0.6 ? 0.5 : 1], k * 4); k++; }
+    }
+    const g = flat([["position", 3, pos], ["at", 4, at], ["paint", 4, paint]]);
+    for (const [m, order] of [[halo, 3], [haloFar, 5]]) { const o = new T.Mesh(g, m); o.renderOrder = order; o.frustumCulled = false; scene.add(o); rings.push(o); }
+  }
+  function dimRings() {
+    if (!rings.length) return;
+    const a = rings[0].geometry.attributes.paint;
+    ringed.forEach((it, i) => { const v = (it.alpha < 0.6 ? 0.5 : 1) * (!dim || dim(it.node) ? 1 : 0.12); for (let k = 0; k < 6; k++) a.array[(i * 6 + k) * 4 + 3] = v; });
+    a.needsUpdate = true;
+  }
+
+  // ---- the mark on what is selected ----
+  const flatly = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  const faintly = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false });
+  let marks = [];
+  function setMark(n, scale) {
+    clearOf(marks);
+    if (!town || !n || !n.frame) return;
+    const px = 1 / (scale * (128 / (PLOT * Math.SQRT2))), t = Math.max(1.2, 3 * px), k = 0.7, pos = [], col = []; // px: metres to a pixel
+    const ring = n.at && !n.children.length ? [[-k, -k], [k, -k], [k, k], [-k, k]].map(([a, b]) => outOf({ ...n.frame, x: n.at.x, y: n.at.y }, a, b)) : n.poly, pts = [...ring, ring[0]].map((p) => [p.x * PLOT, p.y * PLOT]);
     const y = (x, z) => Math.max(0, town.terrain.at(x / PLOT, z / PLOT));
-    const strip = (set, ax, az, bx, bz, w, hex, up) => {
-      const d = Math.hypot(bx - ax, bz - az); if (d < 0.01) return;
-      const nx = (-(bz - az) / d) * w / 2, nz = ((bx - ax) / d) * w / 2, c = linear(hex), n = Math.max(1, Math.ceil(d / 14));
-      for (let i = 0; i < n; i++) {
-        const p = [ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n], q = [ax + ((bx - ax) * (i + 1)) / n, az + ((bz - az) * (i + 1)) / n], hp = y(...p) + up, hq = y(...q) + up;
-        const v = [[p[0] + nx, hp, p[1] + nz], [p[0] - nx, hp, p[1] - nz], [q[0] - nx, hq, q[1] - nz], [q[0] + nx, hq, q[1] + nz]];
-        for (const k of [0, 1, 2, 0, 2, 3]) { set[0].push(...v[k]); set[1].push(...c); }
-      }
-    };
-    const run = (set, pts, w, hex, up, dash) => {
-      let at = 0;
-      for (let i = 1; i < pts.length; i++) {
-        const [a, b] = [pts[i - 1], pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!d) continue;
-        const ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d;
-        if (!dash) { strip(set, a[0] - ux * w / 2, a[1] - uz * w / 2, b[0] + ux * w / 2, b[1] + uz * w / 2, w, hex, up); continue; }
-        const [on, off] = dash, per = on + off;
-        for (let s = -(at % per); s < d; s += per) { const p = Math.max(0, s), q = Math.min(d, s + on); if (q > p) strip(set, a[0] + ux * p, a[1] + uz * p, a[0] + ux * q, a[1] + uz * q, w, hex, up); }
-        at += d;
-      }
-    };
-    for (const { points, style, faint, built, chosen } of list) {
-      const pts = points.map((p) => { const g = unproject(p.x, p.y); return [g.x * PLOT, g.y * PLOT]; });
-      if (pts.length < 2) continue;
-      const set = chosen ? sets.chosen : sets.plain, colour = parseInt(style.color.slice(1), 16), pale = (c) => (faint ? tone(c, 0.35) : c);
-      if (built) {
-        const w = Math.max(5.4, 5 * px), top = { circuit: 0xf0e2bd, vpn: 0xb08a5a, peering: 0xe0d2ae }[built];
-        run(set, pts, w * 1.35, pale(built === "circuit" ? GOLD : 0x6d5b4a), 0.42); run(set, pts, w, pale(top), 0.5); run(set, pts, w * 0.25, pale(0xa99a7c), 0.58, [w * 0.7, w * 0.7]);
-        continue;
-      }
-      const w = Math.max(1.5, style.wide * 1.15 * px), dash = style.dash.length ? [(w * style.dash[0]) / style.wide, (w * style.dash[1]) / style.wide] : null;
-      run(set, pts, w * 1.9, faint ? 0xd8c59a : PAPER, 0.55); run(set, pts, w, pale(colour), 0.64, dash);
-      // An arrowhead where it ends, short of the door.
-      const n = pts.length, a = pts[n - 2], b = pts[n - 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d, z = w * 2.6, e = Math.min(d * 0.8, 13.5), tx = b[0] - ux * e, tz = b[1] - uz * e;
-      for (const [k, c, up] of [[1.45, PAPER, 0.7], [1, pale(colour), 0.78]]) {
-        const s = z * k, m = (k - 1) * z * 0.5, l = linear(c);
-        for (const [f, r] of [[m + s * 0.2, 0], [m - s, s * 0.62], [m - s, -s * 0.62]]) { const X = tx + ux * f - uz * r, Z = tz + uz * f + ux * r; set[0].push(X, y(X, Z) + up, Z); set[1].push(...l); }
-      }
+    for (const [w, hex, up] of [[2 * t, INK, 1.2], [1.15 * t, GOLD, 1.35]]) for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!d) continue;
+      const ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d, many = Math.max(1, Math.ceil(d / 14)), c = linear(hex);
+      const on = (v, s) => { const x = a[0] + ux * v, z = a[1] + uz * v; return [x - uz * s * w / 2, y(x, z) + up, z + ux * s * w / 2]; };
+      for (let j = 0; j < many; j++) { const p = j ? (d * j) / many : -w / 2, q = j === many - 1 ? d + w / 2 : (d * (j + 1)) / many; for (const [v, s] of [[p, 1], [p, -1], [q, -1], [p, 1], [q, -1], [q, 1]]) { pos.push(...on(v, s)); col.push(...c); } }
     }
-    if (selected && selected.frame) {
-      // A ring of gold on the ground round what is chosen.
-      const n = selected, t = Math.max(1, 2.6 * px), k = 0.52, ring = n.at && !n.children.length ? [[-k, -k], [k, -k], [k, k], [-k, k]].map(([a, b]) => outOf({ ...n.frame, x: n.at.x, y: n.at.y }, a, b)) : n.poly, pts = [...ring, ring[0]].map((p) => [p.x * PLOT, p.y * PLOT]);
-      for (const [w, c, up] of [[2, INK, 0.8], [1.15, GOLD, 0.9]]) run(sets.chosen, pts, t * w, c, up);
-    }
-    const add = ([p, c], material, order) => {
-      if (!p.length) return;
-      const m = new T.Mesh(flat([["position", 3, p], ["color", 3, c]]), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); ribbons.push(m);
-    };
-    add(sets.plain, ribbon, 2); add(sets.chosen, ribbon, 3); add(sets.chosen, through, 4);
+    for (const [material, order] of [[flatly, 3], [faintly, 5]]) { const m = new T.Mesh(flat([["position", 3, pos], ["color", 3, col]]), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); marks.push(m); }
   }
 
   // ---- what moves ----
@@ -626,6 +675,8 @@ void main() {
     camera.updateMatrixWorld();
     scene.fog.near = 120 + dist * 0.75; scene.fog.far = 4800 + dist * 3; sea.uniforms.uFog.value.set(scene.fog.near, scene.fog.far, 0);
     sun.shadow.camera.far = Math.min(4200, 420 + dist * 2.4);
+    lens.uRes.value.set(view.width, view.height, 0); lens.uMpp.value = 2 ** (Math.round(Math.log2((dist * 2 * Math.tan(cam.fov / 2)) / view.height) * 2) / 2);
+    lens.uFar.value = 0.9 * Math.min(1, Math.max(0, (dist - 700) / 900));
     sort(cam);
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -650,7 +701,7 @@ void main() {
   }
 
   const api = {
-    setModel, setWays, look, alive, draw, canvas, portrait, world: true, onRestored: null,
+    setModel, setArcs, setMark, look, alive, draw, canvas, portrait, world: true, onRestored: null,
     riders: (list) => { riders = list; },
     town: () => town,
     pick(cam, sx, sy) {

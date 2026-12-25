@@ -3,8 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutWorld, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
+import { STREET, layoutWorld, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
 import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js";
+import { glowOf, GLOW_WORDS } from "../../internal/ui/static/world-glow.js";
+import { tableOf } from "../../internal/ui/static/map-clouds.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
@@ -83,10 +85,10 @@ test("sizes are those of a real city: houses of three to eight floors, narrow st
   // Two houses with a street between their blocks.
   let met = 0;
   for (const n of m.nodes.values()) if (n.streets && n.kind !== "city") for (const f of n.fabric || []) {
-    const at = n.fabric.reduce((map, h) => map.set(h.x + "," + h.y, h), new Map()), g = at.get(f.x + 1.5 + "," + f.y);
-    if (!g || f.dx <= 0 || g.dx >= 0) continue;
-    const gap = (1.5 + g.dx - f.dx - (f.size + g.size) / 2) * PLOT;
-    met++; assert.ok(gap > 6 && gap < 9, "a street of " + gap);
+    const g = n.fabric.find((h) => h.y === f.y && Math.abs(h.x - f.x - 1 - STREET) < 0.01);
+    if (!g || f.size < 1.3 || g.size < 1.3) continue;
+    const gap = (1 + STREET + g.dx - f.dx - (f.size + g.size) / 2) * PLOT;
+    met++; assert.ok(gap > 4.5 && gap < 9, "a street of " + gap);
   }
   assert.ok(met > 0, "streets were measured");
   assert.equal(m.empire.children.find((n) => n.landmark).avenue.w * PLOT, 24);
@@ -121,11 +123,19 @@ test("nobody walks on the water and no ship sails on land, at any time", () => {
 });
 
 test("one resource more keeps the same land, and another city makes a new one", () => {
-  const one = list.find((r) => /storageaccounts$/i.test(r.type)), before = worldOf(list).t;
-  assert.equal(worldOf([...list, { ...one, id: one.id + "x", name: "another" }]).t.terrain, before.terrain);
-  const less = worldOf(list.filter((r) => r.cloud !== "gcp")).t;
-  assert.notEqual(less.terrain, before.terrain);
+  // Compared with ok(), since a land that differs is far too long to print.
+  const one = list.find((r) => /storageaccounts$/i.test(r.type)), base = [...list, ...[0, 1, 2].map((i) => ({ ...one, id: one.id + "y" + i, name: "y" + i }))], before = worldOf(base).t;
+  assert.ok(worldOf([...base, { ...one, id: one.id + "x", name: "another" }]).t.terrain === before.terrain, "the land was made again for one house");
+  const less = worldOf(base.filter((r) => r.cloud !== "gcp")).t;
+  assert.ok(less.terrain !== before.terrain, "a city less has another land");
   // And what is remembered is what would be made.
-  const again = worldOf(list).t.terrain;
-  assert.notEqual(again, before.terrain); assert.deepEqual(again.z, before.terrain.z);
+  const again = worldOf(base).t.terrain;
+  assert.ok(again !== before.terrain); assert.deepEqual(again.z, before.terrain.z);
+});
+
+test("a resource is told from scenery: a light in its cloud's colour, and scenery has none", () => {
+  const clouds = [...new Set(m.empire.children.map((c) => c.cloud))], glows = clouds.map((c) => tableOf(c).GLOW);
+  assert.equal(new Set(glows).size, clouds.length, "each cloud has its own");
+  for (const it of t.items.filter((i) => i.main)) { const s = it.node.status.state, g = glowOf(it.node); if (s === "failed" || s === "stopped") assert.equal(g, GLOW_WORDS[s]); else assert.equal(g, tableOf(it.node.cloud).GLOW); }
+  assert.ok(t.items.filter((i) => i.kind === "tenement").every((i) => !i.main && !i.node), "a plain house is nobody's");
 });

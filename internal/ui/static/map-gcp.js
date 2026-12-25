@@ -11,7 +11,7 @@ export const TITLE = "Google Cloud";
 export const SEAT = { greek: "Πανδιδακτήριον", english: "the scholars' city" };
 export const BANNER = 0x2f7d5b;
 export const LANDMARK = "";
-export const ROOF = "#4f8f6d", GROUND = 0xdfdcb6;
+export const ROOF = "#4f8f6d", GROUND = 0xdfdcb6, GLOW = 0x3fe08f;
 
 export const KIND_OF = [
   [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],

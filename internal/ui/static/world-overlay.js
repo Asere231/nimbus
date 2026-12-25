@@ -4,8 +4,7 @@
 // text is as sharp as the page's own. Which words, and where, is decided in
 // world-labels.js.
 
-import { unproject } from "./map-geo.js";
-import { PLOT } from "./world-geo.js";
+import { pointAt } from "./world-arcs.js";
 import { centreOf } from "./world-layout.js";
 import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
@@ -88,17 +87,22 @@ export function createWorldOverlay(canvas) {
   }
   const scaled = (l, fn) => { g.save(); g.translate(l.x, l.y); g.scale(l.size, l.size); fn({ ...l, w: l.w / l.size, h: l.h / l.size }); g.restore(); };
 
-  // A banner on a connection: what it is, in the resource's own words. The
-  // way itself is painted on the ground by the scene.
+  // A banner on a connection: what it is, in the resource's own words, and its
+  // state. It hangs on the ribbon, near the top of its arch.
   function edges(cam, list, taken, sees) {
-    const out = [], hits = (b, x) => b.x < x.x + x.w && x.x < b.x + b.w && b.y < x.y + x.h && x.y < b.y + b.h, most = Math.max(5, Math.round((cam.view.width * cam.view.height) / 90000));
-    for (const { trace: t, e, style } of list) {
-      if (out.length >= most) break;
-      const text = e.kind + (e.state ? `: ${e.state}` : ""), w = measure(text, "edge") + 30, h = 24;
+    const out = [], hits = (b, x) => b.x < x.x + x.w && x.x < b.x + b.w && b.y < x.y + x.h && x.y < b.y + b.h, most = Math.max(6, Math.round((cam.view.width * cam.view.height) / 70000));
+    let asked = 0;
+    for (const a of list) {
+      if (out.length >= most || asked > 160) break;
+      if (a.strength < 0.5) continue;
+      // Too short on the screen for its own words: they would hide it.
+      const from = cam.see(a.pts[0].x, a.pts[0].y, a.pts[0].z), last = a.pts[a.pts.length - 1], to = cam.see(last.x, last.y, last.z), w = measure(a.text, "edge") + 30, h = 24;
+      if (!a.chosen && !from.behind && !to.behind && Math.hypot(from.x - to.x, from.y - to.y) < w * 1.15) continue;
+      asked++;
       for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
-        const p = t.at(t.length * k), u = unproject(p.x, p.y), s = cam.see(u.x * PLOT, 5, u.y * PLOT), b = { x: s.x - w / 2, y: s.y - h - 6, w, h, tip: s };
-        if (s.behind || b.x < 6 || b.y < 6 || b.x + w > cam.view.width - 6 || b.y + h > cam.view.height - 6 || [...taken, ...out].some((x) => hits(b, x)) || (sees && !sees(cam.eye, { x: u.x * PLOT, y: 4, z: u.y * PLOT }))) continue;
-        out.push(Object.assign(b, { text, color: style.color })); break;
+        const p = pointAt(a.pts, k), s = cam.see(p.x, p.y, p.z), b = { x: s.x - w / 2, y: s.y - h - 7, w, h, tip: s };
+        if (s.behind || b.x < 6 || b.y < 6 || b.x + w > cam.view.width - 6 || b.y + h > cam.view.height - 6 || [...taken, ...out].some((x) => hits(b, x)) || (sees && !sees(cam.eye, p))) continue;
+        out.push(Object.assign(b, { text: a.text, color: a.style.color })); break;
       }
     }
     return out;
@@ -145,8 +149,10 @@ export function createWorldOverlay(canvas) {
       const sel = model.nodes.get(o.selected), church = churchBox(model, cam, view), mine = sel && sel.at ? houseBox(sel, cam, view) : null, panels = o.panels || [], kept = [...panels, church, mine].filter(Boolean);
       // The banner of the chosen building is settled before the connections'.
       const say = { sees: o.sees, bright: o.bright, measure, badgeOf: signed, stateOf, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, signs };
-      const first = o.nameLines && sel ? chooseWorldLabels(model, cam, view, { ...say, lit: new Set([sel.key]), blocked: panels, bright: (n) => n === sel, signs: [] }).filter((l) => l.node === sel) : [];
-      const words = o.nameLines && cam.dist < 2600 ? edges(cam, o.lines, [...kept, ...first], o.sees) : !o.lines.length && cam.dist < 1100 ? edges(cam, o.roads, kept, o.sees) : [];
+      const first = sel ? chooseWorldLabels(model, cam, view, { ...say, lit: new Set([sel.key]), blocked: panels, bright: (n) => n === sel, signs: [] }).filter((l) => l.node === sel) : [];
+      // Nor does a banner lie on the pointer from a name to its building.
+      const pole = first.filter((l) => l.tip).map((l) => ({ x: Math.min(l.x + l.w / 2, l.tip.x) - 8, y: Math.min(l.y + l.h, l.tip.y), w: Math.abs(l.x + l.w / 2 - l.tip.x) + 16, h: Math.abs(l.tip.y - l.y - l.h) + 6 }));
+      const words = edges(cam, o.arcs, [...kept, ...first, ...pole], o.sees);
       const labels = chooseWorldLabels(model, cam, view, { ...say, blocked: [...panels, ...words.map((b) => ({ x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 10 }))] });
       for (const l of labels) if (l.kind === "sign") { g.globalAlpha = l.fade; scaled(l, sign); }
       for (const b of words) { g.globalAlpha = 1; banner(b); }

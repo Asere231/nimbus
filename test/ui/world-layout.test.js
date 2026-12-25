@@ -145,12 +145,36 @@ test("the same resources in another order give the same world, houses and all", 
 });
 
 test("one resource more moves almost nothing, and nothing in another city", () => {
+  // The city of the sample stands on the edge of a step, so three go in first.
+  const one0 = list.find((r) => /storageaccounts$/i.test(r.type)), base = [...list, ...[0, 1, 2].map((i) => ({ ...one0, id: one0.id + "y" + i, name: "y" + i }))], nodes = [...of(base).nodes.values()];
   const one = list.find((r) => /storageaccounts$/i.test(r.type)), kinds = [["a store", { ...one, id: one.id + "x", name: "another" }], ["a group", { id: one.id.split("/").slice(0, 3).join("/") + "/resourceGroups/rg-new", name: "rg-new", type: "Microsoft.Resources/resourceGroups", cloud: "azure", parentId: one.id.split("/").slice(0, 3).join("/"), body: {} }]];
   for (const [what, r] of kinds) {
-    const b = of([...list, r]), had = nodes.filter((n) => n.at), moved = had.filter((n) => { const o = b.nodes.get(n.key); return Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) > 0.01; });
+    const b = of([...base, r]), had = nodes.filter((n) => n.at), moved = had.filter((n) => { const o = b.nodes.get(n.key); return Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) > 0.01; });
     assert.ok(moved.length <= had.length * 0.12, `${what} moves ${moved.length} of ${had.length}: ${moved.map((n) => n.name)}`);
     assert.deepEqual(moved.filter((n) => n.cloud !== "azure").map((n) => n.name), []);
   }
+});
+
+test("a city that grows one resource at a time moves only now and then", () => {
+  // A city has a size that goes in steps, and on a step everything in it moves.
+  const one = list.find((r) => /storageaccounts$/i.test(r.type)); let was = m, still = 0; const rs = list.slice();
+  for (let i = 0; i < 24; i++) {
+    rs.push({ ...one, id: one.id + "x" + i, name: "n" + i });
+    const now = of(rs), had = [...was.nodes.values()].filter((n) => n.at), moved = had.filter((n) => { const o = now.nodes.get(n.key); return Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) > 0.01; });
+    if (moved.length <= had.length * 0.12) still++;
+    was = now;
+  }
+  assert.ok(still >= 21, `it moved ${24 - still} times in 24`);
+});
+
+test("the Golden Horn is open water all the way, whatever the size of the city", () => {
+  const one = list.find((r) => /storageaccounts$/i.test(r.type));
+  for (const k of [1, 150, 500, 1000]) { const w = of([...list, ...Array.from({ length: k }, (_, i) => ({ ...one, id: one.id + "x" + i, name: "n" + i }))]); for (const p of w.coast.horn.mid.slice(2, -2)) assert.ok(w.coast.shore(p.x, p.y) > 0, k + " more"); }
+});
+
+test("a resource has a street round it, and quarters have ground between them", () => {
+  for (const n of nodes) if (n.at && n.parent && n.parent.streets) for (const o of n.parent.children) if (o !== n && o.at && !o.children.length && !n.children.length) assert.ok(Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) >= 1.55, n.name + " stands against " + o.name);
+  for (const c of cities) { const ps = c.children.filter((k) => k.w > 1 && !k.zone); for (const a of ps) for (const b of ps) if (a !== b) assert.ok(!meets(land(a), land(b), 1.4), a.name + " and " + b.name); }
 });
 
 test("a world with nothing in it, and a city with nothing in it yet", () => {

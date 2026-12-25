@@ -23,6 +23,7 @@ import { createWorldScene } from "./world-scene.js";
 import { worldCamera, clearView, PLOT } from "./world-geo.js";
 import { firstView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
+import { arcsOf, strengthOf, shows } from "./world-arcs.js";
 import { createOverlay } from "./map-overlay.js";
 import { createWorldOverlay } from "./world-overlay.js";
 import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
@@ -58,7 +59,9 @@ let hover = null, onSelect = () => {}, onTally = () => {};
 let plan = new Map();
 const filter = { text: "", groups: new Set(), states: new Set() };
 const calls = { seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
-const options = { paused: false, reads: false, lines: false };
+// `arcs` is what `lines` is on the 2D map: all connections, which the 3D world
+// shows from the start, since they fly over the roofs.
+const options = { paused: false, reads: false, lines: false, arcs: true };
 
 const view = { width: 1, height: 1 };
 
@@ -70,6 +73,7 @@ export function initMap(handlers) {
   initPanels(() => { if (!$("#map-legend").hidden && model) legend(); invalidate(); });
 }
 
+const showLinesButton = () => $("#map-lines").setAttribute("aria-pressed", String(state.mode === "world" ? options.arcs : options.lines));
 const remember = () => { try { localStorage.setItem("nimbus.map", JSON.stringify(options)); } catch (_) { /* no storage */ } };
 const still = () => calm.matches || options.paused;
 
@@ -139,6 +143,7 @@ const pause = (cost) => Math.min(cost * 6, Math.max(1000, cost * 2));
 export function updateMap() {
   applyPanels();
   if (!onMap()) { endTour(); return; }
+  showLinesButton();
   if (!choose()) return;
   followSelection(state.selected);
   const now = { rev: state.rev, replay: state.replay, plan: state.plan, kit: pictures[state.mode].kit };
@@ -146,8 +151,11 @@ export function updateMap() {
   if (!same) {
     // A big map takes a while to lay out, so a busy apply does not get a new
     // one for every event. A single change is never kept waiting long.
+    // Going into a replay or out of it is asked for, and does not wait either.
+    const asked = Boolean(now.replay) !== Boolean(built.replay);
+    if (asked && rebuildTimer) { clearTimeout(rebuildTimer); rebuildTimer = null; }
     const rest = pause(buildCost) - (performance.now() - built.at);
-    if (model && now.kit === built.kit && buildCost > 60 && !rebuildTimer && rest > 0) {
+    if (model && !asked && now.kit === built.kit && buildCost > 60 && !rebuildTimer && rest > 0) {
       rebuildTimer = setTimeout(() => { rebuildTimer = null; updateMap(); }, rest);
     }
     if (!rebuildTimer || now.kit !== built.kit) rebuild(now);
@@ -337,6 +345,7 @@ function frame(t) {
   const riding = couriers.map((c) => ride(c, t)).filter(Boolean);
   if (scene.riders) { scene.riders(riding); for (const r of riding) r.solid = true; }
   scene.alive(clock, cam);
+  if (cam.eye) return drawWorld(t, riding, gliding || leaning);
   const mine = lit && state.selected ? (links.byKey.get(state.selected) || []).filter((e) => !e.containment) : [];
   const roads = links.edges.filter(isRoad);
   const everything = options.lines ? links.edges.filter((e) => !e.containment && !isRoad(e)) : [];
@@ -351,8 +360,40 @@ function frame(t) {
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: riding, sees: cam.land && cam.land.sees,
   });
+  after(gliding || leaning);
+}
+
+// drawWorld is the 3D picture, once everything has moved.
+function drawWorld(t, riding, moving) {
+  const list = flying();
+  scene.draw(cam);
+  overlay.draw(cam, model, {
+    selected: state.selected, lit, bright, ruins, arcs: list, panels: panels(),
+    guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
+    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
+    couriers: riding, sees: cam.land && cam.land.sees,
+  });
+  after(moving);
+}
+
+// flying are the ribbons there are now. What is chosen always shows its own.
+// They are laid again only when something about them has changed.
+let arcs = [], arcsFor = null, inTheAir = [];
+function flying() {
+  if (arcsFor !== links || arcs.land !== cam.land) { arcs = arcsOf(model, links, cam.land.floor); arcs.land = cam.land; arcsFor = links; drawn = ""; }
+  const sel = model.nodes.get(state.selected), key = ["air", state.selected, options.arcs, Math.round(Math.log(cam.nowScale) * 4)].join();
+  if (key === drawn) return inTheAir;
+  drawn = key;
+  inTheAir = arcs.map((a) => { const strength = strengthOf(a, sel && sel.key, bright, model); return { ...a, strength, chosen: Boolean(sel) && strength === 1 }; }).filter((a) => shows(a, options.arcs));
+  // The chosen one's have their word first.
+  inTheAir.sort((a, b) => Number(b.chosen) - Number(a.chosen));
+  scene.setArcs(inTheAir); scene.setMark(sel, cam.nowScale);
+  return inTheAir;
+}
+
+function after(moving) {
   drawMinimap();
-  if (flight || tour || gliding || leaning || pulses.length || couriers.length || searching) invalidate();
+  if (flight || tour || moving || pulses.length || couriers.length || searching) invalidate();
   else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
 }
 
@@ -380,10 +421,10 @@ function walked(list) {
 function paintWays(roads, lines, chosen) {
   // Widths are in the ground's own measure but never thinner than can be
   // seen, so they are painted again when the scale has changed enough.
-  const key = [Math.round(Math.log(cam.nowScale || cam.scale) * (cam.eye ? 4 : 7)), roads.length, lines.length, state.selected, options.lines, chosen].join();
+  const key = [Math.round(Math.log(cam.scale) * 7), roads.length, lines.length, state.selected, options.lines, chosen].join();
   if (key === drawn) return;
   drawn = key;
-  scene.setWays([...roads.map((w) => ({ ...w, points: w.trace.points, faint: lines.length > 0 && chosen })), ...lines.map((w) => ({ ...w, points: w.trace.points, faint: !chosen, chosen }))], cam.nowScale || cam.scale, model.nodes.get(state.selected));
+  scene.setWays([...roads.map((w) => ({ ...w, points: w.trace.points, faint: lines.length > 0 && chosen })), ...lines.map((w) => ({ ...w, points: w.trace.points, faint: !chosen, chosen }))], cam.scale);
 }
 
 // panels are the parts of the view that something of the page covers.
@@ -720,7 +761,7 @@ function wire() {
   };
   flag("#map-pause", "paused", () => { couriers = []; invalidate(); });
   flag("#map-reads", "reads", () => {});
-  flag("#map-lines", "lines", invalidate);
+  $("#map-lines").addEventListener("click", () => { const k = state.mode === "world" ? "arcs" : "lines"; options[k] = !options[k]; remember(); showLinesButton(); invalidate(); });
   $("#map-help").addEventListener("click", () => {
     if (state.mode === "world") return; // it is a panel there: world-panels.js
     const l = $("#map-legend"); l.hidden = !l.hidden; $("#map-help").setAttribute("aria-expanded", String(!l.hidden)); if (!l.hidden && model) legend(); });

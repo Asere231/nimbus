@@ -12,7 +12,7 @@ export const TERRAFORM = "azurerm_";
 export const TITLE = "Azure";
 export const SEAT = { greek: "Κωνσταντινούπολις", english: "the capital" };
 export const BANNER = 0x1f4e9c;
-export const ROOF = "#6f8fa3", GROUND = 0xe6d8b6;
+export const ROOF = "#6f8fa3", GROUND = 0xe6d8b6, GLOW = 0x3fb2ff;
 // The capital has a landmark, which stands for the subscription itself.
 export const LANDMARK = "sophia";
 

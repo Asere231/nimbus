@@ -61,7 +61,8 @@ export function buildTown(model, ruins = []) {
   // square a little open place. Where each goes was settled with the layout.
   function house(F, x, y, h, up = 0) {
     const tall = 0.63 + ((h.k >>> 4) % 100) / 300, half = h.size / 2 - 0.03;
-    const it = stand(F, "tenement", x, y, { v: h.k % 6, turn: (h.k >>> 11) % 4, scale: h.size, tall, up });
+    // A broad house is broad, and no higher than the rest of the city.
+    const it = stand(F, "tenement", x, y, { v: h.k % 6, turn: (h.k >>> 11) % 4, scale: h.size, tall: h.size > 1.1 ? (tall || 1) / h.size : tall, up });
     solid(F, x - half, y - half, 2 * half, 2 * half, up + 21 * h.size * tall, null);
     // One kitchen in twelve has its fire lit.
     if ((h.k >>> 13) % 12 === 0) kitchens.push({ node: null, x: it.x - 0.2, y: it.y - 0.1, up: up + 20 * h.size * tall });
@@ -229,7 +230,7 @@ export function buildTown(model, ruins = []) {
     const stored = Boolean(n.r && !n.r.ghost && tierOf(n.r) === "state");
     if (state === "planned" || stored) dashes(F, x + 0.03, y + 0.03, 0.94, 0.94, state === "planned" ? PLAN : 0x6d5b4a, L + 2);
     // A house has its door on the street its block has on that side.
-    const p = n.parent, row = p && p.streets && p.frame === F ? (y - p.y - p.margin) % (BLOCK + STREET) : 1;
+    const p = n.parent, row = p && p.streets && p.frame === F ? Math.round((y - p.y - p.margin) / (BLOCK + STREET)) % 2 : 1;
     const own = { node: n, turn: row < 0.5 ? 2 : 0, alpha: { planned: 0.5, deleting: 0.5 }[state] || (stored ? 0.74 : 1) };
     const up = footOf(n), tall = tallOf(n);
     if (up) stand(F, "plinth", cx, cy, { ...own, grime: 0, foot: true });

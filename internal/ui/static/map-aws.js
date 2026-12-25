@@ -10,7 +10,7 @@ export const TITLE = "AWS";
 export const SEAT = { greek: "Εμπόριον", english: "the trading port" };
 export const BANNER = 0xc8641b;
 export const LANDMARK = "";
-export const ROOF = "#c4552d", GROUND = 0xead3ac;
+export const ROOF = "#c4552d", GROUND = 0xead3ac, GLOW = 0xffb22e;
 
 export const KIND_OF = [
   [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],

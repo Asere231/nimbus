@@ -16,8 +16,12 @@ import { hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { buildCoast, curve } from "./world-coast.js";
 
-// Houses stand in blocks of two by two with a street between the blocks.
-export const BLOCK = 2, STREET = 0.5;
+// Inside a quarter every house has a street round it, 14 metres wide, so that a
+// resource and its name have room. The plain houses there are larger for it,
+// and the quarter is as full as the rest of the city.
+export const BLOCK = 1, STREET = 0.6;
+const BETWEEN = 1.5;                    // the least ground between two quarters
+const ROAD = 1;                         // and between two inside one network
 export const lot = (p) => p + Math.floor(p / BLOCK) * STREET;
 const MARGIN = { network: 1, district: 0.5, ward: 0.5, compound: 0.5 };
 const CHURCH = { w: 12, h: 10 };
@@ -100,7 +104,7 @@ function measure(n) {
     n.free = spare.map(([x, y]) => [lot(x), lot(y)]);
   } else {
     // Land in land: each piece has a road on its two front sides.
-    const items = n.children.map((c) => ({ key: c.key, w: c.w + (c.building ? 0 : 1), h: c.h + (c.building ? 0 : 1), c }));
+    const items = n.children.map((c) => ({ key: c.key, w: c.w + (c.building ? 0 : ROAD), h: c.h + (c.building ? 0 : ROAD), c }));
     pack(items, spare);
     for (const it of items) { it.c.px = it.px; it.c.py = it.py; }
     const reach = (at, size) => Math.max(2, ...items.map(({ c }) => c[at] + c[size])), w = reach("px", "w"), h = reach("py", "h");
@@ -113,16 +117,16 @@ function measure(n) {
 }
 
 // build settles what stands on the ground nobody has: plain houses, wall to
-// wall, and now and then a square. `dx` and `dy` push each house out towards
-// its street.
+// wall, and now and then a square. `dx` and `dy` push a house to its neighbour.
 function build(n) {
   n.fabric = []; n.squares = [];
-  const at = (x) => Math.round(x - Math.floor(x / (BLOCK + STREET)) * (BLOCK + STREET));
   for (const [x, y] of n.free || []) {
     const k = hash32(n.key + ":" + x + "," + y);
     if (k % 100 < (n.streets ? 5 : 8)) { n.squares.push([x, y, k >>> 8]); continue; }
-    const i = n.streets ? at(x) : x % 2, j = n.streets ? at(y) : y % 2, s = n.streets ? 0.05 : -0.075;
-    n.fabric.push({ x, y, dx: (i ? 1 : -1) * s, dy: (j ? 1 : -1) * s, size: n.streets ? 1.1 : 0.85, k: k >>> 8 });
+    // With streets a house stands in the middle of its own plot, and without
+    // them two stand together.
+    const push = (v) => (n.streets ? 0 : v % 2 ? -0.075 : 0.075);
+    n.fabric.push({ x, y, dx: push(x), dy: push(y), size: n.streets ? 1.38 : 0.85, k: k >>> 8 });
   }
 }
 
@@ -136,7 +140,7 @@ function mend(n) {
   for (let i = 0; i < n.side; i++) for (let j = 0; j < n.side; j++) {
     const x = lot(i), y = lot(j);
     if (had.some(([a, b, w, h]) => a < x + 0.99 && x < a + w - 0.01 && b < y + 0.99 && y < b + h - 0.01)) continue;
-    n.fabric.push({ x, y, dx: 0, dy: 0, size: 1, k: (hash32(n.key + ":mend" + x + "," + y) >>> 8) | 1 });
+    n.fabric.push({ x, y, dx: 0, dy: 0, size: 1.2, k: (hash32(n.key + ":mend" + x + "," + y) >>> 8) | 1 });
   }
 }
 
@@ -168,7 +172,7 @@ function planCity(n, first) {
   const zoned = (c) => c.zone, pieces = n.children.filter((c) => !zoned(c) && c.w > 1), singles = n.children.filter((c) => !zoned(c) && c.w === 1);
   const order = (list) => list.sort((a, b) => b.w * b.h - a.w * a.h || hash32(a.key) - hash32(b.key) || (a.key < b.key ? -1 : 1));
   order(pieces); order(singles);
-  const area = pieces.reduce((s, p) => s + (p.w + 2) * (p.h + 2) * 1.15, first && n.landmark ? 520 : 90) + singles.length * 1.7;
+  const area = pieces.reduce((s, p) => s + (p.w + 2 * BETWEEN) * (p.h + 2 * BETWEEN) * 1.1, first && n.landmark ? 520 : 90) + singles.length * 1.7;
   let r = n.landmark ? LEAST.capital : LEAST.city;
   while (Math.PI * r * r * 1.3 < area) r = larger(r);
   while (!tryCity(n, r, pieces, singles)) r = larger(r);
@@ -217,7 +221,7 @@ function tryCity(n, r, pieces, singles) {
       const q = box(x, y, streetAt(x, y), hw, hh);
       let ok = true;
       for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 1], [1, 0], [0, -1], [-1, 0]]) { const c = outOf(q, u * hw, v * hh); if (gapAt(c.x, c.y) > -1.1 || wet(c.x, c.y, 1.1)) { ok = false; break; } }
-      if (!ok || wet(x, y, q.r * 0.8 + 1) || blocks(q, 0.95)) continue;
+      if (!ok || wet(x, y, q.r * 0.8 + 1) || blocks(q, BETWEEN)) continue;
       p.local = [x, y, q.a]; taken.push(q); places.set(size, i + 1); found = true;
     }
     if (!found) return false;

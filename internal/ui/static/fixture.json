@@ -1608,6 +1608,9 @@
       "system": true
     }
   ],
+  "queues": [
+    { "id": "projects/nimbus-local/subscriptions/shipments-to-azure", "ready": 3, "held": 1 }
+  ],
   "events": [
     {
       "seq": 1,

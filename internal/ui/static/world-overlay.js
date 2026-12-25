@@ -8,6 +8,7 @@ import { pointAt, saidOf } from "./world-arcs.js";
 import { sealsOf } from "./world-bundles.js";
 import { middle } from "./map-labels.js";
 import { scaleOf } from "./map-scale.js";
+import { waitingWords } from "./map-queue.js";
 import { centreOf } from "./world-layout.js";
 import { underName, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
@@ -180,7 +181,7 @@ export function createWorldOverlay(canvas) {
       const planned = (n) => (o.planOf && o.planOf(n) ? MARKS[o.planOf(n)] : "");
       // ! is open to anyone, and + ~ - are Terraform's own marks for a plan.
       const timesOf = (n) => { const s = n.r && n.building ? scaleOf(n.r) : {}; return s.count > 1 ? `\u00d7${s.count}${s.countWord ? "+" : ""}` : ""; };
-      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n), timesOf(n)].filter(Boolean).join(" ");
+      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n), timesOf(n), waitingWords(o.queues && o.queues.get(n.key))].filter(Boolean).join(" ");
       const stateOf = (n) => [n.r && exposure(n.r) && exposure(n.r).label, STATE_MARKS[n.status.state] || "", planned(n) && !(n.r && n.r.ghost) ? "plan " + planned(n) : ""].filter(Boolean).join(", ");
       const rangeOf = (n) => { const f = n.r && !n.r.ghost && tableOf(n.cloud).facts(n.r).find(([k]) => /^Address/.test(k)); return f ? String(f[1]) : ""; };
       const markOf = (n) => (planned(n) ? "plan " + planned(n) : "");

@@ -432,7 +432,10 @@ func (b *Broker) Changed(id string) {
 // Counts is what ARM reports about a queue.
 type Counts struct {
 	Active, Scheduled, DeadLetter int
-	Bytes                         int64
+	// Held are the active ones that a receive would not find: locked by
+	// somebody, or deferred, which only their number finds.
+	Held  int
+	Bytes int64
 }
 
 func (b *Broker) Counts(id string, now time.Time) Counts {
@@ -448,6 +451,9 @@ func (b *Broker) Counts(id string, now time.Time) Counts {
 			c.Scheduled++
 		} else {
 			c.Active++
+			if m.Token != "" || m.State != 0 {
+				c.Held++
+			}
 		}
 	}
 	return c

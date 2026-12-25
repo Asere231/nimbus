@@ -53,6 +53,12 @@ export async function getResource(id) {
   }
 }
 
+// getQueues is what every queue holds now. See map-queue.js.
+export async function getQueues() {
+  if (fixtureMode) return (await fixture()).queues || [];
+  try { return await json("/api/queues"); } catch (_) { return null; }
+}
+
 export async function reset() {
   if (fixtureMode) return;
   await fetch("/api/reset", { method: "POST" });

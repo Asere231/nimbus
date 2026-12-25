@@ -8,6 +8,7 @@ import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseLabels } from "./map-labels.js";
+import { waitingWords } from "./map-queue.js";
 import { MARKS } from "./plan.js";
 
 const SANS = 'ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -207,7 +208,7 @@ export function createOverlay(canvas) {
       const planned = (n) => (o.planOf && o.planOf(n) ? MARKS[o.planOf(n)] : "");
       // Short enough for the smallest label: ! is open to anyone, and + ~ - are
       // Terraform's own marks for what a plan will do.
-      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n)].filter(Boolean).join(" ");
+      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n), waitingWords(o.queues && o.queues.get(n.key))].filter(Boolean).join(" ");
       const rangeOf = (n) => { const f = n.r && !n.r.ghost && tableOf(n.cloud).facts(n.r).find(([k]) => /^Address/.test(k)); return f ? String(f[1]) : ""; };
       const markOf = (n) => (planned(n) ? "plan " + planned(n) : "");
       const dpr = canvas.width / cam.view.width;

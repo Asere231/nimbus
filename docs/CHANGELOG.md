@@ -20,6 +20,13 @@
 - **Added**: the record of a DynamoDB, SQS or CloudWatch Logs call names the table, the
   queue or the log group. Those calls all post to `/`.
 
+- **Added**: the people on a queue's steps are the messages that wait in it, and the
+  plaque has the number. Nimbus reports it at `/api/queues` for SQS, storage and Service
+  Bus queues, and for Service Bus and Pub/Sub subscriptions: waiting, with a consumer or
+  not due yet, and dead-lettered. The seven people who always stood there are gone.
+- **Fixed**: `sts:AssumeRole` takes only a `RoleSessionName` that STS takes: 2 to 64
+  letters, digits and `_+=,.@-`.
+
 ### Buildings for what a resource does, tested live (2026-12-25)
 
 - **Changed**: every type stands as a historical building with the same work, 85 kinds,

@@ -6,6 +6,7 @@
 // resource decides, see map-forms.js; 0 is the ordinary one.
 
 import { COL, PAT, tone } from "./world-mesh.js";
+import { TREADS, TREAD } from "./map-queue.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, purple, red, blue, green, cream, leaf, trunk, skin, soil, lead } = COL;
 const { brick: B, ashlar: A, window: W, water: SEA, gold: G, plaster: P, tile: T } = PAT;
@@ -266,9 +267,9 @@ export function trades({ hall, domed, porch, crown, tower, jar, crate, cypressAt
     },
     steps(m, r) {
       // The bread steps: up one side in a line, and the tablet of who gets what.
-      for (let i = 0; i < 7; i++) m.box(0, i * 0.7, -1.2 - i * 0.55, 21, 0.7, 15 - i * 1.1, i % 2 ? marble : stone, A, marble, A); m.box(0, 4.9, -7, 17, 5, 4, rose, B, tone(r, 0.1)); m.gable(0, 9.9, -7, 18.4, 2.6, 5.4, r, "x"); for (let i = 0; i < 3; i++) m.win(-5 + i * 5, 5.6, -5, 0, 3.2, 3.2, dark, 0); m.box(0, 4.9, -4.2, 13, 1.1, 1, wood); for (let i = 0; i < 9; i++) m.dome(-5.6 + i * 1.4, 6, -4.2, 0.48, 0.42, 0xc98a45, { n: 7, rings: 2, ribs: false });
+      for (let i = 0; i < TREADS; i++) m.box(0, i * TREAD, -1.2 - i * 0.55, 21, TREAD, 15 - i * 1.1, i % 2 ? marble : stone, A, marble, A); m.box(0, 4.9, -7, 17, 5, 4, rose, B, tone(r, 0.1)); m.gable(0, 9.9, -7, 18.4, 2.6, 5.4, r, "x"); for (let i = 0; i < 3; i++) m.win(-5 + i * 5, 5.6, -5, 0, 3.2, 3.2, dark, 0); m.box(0, 4.9, -4.2, 13, 1.1, 1, wood); for (let i = 0; i < 9; i++) m.dome(-5.6 + i * 1.4, 6, -4.2, 0.48, 0.42, 0xc98a45, { n: 7, rings: 2, ribs: false });
       m.box(8.6, 0, 6, 0.5, 5.4, 0.5, marble); m.box(8.6, 2.4, 6.1, 2.8, 3, 0.3, BRONZE); if (m.fine) for (let i = 0; i < 5; i++) m.box(8.6, 2.8 + i * 0.5, 6.3, 2 - (i % 2) * 0.5, 0.12, 0.06, gold, G);
-      for (let i = 0; i < 7; i++) { const s = Math.max(0, 6 - i); person(m, -3 + i * 0.5, -2.6 + i * 1.35, [blue, red, green, cream, purple, brick, verd][i], Math.min(6, s) * 0.7); }
+      // Who stands on them is drawn by the scene: see map-queue.js.
     },
     outlet(m, r) {
       floor(m, 13, 10); m.box(0, 0.3, -2.6, 9, 8, 2.4, stone, B, marble); m.gable(0, 8.3, -2.6, 10.2, 2, 3.4, r, "x"); m.win(0, 0.3, -1.4, 0, 5, 6.4, tone(marble, -0.08), A); m.dome(0, 4.2, -1.3, 0.8, 0.8, gold, { n: 9, rings: 2, k: G, ribs: false }); m.box(0, 3.9, -0.7, 0.5, 0.4, 1, gold, G); m.cyl(0, 1.6, -0.2, 0.22, 2.4, tone(water, 0.45), { n: 6, k: SEA }); m.box(0, 0.3, 0.6, 7, 1.3, 3.6, marble, A, water, SEA); m.box(0, 0.3, 2.6, 7.6, 1.6, 0.4, marble); jar(m, 4.6, 2.2, 0.7); person(m, 4.4, 0.4, blue);

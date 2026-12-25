@@ -71,7 +71,6 @@ other Azure types were made with ARM requests written for this, not with Terrafo
 
 - **An Azure VM cannot be switched off.** Nimbus answers 200 to `deallocate`, does nothing, and
   says "unimplemented" in the feed. The map is right: the machine still runs.
-- **The map cannot show how many messages wait in a queue.** No resource holds that number.
 - After something selected is deleted, the browser's console has one 404 for it. Nothing is
   wrong on the page.
 - One step of a replay takes about a second at 73 resources in 3D.

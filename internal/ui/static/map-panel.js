@@ -11,6 +11,8 @@ import { connectionsOf } from "./map-links.js";
 import { everyBuilding } from "./map-model.js";
 import { GLOW_WORDS } from "./world-glow.js";
 import { scaleOf } from "./map-scale.js";
+import { waitingFact } from "./map-queue.js";
+import { state } from "./state.js";
 import { formOf } from "./map-forms.js";
 
 export const wordsFor = (n) => (n.building ? KINDS[n.kind] : PLACES[n.kind]) || KINDS.building;
@@ -132,6 +134,9 @@ export function drawConnections(model, links, n, { go, showAll }) {
   const s = n.r && n.building ? scaleOf(n.r) : {};
   if (s.count !== null && s.count !== undefined) fact("How many", [s.countWord, s.count].filter((v) => v !== undefined).join(" "), "read from " + s.countField);
   if (s.sizeWord) fact("Drawn as", s.sizeWord, "read from " + s.sizeField);
+  // Of this moment, so not beside a run that is over.
+  const now = !model.replaying && waitingFact(state.queues.get(n.key));
+  if (now) fact(...now);
   const drawn = formFact(n);
   if (drawn) fact(...drawn);
   if (n.children.length) fact("Holds", [`${n.count} resources, this one included`, ...troubles(n)].join(", "));
@@ -270,6 +275,7 @@ export function drawLegend(model, links, picture, solid = false) {
   make("p", "", "A connection is drawn only where a field of one resource names another. Select a resource to see the field. " + (solid ? "It flies over the roofs, and its arrow points to what is named. From far off all those between two quarters are one ribbon with their number on it, thicker the more there are, and nearer by each is its own again; what has failed is never put in one. All are faint until you select a resource: then its own are bright, and each has a banner with the names of both ends. One that only names the place the resource stands in is shown when you select that resource. The height and the bend of a ribbon say nothing. Riders go by the streets." : "It follows the streets and gates because that is easier to read; the streets themselves are not data. A peering, a VPN and a dedicated circuit are resources, and are built as stone roads."), box);
   make("p", "", "On a badge, ! means anyone can reach it, and + ~ - are what a loaded plan will create, change and destroy.", box);
   make("h4", "", "What moves", box);
+  if (solid) make("p", "", "A chariot runs in a function's racecourse when Nimbus records that it ran. The people on a queue's steps are the messages that wait in it, one for one while there is room, and those in grey beside them are its dead letters. The number is on the plaque.", box);
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Where the caller's own credential proves that it was a function, an instance or a service here, the rider starts at its door and carries its name; nobody is guessed. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);
   make("h4", "", "Keys", box);
   make("p", "", "Arrows move, + and - zoom, 0 shows everything," + (solid ? " Q and E turn, R and F tilt," : "") + " / searches, N and P step through what stands here, Escape clears the selection." + (solid ? " O opens the places, V the filters, A the activity, I the inspector, L this legend, M the small map and T the replay. H puts every panel away and brings them back." : ""), box);

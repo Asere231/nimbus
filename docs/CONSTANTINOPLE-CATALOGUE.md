@@ -1319,13 +1319,13 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 - **For:** `microsoft.servicebus/namespaces/queues`, `microsoft.storage/storageaccounts/queueservices/queues`, `aws::sqs::queue`
 - **In history:** The bread steps. By law each loaf was given out on the steps, in public, to a person named on a bronze tablet there. A modern study counts 117 in the Notitia. (read, B2, B3)
 - **Why:** A line in order, and each message handed to one taker.
-- **Form:** A flight of steps with a counter and a bronze tablet. The number waiting is on the plaque when the API reports it.
+- **Form:** A flight of steps with a counter and a bronze tablet. The number waiting is on the plaque. It comes from the store that keeps the messages. A queue nobody counts has no number and nobody on its steps.
 - **Materials and colours:** Marble and stone steps, brick hall, bronze tablet.
 - **Roof:** In the city’s roof colour, one ridge.
 - **Doors and windows:** Three arches over a counter.
-- **Ornament:** Nine loaves on the counter, seven people in line, the bronze tablet with the names.
+- **Ornament:** Nine loaves on the counter, the bronze tablet with the names, and one person for each message that waits: up to 31 in line, and up to 8 in grey at the side for a Service Bus queue’s dead letters. They are drawn 1.7 times life size, to be seen.
 - **Scale:** 21 by 16 m and 13 m high, on a plot of 24 m.
-- **Animation:** None: the line does not grow or shrink. The map does not hold the number of messages.
+- **Animation:** The line is as long as the queue is now. It is asked for after each API call and every 2.5 seconds, and nobody stands there in a replay. A message that a consumer holds has left the line.
 - **Status:** As every building.
 - **Zoom:** City: the steps. District: the line. Building: tablet and loaves.
 - **Modelled on:** [picture 405](#picture-405): bread handed down to people who stand in front. The hall behind them is invented. Steps, line and tablet are in the law (B2).

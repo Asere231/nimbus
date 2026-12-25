@@ -176,6 +176,7 @@ export const MODELS = {
   woman0(m) { person(m, 0, 0, 0x9a4f6a); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0xe7d3b0, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.28, 0xe7d3b0, { n: 7, rings: 2, ribs: false }); },
   woman1(m) { person(m, 0, 0, 0xc98a2e); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0x6f8aa8, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.26, 0x6f8aa8, { n: 7, rings: 2, ribs: false }); m.cyl(0, 1.8, 0, 0.1, 0.34, 0xa8623f, { r2: 0.17, n: 6 }); },
   bearer(m) { person(m, 0, 0, 0xb89a6a); m.box(-0.12, 1.5, 0.16, 0.42, 0.34, 0.62, 0xd8c08a); },
+  outcast(m) { person(m, 0, 0, 0x6b6660); m.dome(-0.03, 1.55, 0, 0.19, 0.3, 0x55504b, { n: 6, rings: 2, ribs: false }); },
   monk(m) { person(m, 0, 0, 0x2a2228); m.dome(-0.04, 1.5, 0, 0.2, 0.34, 0x2a2228, { n: 6, rings: 2, ribs: false }); m.box(0.32, 0, 0.3, 0.06, 2.2, 0.06, wood); },
   soldier(m) { person(m, 0, 0, red); m.dome(0, 1.62, 0, 0.17, 0.27, 0xb9b2a0, { n: 7, rings: 2, ribs: false }); m.cyl(0, 0.6, 0, 0.3, 0.86, 0x8d8a80, { r2: 0.26, n: 7, cap: false }); m.box(0.1, 0, 0.45, 0.06, 2.9, 0.06, wood); m.box(0.32, 0.6, -0.1, 0.08, 0.9, 0.6, gold, G); },
   donkey(m) { m.at(0, 0, 0, 0, () => horse(m, 0, 0, 0, 0x8c8278)); m.box(-0.2, 1.3, 0.62, 1, 0.8, 0.5, 0xcdb27a); m.box(-0.2, 1.3, -0.62, 1, 0.8, 0.5, 0xcdb27a); m.at(1.9, 0, 0.7, 0, () => person(m, 0, 0, 0x7d6a48)); },

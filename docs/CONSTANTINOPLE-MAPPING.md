@@ -736,7 +736,7 @@ ruin. The entry says it only where a building adds something of its own.
 
 - **In history:** The bread steps. By law each loaf was given out on the steps, in public, to a person named on a bronze tablet there. A modern study counts 117 in the Notitia.
 - **Why:** A line in order, and each message handed to one taker.
-- **Form:** A flight of steps with a counter and a bronze tablet. The number waiting is on the plaque when the API reports it. Size: one plot.
+- **Form:** A flight of steps with a counter and a bronze tablet, and one person for each message that waits, as far as there is room. The number is on the plaque. Size: one plot.
 - **Basis:** read, B2, B3
 
 **Ἀγωγός, event stream** (`aqueduct`, kept)

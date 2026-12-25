@@ -36,6 +36,7 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	registerSecretRoutes(mux, secrets)
 	registerLogRoutes(mux, logs)
 	registerAuthzRoutes(mux, store, explainers)
+	registerQueueRoutes(mux, explainers)
 
 	// The plan overlay, pushed in by `nimbus plan-view`. One at a time, in
 	// memory: it describes what is about to happen, so it is worthless the

@@ -23,7 +23,8 @@ import { edgeStyle } from "./map-kinds.js";
 import { searchOf } from "./map-search.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
-import { worldCamera, clearView, FLY_TILTS, PLOT } from "./world-geo.js";
+import { worldCamera, clearView, BEFORE, FLY_TILTS, PLOT } from "./world-geo.js";
+import { frontOf } from "./world-town.js";
 import { firstView, fitView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { arcsOf, strengthOf, shows } from "./world-arcs.js";
@@ -32,6 +33,8 @@ import { createOverlay } from "./map-overlay.js";
 import { createWorldOverlay } from "./world-overlay.js";
 import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend, inWords, news } from "./map-panel.js";
+import { getQueues } from "./api.js";
+import { counter, SOON } from "./map-waiting.js";
 import { wheelMove, pinches } from "./map-hand.js";
 import { sharpener } from "./world-sharp.js";
 
@@ -169,6 +172,7 @@ export function updateMap() {
     if (!rebuildTimer || now.kit !== built.kit) rebuild(now);
   }
   if (!model) return;
+  waits.within(SOON);
   for (const [set, color] of [[state.entered, "#2f7d5b"], [state.flashed, "#d9a521"]]) {
     for (const key of set) { const n = model.nodes.get(key); if (n) { pulses.push({ node: n, color, from: performance.now() }); set.delete(key); } }
     if (!rebuildTimer) set.clear();
@@ -264,6 +268,7 @@ function rebuild(now) {
   state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
   setScene();
+  holding = [...model.nodes.values()].some((n) => n.kind === "steps" || n.kind === "station");
   if (state.replay) endTour();
   if (tour) tour.at = tourStops();
   if (!tour && (!touched || first)) opening();
@@ -318,6 +323,16 @@ function relook() {
   drawn = "";
   $("#map-matches").textContent = search ? `${search.hits.size} found` : "";
 }
+
+// The messages that wait in each queue: on its plaque, on its steps and in the
+// inspector. A replay is of another time, and shows none.
+let holding = false; // is there any queue here
+const waits = counter({
+  ask: getQueues, wanted: () => holding && onMap() && !document.hidden && !state.replay,
+  changed: (now) => { state.queues = now; if (!model) return; drawConnections(model, links, model.nodes.get(state.selected), { go, showAll: showReach }); invalidate(); },
+});
+const NOBODY = new Map();
+const queuesNow = () => { const now = state.replay ? NOBODY : state.queues; if (scene.queues) scene.queues(now); return now; };
 
 // lookedAt tells the page which city is before the viewer, once a move of the
 // camera has brought another there. A flight says it where it ends.
@@ -383,7 +398,7 @@ function frame(t) {
   overlay.draw(cam, model, {
     selected: state.selected, lit, bright, ruins,
     roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
-    guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
+    guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: riding, teams, sees: cam.land && cam.land.sees,
   });
@@ -400,7 +415,7 @@ function drawWorld(t, riding, moving) {
   scene.draw(cam);
   overlay.draw(cam, model, {
     selected: state.selected, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
-    guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
+    guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: riding, sees: cam.land && cam.land.sees,
   });
@@ -434,7 +449,7 @@ function after(moving) {
 // while somebody can see them.
 let breath = null;
 const moves = () => !still() && !document.hidden;
-document.addEventListener("visibilitychange", () => invalidate());
+document.addEventListener("visibilitychange", () => { invalidate(); waits.within(0); });
 calm.addEventListener("change", () => invalidate());
 
 // walked finds the way of each connection. A search takes a moment, so a map
@@ -484,6 +499,7 @@ function guardedSet() {
 // becomes a rider.
 export function mapEvent(e) {
   if (!model || !onMap() || state.replay) return;
+  if (e.kind === "request") waits.within(SOON);
   const ran = raceFor(e, model);
   // A call while the team is out keeps it out: seven laps from now.
   if (ran && !options.paused) { races.set(ran, raceStart(races.get(ran), performance.now())); invalidate(); }
@@ -588,7 +604,8 @@ function flyTo(n, zoom = true) {
       const c = project(n.at.x, n.at.y);
       f.x = c.x; f.y = c.y;
       if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
-      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw, FLY_TILTS));
+      // Who waits stands before the door, and is looked at from there.
+      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), ...(n.kind === "steps" ? [frontOf(n), FLY_TILTS, BEFORE] : [cam.yaw, FLY_TILTS])));
     // Walled land is looked down into, over its walls.
     } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);

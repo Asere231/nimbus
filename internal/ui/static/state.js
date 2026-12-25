@@ -21,6 +21,7 @@ export const state = {
   // The pending plan, pushed in by `nimbus plan-view`: what is about to
   // change, drawn over the graph before it does.
   plan: null,
+  queues: new Map(),    // lowercased id -> { ready, held, dead }: messages in each queue now
 };
 
 // The 3D world and the 2D map are two pictures of one thing, and share their

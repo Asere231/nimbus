@@ -25,6 +25,14 @@ const LAYER = 0.07;                      // between one paving and the next
 const TILE = 0xa8623f;
 const WORLD = { x: 0, y: 0, a: 0, c: 1, s: 0 };
 
+// A house has its door on the street its block has on that side. In quarter turns.
+function turnOf(n) {
+  const p = n.parent, row = p && p.streets && p.frame === n.frame ? Math.round((n.y - p.y - p.margin) / (BLOCK + STREET)) % 2 : 1;
+  return row < 0.5 ? 2 : 0;
+}
+// frontOf is how the camera is turned that looks at its door, a little from the side.
+export const frontOf = (n) => (turnOf(n) * Math.PI) / 2 - n.frame.a - Math.PI / 4 + 0.35;
+
 export function buildTown(model, ruins = []) {
   const terrain = buildTerrain(model);
   const items = [], ground = [], boxes = [], smokes = [], kitchens = [], plots = [];
@@ -239,9 +247,7 @@ export function buildTown(model, ruins = []) {
     // transparent and stands on a dashed plot.
     const stored = Boolean(n.r && !n.r.ghost && tierOf(n.r) === "state");
     if (state === "planned" || stored) dashes(F, x + 0.03, y + 0.03, 0.94, 0.94, state === "planned" ? PLAN : 0x6d5b4a, L + 2);
-    // A house has its door on the street its block has on that side.
-    const p = n.parent, row = p && p.streets && p.frame === F ? Math.round((y - p.y - p.margin) / (BLOCK + STREET)) % 2 : 1;
-    const own = { node: n, turn: row < 0.5 ? 2 : 0, alpha: { planned: 0.5, deleting: 0.5 }[state] || (stored ? 0.74 : 1) };
+    const own = { node: n, turn: turnOf(n), alpha: { planned: 0.5, deleting: 0.5 }[state] || (stored ? 0.74 : 1) };
     const up = footOf(n), tall = tallOf(n);
     if (up) stand(F, "plinth", cx, cy, { ...own, grime: 0, foot: true });
     // One house, or as many as the resource is of.

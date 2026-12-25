@@ -272,12 +272,14 @@ export function clearYaw(land, x, z, top, dist, yaw) { return clearView(land, x,
 // is flown to.
 export const FLY_TILTS = [0.1, 0.24, 0.4, 0.6, 0.8];
 const ACROSS = [0, -8, 8], UP = [0.3, 0.6, 0.85];
-export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5, 0.75]) {
+const ROUND = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI];
+export const BEFORE = [0, 0.3, -0.4, -0.8, 0.7]; // all from before the door
+export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5, 0.75], turns = ROUND) {
   const base = Math.max(0, land.ground ? land.ground(x / PLOT, z / PLOT) : 0);
   let best = { yaw, tilt: tilts[tilts.length - 1] }, most = -1;
   for (const tilt of tilts) {
     const p = pitchAt(dist) + tilt;
-    for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+    for (const turn of turns) {
       const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: base + 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
       if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
       // Its next neighbour is asked about as well, hence the closer look, and

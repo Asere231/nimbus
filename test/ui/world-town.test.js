@@ -7,13 +7,14 @@ import { STREET, layoutWorld, into, outOf, meets } from "../../internal/ui/stati
 import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js";
 import { glowOf, GLOW_WORDS, columnOf, columnHeight, COLUMNS } from "../../internal/ui/static/world-glow.js";
 import { tableOf } from "../../internal/ui/static/map-clouds.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
+import { buildTown, frontOf } from "../../internal/ui/static/world-town.js";
 import { modelOf, roofOf, topOf } from "../../internal/ui/static/world-models.js";
 import { project } from "../../internal/ui/static/map-geo.js";
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
+import { spotOf } from "../../internal/ui/static/map-queue.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
-import { PLOT, worldCamera, clearView, FLY_TILTS, hitBox } from "../../internal/ui/static/world-geo.js";
+import { PLOT, worldCamera, clearView, BEFORE, FLY_TILTS, hitBox } from "../../internal/ui/static/world-geo.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const worldOf = (rs) => { const m = layoutWorld(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])))); return { m, t: buildTown(m) }; };
@@ -215,4 +216,18 @@ test("whatever moves in the 3D world has a model, by the name it is asked for", 
 test("scaffolding is as high to the camera as it is drawn", () => {
   const up = t.items.filter((i) => i.kind === "scaffold"); assert.ok(up.length > 0);
   for (const i of up) { const b = t.boxes.find((b) => b.node === i.node); assert.ok(b.top >= i.up + topOf("scaffold") * i.scale * i.tall - 0.01, `${i.node.name}: ${b.top}`); }
+});
+
+test("a flight to a queue arrives before its steps, where the line stands", () => {
+  const queues = Array.from({ length: 14 }, (_, i) => ({ id: `arn:aws:sqs:us-east-1:000000000000:q${i}`, type: "AWS::SQS::Queue", name: "q" + i, cloud: "aws", parentId: "000000000000", body: {} }));
+  const w = worldOf([...list, ...queues]), its = w.t.items.filter((i) => i.main && i.kind === "steps"); assert.equal(its.length, 14);
+  assert.equal(new Set(its.map((i) => Math.round(i.turn))).size, 2, "some face one street and some the other");
+  for (const it of its) {
+    const cam = worldCamera({ width: 1440, height: 820 }, w.m.world, { roof: () => 0, ground: () => 0, floor: () => 0, sees: () => true }), n = it.node, dist = cam.distAt(1.5);
+    const v = clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), dist, frontOf(n), FLY_TILTS, BEFORE), at = project(n.at.x, n.at.y);
+    Object.assign(cam, { x: at.x, y: at.y, scale: 1.5, ...v }); cam.settle();
+    const p = spotOf(12), X = (p.x * it.c + p.z * it.s), Z = (p.z * it.c - p.x * it.s), ex = cam.eye.x - n.at.x * PLOT, ez = cam.eye.z - n.at.y * PLOT;
+    assert.ok((X * ex + Z * ez) / Math.hypot(X, Z) / Math.hypot(ex, ez) > 0.6, it.node.name + " is looked at from behind");
+  }
+  for (const turn of BEFORE) assert.ok(Math.abs(turn + 0.35) < 1.2, "a side from which the line is not seen");
 });

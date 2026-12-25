@@ -7,6 +7,7 @@
 // which are near, is worked out here for every picture.
 
 import { project, unproject } from "./map-geo.js";
+import { peopleOf, TALL } from "./map-queue.js";
 import { lifeOf, shipAt, gullAt, personAt, FOLK } from "./world-life.js";
 import { buildTown } from "./world-town.js";
 import { modelOf, blockOf } from "./world-models.js";
@@ -18,6 +19,7 @@ import { outOf } from "./world-layout.js";
 import { glowOf, columnOf, columnHeight } from "./world-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
 
+const MOST_RACES = 60, LINERS = ["citizen0", "citizen1", "citizen2", "citizen3", "citizen4", "outcast"], IN_LINE = 160;
 const SUN = [-0.84, 0.25, 0.46], MOON = [-0.62, 0.62, 0.48], HAZE = 0xf0c48e, GOLD = 0xffc93c, INK = 0x2a0b2e;
 const PLAIN = 0.2;                      // how far scenery is toned down against a resource
 const NEAR = 260;                       // metres within which a building has its windows
@@ -496,7 +498,7 @@ void main() {
     const mk = (kind, n) => keepFixed(many(shape(kind, 0, 0, true), n));
     beam = null; for (const it of town.items) if (it.beam) beam = keepFixed(beamMesh(it));
     const ships = life.ships.length + 1;
-    moving = { ship: mk("ship", ships), galley: mk("galley", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), quadriga: mk("quadriga", MOST_RACES), puff: mk("puff", MOST_SMOKES * PUFFS) };
+    moving = { ship: mk("ship", ships), galley: mk("galley", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), quadriga: mk("quadriga", MOST_RACES), line: Object.fromEntries(LINERS.map((k) => [k, mk(k, IN_LINE)])), puff: mk("puff", MOST_SMOKES * PUFFS) };
     moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
     setRings(); setColumns(); setLamps();
@@ -737,8 +739,7 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
 
   // ---- what moves ----
   const bare = [0, 1, 1, 0];
-  let riders = [], races = [];
-  const MOST_RACES = 60;
+  let riders = [], races = [], waiting = new Map();
   function alive(t, cam) {
     clock.value = t;
     if (!life || !cam) return;
@@ -783,6 +784,15 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
       place(moving.quadriga, n++, it.x * PLOT + g.x * it.c + g.z * it.s, Math.max(0, town.terrain.at(it.x, it.y)) + it.up + 0.3, it.y * PLOT - g.x * it.s + g.z * it.c, r.dx * it.c + r.dz * it.s, r.dx * it.s - r.dz * it.c, 1.15 * k, bare);
     }
     moving.quadriga.count = n; push(moving.quadriga);
+    // The messages that wait, as people before their queue. Nobody moves: each
+    // is there until the server says that the message is not.
+    const inLine = Object.fromEntries(LINERS.map((k) => [k, 0]));
+    if (waiting.size && e.y < 420) for (const it of town.items) {
+      if (!it.main || it.kind !== "steps" || (it.X - e.x) ** 2 + (it.Z - e.z) ** 2 > 420 * 420) continue;
+      const k = it.scale, low = Math.max(0, town.terrain.at(it.x, it.y)) + it.up;
+      for (const p of peopleOf(waiting.get(it.node.key))) if (inLine[p.who] < IN_LINE) place(moving.line[p.who], inLine[p.who]++, it.X + (p.x * it.c + p.z * it.s) * k, low + p.y * k, it.Z + (p.z * it.c - p.x * it.s) * k, p.dx * it.c + p.dz * it.s, p.dx * it.s - p.dz * it.c, TALL * k, dim && !dim(it.node) ? [0.7, 1, 1, 0] : bare);
+    }
+    for (const k of LINERS) { moving.line[k].count = inLine[k]; if (inLine[k]) push(moving.line[k]); }
   }
 
   // ---- the picture ----
@@ -888,6 +898,8 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
     riders: (list) => { riders = list; },
     // races are the functions that run now: [{ key, x, z, dx, dz }], in metres of their plots.
     races: (list) => { races = list; },
+    // queues are the messages that wait now: see map-queue.js.
+    queues: (map) => { waiting = map; },
     town: () => town,
     pick(cam, sx, sy) {
       const d = cam.ray(sx, sy); let best = null, near = Infinity;

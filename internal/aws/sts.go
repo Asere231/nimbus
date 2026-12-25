@@ -117,6 +117,10 @@ func (s *Server) assumeRole(w http.ResponseWriter, r *http.Request, p params) {
 	if sessionName == "" {
 		sessionName = "nimbus"
 	}
+	if aerr := checkSessionName(sessionName); aerr != nil {
+		writeError(w, "sts", aerr)
+		return
+	}
 	name := roleARN
 	if i := strings.LastIndex(roleARN, "/"); i >= 0 {
 		name = roleARN[i+1:]

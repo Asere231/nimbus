@@ -1,12 +1,18 @@
 package azure
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/vm"
 )
 
@@ -79,6 +85,7 @@ func (s *Server) vmMetadata(id string) http.Handler {
 		exp := now + 3600
 		claims := s.accessTokenClaims(s.cfg.TenantID, resource, ident.principalID, ident.clientID, now, exp)
 		claims["xms_mirid"] = ident.resourceID
+		claims[callerClaim] = s.callerProof(ident.resourceID, ident.principalID, exp)
 		writeJSON(w, 200, map[string]any{
 			"access_token":  fakeJWT(claims),
 			"refresh_token": "",
@@ -91,6 +98,30 @@ func (s *Server) vmMetadata(id string) http.Handler {
 	})
 }
 
+// callerClaim is a claim of Nimbus's own in a machine's token. The rest of a
+// token is unsigned, as everywhere in Nimbus, and anybody can write one. This
+// part is made with the server's secret, so that the record names a machine as
+// the caller only for a token that its own metadata server gave out.
+const callerClaim = "nimbus_caller"
+
+// callerSecretFrom is the same after a restart where there is a signing key.
+func callerSecretFrom(key *core.SigningKey) []byte {
+	if key != nil {
+		if secret, err := key.Derive("azure/caller"); err == nil {
+			return secret
+		}
+	}
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	return secret
+}
+
+func (s *Server) callerProof(resourceID, principalID string, exp int64) string {
+	mac := hmac.New(sha256.New, s.callerSecret)
+	fmt.Fprintf(mac, "%s\n%s\n%d", strings.ToLower(resourceID), strings.ToLower(principalID), exp)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 // callerResource is the virtual machine that a request's token was given to, or
 // "". The token names the resource its identity belongs to in xms_mirid, as on
 // Azure. A user-assigned identity is a resource of its own that many machines
@@ -98,14 +129,13 @@ func (s *Server) vmMetadata(id string) http.Handler {
 func (s *Server) callerResource(r *http.Request) string {
 	claims := bearerClaims(r.Header.Get("Authorization"))
 	id := str(claims["xms_mirid"])
-	if id == "" {
+	exp, _ := claims["exp"].(float64)
+	if id == "" || exp < float64(time.Now().Unix()) ||
+		!hmac.Equal([]byte(s.callerProof(id, str(claims["oid"]), int64(exp))), []byte(str(claims[callerClaim]))) {
 		return ""
 	}
 	res, err := s.store.Get(id)
-	var body struct {
-		Identity struct{ PrincipalID string }
-	}
-	if err != nil || json.Unmarshal(res.Body, &body) != nil || body.Identity.PrincipalID == "" || !eq(body.Identity.PrincipalID, str(claims["oid"])) {
+	if err != nil || !eq(res.Type, "Microsoft.Compute/virtualMachines") {
 		return ""
 	}
 	return res.ID

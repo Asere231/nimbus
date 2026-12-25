@@ -62,7 +62,7 @@ func TestTheRecordNamesTheFunctionThatCalled(t *testing.T) {
 	// Nothing else with the role's key is a function: a person's session on the
 	// same role under the function's own name, a token somebody made up, none.
 	c := assumeAs(t, s, role, "one")
-	for what, token := range map[string]string{"a person's session": c, "an invented token": "nimbus/" + strings.Repeat("0", 32), "no token": ""} {
+	for what, token := range map[string]string{"a person's session": c, "an invented token": "nimbus/" + strings.Repeat("0", 32), "one made from the role and the name": "nimbus/" + stableID(role+"/one", 32), "no token": ""} {
 		withToken(s, key, token, "dynamodb", "POST", "/", "DynamoDB_20120810.Scan", `{"TableName":"orders"}`)
 		if e := lastCall(t, s); e.CallerID != "" {
 			t.Errorf("%s has the caller %q", what, e.CallerID)
@@ -115,8 +115,15 @@ func TestTheRecordNamesTheInstanceThatCalled(t *testing.T) {
 	if withToken(s, c.AccessKeyID, token, "s3", "GET", "/data", "", ""); lastCall(t, s).CallerID != "" {
 		t.Errorf("a person's session has the caller %q", lastCall(t, s).CallerID)
 	}
-	if strings.Trim(instanceSession(id)[:4], "abcdefghijklmnopqrstuvwxyz0123456789+=,.@-_ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
-		t.Error("anybody could ask STS for a session of this name")
+	// Nor can they ask for the name the instance's own session has.
+	s.cfg.EnforceIAM = false
+	for _, name := range []string{instanceSession(id), "x", strings.Repeat("x", 65)} {
+		for _, action := range []string{"AssumeRole", "AssumeRoleWithWebIdentity"} {
+			rec := asKey(t, s, "nimbus", "sts", http.MethodPost, "/", "Action="+action+"&Version=2011-06-15&WebIdentityToken=x&RoleArn="+s.iamARN("role", "/", "app")+"&RoleSessionName="+name)
+			if rec.Code != 400 || action == "AssumeRole" && !strings.Contains(rec.Body.String(), "roleSessionName") {
+				t.Errorf("%s with the name %q = %d %s", action, name, rec.Code, rec.Body)
+			}
+		}
 	}
 }
 

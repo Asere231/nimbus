@@ -3,6 +3,7 @@ package azure
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // A machine's own token names it in the record. One of an identity that many
@@ -34,11 +35,23 @@ func TestTheRecordNamesTheMachineThatCalled(t *testing.T) {
 	if got := ask(str(out["access_token"])); !eq(got, id) {
 		t.Errorf("the caller is %q, want %s", got, id)
 	}
+	soon := time.Now().Unix() + 3000
+	altered := func(claim string, v any) string {
+		claims := bearerClaims("Bearer " + str(out["access_token"]))
+		claims[claim] = v
+		return fakeJWT(claims)
+	}
+	do(t, srv, "PUT", uaiOne, map[string]any{"location": "eastus"})
 	for what, token := range map[string]string{
-		"nobody":                           "",
-		"a person":                         fakeJWT(map[string]any{"oid": oid}),
-		"an identity of its own":           fakeJWT(map[string]any{"oid": oid, "xms_mirid": uaiOne}),
-		"another principal's token for it": fakeJWT(map[string]any{"oid": "somebody-else", "xms_mirid": id}),
+		"nobody":                         "",
+		"a person":                       fakeJWT(map[string]any{"oid": oid}),
+		"an identity of its own":         fakeJWT(map[string]any{"oid": oid, "xms_mirid": uaiOne}),
+		"one that somebody wrote":        fakeJWT(map[string]any{"oid": oid, "xms_mirid": id, "exp": time.Now().Unix() + 3000}),
+		"its own proof, moved to later":  altered("exp", time.Now().Unix()+90000),
+		"its own proof, another's":       altered("oid", "somebody-else"),
+		"its own proof, another machine": altered("xms_mirid", id+"2"),
+		"its own, run out":               fakeJWT(map[string]any{"oid": oid, "xms_mirid": id, "exp": int64(1000), callerClaim: az.callerProof(id, oid, 1000)}),
+		"an identity of its own, proven": fakeJWT(map[string]any{"oid": oid, "xms_mirid": uaiOne, "exp": soon, callerClaim: az.callerProof(uaiOne, oid, soon)}),
 	} {
 		if got := ask(token); got != "" {
 			t.Errorf("%s has the caller %q", what, got)

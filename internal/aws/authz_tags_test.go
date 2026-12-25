@@ -232,7 +232,7 @@ func TestSessionTags(t *testing.T) {
 
 	// A session hands on only what it was told to.
 	chain := func(from session, with url.Values) (session, int, string) {
-		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", "next")}, "RoleSessionName": {"n"}}
+		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", "next")}, "RoleSessionName": {"nn"}}
 		for k, v := range with {
 			form[k] = v
 		}
@@ -292,7 +292,7 @@ func TestPassingSessionTagsIsAPermission(t *testing.T) {
 		{"may", "narrow", "team", "b", 403},
 		{"may", "narrow", "env", "a", 403},
 	} {
-		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", c.role)}, "RoleSessionName": {"n"}}
+		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", c.role)}, "RoleSessionName": {"nn"}}
 		if c.key != "" {
 			form.Set("Tags.member.1.Key", c.key)
 			form.Set("Tags.member.1.Value", c.value)
@@ -319,7 +319,7 @@ func TestSessionTagsThatBreakARuleAreRefused(t *testing.T) {
 		"one key twice":            {"Tags.member.1.Key": {"k"}, "Tags.member.2.Key": {"K"}},
 		"transitive and not a tag": {"Tags.member.1.Key": {"k"}, "TransitiveTagKeys.member.1": {"other"}},
 	} {
-		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", "full")}, "RoleSessionName": {"n"}}
+		form := url.Values{"Action": {"AssumeRole"}, "Version": {stsVersion}, "RoleArn": {s.iamARN("role", "/", "full")}, "RoleSessionName": {"nn"}}
 		for k, v := range with {
 			form[k] = v
 		}

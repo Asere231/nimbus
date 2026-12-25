@@ -175,6 +175,7 @@ type Server struct {
 	// signingKey and registryTokenDER sign the registry's bearer tokens
 	// and present the signer as a certificate; see acr_token.go.
 	signingKey       *core.SigningKey
+	callerSecret     []byte // see callerProof
 	registryTokenDER []byte
 	// registryTokenCert is the PEM on disk, bind-mounted into every
 	// registry container as its rootcertbundle.
@@ -284,6 +285,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		docker:        docker.NewCLI(),
 		registries:    newRegistries(),
 		signingKey:    cfg.SigningKey,
+		callerSecret:  callerSecretFrom(cfg.SigningKey),
 	}
 	// Key Vault BACKUP sealing. Derived from the signing key, which lives
 	// in --home, so a backup taken before a restart opens after one even

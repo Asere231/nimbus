@@ -145,6 +145,10 @@ func (s *Server) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reques
 	}
 
 	sessionName := p.strOr("RoleSessionName", "nimbus")
+	if aerr := checkSessionName(sessionName); aerr != nil {
+		writeError(w, "sts", aerr)
+		return
+	}
 	duration := time.Duration(p.intOr("DurationSeconds", 3600)) * time.Second
 
 	doc := assumeRoleWithWebIdentityResponse{Xmlns: namespaceFor("sts")}

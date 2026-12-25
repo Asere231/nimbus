@@ -36,7 +36,7 @@ func (s *Server) executionRoleCredentials(fn *lambdaFunction) map[string]string 
 	// recover, which is worse than a credential outliving its stated
 	// life. Pinned by TestALambdasCredentialsCarryNoDeadline and recorded
 	// under Known limits in docs/ROADMAP.md.
-	session := sessionTokenWithoutDeadline(fn.Role, fn.FunctionName)
+	session := s.lambdaSessionToken(fn.Role, fn.FunctionName)
 	if s.lambdaMayAssume(fn.Role) {
 		return map[string]string{
 			"AWS_ACCESS_KEY_ID":     sessionKeyFor(fn.Role),

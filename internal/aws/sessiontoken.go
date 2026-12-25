@@ -123,12 +123,12 @@ func (s *Server) sessionMACMatches(parts []string) bool {
 		[]byte(s.sessionMAC(parts[0], strings.Join(parts[1:last], "."))), []byte(parts[last])) == 1
 }
 
-// sessionTokenWithoutDeadline is the old form, for a credential that has
-// none: a Lambda's, whose container environment can never be rewritten.
-// Named rather than inlined so that the one place it is still used says
-// which rule it is following.
-func sessionTokenWithoutDeadline(roleARN, sessionName string) string {
-	return sessionTokenPrefix + stableID(roleARN+"/"+sessionName, 32)
+// lambdaSessionToken is the form with no deadline, for the one credential that
+// has none: a Lambda's, whose container environment can never be rewritten. It
+// is made with the server's own secret, so that nobody who knows a function's
+// role and name can make it: the record says a function called because of it.
+func (s *Server) lambdaSessionToken(roleARN, function string) string {
+	return sessionTokenPrefix + s.sessionMAC("lambda", roleARN+"/"+function)
 }
 
 func (s *Server) sessionMAC(id, deadline string) string {

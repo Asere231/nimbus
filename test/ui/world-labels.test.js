@@ -141,3 +141,13 @@ test("a card is as wide as everything written on it", () => {
   }
   assert.ok(greek > 50);
 });
+
+test("a chosen quarter or network has its own name before those of all it holds", () => {
+  const land = [...model.nodes.values()].filter((n) => n.r && !n.building && !n.absent && n.kind !== "empire"), holds = (n) => n.children.flatMap((c) => [c.key, ...holds(c)]);
+  assert.ok(land.some((n) => holds(n).length > 20)); let twice = 0;
+  for (const n of land) for (const dist of [200, 430, 700, 1200]) for (const yaw of [0, 2.5]) {
+    const l = choose(camAt(n, dist, yaw), { selected: n.key, lit: new Set([n.key, ...holds(n)]) });
+    twice = Math.max(twice, l.filter((x) => x.node === n).length); assert.ok(l.some((x) => x.node === n), `${n.name} from ${dist}`);
+  }
+  assert.equal(twice, 1, "and once");
+});

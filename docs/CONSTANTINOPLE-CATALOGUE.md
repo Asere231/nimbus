@@ -244,7 +244,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 - **Zoom:** Empire: a banded red and white line. City: towers and gate. District: crenels, and the address range.
 - **Modelled on:** [picture 10](#picture-10): the restored stretch: pale stone, regular red brick bands, square towers, low outer wall in front; [picture 159](#picture-159): the gate between two towers at Belgradkapı; [picture 24](#picture-24): Yedikule and the Golden Gate’s marble pylons; [picture 144](#picture-144): the gilded horses
 
-### Ρεγεών, a district
+### Ῥεγεών, a district
 
 `districts`
 

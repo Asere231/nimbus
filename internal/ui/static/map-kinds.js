@@ -104,7 +104,7 @@ export const PLACES = {
   empire:   { greek: "Βασιλεία", english: "empire" },
   city:     { greek: "Πόλις", english: "city" },
   network:  { greek: "Τείχη", english: "network walls" },
-  district: { greek: "Ρεγεών", english: "subnet district" },
+  district: { greek: "Ῥεγεών", english: "subnet district" },
   ward:     { greek: "Γειτονία", english: "quarter, no subnet" },
   sea:      { greek: "Θάλασσα", english: "the internet" },
 };

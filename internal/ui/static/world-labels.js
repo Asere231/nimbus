@@ -179,11 +179,14 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
   }
   const run = (rank) => { for (const b of buildings) if (rank(b.rank)) building(b); };
   run((r) => r === 0);
-  for (const n of places) if (n.kind === "city") place(n);
+  // So is a place that is chosen, before the names of all that it holds.
+  places.sort((a, b) => Number(b.key === selected) - Number(a.key === selected));
+  for (const n of places) if (n.kind === "city" || n.key === selected) place(n);
   run((r) => r === 1);
+  const rest = places.filter((n) => n.kind !== "city" && n.key !== selected);
   // Near the ground the houses come first, and from above the quarters do.
-  if (cam.dist > 380) { places.forEach((n) => n.kind !== "city" && place(n)); run((r) => r === 2); }
-  else { run((r) => r === 2); places.forEach((n) => n.kind !== "city" && place(n)); }
+  if (cam.dist > 380) { rest.forEach(place); run((r) => r === 2); }
+  else { run((r) => r === 2); rest.forEach(place); }
 
   // What is only scenery takes the room that is left.
   if (!lit) for (const s of signs) {

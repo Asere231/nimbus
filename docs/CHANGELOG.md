@@ -26,6 +26,12 @@
   not due yet, and dead-lettered. The seven people who always stood there are gone.
 - **Changed**: the night has depth. Walls are pale on the side of the moon and dark behind,
   there is light before the door of what works, and the ring round what you select shines.
+- **Added**: the live test of the map, `test/map-live`, which holds every resource of a
+  running Nimbus against six checks in a real Chrome. See `docs/MAP-LIVE-TEST.md`.
+- **Fixed**, and found by it: a click on a name plate or a banner chooses what it names, not
+  what is behind it. On the 2D map a click belongs to the building that is painted there.
+  A quarter that is chosen always has its name, however much it holds. A subnet is
+  Ῥεγεών, with the breathing that was approved.
 - **Fixed**: `sts:AssumeRole` takes only a `RoleSessionName` that STS takes: 2 to 64
   letters, digits and `_+=,.@-`.
 

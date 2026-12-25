@@ -332,6 +332,7 @@ const waits = counter({
   changed: (now) => { state.queues = now; if (!model) return; drawConnections(model, links, model.nodes.get(state.selected), { go, showAll: showReach }); invalidate(); },
 });
 const NOBODY = new Map();
+let written = []; // the labels of the last picture
 const queuesNow = () => { const now = state.replay ? NOBODY : state.queues; if (scene.queues) scene.queues(now); return now; };
 
 // lookedAt tells the page which city is before the viewer, once a move of the
@@ -395,7 +396,7 @@ function frame(t) {
   const lineList = walked(mine.length ? mine : everything);
   paintWays(roadList, lineList, mine.length > 0);
   scene.draw(cam);
-  overlay.draw(cam, model, {
+  written = overlay.draw(cam, model, {
     selected: state.selected, lit, bright, ruins,
     roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
@@ -413,7 +414,7 @@ function drawWorld(t, riding, moving) {
   scene.sharp(how.ratio); scene.night(options.night);
   clearTimeout(settling); if (how.until) settling = setTimeout(invalidate, how.until - t + 4);
   scene.draw(cam);
-  overlay.draw(cam, model, {
+  written = overlay.draw(cam, model, {
     selected: state.selected, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
@@ -687,15 +688,14 @@ export function flyToCloud(cloud) {
 }
 
 // ---- the pointer -----------------------------------------------------------
-// at finds what is under a point. A building stands up from its plot, so the
-// ground a little below the point is asked too, nearest the viewer first.
+// at finds what is under a point: what is drawn there, or whose plot it is.
+// A name plate is a part of what it names.
 function at(sx, sy) {
+  for (const l of written) if (l.node && (l.fade ?? 1) > 0.4 && sx >= l.x && sx <= l.x + l.w && sy >= l.y && sy <= l.y + l.h) return l.node;
   const w = cam.toWorld(sx, sy);
   if (scene.pick) return scene.pick(cam, sx, sy) || landAt(w);
-  for (let d = 84; d >= 0; d -= 7) {
-    const p = unproject(w.x, w.y + d), n = standing(p.x, p.y);
-    if (n && Math.abs(w.x - centreOf(n).x) < 46) return n;
-  }
+  const p = unproject(w.x, w.y), n = scene.over(w.x, w.y) || standing(p.x, p.y);
+  if (n) return n;
   for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = flat.domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
   return landAt(w);
 }
@@ -962,9 +962,18 @@ export function exportMap() {
   });
 }
 
+// pointsOf is where on the screen a building stands, for a click on it.
+function pointsOf(key) {
+  const n = model && model.nodes.get(key);
+  if (!n || !n.spot) return [];
+  if (!cam.see) { const c = centreOf(n), p = cam.toScreen(c.x, c.y); return [0, 10, 24].flatMap((up) => [0, -14, 14].map((on) => ({ x: p.x + on, y: p.y - up }))); }
+  const top = roofOf(n);
+  return [0.35, 0.6, 0.85, 0.1].flatMap((k) => [[0, 0], [-6, -6], [6, 6], [6, -6], [-6, 6]].map(([x, z]) => cam.see(n.at.x * PLOT + x, cam.land.ground(n.at.x, n.at.y) + top * k, n.at.y * PLOT + z))).filter((p) => !p.behind);
+}
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({
   model,
   tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, races: races.size, moving: Boolean(flight || couriers.length || pulses.length || races.size),
-  buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene,
+  buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene, pointsOf,
+  labels: written.map((l) => ({ key: l.node && l.node.key, text: l.lines && l.lines[0] ? l.lines[0].text : l.name || (l.node && l.node.name), x: l.x, y: l.y, w: l.w, h: l.h })),
 });

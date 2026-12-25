@@ -1,7 +1,7 @@
 // A mouse wheel and a trackpad on the map.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wheelMove, pinches } from "../../internal/ui/static/map-hand.js";
+import { wheelMove, pinches, maskOf } from "../../internal/ui/static/map-hand.js";
 
 const near = (a, b, by = 1e-9) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
 
@@ -39,4 +39,11 @@ test("Safari's pinch zooms by what each event adds, and never the page", () => {
   touching = true;
   assert.deepEqual(send(["gesturestart", 1], ["gesturechange", 3]), [true, true]);
   near(zoom, 1);
+});
+
+test("a click belongs to what is painted under it, and not to the empty part of a picture", () => {
+  const w = 10, h = 9, data = new Uint8ClampedArray(w * h * 4); data[(5 * w + 6) * 4 + 3] = 255; data[(0 * w + 0) * 4 + 3] = 40; // a shadow is nothing
+  const over = maskOf(data, w, h);
+  assert.ok(over(6, 5) && over(4, 4) && over(7, 7), "within four pixels"); assert.ok(!over(3, 5) && !over(6, 3) && !over(8, 5) && !over(0, 0));
+  assert.ok(!over(-1, 5) && !over(10, 5) && !over(6, 9) && !over(6, -1), "outside the picture");
 });

@@ -2,6 +2,7 @@
 //
 // It draws only when it is told to: nothing here keeps a clock of its own.
 
+import { maskOf } from "./map-hand.js";
 import { createAtlas, paintTesserae } from "./map-art.js";
 import { project, hash32 } from "./map-geo.js";
 import { BLOCK, STREET } from "./map-layout.js";
@@ -46,7 +47,7 @@ export async function createScene(host) {
     if (!t) {
       if (!sources[f.page]) { sources[f.page] = PIXI.Texture.from(atlas.pages[f.page].canvas).source; sources[f.page].autoGenerateMipmaps = true; }
       t = new PIXI.Texture({ source: sources[f.page], frame: new PIXI.Rectangle(f.x, f.y, f.w, f.h) });
-      t.anchorAt = [f.ax, f.ay];
+      t.anchorAt = [f.ax, f.ay]; t.of = f;
       textures.set(f, t);
     }
     return t;
@@ -398,8 +399,21 @@ export async function createScene(host) {
     for (; used < moving.puffs.length; used++) moving.puffs[used].visible = false;
   }
 
+  // over is the building whose picture is painted at a point, the nearest first.
+  function over(wx, wy) {
+    let best = null;
+    for (const { sprite: s, node } of sprites) {
+      if (!node || !node.building || (best && s.zIndex < best.zIndex)) continue;
+      const f = s.texture.of, x = Math.floor((wx - s.x) / s.scale.x + f.ax * f.w), y = Math.floor((wy - s.y) / s.scale.y + f.ay * f.h);
+      if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
+      if (!f.mask) f.mask = maskOf(atlas.pages[f.page].canvas.getContext("2d").getImageData(f.x, f.y, f.w, f.h).data, f.w, f.h);
+      if (f.mask(x, y)) best = { zIndex: s.zIndex, node };
+    }
+    return best && best.node;
+  }
+
   return {
-    setModel, setWays, look, alive, canvas: app.canvas,
+    setModel, setWays, look, alive, over, canvas: app.canvas,
     // For the legend, which shows the very pictures the map uses.
     picture: (name, opts) => { const f = atlas.get(name, opts); return { canvas: atlas.pages[f.page].canvas, ...f }; },
     renderer: () => (app.renderer.name || "webgl"),

@@ -19,6 +19,20 @@ For every new resource, by a program that does not use the map's own code for th
 6. The other way round: every ID and every address in its body that belongs to another
    resource here is drawn as a connection. This is what found the most.
 
+**It can be run again**, by hand before a release, against whatever a Nimbus holds:
+
+```bash
+node test/map-live/check.mjs --matrix=/tmp/map-matrix.json
+```
+
+It needs Google Chrome and no package. `--view=map` looks at the 2D map, `--only=NAME` at a
+few, `--shots=DIR` keeps a picture of what is wrong and `--missing` lists the types that were
+not there. The matrix grows from run to run, so several stacks make one table.
+`node test/map-live/speed.mjs URL night` measures how fast it is drawn. What should be there
+is worked out in `test/map-live/judge.mjs` from the server and the mapping, never from the
+map's code, and `test/ui/map-live.test.js` tests that. The clicks are the browser's own
+events and still simulated: a trackpad, a phone and the night are for a person.
+
 | | |
 |---|---|
 | Checks of one resource | 742, of 305 different resources |
@@ -166,7 +180,7 @@ other Azure types were made with ARM requests written for this, not with Terrafo
 | `microsoft.network/trafficmanagerprofiles/nestedendpoints` | Φάρος | to-child ×2 | Succeeded | → refers to tm-child | pass |
 | `microsoft.network/virtualnetworkgateways` | Πύλη | vgw-a ×5 | Succeeded | → dedicated circuit erc-a; → VPN lgw-office; → public address pip-b; → network GatewaySubnet; ← joins cn-er; ← joins cn-office | pass |
 | `microsoft.network/virtualnetworks` | Τείχη | vnet-a ×10 | land | → peering vnet-b; ← refers to link-a; ← peering vnet-b; ← joins b-to-a | pass |
-| `microsoft.network/virtualnetworks/subnets` | Ρεγεών | snet-a ×38 | land | → refers to nat-a; → guarded by nsg-a; → routes from rt-a; ← network vmss-a; ← network aci-a; ← network mysql-a; ← refers to cosmos-a; ← network agw-a; ← network nic-a; ← network pe-sql; ← network pls-a; ← refers to stsweep; ← network web-a | pass |
+| `microsoft.network/virtualnetworks/subnets` | Ῥεγεών | snet-a ×38 | land | → refers to nat-a; → guarded by nsg-a; → routes from rt-a; ← network vmss-a; ← network aci-a; ← network mysql-a; ← refers to cosmos-a; ← network agw-a; ← network nic-a; ← network pe-sql; ← network pls-a; ← refers to stsweep; ← network web-a | pass |
 | `microsoft.network/virtualnetworks/virtualnetworkpeerings` | Γέφυρα | b-to-a ×4 | Succeeded | → joins vnet-a; ↔ peering vnet-a | pass |
 | `microsoft.operationalinsights/workspaces` | Βιβλιοθήκη | log-a ×8 | Succeeded | ← logs to appi-a; ← logs to ContainerInsights(log-a); ← logs to diag-a | pass |
 | `microsoft.relay/namespaces` | Φρυκτός | relaysweep ×2 | Succeeded | none, and none is claimed | pass |
@@ -236,7 +250,7 @@ other Azure types were made with ARM requests written for this, not with Terrafo
 | `aws::ec2::route` | | | | | cannot be made: a route is kept inside its route table |
 | `aws::ec2::routetable` | Μίλιον | rtb-… ×5 | no status reported | → network shop; → routes to igw-…; → network subnet-… | pass |
 | `aws::ec2::securitygroup` | Φρουρά | sg-… ×5 | no status reported | → network shop; ← guarded by hello; ← guarded by hello:1; ← guarded by web1 | pass |
-| `aws::ec2::subnet` | Ρεγεών | subnet-… ×10 | land | → network shop; ← network hello; ← network hello:1; ← network web1; ← network rtb-… | pass |
+| `aws::ec2::subnet` | Ῥεγεών | subnet-… ×10 | land | → network shop; ← network hello; ← network hello:1; ← network web1; ← network rtb-… | pass |
 | `aws::ec2::vpc` | Τείχη | shop ×5 | land | ← network hello; ← network hello:1; ← network web1; ← network igw-…; ← network rtb-…; ← network sg-…; ← network subnet-…; ← network subnet-… | pass |
 | `aws::eks::accessentry` | Χρυσόβουλλον | dev ×1 | no status reported | → refers to dev | pass |
 | `aws::eks::addon` | Διακονία | vpc-cni ×1 | ACTIVE | none, and none is claimed | pass |
@@ -270,7 +284,7 @@ other Azure types were made with ARM requests written for this, not with Terrafo
 | `compute.googleapis.com/network` | Τείχη | core ×2 | land | ← network allow-web; ← network to-net; ← network rt; ← network apps; ← network web | pass |
 | `compute.googleapis.com/route` | Μιλιάριον | to-net ×2 | no status reported | → network core | pass |
 | `compute.googleapis.com/router` | Μίλιον | rt ×2 | no status reported | → network core | pass |
-| `compute.googleapis.com/subnetwork` | Ρεγεών | apps ×2 | land | → network core; ← network web | pass |
+| `compute.googleapis.com/subnetwork` | Ῥεγεών | apps ×2 | land | → network core; ← network web | pass |
 | `container.googleapis.com/cluster` | Μονή | gke1 ×1 | PROVISIONING | → network core; → network apps | pass |
 | `container.googleapis.com/nodepool` | Συνοικία | extra ×2 | RUNNING | none, and none is claimed | pass |
 | `iam.googleapis.com/serviceaccount` | Χαραγή | app@nimbus-local.iam.gserviceaccount.com ×2 | no status reported | ← identity web; ← identity web; ← identity web-00001-ef0 | pass |

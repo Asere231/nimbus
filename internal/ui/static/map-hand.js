@@ -31,3 +31,11 @@ export function pinches(el, busy, zoom) {
   };
   for (const what of ["gesturestart", "gesturechange", "gestureend"]) el.addEventListener(what, take, { passive: false });
 }
+
+// maskOf is where a picture has anything painted, in squares of four pixels.
+// `data` is its pixels as a canvas gives them.
+export function maskOf(data, w, h) {
+  const W = Math.ceil(w / 4), H = Math.ceil(h / 4), on = new Uint8Array(W * H);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 90) on[(y >> 2) * W + (x >> 2)] = 1;
+  return (x, y) => x >= 0 && y >= 0 && x < w && y < h && on[(y >> 2) * W + (x >> 2)] === 1;
+}

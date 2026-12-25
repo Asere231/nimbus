@@ -152,7 +152,7 @@ export function drawConnections(model, links, n, { go, showAll }) {
     make("div", "map-dir", `${title} (${list.length})`, out);
     for (const e of list.slice(0, 200)) {
       const t = model.nodes.get(other(e));
-      const b = make("button", "map-edge", undefined, out);
+      const b = make("button", "map-edge", undefined, out); b.dataset.to = t.key;
       const mark = make("i", "map-stroke", undefined, b), style = edgeStyle(e.kind);
       mark.style.borderTop = `3px ${style.dash.length ? (style.dash[0] < 5 ? "dotted" : "dashed") : "solid"} ${style.color}`;
       make("span", "map-kind", e.kind, b);

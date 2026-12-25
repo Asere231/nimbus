@@ -53,7 +53,13 @@ func (s *Server) enqueueEvent(ref, requestID string, payload []byte) *apiError {
 
 // startAsync runs the queue until Nimbus stops, from the first event on.
 func (s *Server) startAsync() {
-	s.asyncOnce.Do(func() { go s.asyncLoop() })
+	s.asyncOnce.Do(func() {
+		s.asyncWork.Add(1) // so that it starts nothing after a wait has ended
+		go func() {
+			defer s.asyncWork.Done()
+			s.asyncLoop()
+		}()
+	})
 }
 
 func (s *Server) asyncLoop() {

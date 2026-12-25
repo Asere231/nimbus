@@ -2,7 +2,7 @@
 // otherwise.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lapAt, LAPS, RACE_MS } from "../../internal/ui/static/map-race.js";
+import { lapAt, startOf, LAPS, RACE_MS } from "../../internal/ui/static/map-race.js";
 import { raceFor, courierFor } from "../../internal/ui/static/map-traffic.js";
 import { buildModel } from "../../internal/ui/static/map-model.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
@@ -21,6 +21,7 @@ test("a race is seven laps, on the track, in one direction, without a jump", () 
     }
     last = p;
   }
+  assert.equal(LAPS, 7, "a day at the Hippodrome had races of seven laps");
   assert.equal(Math.round(Math.abs(turned) / (2 * Math.PI)), LAPS); assert.ok(far > 200);
   assert.equal(lapAt(RACE_MS), null); assert.equal(lapAt(-1), null); assert.equal(lapAt(NaN), null);
 });
@@ -54,4 +55,13 @@ test("a call to an account's data goes to the account", () => {
   const A = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/st", root = { cloud: "azure", id: "/subscriptions/s", type: "Microsoft.Resources/subscriptions", name: "s" };
   const m = buildModel(new Map([root, { cloud: "azure", id: A, type: "Microsoft.Storage/storageAccounts", name: "st", parentId: root.id }].map((r) => [r.id.toLowerCase(), r])));
   assert.equal(courierFor({ kind: "request", action: "call", cloud: "azure", method: "PUT", path: "/docs/a.txt", status: 201, resourceId: A }, m).to, A.toLowerCase());
+});
+
+test("a call while the team is out keeps it out, without a jump, and later starts a new race", () => {
+  assert.equal(startOf(undefined, 5000), 5000); assert.equal(startOf(1000, 1000 + RACE_MS), 1000 + RACE_MS);
+  for (const ran of [10, 1300, RACE_MS / 2, RACE_MS - 1]) {
+    const since = 1000, now = since + ran, next = startOf(since, now), lap = RACE_MS / LAPS;
+    assert.ok(next > now - lap && next <= now, "a whole race is still to come, less the lap it is in");
+    assert.ok(Math.abs(((now - next) - (ran % lap))) < 1e-9, "as far round the course as it was");
+  }
 });

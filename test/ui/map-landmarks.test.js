@@ -79,3 +79,9 @@ test("the 2D map has the same landmarks, and she is the greatest of them", () =>
   }
   assert.equal(flat.filter((c) => c.mark).length, 2);
 });
+
+test("a building in the world has the form its resource gives it", () => {
+  const T = "AWS::Lambda::EventSourceMapping", root = { cloud: "aws", id: "arn:aws:iam::000000000000:root", type: "AWS::Account", name: "a", body: {} };
+  const of = (Enabled) => buildTown(layoutWorld(mapModel(new Map([root, { cloud: "aws", id: "m", type: T, name: "m", parentId: root.id, body: { Enabled, State: Enabled ? "Enabled" : "Disabled" } }].map((r) => [r.id.toLowerCase(), r]))))).items.find((i) => i.node && i.kind === "gates").v;
+  assert.deepEqual([of(true), of(false)], [0, 1]);
+});

@@ -31,7 +31,7 @@ export function layoutMap(model) {
   const front = ["azure", "aws", "gcp"].map((c) => cities.find((n) => n.cloud === c && !n.outlying)).find(Boolean) || cities[0];
   // A landmark is for the city on the point, and stands for that city.
   if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, w: SOPHIA.w, h: SOPHIA.h };
-  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r && !c.outlying && !c.landmark) c.mark = { key: "mark", kind: t.kind, w: MARKS[t.kind].w, h: MARKS[t.kind].h }; }
+  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r) c.mark = { key: "mark", kind: t.kind, w: MARKS[t.kind].w, h: MARKS[t.kind].h }; }
   const left = [], right = [];
   for (const c of cities) {
     if (c === front) continue;

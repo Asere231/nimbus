@@ -16,6 +16,7 @@ import { TYPES as awsTypes } from "../../internal/ui/static/types-aws.js";
 import { TYPES as gcpTypes } from "../../internal/ui/static/types-gcp.js";
 
 import { layoutMap, fallen } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/world-town.js";
 import { layoutWorld, fallen as fallenThere } from "../../internal/ui/static/world-layout.js";
 import { groundOf } from "../../internal/ui/static/replay.js";
 const fixture = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
@@ -292,6 +293,21 @@ test("two services on one host are told apart by the rest of the address", () =>
   assert.deepEqual(to("away"), ["inn:hooks.example"]);
 });
 
+test("the longest address that fits is the one meant, and a shared host or a number is nobody's name", () => {
+  const g = (id, type, body, parentId = "projects/p") => ({ cloud: "gcp", id, type, name: id.split("/").pop(), parentId, backing: "real", body });
+  const svc = (n, uri) => g("projects/p/locations/l/services/" + n, "run.googleapis.com/Service", { uri }), S = "projects/p/locations/l/services/";
+  const to = (value, ...services) => buildLinks(buildModel(asMap([g("projects/p", "cloudresourcemanager.googleapis.com/Project", {}, ""), ...services,
+    g(S + "asks", "run.googleapis.com/Service", { template: { containers: [{ env: [{ name: "AT", value }] }] } })]))).edges.filter((e) => e.from === S + "asks" && !e.containment).map((e) => e.to);
+  const short = svc("a", "http://run.nimbus.localhost:4703/x"), long = svc("b", "http://run.nimbus.localhost:4703/x/y");
+  for (const both of [[short, long], [long, short]]) { assert.deepEqual(to("http://run.nimbus.localhost:4703/x/y/z", ...both), [S + "b"]); assert.deepEqual(to("http://run.nimbus.localhost:4703/x/q", ...both), [S + "a"]); }
+  assert.deepEqual(to("http://run.nimbus.localhost:4703/other", short), [], "another path of a host that is shared");
+  assert.deepEqual(to("127.0.0.1", svc("a", "http://127.0.0.1:4703/_nimbus/run/a")), [], "this machine is no service");
+  assert.deepEqual(to("127.0.0.1:5432", svc("a", "http://127.0.0.1:9000")), []);
+  // One name, two ports: the port decides, and without it nobody does.
+  const one = svc("a", "http://two.nimbus.localhost:1"), two = svc("b", "http://two.nimbus.localhost:2");
+  assert.deepEqual(to("two.nimbus.localhost:2", one, two), [S + "b"]); assert.deepEqual(to("two.nimbus.localhost", one, two), []); assert.deepEqual(to("two.nimbus.localhost:5432", one), [S + "a"]);
+});
+
 test("nothing is claimed about where a resource stood when its body is gone", () => {
   const vm = az(RG + "/providers/Microsoft.Compute/virtualMachines/vm", "Microsoft.Compute/virtualMachines");
   const why = (extra) => buildModel(asMap([...base, { ...vm, ...extra }])).nodes.get(vm.id.toLowerCase()).why;
@@ -333,9 +349,30 @@ test("ruins are left by a delete and not by hiding", () => {
   assert.deepEqual(fallen(old, now, new Set([pod("a").id.toLowerCase()])).map((r) => r.name), ["a"]);
 });
 
+test("a ruin stands as near to where the building was as there is room", () => {
+  const rows = Array.from({ length: 9 }, (_, i) => az(RG + "/providers/Microsoft.Cache/redis/r" + i, "Microsoft.Cache/redis")), key = (r) => r.id.toLowerCase();
+  for (let gone = 0; gone < 9; gone++) for (const more of [[], [1, 2, 4], [3, 5, 7]]) {
+    const all = [gone, ...more.map((k) => (gone + k) % 9)];
+    const old = layoutMap(buildModel(asMap([...base, ...rows]))), now = layoutMap(buildModel(asMap([...base, ...rows.filter((_, i) => !all.includes(i))]))), was = old.nodes.get(key(rows[gone])), p = now.nodes.get(was.parent.key);
+    const here = (c) => ({ x: c.spot.x + p.x - was.parent.x, y: c.spot.y + p.y - was.parent.y }), from = here(was), far = (q) => Math.hypot(q.x - from.x, q.y - from.y);
+    const free = was.parent.children.filter((c) => c.spot).map(here).filter((q) => !p.children.some((c) => q.x + 0.5 >= c.x && q.x + 0.5 < c.x + c.w && q.y + 0.5 >= c.y && q.y + 0.5 < c.y + c.h));
+    const [r] = fallen(old, now, new Set(all.map((i) => key(rows[i])))); assert.equal(far(r.spot), Math.min(...free.map(far)), String(all));
+  }
+});
+
+test("no plain house stands on a ruin, and the city does not change otherwise", () => {
+  const rows = Array.from({ length: 12 }, (_, i) => az(RG + "/providers/Microsoft.Cache/redis/r" + i, "Microsoft.Cache/redis")), gone = rows.slice(2, 7);
+  const old = layoutWorld(buildModel(asMap([...base, ...rows]))), now = layoutWorld(buildModel(asMap([...base, ...rows.filter((r) => !gone.includes(r))])));
+  const left = fallenThere(old, now, new Set(gone.map((r) => r.id.toLowerCase()))), houses = (town) => town.items.filter((i) => /^(tenement|parish\d|bathhouse)$/.test(i.kind)).map((i) => [i.x, i.y]);
+  // One more, put where a house is.
+  const plain = houses(buildTown(now)), [x, y] = plain[40]; left.push({ name: "x", world: { x, y }, turn: 0 });
+  const after = houses(buildTown(now, left)); assert.ok(after.length < plain.length && after.length > plain.length - 12, plain.length + " " + after.length);
+  for (const h of after) for (const r of left) assert.ok(Math.hypot(h[0] - r.world.x, h[1] - r.world.y) > 0.8, "a house on a ruin");
+});
+
 test("every deleted building leaves a ruin, on a plot that is empty now, in both views", () => {
   const pods = ["a", "b", "c", "d", "e", "f", "g"].map((n) => az(RG + "/providers/Microsoft.Cache/redis/" + n, "Microsoft.Cache/redis")), key = (r) => r.id.toLowerCase();
-  for (const [lay, fell, at] of [[layoutMap, fallen, (n) => [n.spot.x, n.spot.y]], [layoutWorld, fallenThere, (n) => [n.at.x, n.at.y]]]) for (const gone of [[0], [3], [6], [0, 1, 2], [1, 3, 5]]) {
+  for (const [lay, fell, at] of [[layoutMap, fallen, (n) => [n.spot.x, n.spot.y]], [layoutWorld, fallenThere, (n) => [n.at.x, n.at.y]]]) for (const gone of [[0], [3], [6], [0, 1, 2], [1, 3, 5], [0, 1, 2, 3, 4, 5], [6, 5, 4, 3, 2]]) {
     const old = lay(buildModel(asMap([...base, ...pods]))), now = lay(buildModel(asMap([...base, ...pods.filter((_, i) => !gone.includes(i))])));
     const left = fell(old, now, new Set(gone.map((i) => key(pods[i])))), where = left.map((r) => (r.spot ? [r.spot.x, r.spot.y] : [r.world.x, r.world.y]));
     assert.deepEqual(left.map((r) => r.name), gone.map((i) => pods[i].name), String(gone));

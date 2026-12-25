@@ -46,6 +46,7 @@ other Azure types were made with ARM requests written for this, not with Terrafo
 | A call to a storage account rides to the account | It rode to the gate, because the path does not say which account | The record says which account, vault or topic was reached |
 | The record that a function ran is no API call | It read "undefined" in the feed, was counted as a call and could be named as the cause of a change | It reads RUN and is neither |
 | The camera sees past scaffolding | It stopped behind some | It counts as high as it is drawn |
+| `127.0.0.1` in a setting is no connection | It could be drawn to the one service that answers there, when Nimbus is started with `--host 127.0.0.1`. Found by the review afterwards | A number, or a host that needs a path, is nobody's name |
 | A card is as wide as what is on it | Long Greek names ran over its edge | It is |
 
 ## Behaviour

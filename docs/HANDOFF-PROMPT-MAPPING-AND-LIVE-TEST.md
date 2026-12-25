@@ -18,8 +18,12 @@ decides, after he has looked at it and tried the trackpad, a phone and the night
    views cannot disagree.
 3. **A chariot runs seven laps** when Nimbus records that a function ran, and never otherwise.
 4. **The live test is done**: [every type, one at a time](MAP-LIVE-TEST.md). 194 of 199 rows
-   pass, and 5 are types Nimbus refuses to create. It and the review before it found 14
-   faults. All are fixed.
+   pass, and 5 are types Nimbus refuses to create. The faults it found are listed there, and
+   all are fixed.
+5. **The tests were weaker than first said.** Faults were put into the code on purpose to see
+   whether a test notices. The first count, 26 of 26, was wrong: the runner's copy lacked a file,
+   so it failed with no fault in it. Repaired, and with a control, 20 of 39 were noticed. Tests
+   were added, and two guards that decided nothing were removed. Now every one is noticed.
 
 ## Measured on this Mac, frames a second while the camera moves
 
@@ -40,6 +44,7 @@ at any width tried, the four touch gestures work on an emulated phone.
 - The live harness was a scratch program and is not in the repository. Its six checks are
   listed in the report. The sixth, reading every body for the names of other resources
   without the map's code, found most of the faults.
+- When faults are injected into a copy, run the untouched copy first. It has to pass.
 - A test that compares two whole nodes of the model prints all of it when it fails, and
   took 10 GB of memory doing so. Compare keys.
 

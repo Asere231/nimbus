@@ -10,6 +10,12 @@ export const LAPS = 7, LAP_MS = 900, RACE_MS = LAPS * LAP_MS;
 // straights, and a turn at each end, tight before the gates.
 const L = 8.9, WEST = -6, EAST = 2.9, R = 3.5, TIGHT = 1.7, long = Math.PI * R, short = Math.PI * 2.7, ROUND = 2 * L + long + short;
 
+// startOf is when the race on a course began, for a run recorded `now`. While
+// the team is out it goes on from where it is, for seven more laps.
+export function startOf(since, now) {
+  return since !== undefined && now - since < RACE_MS ? now - ((now - since) % LAP_MS) : now;
+}
+
 // lapAt is where the team is and which way it runs, `ms` after the start, or
 // null when the race is over.
 export function lapAt(ms) {

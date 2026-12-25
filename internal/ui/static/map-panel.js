@@ -92,6 +92,17 @@ export function drawPlaces(model, here, { go, matches, selected }) {
   if (focused) { const b = [...list.querySelectorAll("button")].find((x) => x.dataset.key === focused); if (b) b.focus(); }
 }
 
+// markFact and formFact are lines of the inspector: what is said, in words,
+// and the field it was read from.
+export function markFact(n) {
+  const { english, says } = tableOf(n.cloud).MARK;
+  return ["Landmark", `${english[0].toUpperCase()}${english.slice(1)} ${says}`];
+}
+export function formFact(n) {
+  const form = n.building ? formOf(n) : {};
+  return form.word ? ["Drawn", form.word, "read from " + form.field] : null;
+}
+
 // ---- the inspector's map part ----------------------------------------------
 export function drawConnections(model, links, n, { go, showAll }) {
   const box = $("#i-map"), alone = $("#inspect-place");
@@ -117,12 +128,12 @@ export function drawConnections(model, links, n, { go, showAll }) {
   if (n.building) fact("State", n.status.text, n.status.field && "read from " + n.status.field);
   if (n.r) for (const [k, v, field] of tableOf(n.cloud).facts(n.r)) fact(k, v, "read from " + field);
   if (n.landmark) fact("Landmark", "Hagia Sophia stands for this subscription");
-  if (n.mark) { const { english, says } = tableOf(n.cloud).MARK; fact("Landmark", `${english[0].toUpperCase()}${english.slice(1)} ${says}`); }
+  if (n.mark) fact(...markFact(n));
   const s = n.r && n.building ? scaleOf(n.r) : {};
   if (s.count !== null && s.count !== undefined) fact("How many", [s.countWord, s.count].filter((v) => v !== undefined).join(" "), "read from " + s.countField);
   if (s.sizeWord) fact("Drawn as", s.sizeWord, "read from " + s.sizeField);
-  const form = n.building ? formOf(n) : {};
-  if (form.word) fact("Drawn", form.word, "read from " + form.field);
+  const drawn = formFact(n);
+  if (drawn) fact(...drawn);
   if (n.children.length) fact("Holds", [`${n.count} resources, this one included`, ...troubles(n)].join(", "));
 
   if (model.replaying) make("p", "muted small", "The facts and connections are the ones on record now. A run does not keep what they were at each step.", out);

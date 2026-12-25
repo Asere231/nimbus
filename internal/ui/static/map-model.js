@@ -229,9 +229,10 @@ function addressBook(alias) {
   const bare = (s) => String(s).toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/\/+$/, "");
   const held = [...alias].filter(([name]) => hostOf(name)).map(([name, key]) => ({ at: bare(name), host: hostOf(name), key }))
     .sort((a, b) => b.at.length - a.at.length);
-  // A name of its own, with or without a port, is one resource's alone.
+  // A name of its own, with or without a port, is one resource's alone. A host
+  // that needs a path after it is shared, and a number is this machine's.
   const own = new Map(), nameOf = (host) => host.replace(/:\d+$/, "");
-  for (const h of held) { const n = nameOf(h.host); if (n.includes(".")) own.set(n, own.has(n) && own.get(n) !== h.key ? null : h.key); }
+  for (const h of held) { const n = nameOf(h.host); if (h.at === h.host && n.includes(".") && /[a-z]/.test(n)) own.set(n, own.has(n) && own.get(n) !== h.key ? null : h.key); }
   const whole = (target) => { const text = bare(target); return held.find((h) => text === h.at || (text.startsWith(h.at) && /[/?#]/.test(text[h.at.length]))); };
   // inText is every resource whose address stands in a text: alone, in a URL,
   // or in a connection string.

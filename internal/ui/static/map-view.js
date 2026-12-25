@@ -16,7 +16,7 @@ import * as round from "./world-layout.js";
 import * as roundWays from "./world-ways.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
 import { courierFor, gateOf, raceFor } from "./map-traffic.js";
-import { lapAt, RACE_MS } from "./map-race.js";
+import { lapAt, startOf as raceStart, RACE_MS } from "./map-race.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { edgeStyle } from "./map-kinds.js";
 import { searchOf } from "./map-search.js";
@@ -469,7 +469,7 @@ export function mapEvent(e) {
   if (!model || !onMap() || state.replay) return;
   const ran = raceFor(e, model);
   // A call while the team is out keeps it out: seven laps from now.
-  if (ran && !options.paused) { const r = races.get(ran), now = performance.now(); races.set(ran, r && now - r < RACE_MS ? now - ((now - r) % (RACE_MS / 7)) : now); invalidate(); }
+  if (ran && !options.paused) { races.set(ran, raceStart(races.get(ran), performance.now())); invalidate(); }
   const c = courierFor(e, model);
   if (!c) return;
   calls.seen++;

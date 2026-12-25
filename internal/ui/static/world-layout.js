@@ -60,7 +60,7 @@ export function layoutWorld(model) {
   // A landmark is for the city on the point, and stands for that city.
   if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, ...CHURCH };
   // The other cities have one of their own, at its real size.
-  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r && !c.outlying && !c.landmark) { const [w, h] = MARK_SIZE[t.kind]; c.mark = { key: "mark", kind: t.kind, w: w / 24 + 0.4, h: h / 24 + 0.5 }; } }
+  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r) { const [w, h] = MARK_SIZE[t.kind]; c.mark = { key: "mark", kind: t.kind, w: w / 24 + 0.4, h: h / 24 + 0.5 }; } }
   const left = [], right = [];
   for (const c of cities) {
     if (c === front) continue;

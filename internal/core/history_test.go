@@ -67,3 +67,21 @@ func TestAPollerDoesNotJoinTwoAppliesIntoOne(t *testing.T) {
 		t.Errorf("%d runs", len(runs))
 	}
 }
+
+func TestABusKeepsManyMoreChangesThanRequests(t *testing.T) {
+	const keep = 10
+	b := NewBus(keep)
+	for i := 0; i < changesKept*keep; i++ {
+		b.Publish(Event{Kind: "resource", Action: "create", ResourceID: string(rune('a' + i))})
+		b.Publish(Event{Kind: "request"})
+	}
+	changes := 0
+	for _, e := range b.history {
+		if e.Kind == "resource" {
+			changes++
+		}
+	}
+	if changes < 10*keep {
+		t.Fatalf("%d of %d changes kept beside a poller; a replay of a large stack needs them", changes, changesKept*keep)
+	}
+}

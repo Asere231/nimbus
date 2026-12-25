@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formOf } from "../../internal/ui/static/map-forms.js";
 import { kindOf } from "../../internal/ui/static/map-clouds.js";
+import { formFact, markFact } from "../../internal/ui/static/map-panel.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
 
 const node = (cloud, type, body = {}, more = {}, parent) => { const r = { cloud, type, body, ...more }; return { cloud, kind: kindOf(r), building: true, r, parent }; };
@@ -65,4 +66,17 @@ test("every form is drawn differently from the ordinary one, near and far", () =
       assert.ok(b.reach <= 12.61 && b.triangles < 2600 && b.normal.every(Number.isFinite), kind + f);
       assert.ok(modelOf(kind, 0x7b93a4, f, false).triangles < 760, kind + f + " far");
     }
+});
+
+test("a watchtower's fire is lit only when its alert has fired, and a body that is gone has the ordinary form", () => {
+  const tower = (text) => formOf({ cloud: "azure", kind: "watchtower", building: true, r: { type: "x", body: {} }, status: { text, field: "properties.state" } });
+  assert.deepEqual([tower("Fired").v, tower("Resolved").v, tower("").v], [1, 0, 0]); assert.equal(tower("Resolved").word, "");
+  assert.equal(v("aws", "AWS::Lambda::EventSourceMapping", null), 0);
+});
+
+test("the inspector says the form in words with its field, and what a landmark is", () => {
+  const off = node("aws", "AWS::Lambda::EventSourceMapping", { State: "Disabled", Enabled: false }), [what, word, from] = formFact(off);
+  assert.equal(what, "Drawn"); assert.equal(word, formOf(off).word); assert.equal(from, "read from " + formOf(off).field);
+  assert.equal(formFact(node("aws", "AWS::Lambda::EventSourceMapping", { State: "Enabled", Enabled: true })), null); assert.equal(formFact({ building: false }), null);
+  assert.match(markFact({ cloud: "aws" }).join(" "), /^Landmark .*Tenedos/); assert.match(markFact({ cloud: "gcp" }).join(" "), /^Landmark .*[Bb]asilike/);
 });

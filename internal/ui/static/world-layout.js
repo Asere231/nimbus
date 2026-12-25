@@ -15,6 +15,7 @@
 import { emptied } from "./map-layout.js";
 import { hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
+import { groupOf } from "./map-kinds.js";
 import { buildCoast, curve } from "./world-coast.js";
 import { MARK_SIZE } from "./world-marks.js";
 
@@ -103,7 +104,7 @@ function measure(n) {
     const items = n.children.slice();
     // A compound's owner stands in the middle of its parts.
     if (isCompound(n)) { n.seat = { key: n.key, w: 1, h: 1, centre: true }; items.push(n.seat); }
-    n.side = placeSquares(items, n.building ? 1 : 2, { free: spare });
+    n.side = inOrder(items, spare) || placeSquares(items, n.building ? 1 : 2, { free: spare });
     n.w = n.h = Math.ceil(lot(n.side - 1) + 1 + 2 * margin);
     n.free = spare.map(([x, y]) => [lot(x), lot(y)]);
   } else {
@@ -118,6 +119,56 @@ function measure(n) {
   build(n);
   // Openings in the walls: the great gate in front and a small one beside.
   if (n.kind === "network") n.gates = { front: Math.floor(n.w / 2), side: Math.floor(n.h / 2) };
+}
+
+// ---- the order of the work ----
+// Inside a quarter, from the front to the back: what lets people in, what
+// works, what is kept or waits, and the offices that watch over it. The front
+// is towards the sea, where a caller comes from and the viewer stands.
+export const BANDS = ["entrance", "work", "stores", "offices"];
+const BAND = { network: 0, compute: 1, data: 2, messaging: 2 };
+export const bandOf = (n) => BAND[groupOf(n.kind)] ?? 3;
+
+// inOrder gives each band whole rows of its own. The entrance and the work are
+// counted from the front and the other two from the back, so that the rows
+// nobody needs lie in the middle: a band can grow into them and nobody moves.
+// Where in its rows a building stands comes from its ID, as everywhere. It
+// answers 0 where all are of one band and there is no order to keep.
+const FULL = 0.85;                      // of a band's rows, before it takes another
+const SIDES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 17, 20];
+function inOrder(items, spare) {
+  const bands = BANDS.map(() => []), seat = items.find((it) => it.centre);
+  for (const it of items) if (it !== seat) bands[bandOf(it)].push(it);
+  if (bands.filter((b) => b.length).length < 2) return 0;
+  for (const b of bands) b.sort((p, q) => q.w * q.h - p.w * p.h || hash32(p.key) - hash32(q.key) || (p.key < q.key ? -1 : 1));
+  for (let i = 0; ; i++) {
+    const side = SIDES[i] || Math.ceil(SIDES[SIDES.length - 1] * 1.2 ** (i - SIDES.length + 1)), taken = placeBands(bands, side, seat);
+    if (!taken) continue;
+    for (let k = 0; k < side * side; k++) if (!taken[k]) spare.push([k % side, Math.floor(k / side)]);
+    return side;
+  }
+}
+function placeBands(bands, side, seat) {
+  const taken = new Uint8Array(side * side), middle = seat ? (side - 1) >> 1 : -1;
+  // A yard's owner stands in the middle, and its row belongs to nobody else.
+  if (seat) { seat.px = seat.py = middle; taken[middle * side + middle] = 1; }
+  const rows = bands.map((b) => (b.length ? Math.max(b[0].h, Math.ceil(b.reduce((v, it) => v + it.w * it.h, 0) / (side < 4 ? side : side * FULL))) : 0));
+  // `line` is the rows from the front to the back. Each band has its own from the
+  // side where it stays on, so that a new one is the last of them.
+  const line = Array.from({ length: side }, (_, y) => side - 1 - y).filter((y) => y !== middle), n = line.length;
+  if (rows.reduce((a, b) => a + b, 0) > n) return null;
+  const own = [line.slice(0, rows[0]), line.slice(rows[0], rows[0] + rows[1]), line.slice(n - rows[3] - rows[2], n - rows[3]).reverse(), line.slice(n - rows[3]).reverse()];
+  for (const [k, list] of bands.entries()) for (const it of list) {
+    const free = (x, y) => { if (x + it.w > side) return false; for (let v = y; v < y + it.h; v++) { if (!own[k].includes(v)) return false; for (let u = x; u < x + it.w; u++) if (taken[v * side + u]) return false; } return true; };
+    // Every plot of the band draws a lot for it, and it takes the best that is
+    // free. So a new row or column takes a few from the others, and the rest
+    // stay where they are.
+    let best = -1;
+    for (const [i, y] of own[k].entries()) for (let x = 0; x < side; x++) { if (taken[y * side + x]) continue; const lot = hash32(it.key, 1000 * (i + 1) + x); if (lot > best && free(x, y)) { best = lot; it.px = x; it.py = y; } }
+    if (best < 0) return null;
+    for (let v = it.py; v < it.py + it.h; v++) taken.fill(1, v * side + it.px, v * side + it.px + it.w);
+  }
+  return taken;
 }
 
 // build settles what stands on the ground nobody has: plain houses, wall to

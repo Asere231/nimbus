@@ -107,7 +107,7 @@ test("cities stand on dry land, a journey apart, with the Golden Horn beside the
   for (const p of m.coast.horn.mid.slice(2, -2)) assert.ok(m.coast.shore(p.x, p.y) > 0, "the Horn is water all the way");
 });
 
-test("every connection finds its way, and none goes through Hagia Sophia or the Horn", () => {
+test("every connection finds its way, and none goes through Hagia Sophia or the water", () => {
   const links = buildLinks(m), ways = buildWays(m), s = capital.landmark;
   let n = 0;
   for (const e of links.edges.filter((x) => !x.containment)) {
@@ -117,7 +117,8 @@ test("every connection finds its way, and none goes through Hagia Sophia or the 
     for (let i = 1; i < w.length; i++) for (let k = 0; k <= 20; k++) {
       const x = w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / 20, y = w[i - 1].y + ((w[i].y - w[i - 1].y) * k) / 20, o = into(s.frame, x, y);
       assert.ok(!(Math.abs(o.x) < s.w / 2 - 0.8 && Math.abs(o.y) < s.h / 2 - 0.8), "through the church");
-      assert.ok(!m.coast.horn.mid.some((p) => Math.hypot(p.x - x, p.y - y) < 1), "through the Golden Horn");
+      // Dry land all the way, the Horn round its inland end. Only a pier is out in the water.
+      if (![e.from, e.to].some((k) => m.nodes.get(k).zone === "shore")) assert.ok(m.coast.shore(x, y) < 0.15, `${e.from} to ${e.to} goes through the water`);
     }
   }
   assert.ok(n > 10);

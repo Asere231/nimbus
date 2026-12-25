@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The 3D map, eight better ways to read it (2026-12-25)
+
+- **Changed**: Fit fills the window with every city whole, from above, and names the
+  largest quarters.
+- **Changed**: in 3D a quarter stands in the order of its work: the entrance at the
+  front, then compute, then data and queues, and the offices behind.
+
 ### Buildings for what a resource does, tested live (2026-12-25)
 
 - **Changed**: every type stands as a historical building with the same work, 85 kinds,

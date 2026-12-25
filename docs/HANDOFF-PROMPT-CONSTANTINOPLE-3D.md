@@ -503,6 +503,10 @@ Project skills in main's folder, ignored by git through `.git/info/exclude`:
 
 ## Next
 
+0. **The mapping.** Bryan asked on 2026-12-25 for historical buildings chosen by what
+   they did, for every type. The proposal is `docs/CONSTANTINOPLE-MAPPING.md`: 182 types,
+   85 kinds, 50 of them to draw. It waits for him. Then: build it, test every type
+   one by one on a NovaBank-sized stack, and list new suggestions.
 1. Bryan looks at the night and the rest of "Built from that list", and tries the
    trackpad and a phone. 8, 12 and 13 wait for him.
 2. If he says yes to the branch: the merge. Decide then whether the 2D map stays as

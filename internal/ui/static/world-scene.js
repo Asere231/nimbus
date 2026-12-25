@@ -13,6 +13,7 @@ import { modelOf, blockOf } from "./world-models.js";
 import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { thin } from "./world-arcs.js";
+import { thick } from "./world-bundles.js";
 import { outOf } from "./world-layout.js";
 import { glowOf, columnOf, columnHeight } from "./world-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
@@ -573,7 +574,7 @@ void main() {
     const room = [0, 0]; for (const a of list) room[a.chosen ? 1 : 0] += a.pts.length;
     const sets = [new Strip(room[0], list.length), new Strip(room[1], list.length)];
     for (const a of list) {
-      const set = sets[a.chosen ? 1 : 0], p = a.pts, wide = (a.built ? 9 : 7) * (small ? 0.8 : 1) * (a.chosen ? 1.35 : slim) * (a.chosen ? 1 : a.strength < 0.5 ? 0.8 : 1), hue = [...linear(tone(parseInt(a.style.color.slice(1), 16), 0.12)), a.strength], pale = [0.9, 0.8, 0.55, a.strength];
+      const set = sets[a.chosen ? 1 : 0], p = a.pts, wide = (a.built ? 9 : 7) * (small ? 0.8 : 1) * (a.chosen ? 1.35 : slim) * (a.chosen ? 1 : a.strength < 0.5 ? 0.8 : 1) * thick(a), hue = [...linear(tone(parseInt(a.style.color.slice(1), 16), 0.12)), a.strength], pale = [0.9, 0.8, 0.55, a.strength];
       const on = a.style.dash.length ? Math.max(0.3, a.style.dash[0] / (a.style.dash[0] + a.style.dash[1])) : 1;
       // Two corners for each point, which the pieces before and after it share.
       let far = 0, dx = 0, dy = 0, dz = 0;
@@ -584,17 +585,19 @@ void main() {
         const k = set.add(p[i], dx, dy, dz, -1, wide, 0, far, hue, on, a.long); set.add(p[i], dx, dy, dz, 1, wide, 0, far, hue, on, a.long);
         if (i) { set.face(k - 2, k - 1, k + 1); set.face(k - 2, k + 1, k); }
       }
-      // The head of an arrow where it ends, as large from anywhere.
-      const e = p[p.length - 1];
-      for (const [w, back, tip, c] of [[wide * 3.6, -wide * 2.2, wide * 1.3, pale], [wide * 2.4, -wide * 1.8, wide * 0.6, hue]]) { const k = set.add(e, dx, dy, dz, -1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 0, w, tip, 0, c, -1, a.long); set.face(k, k + 1, k + 2); }
+      // The head of an arrow where it ends, as large from anywhere, and one at
+      // each end of a bundle that runs both ways.
+      const head = (e, dx, dy, dz) => { for (const [w, back, tip, c] of [[wide * 3.6, -wide * 2.2, wide * 1.3, pale], [wide * 2.4, -wide * 1.8, wide * 0.6, hue]]) { const k = set.add(e, dx, dy, dz, -1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 0, w, tip, 0, c, -1, a.long); set.face(k, k + 1, k + 2); } };
+      head(p[p.length - 1], dx, dy, dz);
+      if (a.both) { const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y, p[0].z - p[1].z) || 1; head(p[0], (p[0].x - p[1].x) / d, (p[0].y - p[1].y) / d, (p[0].z - p[1].z) / d); }
     }
     const show = (set, material, order) => { if (!set.n) return; const m = new T.Mesh(set.mesh(), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); ribbons.push(m); };
     show(sets[1], through, 6); show(sets[0], ribbon, 7); show(sets[1], ribbon, 8);
   }
-  // A Strip collects ribbons: `points` in all, and two arrowheads for each.
+  // A Strip collects ribbons: `points` in all, and an arrowhead at each end.
   function Strip(points, arcs) {
-    const n = points ? points * 2 + arcs * 6 : 0;
-    this.n = 0; this.faces = 0; this.index = new Uint32Array(points ? points * 6 + arcs * 6 : 0);
+    const n = points ? points * 2 + arcs * 12 : 0;
+    this.n = 0; this.faces = 0; this.index = new Uint32Array(points ? points * 6 + arcs * 12 : 0);
     this.position = new Float32Array(n * 3); this.dir = new Float32Array(n * 3); this.info = new Float32Array(n * 4); this.paint = new Float32Array(n * 4); this.dash = new Float32Array(n * 2);
   }
   Strip.prototype.add = function (p, dx, dy, dz, side, wide, back, far, hue, on, long) {

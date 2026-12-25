@@ -5,6 +5,7 @@
 // world-labels.js.
 
 import { pointAt, saidOf } from "./world-arcs.js";
+import { sealsOf } from "./world-bundles.js";
 import { middle } from "./map-labels.js";
 import { scaleOf } from "./map-scale.js";
 import { centreOf } from "./world-layout.js";
@@ -104,7 +105,7 @@ export function createWorldOverlay(canvas) {
     let asked = 0;
     for (const a of list) {
       if (out.length >= most || asked > 160) break;
-      if (a.strength < 0.5) continue;
+      if (a.strength < 0.5 || a.bundle) continue;
       // Too short on the screen for its own words: they would hide it.
       const from = cam.see(a.pts[0].x, a.pts[0].y, a.pts[0].z), last = a.pts[a.pts.length - 1], to = cam.see(last.x, last.y, last.z), said = saidOf(a, model, short), w = measure(said, "edge") + 30, h = 24;
       if (!a.chosen && !from.behind && !to.behind && Math.hypot(from.x - to.x, from.y - to.y) < w * 1.15) continue;
@@ -116,6 +117,10 @@ export function createWorldOverlay(canvas) {
       }
     }
     return out;
+  }
+  function seal({ x, y, w, h, text, color }) {
+    g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fillStyle = PAPER; g.fill(); g.strokeStyle = color; g.lineWidth = 2.6; g.stroke();
+    write(text, x + w / 2, y + 15.6, "edge", INK, "center");
   }
   function banner(b) {
     const { x, y, w, h } = b;
@@ -191,9 +196,11 @@ export function createWorldOverlay(canvas) {
       const pole = first.filter((l) => l.tip).map((l) => ({ x: Math.min(l.x + l.w / 2, l.tip.x) - 8, y: Math.min(l.y + l.h, l.tip.y), w: Math.abs(l.x + l.w / 2 - l.tip.x) + 16, h: Math.abs(l.tip.y - l.y - l.h) + 6 }));
       const words = edges(cam, model, o.arcs, [...kept, ...first, ...pole], o.sees);
       const labels = chooseWorldLabels(model, cam, view, { ...say, blocked: [...panels, ...marks, ...words.map((b) => ({ x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 10 }))] });
+      const numbers = sealsOf(cam, o.arcs, [...kept, ...pole, ...words, ...labels], (t) => measure(t, "edge"));
       g.globalAlpha = 1; for (const m of marks) trouble(m);
       for (const l of labels) if (l.kind === "sign") { g.globalAlpha = l.fade; scaled(l, sign); }
       for (const b of words) { g.globalAlpha = 1; banner(b); }
+      for (const b of numbers) { g.globalAlpha = b.faint ? 0.45 : 1; seal(b); }
       for (const l of labels.slice().reverse()) {
         if (l.kind === "sign") continue;
         g.globalAlpha = (o.bright && !o.bright(l.node) ? 0.3 : 1) * l.fade;

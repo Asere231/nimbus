@@ -8,6 +8,9 @@
   largest quarters.
 - **Changed**: in 3D a quarter stands in the order of its work: the entrance at the
   front, then compute, then data and queues, and the offices behind.
+- **Changed**: from far off, the connections between two quarters are one ribbon with
+  their number. They open when you come near or select one end. What has failed, and a
+  connection that is not up, always stands by itself.
 
 ### Buildings for what a resource does, tested live (2026-12-25)
 

@@ -26,6 +26,7 @@ import { worldCamera, clearView, FLY_TILTS, PLOT } from "./world-geo.js";
 import { firstView, fitView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { arcsOf, strengthOf, shows } from "./world-arcs.js";
+import { bundled, farOff } from "./world-bundles.js";
 import { createOverlay } from "./map-overlay.js";
 import { createWorldOverlay } from "./world-overlay.js";
 import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
@@ -394,13 +395,15 @@ function drawWorld(t, riding, moving) {
 
 // flying are the ribbons there are now. What is chosen always shows its own.
 // They are laid again only when something about them has changed.
-let arcs = [], arcsFor = null, inTheAir = [];
+let arcs = [], arcsFor = null, inTheAir = [], far = false;
 function flying() {
   if (arcsFor !== links || arcs.land !== cam.land) { arcs = arcsOf(model, links, cam.land.floor); arcs.land = cam.land; arcsFor = links; drawn = ""; }
-  const sel = model.nodes.get(state.selected), key = ["air", state.selected, options.arcs, Math.round(Math.log(cam.nowScale) * 4)].join();
+  far = farOff(cam.dist, far);
+  const sel = model.nodes.get(state.selected), key = ["air", state.selected, options.arcs, far, Math.round(Math.log(cam.nowScale) * 4)].join();
   if (key === drawn) return inTheAir;
   drawn = key;
   inTheAir = arcs.map((a) => { const strength = strengthOf(a, sel && sel.key, bright, model); return { ...a, strength, chosen: Boolean(sel) && strength === 1 }; }).filter((a) => shows(a, options.arcs));
+  if (far) inTheAir = bundled(inTheAir, model, cam.land.floor);
   // The chosen one's have their word first.
   inTheAir.sort((a, b) => Number(b.chosen) - Number(a.chosen));
   scene.setArcs(inTheAir); scene.setMark(sel, cam.nowScale);

@@ -20,6 +20,8 @@ export function footing(n, floor) {
   const y = n.landmark ? 64 * SOPHIA_SCALE : n.building && n.at ? roofOf(n) : Math.max(OVER_LAND, floor(p.x, p.y));
   return { x: p.x * PLOT, y: y + 3, z: p.y * PLOT };
 }
+// footingOver is one over a spot that is no building's: in metres.
+export const footingOver = (x, z, floor) => ({ x, y: Math.max(OVER_LAND, floor(x / PLOT, z / PLOT)) + 3, z });
 
 // arcOf is the way from one footing to another. It rises with the distance,
 // and more if a roof on the way would touch it. `side` bends it to one side,

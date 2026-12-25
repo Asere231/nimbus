@@ -9,7 +9,7 @@
 import { project, unproject } from "./map-geo.js";
 import { peopleOf, TALL } from "./map-queue.js";
 import { lifeOf, shipAt, gullAt, personAt, FOLK } from "./world-life.js";
-import { buildTown } from "./world-town.js";
+import { buildTown, doorsOf } from "./world-town.js";
 import { modelOf, blockOf } from "./world-models.js";
 import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
@@ -165,6 +165,8 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
     c *= .62 + .38 * smoothstep(-2., 15., vQ.y);
   } else if (vPat > 6.5) c *= .92 + .16 * soft(vec2(along, vP.y) * .8);
   else if (vPat < .5 && abs(vN.y) > .9) c *= .92 + .16 * soft(vW.xz * .35);
+  // By moonlight a wall is pale on the side of the moon and nearly dark behind.
+  if (uNight > .5 && abs(vN.y) < .5) c *= mix(vPat > 7.5 ? .50 : .68, 1.16, smoothstep(-.35, .75, dot(normalize(cross(dFdx(vW), dFdy(vW))), normalize(vec3(uSun.x, 0., uSun.z)))));
   c = mix(c, vec3(.055, .045, .05), vLook.w);
   c = mix(c, vec3(.60, .45, .26), vLook.x * .72);
   diffuseColor.rgb = c;
@@ -191,6 +193,8 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
   }
   if (uNight > .5 && keep > 0.) {
     float px = length(fwidth(vP));
+    // What works has lamps at its door, and its front is lit by them from below.
+    if (vPat < 7.5 && vLook.y > .5 && vN.z > .5) totalEmissiveRadiance += vec3(1., .50, .17) * diffuseColor.rgb * keep * vLook.y * .85 * exp(-max(vQ.y, 0.) * .20);
     if (vPat > 7.5 && abs(vN.y) < .5) {
       // In some rooms of the plain houses somebody is awake: an oil lamp, far
       // less than what burns in a resource. From afar the rooms run together.
@@ -501,7 +505,7 @@ void main() {
     moving = { ship: mk("ship", ships), galley: mk("galley", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), quadriga: mk("quadriga", MOST_RACES), line: Object.fromEntries(LINERS.map((k) => [k, mk(k, IN_LINE)])), puff: mk("puff", MOST_SMOKES * PUFFS) };
     moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
-    setRings(); setColumns(); setLamps();
+    setRings(); setColumns(); setLamps(); setDoors();
     towns.value.forEach((v, i) => { const c = model.empire.children.filter((n) => !n.absent)[i]; if (c) v.set(c.mid.x * PLOT, c.mid.y * PLOT, Math.max(c.a, c.b) * PLOT * 0.93, 0); else v.set(0, 0, 0, 0); });
     renderer.shadowMap.needsUpdate = stale = true;
     look(dim, null);
@@ -650,6 +654,7 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
     const a = rings[0].geometry.attributes.paint;
     ringed.forEach((it, i) => { const v = (it.alpha < 0.6 ? 0.5 : 1) * (!dim || dim(it.node) ? 1 : 0.12); for (let k = 0; k < 6; k++) a.array[(i * 6 + k) * 4 + 3] = v; });
     a.needsUpdate = true;
+    if (doors.length) { const d = doors[0].geometry.attributes.at; doored.forEach((it, i) => { for (let k = 0; k < 6; k++) d.array[(i * 6 + k) * 4 + 2] = !dim || dim(it.node) ? it.lit : 0; }); d.needsUpdate = true; }
     if (!columns.length) return;
     const c = columns[0].geometry.attributes.paint;
     columned.forEach((it, i) => { const v = !dim || dim(it.node) ? 1 : 0.1; for (let k = 0; k < 6; k++) c.array[(i * 6 + k) * 4 + 3] = v; });
@@ -669,7 +674,25 @@ void main() { float d = length(vAt.xy); if (d > 1.) discard; float a = vAt.z > .
   gl_FragColor = vec4(mix(vec3(1., .50, .16), vec3(1., .84, .56), vAt.z > .5 ? 0. : smoothstep(.45, .05, d)) * a, 1.);
   #include <colorspace_fragment>
 }` });
-  let lampLights = [];
+  // The light from the door of what works, on the street before it. Scenery has
+  // none, nor what has failed or is stopped. See doorsOf.
+  const doorway = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, uniforms: lens,
+    vertexShader: `attribute vec4 at; varying vec3 vAt; void main() { vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform float uFine; varying vec3 vAt;
+void main() { float wide = mix(.34, .95, vAt.y), a = (1. - smoothstep(.35, 1., abs(vAt.x) / wide)) * pow(1. - vAt.y, 1.4) * vAt.z * mix(1., 1.35, smoothstep(1., 4., uFine)); if (a < .01) discard;
+  gl_FragColor = vec4(vec3(1., .54, .19) * a * .72, 1.);
+  #include <colorspace_fragment>
+}` });
+  let lampLights = [], doors = [], doored = [];
+  function setDoors() {
+    clearOf(doors);
+    doored = doorsOf(town);
+    if (!doored.length) return;
+    const pos = [], at = [];
+    for (const d of doored) for (const i of [0, 1, 2, 0, 2, 3]) { const p = d.on[i]; pos.push(p.x, p.y, p.z); at.push(p.u, p.v, d.lit, 0); }
+    const o = new T.Mesh(flat([["position", 3, pos], ["at", 4, at]]), doorway); o.renderOrder = 3; o.frustumCulled = false; o.visible = dark.value > 0; scene.add(o); doors.push(o);
+  }
   function setLamps() {
     clearOf(lampLights);
     const list = town.items.filter((it) => it.kind === "lamp"), pos = [], at = [];
@@ -686,7 +709,8 @@ void main() { float d = length(vAt.xy); if (d > 1.) discard; float a = vAt.z > .
     sunAt.value.set(...(on ? MOON : SUN)).normalize(); sun.position.set(...(on ? MOON : SUN)).multiplyScalar(1000);
     sun.color.set(on ? 0xa9c3ff : 0xffc27c); sun.intensity = on ? 1.55 : 4.7;
     air.color.set(on ? 0x7d95d6 : 0xb9c6ee); air.groundColor.set(on ? 0x4a4660 : 0xb98350); air.intensity = on ? 0.95 : 1.5;
-    for (const l of lampLights) l.visible = on;
+    for (const l of [...lampLights, ...doors, ...glows]) l.visible = on;
+    flatly.color.setScalar(on ? 1.5 : 1);
     stale = true;
   }
 
@@ -721,9 +745,11 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
   // ---- the mark on what is selected ----
   const flatly = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   const faintly = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false });
-  let marks = [];
+  // At night the ring gives light of its own, on the ground round it.
+  const shine = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, toneMapped: false });
+  let marks = [], glows = [];
   function setMark(n, scale) {
-    clearOf(marks);
+    clearOf(marks); clearOf(glows);
     if (!town || !n || !n.frame) return;
     const px = 1 / (scale * (128 / (PLOT * Math.SQRT2))), t = Math.max(1.2, 3 * px), k = 0.7, pos = [], col = []; // px: metres to a pixel
     const ring = n.at && !n.children.length ? [[-k, -k], [k, -k], [k, k], [-k, k]].map(([a, b]) => outOf({ ...n.frame, x: n.at.x, y: n.at.y }, a, b)) : n.poly, pts = [...ring, ring[0]].map((p) => [p.x * PLOT, p.y * PLOT]);
@@ -734,6 +760,15 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
       const on = (v, s) => { const x = a[0] + ux * v, z = a[1] + uz * v; return [x - uz * s * w / 2, y(x, z) + up, z + ux * s * w / 2]; };
       for (let j = 0; j < many; j++) { const p = j ? (d * j) / many : -w / 2, q = j === many - 1 ? d + w / 2 : (d * (j + 1)) / many; for (const [v, s] of [[p, 1], [p, -1], [q, -1], [p, 1], [q, -1], [q, 1]]) { pos.push(...on(v, s)); col.push(...c); } }
     }
+    const lit = [], glow = [], wide = Math.max(6, 9 * px), full = linear(GOLD).map((v) => v * 0.42), none = [0, 0, 0], cx = pts.slice(1).reduce((n, q) => n + q[0], 0) / (pts.length - 1), cz = pts.slice(1).reduce((n, q) => n + q[1], 0) / (pts.length - 1);
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!d) continue;
+      const ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d, many = Math.max(1, Math.ceil(d / 14));
+      // Outwards only: inside it is the ring that says which cloud it is of.
+      const s = (cx - a[0]) * -uz + (cz - a[1]) * ux > 0 ? 1 : -1;
+      for (let j = 0; j < many; j++) { const p = (d * j) / many, q = (d * (j + 1)) / many, at = (v, r) => { const x = a[0] + ux * v, z = a[1] + uz * v; lit.push(x - uz * s * r, y(x, z) + 1.1, z + ux * s * r); glow.push(...(r ? none : full)); }; for (const [v, r] of [[p, 0], [p, wide], [q, wide], [p, 0], [q, wide], [q, 0]]) at(v, r); }
+    }
+    { const m = new T.Mesh(flat([["position", 3, lit], ["color", 3, glow]]), shine); m.renderOrder = 3; m.frustumCulled = false; m.visible = dark.value > 0; scene.add(m); glows.push(m); }
     for (const [material, order] of [[flatly, 3], [faintly, 5]]) { const m = new T.Mesh(flat([["position", 3, pos], ["color", 3, col]]), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); marks.push(m); }
   }
 

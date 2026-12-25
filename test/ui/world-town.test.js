@@ -7,7 +7,7 @@ import { STREET, layoutWorld, into, outOf, meets } from "../../internal/ui/stati
 import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js";
 import { glowOf, GLOW_WORDS, columnOf, columnHeight, COLUMNS } from "../../internal/ui/static/world-glow.js";
 import { tableOf } from "../../internal/ui/static/map-clouds.js";
-import { buildTown, frontOf } from "../../internal/ui/static/world-town.js";
+import { buildTown, doorsOf, frontOf } from "../../internal/ui/static/world-town.js";
 import { modelOf, roofOf, topOf } from "../../internal/ui/static/world-models.js";
 import { project } from "../../internal/ui/static/map-geo.js";
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
@@ -230,4 +230,21 @@ test("a flight to a queue arrives before its steps, where the line stands", () =
     assert.ok((X * ex + Z * ez) / Math.hypot(X, Z) / Math.hypot(ex, ez) > 0.6, it.node.name + " is looked at from behind");
   }
   for (const turn of BEFORE) assert.ok(Math.abs(turn + 0.35) < 1.2, "a side from which the line is not seen");
+});
+
+test("at night there is light before the door of what works, and before nothing else", () => {
+  const doors = doorsOf(t), of = new Map(doors.map((d) => [d.node.key, d])), stateOf = (n) => n.status.state;
+  assert.equal(of.size, doors.length, "one light for each, however many houses it has");
+  const seen = new Set();
+  for (const n of everyBuilding(m).filter((x) => !x.absent)) {
+    seen.add(stateOf(n)); const d = of.get(n.key);
+    if (stateOf(n) === "ok") assert.equal(d && d.lit, 1, n.name + " works"); else if (stateOf(n) === "creating") assert.ok(d.lit > 0 && d.lit < 0.5, n.name + " is being built");
+    else if (["failed", "stopped"].includes(stateOf(n))) assert.ok(!d, `${n.name} is ${stateOf(n)} and has light`);
+    if (!d) continue;
+    // It lies before the door, outside the ring, and on the ground.
+    const it = t.items.find((i) => i.main && i.node === n), mid = { x: d.on.reduce((s, p) => s + p.x, 0) / 4 - n.at.x * PLOT, z: d.on.reduce((s, p) => s + p.z, 0) / 4 - n.at.y * PLOT };
+    assert.ok((mid.x * it.s + mid.z * it.c) / Math.hypot(mid.x, mid.z) > 0.99, n.name + " has its light behind it");
+    for (const p of d.on) { assert.ok((p.x - n.at.x * PLOT) * it.s + (p.z - n.at.y * PLOT) * it.c > PLOT / 2, "inside the plot"); assert.ok(Math.abs(p.y - Math.max(0, t.terrain.at(p.x / PLOT, p.z / PLOT))) < 1.5, "in the air"); }
+  }
+  for (const s of ["ok", "creating", "failed", "stopped"]) assert.ok(seen.has(s), "nothing here is " + s);
 });

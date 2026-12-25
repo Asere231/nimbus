@@ -30,6 +30,20 @@ function turnOf(n) {
   const p = n.parent, row = p && p.streets && p.frame === n.frame ? Math.round((n.y - p.y - p.margin) / (BLOCK + STREET)) % 2 : 1;
   return row < 0.5 ? 2 : 0;
 }
+// doorsOf is the light on the street before each building that works, for the
+// night: narrow at the door and wide further out. What is being built has a
+// little. What has failed or is stopped has none, and nor has scenery.
+const DOOR = [[-1, 0], [-1, 1], [1, 1], [1, 0]], OUT = 13.4, REACH = 18, HALF = 13; // in metres
+export function doorsOf(town) {
+  const out = [], seen = new Set();
+  for (const it of town.items) {
+    if (!it.main || !it.node || !it.lit || seen.has(it.node.key)) continue;
+    seen.add(it.node.key);
+    const x = it.node.at.x * PLOT, z = it.node.at.y * PLOT;
+    out.push({ node: it.node, lit: it.lit, on: DOOR.map(([u, v]) => { const a = u * HALF, b = OUT + v * REACH, X = x + a * it.c + b * it.s, Z = z + b * it.c - a * it.s; return { u, v, x: X, z: Z, y: Math.max(0, town.terrain.at(X / PLOT, Z / PLOT)) + 0.9 }; }) });
+  }
+  return out;
+}
 // frontOf is how the camera is turned that looks at its door, a little from the side.
 export const frontOf = (n) => (turnOf(n) * Math.PI) / 2 - n.frame.a - Math.PI / 4 + 0.35;
 

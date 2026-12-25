@@ -24,6 +24,8 @@
   plaque has the number. Nimbus reports it at `/api/queues` for SQS, storage and Service
   Bus queues, and for Service Bus and Pub/Sub subscriptions: waiting, with a consumer or
   not due yet, and dead-lettered. The seven people who always stood there are gone.
+- **Changed**: the night has depth. Walls are pale on the side of the moon and dark behind,
+  there is light before the door of what works, and the ring round what you select shines.
 - **Fixed**: `sts:AssumeRole` takes only a `RoleSessionName` that STS takes: 2 to 64
   letters, digits and `_+=,.@-`.
 

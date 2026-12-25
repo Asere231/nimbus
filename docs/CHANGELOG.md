@@ -11,6 +11,11 @@
   suburbs fill the city. They are scenery: no name, no click, no count.
 - **Added**: an opening flight, once in a visit. Any input ends it, and reduced
   motion leaves it out.
+- **Changed**: in 3D the world fills the window. Places, filters, activity,
+  inspector, legend, small map and replay open over it, with a key each, and stay
+  as they were left.
+- **Changed**: the 3D cities are round and uneven, on a winding coast with
+  harbours, farther apart, joined by country roads that are only scenery.
 - Same resources, facts, connections and riders as the 2D map. Drawn with
   Three.js r188, vendored, so it works offline.
 

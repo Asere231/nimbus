@@ -37,10 +37,18 @@
         </nav>
         <nav class="views classic-only" id="views" aria-label="View"></nav>
         <input id="filter" type="search" placeholder="Filter by name or type" autocomplete="off">
+        <nav class="world-only panel-keys" aria-label="Panels">
+          <button class="btn" data-panel="places">Places</button>
+          <button class="btn" data-panel="filters">Filters</button>
+          <button class="btn" data-panel="activity">Activity</button>
+          <button class="btn" data-panel="inspect">Inspector</button>
+          <button class="btn" data-panel="legend">Legend</button>
+        </nav>
         <span class="map-only muted small" id="map-matches" role="status"></span>
         <div class="map-only" id="map-filters" role="group" aria-label="Filters"></div>
         <label class="toggle classic-only" id="subs-toggle"><input type="checkbox" id="show-subs" checked> <span id="show-roots-label">subscriptions</span></label>
-        <label class="toggle" title="kube-system, kube-public and kube-node-lease: what a cluster runs for itself"><input type="checkbox" id="show-system"> system namespaces</label>
+        <div class="world-only" id="world-more"></div>
+        <label class="toggle" id="system-toggle" title="kube-system, kube-public and kube-node-lease: what a cluster runs for itself"><input type="checkbox" id="show-system"> system namespaces</label>
         <div class="exports">
           <button class="btn ghost small classic-only" id="export-svg" title="Download this graph as an SVG">SVG</button>
           <button class="btn ghost small" id="export-png" title="Download what is on screen as a PNG">PNG</button>
@@ -78,6 +86,8 @@
             <p class="map-traffic" id="map-traffic"></p>
           </div>
           <div class="map-tools">
+            <button class="btn world-only" data-panel="replay" id="map-replay">Replay</button>
+            <button class="btn world-only" data-panel="mini">Small map</button>
             <button class="btn" id="map-lines" title="Draw every connection, not only the selected resource's">All connections</button>
             <button class="btn" id="map-reads" title="Send a rider for reads as well as for changes">Show reads</button>
             <button class="btn" id="map-pause" title="Stop everything that moves: riders, people, ships and the camera">Pause motion</button>
@@ -126,6 +136,7 @@
     </section>
 
     <aside class="side">
+      <button class="btn ghost small world-only" id="side-close" aria-label="Close this panel">Close</button>
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="activity" role="tab">Activity</button>
         <button class="tab" data-tab="inspect" role="tab">Inspector</button>
@@ -135,6 +146,7 @@
           <label class="toggle"><input type="checkbox" id="show-reads"> show all API calls</label>
           <button class="btn ghost small" id="clear-feed">Clear</button>
         </div>
+        <div class="world-only" id="world-traffic"></div>
         <ol class="feed" id="feed"></ol>
       </div>
       <div class="panel" id="panel-inspect">

@@ -1012,8 +1012,11 @@ The 3D world builds the same resources in the same forms, and adds the city they
 | Forum of Theodosius | `tauri` | 120 by 100 m by the smaller estimate; column 40 to 50 m | 116 m square, column 46 m | **Scenery**, seen only in a capital long enough for a second forum. A column with a spiral after Trajan's, two arches, a basilica. | W8 |
 | Open cistern | `cisterna` | Aspar 152 m square, Aetius 244 by 85 m | 142 by 70 m | **Scenery.** A lake within walls, open to the sky and without columns, as Aspar's and Aetius' were. | W9 |
 | Lighthouse | `pharos` | - | 54 m on its rock | **Scenery.** Before the point of the capital, with a faint beam that turns. Invented after ancient lighthouses. The small `pharos` on a plot is a DNS zone or a traffic manager and has its entry above. | - |
+| Harbours | `beacon`, `boat`, `goods` | not measured | basins 140 m wide, beacons 20 m | **Scenery.** Basins cut into the shore with moles round them, as the harbours of Julian and Theodosius lay on the Marmara side. Jars, sacks, bales and timber on the quays. Sizes and places are ours. | - |
+| Country | `farm` | - | - | **Scenery.** Farms, fields and winding roads between the cities. A country road is not a connection, and the legend says so. Invented. | - |
+| Street life | `cart`, `lamp` | - | people 1.7 m | **Scenery.** Ox carts, oil lamps, and townsmen, women, porters, monks, soldiers and donkeys. Invented in the style of the period. | - |
 | Stalls and cranes | `stall`, `crane` | - | 3.4 m and 17 m | **Scenery.** Striped awnings with fruit; a crane with a treadwheel. Invented in the style of the period. | - |
-| Suburbs, Golden Horn, far shore |  | - | - | **Scenery.** Plain houses thinning into the fields on the land side, an arm of the sea on the capital's far side, hills across the strait. Shapes are ours; only their places relative to the city follow the real ones. | - |
+| Suburbs, Golden Horn, far shore |  | - | - | **Scenery.** Plain houses thinning into the fields on the land side; a winding arm of the sea along one side of the capital, a point where it meets the strait, hills across the water. Their places relative to the city follow the real ones and their lines are ours. The names on them, on the forums and on the avenue are historical, in slanted letters without a plate. | - |
 
 **Light:** a low golden sun from the west, long shadows, haze that is golden towards the sun, and lamplight in every healthy resource. **People** are 1.7 m high, and so are the eyes of whoever stands in a street.
 

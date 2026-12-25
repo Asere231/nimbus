@@ -18,10 +18,10 @@ const LINE = 14;
 // A place needs to be this wide on screen before it is worth naming.
 const ROOM = { city: 0, network: 70, ward: 70, district: 54 };
 
-// labelGrid remembers what ground is taken, so that no two labels meet. The 3D
-// world's labels use it too.
-export function labelGrid() {
-  const out = [], grid = new Map(), cell = 64;
+export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", lit = null, selected = null, blocked = [], rangeOf = () => "", guarded = null } = {}) {
+  const out = [];
+  const grid = new Map();
+  const cell = 64;
   const boxes = (b, fn) => {
     for (let x = Math.floor(b.x / cell); x <= Math.floor((b.x + b.w) / cell); x++) {
       for (let y = Math.floor(b.y / cell); y <= Math.floor((b.y + b.h) / cell); y++) if (fn(x + "," + y)) return true;
@@ -30,13 +30,10 @@ export function labelGrid() {
   };
   const clear = (b) => !boxes(b, (k) => (grid.get(k) || []).some((o) =>
     b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h));
-  const keep = (b) => boxes(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); return false; });
-  const put = (l) => { keep(l); out.push(l); };
-  return { out, grid, boxes, clear, keep, put };
-}
-
-export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", lit = null, selected = null, blocked = [], rangeOf = () => "", guarded = null } = {}) {
-  const { out, grid, boxes, clear, keep, put } = labelGrid();
+  const put = (l) => {
+    boxes(l, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(l); return false; });
+    out.push(l);
+  };
   const onScreen = (b) => b.x < view.width && b.x + b.w > 0 && b.y < view.height && b.y + b.h > 0;
   const seen = (n) => {
     const b = boundsOf(n), p = cam.toScreen(b.x, b.y);
@@ -45,6 +42,7 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
 
   // Ground that no label may use: the panels, the words on a way, the domes of
   // the landmark.
+  const keep = (b) => boxes(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); return false; });
   for (const b of blocked) keep(b);
   const domes = (n) => { const b = domeOf(n.landmark), p = cam.toScreen(b.x, b.y); return { x: p.x, y: p.y, w: b.w * cam.scale, h: b.h * cam.scale }; };
   for (const n of model.empire.children) if (n.landmark && !n.absent) { const b = domes(n); if (onScreen(b)) keep(b); }

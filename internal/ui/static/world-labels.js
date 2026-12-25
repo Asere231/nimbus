@@ -1,124 +1,184 @@
-// Which names float over the 3D world, and where. Pure, as map-labels.js is,
-// and it uses the same grid, so that two labels never lie on each other and
-// none lies under a panel.
+// Which names float over the 3D world, and where. Pure.
 //
-// A building is named when it is near enough to be looked at: the nearer, the
-// larger. What is selected and what it is connected to are named from any
-// distance. A place is named at its middle while it is a fair size on the
-// screen, and its label counts what is inside it.
+// There are few of them and they are large. A building is named when it is
+// near enough to be looked at, and its name fades with the distance. What is
+// selected is named from anywhere. A place carries its name over its middle
+// while it is a fair size on the screen, with the number of what is inside it.
+// Nothing is written on another name, on a panel, over Hagia Sophia or over
+// the building that is selected. A name that finds no room by its own house is
+// left out: a long pole across the picture would say less than it hides.
 
-import { labelGrid, middle } from "./map-labels.js";
+import { middle } from "./map-labels.js";
 import { PLOT } from "./world-geo.js";
+import { outOf, within } from "./world-layout.js";
 import { roofOf } from "./world-models.js";
 import { SOPHIA_SCALE } from "./world-sophia.js";
 
-export const NAMES_TO = 260, BADGES_TO = 380;  // metres
-const PLACES_TO = 1100;
-const MOST = 90;                               // names of buildings at once
+export const NAMES_TO = 300;                   // metres
+const PLACES_TO = 1500, SIGNS_TO = 950;
+const ROOM = { network: 110, ward: 110, district: 120 };   // how wide a place is on the screen when it is named
+const RISE = { city: 34, network: 58, ward: 44, district: 40 };
 // Places to try for a name with no room over its roof, the nearest first.
 const ASIDE = [];
-for (let dx = -480; dx <= 480; dx += 40) for (let dy = -360; dy <= 360; dy += 24) ASIDE.push([dx, dy]);
+for (let dx = -240; dx <= 240; dx += 30) for (let dy = -150; dy <= 150; dy += 25) if (Math.hypot(dx, dy) <= 240) ASIDE.push([dx, dy]);
 ASIDE.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
-const ROOM = { network: 90, ward: 90, district: 64 };
-const RISE = { city: 26, network: 50, ward: 40, district: 40 };
+const ease = (a, b, v) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
 
-// churchBox is the part of the screen Hagia Sophia fills. Nothing is written
-// over her, unless the viewer stands so close that she is most of the view.
-export function churchBox(model, cam, view) {
-  const c = model.empire.children.find((n) => n.landmark && !n.absent);
-  if (!c) return null;
-  const m = c.landmark, x0 = (m.x + 1.6) * PLOT, x1 = (m.x + m.w - 1) * PLOT, z0 = (m.y + 1) * PLOT, z1 = (m.y + m.h - 1) * PLOT, k = SOPHIA_SCALE, pts = [];
-  for (const [y, i] of [[0, 0], [26 * k, 0], [58 * k, 0.32]]) for (const x of [x0 + (x1 - x0) * i, x1 - (x1 - x0) * i]) for (const z of [z0 + (z1 - z0) * i, z1 - (z1 - z0) * i]) pts.push(cam.see(x, y, z));
+// labelGrid remembers what part of the screen is taken.
+function labelGrid() {
+  const out = [], grid = new Map(), cell = 64;
+  const boxes = (b, fn) => {
+    for (let x = Math.floor(b.x / cell); x <= Math.floor((b.x + b.w) / cell); x++) for (let y = Math.floor(b.y / cell); y <= Math.floor((b.y + b.h) / cell); y++) if (fn(x * 4096 + y)) return true;
+    return false;
+  };
+  const clear = (b) => !boxes(b, (k) => (grid.get(k) || []).some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h));
+  const keep = (b) => { boxes(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); return false; }); };
+  return { out, clear, keep, put: (l) => { keep({ x: l.x - 4, y: l.y - 4, w: l.w + 8, h: l.h + 8 }); out.push(l); } };
+}
+
+const boxOf = (pts, view) => {
   if (pts.some((p) => p.behind)) return null;
   const x = Math.max(0, Math.min(...pts.map((p) => p.x))), y = Math.max(0, Math.min(...pts.map((p) => p.y))), w = Math.min(view.width, Math.max(...pts.map((p) => p.x))) - x, h = Math.min(view.height, Math.max(...pts.map((p) => p.y))) - y;
   return w > 0 && h > 0 && w * h < 0.4 * view.width * view.height ? { x, y, w, h } : null;
+};
+
+// churchBox is the part of the screen Hagia Sophia fills, unless the viewer
+// stands so close that she is most of the view.
+export function churchBox(model, cam, view) {
+  const c = model.empire.children.find((n) => n.landmark && !n.absent);
+  if (!c) return null;
+  const m = c.landmark, u0 = -m.w / 2 + 1.6, u1 = m.w / 2 - 1, v0 = -m.h / 2 + 1, v1 = m.h / 2 - 1, k = SOPHIA_SCALE, pts = [];
+  for (const [y, i] of [[0, 0], [26 * k, 0], [58 * k, 0.32]]) for (const u of [u0 + (u1 - u0) * i, u1 - (u1 - u0) * i]) for (const v of [v0 + (v1 - v0) * i, v1 - (v1 - v0) * i]) { const p = outOf(m.frame, u, v); pts.push(cam.see(p.x * PLOT, y, p.y * PLOT)); }
+  return boxOf(pts, view);
+}
+// houseBox is the part of the screen a building fills.
+export function houseBox(n, cam, view) {
+  const pts = [];
+  for (const y of [2, roofOf(n)]) for (const a of [-0.42, 0.42]) for (const b of [-0.42, 0.42]) { const p = outOf({ ...n.frame, x: n.at.x, y: n.at.y }, a, b); pts.push(cam.see(p.x * PLOT, y, p.y * PLOT)); }
+  return boxOf(pts, view);
 }
 
-export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", rangeOf = () => "", lit = null, selected = null, guarded = null, blocked = [], sees = () => true, bright = null } = {}) {
-  const { out, clear, keep, put } = labelGrid();
+// signsOf are the names of the scenery: the forums, the avenue, the waters.
+// They are written as on stone, without a frame, a badge or a number, so that
+// nobody takes them for a resource.
+const SIGNS = {
+  augustaion: ["Αυγουσταίον", "Augustaion"], arena: ["Ιππόδρομος", "Hippodrome"], terraces: ["Μέγα Παλάτιον", "Great Palace"], cisterna: ["Κινστέρνα", "Cistern"],
+  constantine: ["Φόρος Κωνσταντίνου", "Forum of Constantine"], tauri: ["Φόρος Θεοδοσίου", "Forum of Theodosius"],
+};
+export function signsOf(model) {
+  const out = [], c = model.empire.children.find((n) => n.landmark && !n.absent), add = (at, up, [greek, name], water = false, to = SIGNS_TO) => out.push({ at, up, greek, name, water, to });
+  const any = c || model.empire.children.find((n) => !n.absent);
+  if (any) add(outOf(any.frame, any.b * 0.75, any.a + 13), 0, ["Θάλασσα", "the sea, which is the internet"], true, 5200);
+  if (!c) return out;
+  const up = { arena: 34, terraces: 62, constantine: 60, tauri: 60, cisterna: 14, augustaion: 74 }, seen = new Set();
+  for (const m of c.monuments) { if (SIGNS[m.kind] && !seen.has(m.kind)) add(m.kind === "augustaion" ? outOf(m.frame, -2.6, 0) : m.mid, up[m.kind], SIGNS[m.kind]); seen.add(m.kind); }
+  const pts = c.avenue.pts;
+  add(pts[Math.floor(pts.length * 0.58)], 15, ["Μέση Οδός", "the Mese, the great avenue"]);
+  if (c.aqueduct) add(c.aqueduct[Math.floor(c.aqueduct.length * 0.7)], 46, ["Αγωγός Ουάλεντος", "Aqueduct of Valens"]);
+  const h = model.coast.horn; if (h) add(h.mid[Math.floor(h.mid.length * 0.16)], 0, ["Κεράτιος Κόλπος", "the Golden Horn"], true, 3600);
+  add(outOf(c.frame, -c.b * 1.1, c.a + 22), 0, ["Βόσπορος", "the Bosporus"], true, 4600);
+  return out;
+}
+
+export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", rangeOf = () => "", stateOf = () => "", lit = null, selected = null, guarded = null, blocked = [], sees = () => true, bright = null, signs = [] } = {}) {
+  const { out, clear, keep, put } = labelGrid(), phone = view.width < 620;
   for (const b of blocked) keep(b);
-  const church = churchBox(model, cam, view);
+  const church = churchBox(model, cam, view), chosen = model.nodes.get(selected);
   if (church) keep(church);
-  const whole = (b) => b.x > 2 && b.y > 2 && b.x + b.w < view.width - 2 && b.y + b.h < view.height - 2;
-  const e = cam.eye, buildings = [], places = [];
+  const mine = chosen && chosen.at ? houseBox(chosen, cam, view) : null;
+  if (mine) keep(mine);
+  // What would be too faint to read is not written.
+  const faint = (l) => l.fade < 0.5;
+  const whole = (b) => b.x > 6 && b.y > 6 && b.x + b.w < view.width - 6 && b.y + b.h < view.height - 6;
+  const e = cam.eye, buildings = [], places = [], most = Math.max(9, Math.min(34, Math.round((view.width * view.height) / 46000)));
   const visit = (n) => {
     if (n.absent) return;
     if (n.building) {
-      const x = (n.spot.x + 0.5) * PLOT, z = (n.spot.y + 0.5) * PLOT, y = roofOf(n) + 2, far = Math.hypot(x - e.x, y - e.y, z - e.z);
+      const x = n.at.x * PLOT, z = n.at.y * PLOT, y = roofOf(n) + 2, far = Math.hypot(x - e.x, y - e.y, z - e.z);
       const rank = n.key === selected ? 0 : lit && lit.has(n.key) ? 1 : 2;
-      if ((rank < 2 || far < BADGES_TO) && !(rank === 2 && bright && !bright(n) && far > 160)) buildings.push({ n, x, y, z, far, rank });
+      if ((rank < 2 || far < NAMES_TO) && !(rank === 2 && bright && !bright(n) && far > 160)) buildings.push({ n, x, y, z, far, rank });
     } else if (n.kind !== "empire") places.push(n);
     for (const c of n.children) visit(c);
   };
   visit(model.empire);
 
   // The chosen one first, then the cities, then whatever is nearest.
-  const named = (list) => { for (const b of list) building(b); };
   buildings.sort((a, b) => a.rank - b.rank || a.far - b.far || (a.n.key < b.n.key ? -1 : 1));
+  let named = 0;
   function building({ n, x, y, z, far, rank }) {
-    if (out.length > MOST && rank === 2) return;
+    if (rank === 2 && named >= most) return;
     const p = cam.see(x, y, z);
-    if (p.behind || (rank && (p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height + 40))) return;
+    if (rank && (p.behind || p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height + 40)) return;
     if (rank === 2 && !sees(e, { x, y, z })) return;
-    const size = rank < 2 ? 1 : Math.max(0.78, Math.min(1.12, 1.18 - far / 1100)), full = rank < 2 || far < NAMES_TO;
-    const badge = badgeOf(n), bw = measure(badge, "badge") + 20, greek = full && (rank === 0 || far < 170);
-    const forms = [];
-    if (full) { const text = middle(n.name, rank < 2 ? 320 : 180, measure); forms.push({ row: false, greek, lines: [{ text, role: "name" }], w: Math.max(bw + 2, measure(text, "name") + 10), h: 31 + (greek ? 14 : 0) }); }
-    if (rank === 2) forms.push({ row: true, greek: false, lines: [], w: bw, h: 15 });
-    for (const f of forms) for (const up of [0, 20, 44, 72]) {
-      const w = f.w * size, h = f.h * size;
-      const l = { node: n, kind: "building", badge, bw, ...f, size, x: p.x - w / 2, y: p.y - h - up, w, h, fade: rank < 2 ? 1 : Math.min(1, (BADGES_TO - far) / 180 + 0.25) };
-      if (up) l.lead = { x: p.x, y: p.y };
-      // What is selected keeps its name on the screen even when its roof is not.
-      if (!rank) { l.x = Math.max(4, Math.min(view.width - w - 4, l.x)); l.y = Math.max(4, Math.min(view.height - h - 4, l.y)); }
-      if (whole(l) && clear(l)) { put(l); return; }
-      if (!full) break;
+    const size = rank < 2 ? 1 : Math.max(0.8, Math.min(1.1, 1.16 - far / 900)), badge = badgeOf(n), state = stateOf(n), bw = measure(badge, "badge") + 24, sw = state ? measure(state, "badge") + 14 : 0;
+    const greek = rank === 0 || far < 120, text = middle(n.name, rank < 2 ? 300 : phone ? 150 : 210, measure);
+    const w0 = Math.max(bw + sw + 14, measure(text, "name") + 24), h0 = 44 + (greek ? 17 : 0), w = w0 * size, h = h0 * size;
+    const l = { node: n, kind: "building", badge, bw, state, sw, greek, lines: [{ text, role: "name" }], size, w, h, fade: rank < 2 ? 1 : 1 - 0.75 * ease(NAMES_TO * 0.55, NAMES_TO, far) };
+    if (faint(l)) return;
+    const sx = rank ? p.x : Math.max(w / 2 + 8, Math.min(view.width - w / 2 - 8, p.behind ? view.width / 2 : p.x)), sy = rank ? p.y : Math.max(h + 16, Math.min(view.height - 12, p.behind ? view.height - 12 : p.y));
+    const tries = [[0, -10], [0, -26], [-w * 0.35, -14], [w * 0.35, -14], ...(rank < 2 ? ASIDE : [])];
+    for (const [dx, dy] of rank === 0 ? tries : rank === 1 ? tries.filter(([a, b]) => Math.hypot(a, b) < 85) : tries.slice(0, 4)) {
+      const t = { ...l, x: sx + dx - w / 2, y: sy + dy - h };
+      if (!whole(t) || !clear(t)) continue;
+      if (!p.behind) t.tip = { x: p.x, y: p.y };
+      put(t); if (rank === 2) named++; return;
     }
-    // The chosen one, and what it is connected to, are named wherever there is
-    // room, with a line to the roof: the nearest free place on the screen.
-    if (rank < 2 && full) {
-      const f = forms[0], free = rank ? ASIDE.slice(0, 90) : ASIDE;
-      const px = Math.max(f.w / 2 + 4, Math.min(view.width - f.w / 2 - 4, p.x)), py = Math.max(f.h + 4, Math.min(view.height - 4, p.y));
-      for (const [dx, dy] of free) {
-        const l = { node: n, kind: "building", badge, bw, ...f, size, x: px + dx - f.w / 2, y: py + dy - f.h, fade: 1, lead: { x: p.x, y: p.y } };
-        if (whole(l) && clear(l)) { put(l); return; }
-      }
-    }
+    // The chosen one is always named: at worst wherever there is room.
+    if (rank === 0) for (let ty = 10; ty < view.height - h - 8; ty += 22) for (let k = 0; k < 24; k++) { const t = { ...l, x: view.width / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (view.width / 26) - w / 2, y: ty }; if (whole(t) && clear(t)) { put(t); return; } }
   }
 
   const depth = { city: 0, network: 1, ward: 1, district: 2 };
   places.sort((a, b) => depth[a.kind] - depth[b.kind] || b.w - a.w || (a.key < b.key ? -1 : 1));
-  const inside = (n) => e.x > n.x * PLOT && e.x < (n.x + n.w) * PLOT && e.z > n.y * PLOT && e.z < (n.y + n.h) * PLOT;
   function place(n) {
-    const big = n.kind === "city", mark = n.landmark, cx = (mark ? mark.x + mark.w / 2 + 0.8 : n.x + n.w / 2) * PLOT, cz = (mark ? mark.y + mark.h / 2 : n.y + n.h / 2) * PLOT, base = mark ? 64 * SOPHIA_SCALE : 1;
+    if (bright && !bright(n)) return;
+    const big = n.kind === "city", mark = n.landmark, c = mark ? outOf(mark.frame, 0.8, 0) : n.mid, cx = c.x * PLOT, cz = c.y * PLOT, base = mark ? 64 * SOPHIA_SCALE : 1;
     const foot = cam.see(cx, base, cz), away = Math.hypot(cx - e.x, e.y, cz - e.z), wide = Math.max(n.w, n.h) * 38 * cam.scaleAt(foot.depth);
     // From far off only the cities are named.
     if (!big && away > PLACES_TO && n.key !== selected) return;
     // Whoever stands inside a place reads its name on the edge of the view.
-    const here = inside(n) && away < Math.max(n.w, n.h) * PLOT;
-    if ((foot.behind || (!big && wide < ROOM[n.kind])) && !here) return;
-    const text = middle(n.name, 240, measure), count = String(n.count), range = !big && wide > 260 ? rangeOf(n) : "", rw = range ? measure(range, "range") + 10 : 0;
-    const m = markOf(n), mw = m ? measure(m, "badge") + 12 : 0, gw = guarded && guarded.has(n.key) ? 18 : 0;
-    const w = gw + mw + rw + Math.max(measure(text, big ? "city" : "place") + measure(count, "count") + 32, big ? measure(titleOf(n), "greek") + 22 : 0), h = big ? 36 : 20;
-    const l = { node: n, kind: "place", big, lines: [{ text, role: big ? "city" : "place" }], count, mark: m, mw, gw, range, w, h, size: 1, fade: 1 };
+    const here = within(n, e.x / PLOT, e.z / PLOT) && away < Math.max(n.w, n.h) * PLOT;
+    if ((foot.behind || (!big && wide < ROOM[n.kind] && n.key !== selected)) && !here) return;
+    const text = middle(n.name, phone ? 190 : 300, measure), count = String(n.count), title = titleOf(n), range = !big && (wide > 240 || here) && !phone ? rangeOf(n) : "", rw = range ? measure(range, "range") + 14 : 0;
+    const m = markOf(n), mw = m ? measure(m, "badge") + 16 : 0, gw = guarded && guarded.has(n.key) ? 24 : 0, cw = measure(count, "count") + 16;
+    const small = !big && (depth[n.kind] === 2 || phone), size = big ? (phone ? 0.86 : away < 900 && !here ? 1.12 : 1) : small ? 0.9 : 1;
+    const w0 = big ? Math.max(measure(text, "city") + cw + mw + 44, measure(title, "seat") + 44) : gw + mw + rw + cw + measure(text, "place") + 30, h0 = big ? 58 : 30, w = w0 * size, h = h0 * size;
+    const l = { node: n, kind: "place", big, title, lines: [{ text, role: big ? "city" : "place" }], count, cw, mark: m, mw, gw, range, w, h, size, fade: big || here || n.key === selected ? 1 : (0.25 + 0.75 * ease(ROOM[n.kind], ROOM[n.kind] * 1.8, wide)) * (1 - 0.7 * ease(PLACES_TO * 0.6, PLACES_TO, away)) };
+    if (faint(l)) return;
+    // From down in the streets another city is named only if it can be seen.
+    if (big && !here && cam.dist < 330 && n.key !== selected && !sees(e, { x: cx, y: base + 20, z: cz })) return;
     const tries = [];
     if (!foot.behind && !(here && cam.dist < 120)) {
       const top = cam.see(cx, base + RISE[n.kind], cz);
-      for (const up of [0, 24, 50, 80]) tries.push([top.x, top.y - h - up, foot]);
-      for (const s of [-1, 1]) tries.push([top.x + s * (w * 0.6 + 12), top.y - h - 10, foot]);
-      tries.push([foot.x, foot.y - h / 2, null]);
+      for (const up of [0, 18, 36]) tries.push([top.x, top.y - h - up, foot]);
+      for (const s of [-1, 1]) tries.push([top.x + s * (w * 0.6 + 12), top.y - h - 4, null]);
+      if (big) for (const up of [60, 90, 130]) tries.push([top.x, top.y - h - up, foot]);
+      if (!mark) tries.push([foot.x, foot.y - h / 2, null]);
     }
-    if (here) for (let y = 6; y < 90; y += h + 4) tries.push([view.width / 2, y, null]);
-    for (const [x, y, lead] of tries) {
+    if (here) for (let y = 10; y < 130; y += h + 6) tries.push([view.width / 2, y, null]);
+    // A city under a panel or at the edge is still named, as near as can be.
+    if (big && !foot.behind && foot.x > 0 && foot.x < view.width) for (let y = 10; y < 220; y += 30) for (const dx of [0, -150, 150, -300, 300]) tries.push([foot.x + dx, y, null]);
+    for (const [x, y, tip] of tries) {
       const t = { ...l, x: x - w / 2, y };
-      if (lead && lead.y > y + h + 4) t.lead = { x: lead.x, y: lead.y };
-      if (whole(t) && clear(t)) { put(t); return; }
+      if (!whole(t) || !clear(t)) continue;
+      if (tip && tip.y > y + h) t.tip = { x: tip.x, y: Math.min(tip.y, y + h + 16) };
+      put(t); return;
     }
   }
-  named(buildings.filter((b) => b.rank < 2).slice(0, 60));
+  const run = (rank) => { for (const b of buildings) if (rank(b.rank)) building(b); };
+  run((r) => r === 0);
   for (const n of places) if (n.kind === "city") place(n);
+  run((r) => r === 1);
   // Near the ground the houses come first, and from above the quarters do.
-  if (cam.dist > 420) { places.forEach((n) => n.kind !== "city" && place(n)); named(buildings.filter((b) => b.rank === 2)); }
-  else { named(buildings.filter((b) => b.rank === 2)); places.forEach((n) => n.kind !== "city" && place(n)); }
+  if (cam.dist > 380) { places.forEach((n) => n.kind !== "city" && place(n)); run((r) => r === 2); }
+  else { run((r) => r === 2); places.forEach((n) => n.kind !== "city" && place(n)); }
+
+  // What is only scenery takes the room that is left.
+  if (!lit) for (const s of signs) {
+    const x = s.at.x * PLOT, z = s.at.y * PLOT, away = Math.hypot(x - e.x, s.up - e.y, z - e.z), p = cam.see(x, s.up, z);
+    if (p.behind || away > s.to || (s.water ? cam.dist < 260 : !sees(e, { x, y: s.up, z }))) continue;
+    const size = Math.max(0.8, Math.min(1.5, (s.water ? 1900 : 330) / away)), w = (Math.max(measure(s.greek, "sign"), measure(s.name, "signs")) + 10) * size, h = 38 * size;
+    const t = { kind: "sign", greek: s.greek, name: s.name, water: s.water, size, w, h, x: p.x - w / 2, y: p.y - h, fade: 0.95 * (1 - ease(s.to * 0.6, s.to, away)) };
+    if (whole(t) && clear(t)) put(t);
+  }
   return out;
 }

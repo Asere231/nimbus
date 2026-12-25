@@ -1,95 +1,126 @@
-// The 3D world's own layout: the size of a real city, by the same rules.
+// The 3D world's own layout: an uneven city on a winding coast. It shares the
+// facts of the 2D map, and nothing of how that one is drawn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap, AQUEDUCT } from "../../internal/ui/static/map-layout.js";
+import { layoutMap } from "../../internal/ui/static/map-layout.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
-import { buildWays } from "../../internal/ui/static/map-ways.js";
+import { layoutWorld, frameAt, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
+import { buildWays } from "../../internal/ui/static/world-ways.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
-const of = (rs, o) => layoutMap(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r]))), o);
-const m = of(list, { grand: true });
-const capital = m.empire.children.find((c) => c.landmark);
-const FIXED = -753296170;
-const hits = (a, b, e = 1e-9) => a.x < b.x + b.w - e && b.x < a.x + a.w - e && a.y < b.y + b.h - e && b.y < a.y + a.h - e;
+const modelOf = (rs) => buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])));
+const of = (rs) => layoutWorld(modelOf(rs));
+const m = of(list), nodes = [...m.nodes.values()], cities = m.empire.children, capital = cities.find((c) => c.landmark);
+const box = (f, x, y, w, h) => { const p = outOf(f, x + w / 2, y + h / 2); return { ...frameAt(p.x, p.y, f.a), hw: w / 2, hh: h / 2, r: Math.hypot(w, h) / 2 }; };
+const land = (n) => box(n.frame, n.x, n.y, n.w, n.h);
+const houses = (n) => n.fabric.map((f) => (n.kind === "city" ? box(f, -f.size / 2, -f.size / 2, f.size, f.size) : box(n.frame, n.x + n.margin + f.x + 0.5 + f.dx - f.size / 2, n.y + n.margin + f.y + 0.5 + f.dy - f.size / 2, f.size, f.size)));
 
 test("the 2D map is laid out as it always was", () => {
   // Taken from the 2D branch before there was a second layout.
-  const now = [...of(list).nodes.values()].map((n) => [n.key, n.x, n.y, n.w, n.h, n.spot && n.spot.x, n.spot && n.spot.y].join()).sort();
+  const now = [...layoutMap(modelOf(list)).nodes.values()].map((n) => [n.key, n.x, n.y, n.w, n.h, n.spot && n.spot.x, n.spot && n.spot.y].join()).sort();
   let sum = 0; for (const s of now.join("\n")) sum = (Math.imul(sum, 31) + s.codePointAt(0)) | 0;
-  assert.equal(sum, FIXED);
+  assert.equal(sum, -753296170);
+});
+
+test("both pictures hold the same facts: the same things, counts, states and connections", () => {
+  const flat = layoutMap(modelOf(list)), facts = (x) => [...x.nodes.values()].map((n) => [n.key, n.kind, n.name, n.count, n.status && n.status.state, n.parent && n.parent.key].join("|")).sort();
+  assert.deepEqual(facts(m), facts(flat));
+  const ends = (x) => buildLinks(x).edges.map((e) => [e.from, e.to, e.kind].join("|")).sort();
+  assert.ok(ends(m).length > 60); assert.deepEqual(ends(m), ends(flat));
 });
 
 test("every resource has a place, inside the place that holds it", () => {
-  for (const n of m.nodes.values()) {
-    for (const v of [n.x, n.y, n.w, n.h, ...(n.spot ? [n.spot.x, n.spot.y] : [])]) assert.ok(Number.isFinite(v), n.name + " has no place");
+  let held = 0;
+  for (const n of nodes) {
+    if (n.kind === "empire") continue;
+    for (const v of [n.mid.x, n.mid.y, n.frame.x, n.frame.a, ...(n.at ? [n.at.x, n.at.y] : [])]) assert.ok(Number.isFinite(v), n.name + " has no place");
     const p = n.parent;
-    if (p && p.kind !== "empire" && !n.zone) assert.ok(n.x >= p.x && n.y >= p.y && n.x + n.w <= p.x + p.w && n.y + n.h <= p.y + p.h, `${n.name} is outside ${p.name}`);
+    if (p.kind === "empire" || n.zone) continue;
+    held++;
+    if (p.kind === "city") { for (const q of n.poly) assert.ok(p.gap(q.x, q.y) < 0, `${n.name} is outside ${p.name}`); continue; }
+    for (const q of n.poly) { const o = into(p.frame, q.x, q.y); assert.ok(o.x > p.x - 1e-6 && o.y > p.y - 1e-6 && o.x < p.x + p.w + 1e-6 && o.y < p.y + p.h + 1e-6, `${n.name} is outside ${p.name}`); }
   }
+  assert.ok(held > 40);
+});
+
+test("no two pieces of land overlap, however they are turned", () => {
+  let looked = 0;
+  for (const p of nodes) { const kids = p.children.filter((c) => c.w && c.kind !== "city").map((c) => [c, land(c)]); for (let i = 0; i < kids.length; i++) for (let j = 0; j < i; j++) { looked++; assert.ok(!meets(kids[i][1], kids[j][1], -0.01), `${kids[i][0].name} on ${kids[j][0].name}`); } }
+  assert.ok(looked > 200);
 });
 
 test("plain houses and monuments stand on ground that no resource has", () => {
-  let houses = 0, held = 0;
-  const taken = [...m.nodes.values()].filter((n) => n.kind !== "empire" && n.kind !== "city" && n.w);
-  for (const n of m.nodes.values()) {
-    const at = (n.margin || 0), own = taken.filter((t) => t.parent === n || (n.building && t === n && n.spot));
-    for (const f of n.fabric || []) {
-      const box = { x: n.x + at + f.x + 0.5 + f.dx - f.size / 2, y: n.y + at + f.y + 0.5 + f.dy - f.size / 2, w: f.size, h: f.size };
-      houses++;
-      for (const t of own) {
-        const b = t === n ? { ...n.spot, w: 1, h: 1 } : t.spot && !t.children.length ? { ...t.spot, w: 1, h: 1 } : t;
-        if (t.zone) continue;
-        held++;
-        assert.ok(!hits(box, b, 0.001), `a plain house in ${n.name} stands in ${t.name}`);
-      }
-    }
+  let many = 0;
+  const pieces = nodes.filter((n) => n.w && !/^(empire|city)$/.test(n.kind));
+  for (const n of nodes) {
+    if (!n.fabric) continue;
+    const own = pieces.filter((t) => t.parent === n).map((t) => [t, land(t)]);
+    if (n.building && n.spot) own.push([n, box(n.frame, n.spot.x, n.spot.y, 1, 1)]);
+    for (const h of houses(n)) { many++; for (const [t, b] of own) assert.ok(!meets(h, b, -0.06), `a plain house of ${n.name} stands in ${t.name}`); }
   }
-  assert.ok(held > 500, "compared with something: " + held);
-  assert.ok(houses > 300, "a city, not a village: " + houses);
-  for (const p of capital.monuments) for (const t of [...taken, { ...capital.landmark, name: "Hagia Sophia" }]) assert.ok(!hits(p, t), `${p.kind} stands in ${t.name}`);
-  const v = capital.monuments.find((p) => p.kind === "valens"), line = { x: v.x - AQUEDUCT, y: v.y, w: AQUEDUCT, h: 1, name: "the aqueduct" };
-  for (const h of m.suburbs) for (const c of [...m.empire.children, ...[...m.nodes.values()].filter((n) => n.zone === "beyond"), line]) assert.ok(!hits({ x: h.x, y: h.y, w: 1, h: 1 }, c), "a suburb inside " + c.name);
+  assert.ok(many > 1500, "a city, not a village: " + many);
+  const marks = capital.monuments.filter((p) => p.w).map((p) => [p.kind, box(p.frame, -p.w / 2, -p.h / 2, p.w, p.h)]);
+  assert.ok(marks.length >= 5);
+  for (const [k, b] of marks) for (const t of capital.children) if (!t.zone) assert.ok(!meets(b, land(t), -0.01), `${k} stands in ${t.name}`);
 });
 
-test("the great avenue runs from the church to the shore, and nothing but a forum stands on it", () => {
-  const a = capital.avenue;
-  assert.ok(a.h > 20, "long: " + a.h);
-  assert.equal(capital.gate.x, a.x + 0.5, "the city's gate is at its end");
-  for (const f of capital.fabric) assert.ok(!hits({ x: capital.x + capital.margin + f.x, y: capital.y + capital.margin + f.y, w: 1, h: 1 }, a));
-  for (const p of capital.monuments) assert.ok(!hits(p, a) || /^(constantine|tauri|augustaion|valens)$/.test(p.kind), p.kind + " stands in the avenue");
+test("the coast is no straight line, and neither is the avenue", () => {
+  // The share of the way along the shore on which it bends.
+  const turns = (pts, step) => { let bent = 0, n = 0; for (let i = 2 * step; i < pts.length; i += step) { const [a, b, c] = [pts[i - 2 * step], pts[i - step], pts[i]], t = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x); n++; if (Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 0.05) bent++; } return bent / n; };
+  assert.ok(m.coast.line.length > 400);
+  assert.ok(turns(m.coast.line, 6) > 0.5, "the shore bends on " + turns(m.coast.line, 6));
+  const a = capital.avenue.pts, run = Math.hypot(a.at(-1).x - a[0].x, a.at(-1).y - a[0].y), way = a.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - a[i].x, p.y - a[i].y), 0);
+  assert.ok(run > 20 && way > run * 1.01, `${way} along, ${run} straight`);
 });
 
-test("cities are a journey apart, and the Golden Horn lies between two of them", () => {
-  const [a, b] = [capital, m.empire.children.find((c) => c.face === "y" && c !== capital)];
-  assert.ok(a.x - (b.x + b.w) >= 26);
-  assert.ok(m.horn.x < a.x - m.horn.half && m.horn.x > b.x + b.w + m.horn.half);
+test("quarters and cities are turned each its own way", () => {
+  const ways = new Set(nodes.filter((n) => /^(ward|network)$/.test(n.kind) || n.kind === "city").map((n) => n.frame.a.toFixed(2)));
+  assert.ok(ways.size >= 5, [...ways].join());
+  assert.ok(new Set(capital.fabric.map((h) => h.a.toFixed(1))).size > 8, "the streets of the plain houses too");
 });
 
-test("every connection still finds its way, and none goes through Hagia Sophia or the water", () => {
+test("cities stand on dry land, a journey apart, with the Golden Horn beside the capital", () => {
+  for (const c of cities) assert.ok(m.coast.shore(c.mid.x, c.mid.y) < -3, c.name + " is in the sea");
+  for (const n of nodes) if (n.at && n.zone !== "shore") assert.ok(m.coast.shore(n.at.x, n.at.y) < 0, n.name + " is in the sea");
+  for (const a of cities) for (const b of cities) if (a !== b) assert.ok(Math.hypot(a.mid.x - b.mid.x, a.mid.y - b.mid.y) - a.r - b.r > 40, `${a.name} and ${b.name}`);
+  for (const p of m.coast.horn.mid.slice(2, -2)) assert.ok(m.coast.shore(p.x, p.y) > 0, "the Horn is water all the way");
+});
+
+test("every connection finds its way, and none goes through Hagia Sophia or the Horn", () => {
   const links = buildLinks(m), ways = buildWays(m), s = capital.landmark;
   let n = 0;
   for (const e of links.edges.filter((x) => !x.containment)) {
     const w = ways.wayFor(e.from, e.to);
     assert.ok(w && w.length >= 2, `${e.from} to ${e.to}`);
-    if (w.length === 2 && w[0].x !== w[1].x && w[0].y !== w[1].y) assert.fail(`${e.from} to ${e.to} is a straight line and not a way`);
     n++;
     for (let i = 1; i < w.length; i++) for (let k = 0; k <= 20; k++) {
-      const x = w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / 20, y = w[i - 1].y + ((w[i].y - w[i - 1].y) * k) / 20;
-      assert.ok(!(x > s.x + 0.6 && x < s.x + s.w - 0.6 && y > s.y + 0.6 && y < s.y + s.h - 0.6), "through the church");
-      assert.ok(!(Math.abs(x - m.horn.x) < m.horn.half && y > -m.horn.deep && y < 0), "through the Golden Horn");
+      const x = w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / 20, y = w[i - 1].y + ((w[i].y - w[i - 1].y) * k) / 20, o = into(s.frame, x, y);
+      assert.ok(!(Math.abs(o.x) < s.w / 2 - 0.8 && Math.abs(o.y) < s.h / 2 - 0.8), "through the church");
+      assert.ok(!m.coast.horn.mid.some((p) => Math.hypot(p.x - x, p.y - y) < 1), "through the Golden Horn");
     }
   }
   assert.ok(n > 10);
 });
 
-test("the same resources in another order give the same city, houses and all", () => {
-  const plain = (x) => JSON.stringify([...x.nodes.values()].map((n) => [n.key, n.x, n.y, n.fabric, n.squares]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) + JSON.stringify(x.suburbs.map((h) => [h.x, h.y, h.k]).sort());
-  assert.equal(plain(of(list.slice().reverse(), { grand: true })), plain(m));
+const places = (x) => JSON.stringify([...x.nodes.values()].filter((n) => n.frame).map((n) => [n.key, n.x, n.y, n.frame, n.at, n.squares, (n.fabric || []).map((h) => [h.x, h.y, h.k, h.size]).sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) + JSON.stringify(x.suburbs.map((h) => [h.x, h.y, h.k]).sort());
+test("the same resources in another order give the same world, houses and all", () => {
+  assert.equal(places(of(list.slice().reverse())), places(m));
 });
 
-test("a city with nothing in it yet is a city all the same", () => {
-  const one = of([{ id: "/subscriptions/00000000-0000-0000-0000-000000000000", name: "s", type: "Microsoft.Resources/subscriptions", cloud: "azure", body: {} }], { grand: true });
+test("one resource more moves almost nothing, and nothing in another city", () => {
+  const one = list.find((r) => /storageaccounts$/i.test(r.type)), kinds = [["a store", { ...one, id: one.id + "x", name: "another" }], ["a group", { id: one.id.split("/").slice(0, 3).join("/") + "/resourceGroups/rg-new", name: "rg-new", type: "Microsoft.Resources/resourceGroups", cloud: "azure", parentId: one.id.split("/").slice(0, 3).join("/"), body: {} }]];
+  for (const [what, r] of kinds) {
+    const b = of([...list, r]), had = nodes.filter((n) => n.at), moved = had.filter((n) => { const o = b.nodes.get(n.key); return Math.hypot(o.at.x - n.at.x, o.at.y - n.at.y) > 0.01; });
+    assert.ok(moved.length <= had.length * 0.12, `${what} moves ${moved.length} of ${had.length}: ${moved.map((n) => n.name)}`);
+    assert.deepEqual(moved.filter((n) => n.cloud !== "azure").map((n) => n.name), []);
+  }
+});
+
+test("a world with nothing in it, and a city with nothing in it yet", () => {
+  assert.equal(of([]).empire.children.length, 0);
+  const one = of([{ id: "/subscriptions/00000000-0000-0000-0000-000000000000", name: "s", type: "Microsoft.Resources/subscriptions", cloud: "azure", body: {} }]);
   assert.equal(everyBuilding(one).filter((n) => !n.absent).length, 0);
   assert.ok(one.empire.children[0].fabric.length > 100);
 });

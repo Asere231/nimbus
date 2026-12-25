@@ -13,7 +13,6 @@ import { project } from "./map-geo.js";
 import { BLOCK, STREET } from "./map-layout.js";
 
 const CELL = 0.5, ROAD = 10, OPEN = 12, WILD = 15, HOUSE = 160, SEA = 255, TURN = 14;
-const BUILT = 70;                       // plain houses: gone round, if there is a way round
 
 export function buildWays(model) {
   const e = model.empire, pad = 3;
@@ -27,10 +26,6 @@ export function buildWays(model) {
   };
   fill(cost, 0, y0, out, H, SEA);
   fill(cost, x0, 0, W, out, SEA);
-  if (model.grand) {
-    for (const h of model.suburbs) fill(cost, h.x, h.y, 1, 1, BUILT);
-    if (model.horn) fill(cost, model.horn.x - model.horn.half - 1.5, -model.horn.deep, 2 * model.horn.half + 3, model.horn.deep, SEA);
-  }
   let walls = 0;
   const paint = (n) => {
     if (n.kind === "city") fill(cost, n.x, n.y, n.w, n.h, OPEN);
@@ -49,9 +44,6 @@ export function buildWays(model) {
         fill(cost, n.x + m + (i / BLOCK) * step, n.y + m + (j / BLOCK) * step, Math.min(BLOCK, n.side - i), Math.min(BLOCK, n.side - j), OPEN + 6);
       }
     }
-    for (const h of (n.w && n.fabric) || []) fill(cost, n.x + (n.margin || 0) + h.x, n.y + (n.margin || 0) + h.y, 1, 1, BUILT);
-    for (const p of n.monuments || []) fill(cost, p.x, p.y, p.w, p.h, p.kind === "valens" || p.kind === "augustaion" ? OPEN : HOUSE);
-    if (n.avenue) fill(cost, n.avenue.x, n.avenue.y, n.avenue.w, n.avenue.h, ROAD);
     if (n.landmark) fill(cost, n.landmark.x, n.landmark.y, n.landmark.w, n.landmark.h, HOUSE);
     for (const c of n.children) paint(c);
     if (n.spot) fill(cost, n.spot.x, n.spot.y, 1, 1, HOUSE);

@@ -194,7 +194,7 @@ export function drawLegend(model, links, picture, solid = false) {
   box.innerHTML = "";
   make("h3", "", "Reading the map", box);
   make("p", "", "A city is a subscription, an account or a project. Walls with a moat are a network, the coloured quarters inside them are subnets, and the open quarters outside hold what names no subnet. Every building is one resource, under its real name. Roofs tell the clouds apart: grey-blue lead for Azure, red tile for AWS, green copper for GCP. A pale building on a dashed plot is kept on record with nothing running behind it. Hagia Sophia, the great church of the capital, stands for the Azure subscription itself.", box);
-  if (solid) make("p", "", "The plain houses with red-brown roofs and dark windows are only scenery. So are the monuments along the great avenue, the suburbs, the aqueduct, the market stalls and the lighthouse. They stand for nothing, have no name, cannot be selected and are not counted. A resource stands on a stone foot, under its cloud's roof, with a name when you come near.", box);
+  if (solid) make("p", "", "The plain houses with red-brown roofs and dark windows are only scenery. So are the monuments along the great avenue, the suburbs and farms, the aqueduct, the country roads between the cities, the harbours, the market stalls and the lighthouse. They stand for nothing, cannot be selected and are not counted. A road through the country is not a connection. Where a forum, a street or a water has its historic name, the name is in slanted letters with no plate behind it. A resource stands on a stone foot, under its cloud's roof, with a name when you come near.", box);
   const here = new Set(everyBuilding(model).map((n) => n.kind));
   const list = make("ul", "legend-kinds", undefined, box);
   for (const [k, v] of Object.entries(KINDS)) {
@@ -218,6 +218,6 @@ export function drawLegend(model, links, picture, solid = false) {
   make("h4", "", "What moves", box);
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);
   make("h4", "", "Keys", box);
-  make("p", "", "Arrows move, + and - zoom, 0 shows everything," + (solid ? " Q and E turn, R and F tilt," : "") + " / searches, N and P step through what stands here, Escape clears the selection.", box);
+  make("p", "", "Arrows move, + and - zoom, 0 shows everything," + (solid ? " Q and E turn, R and F tilt," : "") + " / searches, N and P step through what stands here, Escape clears the selection." + (solid ? " O opens the places, V the filters, A the activity, I the inspector, L this legend, M the small map and T the replay. H puts every panel away and brings them back." : ""), box);
   if (solid) make("p", "", "With a mouse, drag to move, drag with the right button (or with Shift) to turn and tilt, and roll the wheel to come down to the street. With two fingers, pinch to zoom, twist to turn, and slide both up or down to tilt.", box);
 }

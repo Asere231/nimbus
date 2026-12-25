@@ -52,33 +52,7 @@ export function lifeOf(model) {
     for (const c of n.children) walk(c);
   };
   for (const c of e.children) walk(c);
-  if (model.grand) crowd(model, { ships, gulls, people, quay });
   return { crests, ships, gulls, people };
-}
-
-// crowd fills the 3D world's city: its avenue, its squares and roads. They are
-// still scenery, and still keep each to one street.
-const MOST_CROWD = 1400;
-function crowd(model, { ships, gulls, people, quay }) {
-  const add = (key, i, across, at, a, b) => { if (people.length < MOST_CROWD && Math.abs(b - a) > 0.3) people.push({ key, picture: "citizen" + (hash32(key, 700 + i) % 5), across, at, a, b, takes: Math.abs(b - a) * (14 + part(key, 800 + i) * 8), beat: part(key, 900 + i) * 2 }); };
-  for (const c of model.empire.children) {
-    if (c.absent) continue;
-    // Down the avenue, in the two halves of the road.
-    if (c.avenue) for (let i = 0; i < Math.min(420, c.avenue.h * 12); i++) { const y = c.avenue.y + part(c.key, 2000 + i) * (c.avenue.h - 3), side = i % 2 ? 0.12 + part(c.key, 3000 + i) * 0.26 : 0.62 + part(c.key, 3000 + i) * 0.26; add(c.key, 2000 + i, false, c.avenue.x + side, y, y + 1 + part(c.key, 4000 + i) * 2); }
-    for (const p of c.monuments || []) if (/^(augustaion|constantine|tauri)$/.test(p.kind)) for (let i = 0; i < 70; i++) { const x = p.x + 0.6 + part(p.kind + p.y, i) * (p.w - 1.6), y = p.y + 0.6 + part(p.kind + p.y, 100 + i) * (p.h - 1.4); add(p.kind + p.y, i, i % 2 === 0, i % 2 ? x : y, i % 2 ? y : x, (i % 2 ? y : x) + 0.4 + part(p.kind, 200 + i) * 0.5); }
-    // Along the roads before each piece of land, and on the quay.
-    for (const n of c.children) if (!n.building && !n.zone && !n.absent) for (let i = 0; i < Math.min(60, (n.w + n.h) * 2); i++) {
-      const across = i % 2 === 0, long = across ? n.w : n.h, a = (across ? n.x : n.y) + part(n.key, 5000 + i) * long * 0.7;
-      add(n.key, 5000 + i, across, (across ? n.y + n.h : n.x + n.w) + 0.74 + part(n.key, 5100 + i) * 0.14, a, a + 0.6 + part(n.key, 5200 + i) * long * 0.28);
-    }
-    const front = c.y + c.h === 0, long = front ? c.w : c.h;
-    for (let i = 0; i < Math.min(140, long * 4); i++) { const a = (front ? c.x : c.y) + 0.5 + part(c.key, 6000 + i) * (long - 3); add(c.key, 6000 + i, front, -0.16 - part(c.key, 6100 + i) * 0.4, a, a + 0.8 + part(c.key, 6200 + i) * 1.6); }
-  }
-  // More sail on the strait and up the Golden Horn, farther out.
-  const e = model.empire;
-  for (let i = 0; i < 12; i++) ships.push({ axis: i % 2 ? "x" : "y", picture: i % 4 === 3 ? "dromon" : "ship", off: quay + 9 + i * 3.6, from: 14 + i * 2, to: -Math.min(70, i % 2 ? e.h : e.w) - 4, takes: 260 + i * 30, beat: part("sail", i) * 2 });
-  // Flocks over the domes and the harbours.
-  for (const c of e.children) if (c.landmark && !c.absent) for (let i = 0; i < 5; i++) gulls.push({ x: c.landmark.x + 6 + (i - 2) * 2, y: c.landmark.y + 6 + part("dome", i) * 8, r: 3 + i, takes: 30 + 6 * i, up: 440 + i * 50 });
 }
 
 // Where each is at a time in seconds.

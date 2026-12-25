@@ -3,28 +3,30 @@
 // Sophia, and out again to the first view. Only numbers; map-view.js flies it.
 
 import { project } from "./map-geo.js";
+import { outOf } from "./world-layout.js";
 
-export const FLIGHT_MS = 17000;
+export const FLIGHT_MS = 19000;
 
-const spot = (cam, x, y, dist, yaw, tilt) => ({ ...project(x, y), scale: cam.distAt(1) / dist, yaw, tilt });
+// Places are in the city's own frame: x across it and y out to sea. `turn` is
+// where the viewer looks from, 0 being straight in from the sea.
+const spot = (cam, city, x, y, dist, turn, tilt) => ({ ...project(...Object.values(outOf(city.frame, x, y)).slice(0, 2)), scale: cam.distAt(1) / dist, yaw: turn - city.frame.a - Math.PI / 4, tilt });
 
 // firstView looks up the avenue and across the roofs to the great church. A
 // city without one is seen from over its own quay.
 export function firstView(city, cam, far = 1) {
-  const a = city.avenue, m = city.landmark;
-  if (!a || !m) return spot(cam, city.x + city.w * 0.45, city.y + city.h * 0.55, 420 * far, 0, -0.07);
-  return spot(cam, a.x + 1.6, m.y + m.h + 13, 390 * far, -0.64, -0.07);
+  if (!city.landmark) return spot(cam, city, 0, city.a * 0.1, 470 * far, 0.2, 0);
+  return spot(cam, city, 0.6, 5.5, 430 * far, 0.2, -0.02);
 }
 
 // flightOver is the list of places the flight goes through. There is none
 // without Hagia Sophia to fly to.
 export function flightOver(city, cam, far = 1) {
-  const a = city.avenue, m = city.landmark;
-  if (!a || !m) return null;
+  if (!city.landmark) return null;
+  const a = city.avenue.pts, at = (k) => { const p = a[Math.max(0, Math.min(a.length - 1, Math.round(k * (a.length - 1))))], dx = p.x - city.mid.x, dy = p.y - city.mid.y; return [dx * city.frame.c + dy * city.frame.s, dy * city.frame.c - dx * city.frame.s]; };
   return [
-    spot(cam, 26, 26, 1500, 0.3, -0.12), spot(cam, 5, 5, 520, 0.12, -0.1),
-    spot(cam, a.x + 6, 1, 300, -0.35, -0.09), spot(cam, a.x + 0.5, a.y + a.h - 6, 190, -0.76, -0.02),
-    spot(cam, a.x + 0.5, a.y + 9, 210, -0.8, -0.03), spot(cam, m.x + m.w / 2, m.y + m.h * 0.6, 400, -0.55, -0.09),
+    spot(cam, city, -4, city.a + 44, 1700, 0.42, -0.1), spot(cam, city, -3, city.a + 9, 620, 0.3, -0.1),
+    spot(cam, city, ...at(0.86), 300, 0.12, -0.06), spot(cam, city, ...at(0.5), 200, -0.06, -0.02),
+    spot(cam, city, ...at(0.22), 210, 0.04, -0.03), spot(cam, city, 0, -7, 420, 0.5, -0.08),
     firstView(city, cam, far),
   ];
 }

@@ -10,8 +10,10 @@ import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
 import { camera, hash32, project, unproject } from "./map-geo.js";
 import { buildModel, everyBuilding, tally } from "./map-model.js";
-import { layoutMap, boundsOf, centreOf, domeOf, fallen } from "./map-layout.js";
-import { buildWays, lane, trace } from "./map-ways.js";
+import * as flat from "./map-layout.js";
+import * as flatWays from "./map-ways.js";
+import * as round from "./world-layout.js";
+import * as roundWays from "./world-ways.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
 import { courierFor, gateOf } from "./map-traffic.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
@@ -22,6 +24,8 @@ import { worldCamera, clearView, PLOT } from "./world-geo.js";
 import { firstView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { createOverlay } from "./map-overlay.js";
+import { createWorldOverlay } from "./world-overlay.js";
+import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
 
 const lower = (s) => String(s || "").toLowerCase();
@@ -33,8 +37,15 @@ const MOST_COURIERS = 40;
 const RUINS_MS = 15000;
 
 // There are two pictures of the empire, the 3D world and the 2D map. Each has
-// a scene and a camera of its own; everything else in this file is for both.
-const pictures = { world: { make: createWorldScene }, map: { make: createScene } };
+// a scene, a camera, a layout and streets of its own; everything else in this
+// file is for both. `kit` is what is the picture's own and pure.
+const FLAT = { layout: flat.layoutMap, ...pick(flat), ways: flatWays.buildWays, lane: flatWays.lane, within: (n, x, y) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h };
+const ROUND = { layout: round.layoutWorld, ...pick(round), ways: roundWays.buildWays, lane: roundWays.lane, within: round.within };
+function pick({ boundsOf, centreOf, fallen }) { return { boundsOf, centreOf, fallen }; }
+const pictures = { world: { make: createWorldScene, kit: ROUND, write: createWorldOverlay }, map: { make: createScene, kit: FLAT, write: createOverlay } };
+const { trace } = flatWays;
+let kit = FLAT;
+const centreOf = (n) => kit.centreOf(n), boundsOf = (n) => kit.boundsOf(n), within = (n, x, y) => kit.within(n, x, y);
 let scene = null, overlay = null, cam = null;
 let model = null, links = null, built = {}, buildCost = 0, rebuildTimer = null;
 let here = null;               // the place the list is showing
@@ -56,6 +67,7 @@ export function initMap(handlers) {
   onTally = handlers.onTally || onTally;
   try { Object.assign(options, JSON.parse(localStorage.getItem("nimbus.map") || "{}")); } catch (_) { /* no storage */ }
   wire();
+  initPanels(() => { if (!$("#map-legend").hidden && model) legend(); invalidate(); });
 }
 
 const remember = () => { try { localStorage.setItem("nimbus.map", JSON.stringify(options)); } catch (_) { /* no storage */ } };
@@ -91,7 +103,7 @@ function choose() {
   }
   if (scene === p.scene) return true;
   scene = p.scene;
-  overlay = overlay || createOverlay($("#map-overlay"));
+  overlay = p.overlay = p.overlay || p.write($("#map-overlay"));
   measureStage();
   const was = cam;
   endTour();
@@ -124,17 +136,19 @@ function measureStage() {
 // updateMap is what render() calls. It rebuilds only when the resources, the
 // replay or the plan are not the ones already drawn.
 export function updateMap() {
+  applyPanels();
   if (!onMap()) { endTour(); return; }
   if (!choose()) return;
-  const now = { rev: state.rev, replay: state.replay, plan: state.plan, grand: state.mode === "world" };
-  const same = model && now.grand === built.grand && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
+  followSelection(state.selected);
+  const now = { rev: state.rev, replay: state.replay, plan: state.plan, kit: pictures[state.mode].kit };
+  const same = model && now.kit === built.kit && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
   if (!same) {
     // A big map takes a while to lay out, so a busy apply does not get a new
     // one for every event.
-    if (model && now.grand === built.grand && buildCost > 60 && !rebuildTimer && performance.now() - built.at < buildCost * 6) {
+    if (model && now.kit === built.kit && buildCost > 60 && !rebuildTimer && performance.now() - built.at < buildCost * 6) {
       rebuildTimer = setTimeout(() => { rebuildTimer = null; updateMap(); }, buildCost * 6);
     }
-    if (!rebuildTimer || now.grand !== built.grand) rebuild(now);
+    if (!rebuildTimer || now.kit !== built.kit) rebuild(now);
   }
   if (!model) return;
   for (const [set, color] of [[state.entered, "#2f7d5b"], [state.flashed, "#d9a521"]]) {
@@ -188,22 +202,25 @@ function rebuild(now) {
     }
   }
   plan = state.replay ? new Map() : planIndex(state.plan);
-  const old = model;
+  const old = model, before = built.kit || now.kit;
   model = buildModel(all, note ? { present: (key) => live.has(key) } : {});
   model.replaying = Boolean(note);
-  layoutMap(model, { grand: now.grand });
+  now.kit.layout(model);
   links = buildLinks(model);
-  ways = buildWays(model);
+  ways = now.kit.ways(model);
   drawn = "";
 
   // Keep the viewer where they were: what was in the middle of the view stays
   // there even when its city has been pushed along by another.
   const oldHere = here && here.key;
   here = (oldHere && model.nodes.get(oldHere)) || model.empire;
-  const anchor = old && cam && anchorOf(old), first = !cam;
+  // Both layouts are asked where it is, each about its own.
+  kit = before;
+  const anchor = old && cam && anchorOf(old), first = !cam, from = anchor && centreOf(anchor);
+  kit = now.kit;
   if (cam) cam.setWorld(model.world);
   if (anchor) {
-    const n = model.nodes.get(anchor.key), a = centreOf(anchor), b = centreOf(n);
+    const n = model.nodes.get(anchor.key), a = from, b = centreOf(n);
     cam.x += b.x - a.x; cam.y += b.y - a.y; cam.clamp();
     if (cam.settle && (b.x !== a.x || b.y !== a.y)) cam.settle();
   }
@@ -211,9 +228,9 @@ function rebuild(now) {
     ruins = [];
     for (const key of note.gone) {
       const n = model.nodes.get(key);
-      if (n && n.spot) ruins.push({ name: n.name, spot: n.spot, at: centreOf(n), from: Infinity });
+      if (n && n.spot) ruins.push({ name: n.name, spot: n.spot, world: n.at, turn: n.frame && n.frame.a, at: centreOf(n), from: Infinity });
     }
-  } else if (old && !old.replaying) fall(old);
+  } else if (old && !old.replaying && before === kit) fall(old);
   else ruins = [];
   state.deleted.clear();
   if (!old || old.replaying !== model.replaying) touched = false;
@@ -245,7 +262,7 @@ function fall(old) {
   const now = performance.now();
   ruins = ruins.filter((r) => now - r.from < RUINS_MS);
   if (!model.empire.children.length) return;
-  for (const r of fallen(old, model, state.deleted).slice(0, 60)) ruins.push({ ...r, from: now });
+  for (const r of kit.fallen(old, model, state.deleted).slice(0, 60)) ruins.push({ ...r, from: now });
   if (ruins.length) setTimeout(clearRuins, RUINS_MS + 50);
 }
 function clearRuins() {
@@ -308,6 +325,8 @@ function frame(t) {
     if (k >= 1) flight = null;
   }
   const gliding = cam.step ? (still() ? (cam.settle(), false) : cam.step(Math.min(0.1, Math.max(0.001, (t - tick) / 1000)))) : false;
+  const leaning = cam.eye ? lean() : false;
+  if (leaning && cam.settle && still()) cam.settle();
   searching = false;
   pulses = pulses.filter((p) => t - p.from < 1100 && model.nodes.has(p.node.key));
   couriers = couriers.filter((c) => t - c.t0 < c.ms + 700);
@@ -331,7 +350,7 @@ function frame(t) {
     couriers: riding, sees: cam.land && cam.land.sees,
   });
   drawMinimap();
-  if (flight || tour || gliding || pulses.length || couriers.length || searching) invalidate();
+  if (flight || tour || gliding || leaning || pulses.length || couriers.length || searching) invalidate();
   else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
 }
 
@@ -351,7 +370,7 @@ function walked(list) {
     const points = ways.wayFor(e.from, e.to, () => performance.now() < until);
     if (points === undefined) { searching = true; continue; }
     if (!points) continue;
-    if (!e.trace || e.on !== ways) { e.trace = trace(e.road ? points : lane(points, hash32(e.from + e.to + e.kind))); e.on = ways; }
+    if (!e.trace || e.on !== ways) { e.trace = trace(e.road ? points : kit.lane(points, hash32(e.from + e.to + e.kind))); e.on = ways; }
     out.push({ e, trace: e.trace, style: edgeStyle(e.kind), built: e.road ? (/circuit/.test(e.kind) ? "circuit" : /VPN/.test(e.kind) ? "vpn" : "peering") : null });
   }
   return out;
@@ -368,9 +387,9 @@ function paintWays(roads, lines, chosen) {
 // panels are the parts of the view that something of the page covers.
 function panels() {
   const box = $("#map-stage").getBoundingClientRect(), out = [];
-  for (const id of ["#map-side", "#map-mini", "#map-traffic", "#map-council", "#map-legend", ".map-tools"]) {
+  for (const id of ["#map-side", "#map-mini", "#map-traffic", "#map-council", "#map-legend", ".map-tools", ...(scene.world ? [".top", ".canvas-toolbar", "#map-filters", "#planbar", ".side", "#timeline", "#map-skip"] : [])]) {
     const e = $(id), r = e && !e.hidden && e.getBoundingClientRect();
-    if (r && r.width) out.push({ x: r.left - box.left - 3, y: r.top - box.top - 3, w: r.width + 6, h: r.height + 6 });
+    if (r && r.width && r.height) out.push({ x: r.left - box.left - 3, y: r.top - box.top - 3, w: r.width + 6, h: r.height + 6 });
   }
   return out;
 }
@@ -455,11 +474,22 @@ function moveTo(target, far) {
 
 // frameBox puts a box in the part of the view the list does not cover.
 function frameBox(b, most = 1.6) {
+  if (cam.eye) {
+    // In 3D the middle of the picture itself is moved, not what is looked at.
+    const c = covered();
+    return { x: b.x + b.w / 2, y: b.y + b.h / 2, scale: Math.min(most, Math.min((view.width - c.left - c.right) / b.w, (view.height - c.bottom) / b.h) * 0.9) };
+  }
   const cover = sideWidth();
   const scale = Math.min(most, Math.min((view.width - cover) / b.w, view.height / b.h) * 0.86);
-  // In 3D the middle of the picture itself is moved, not what is looked at.
-  if (cam.eye) { cam.shift = cover / 2; return { x: b.x + b.w / 2, y: b.y + b.h / 2, scale }; }
   return { x: b.x + b.w / 2 - cover / 2 / scale, y: b.y + b.h / 2, scale };
+}
+// lean moves the middle of the 3D picture to the middle of what the panels
+// leave free, a little in every frame, and says whether it is still moving.
+function lean() {
+  const c = covered(), x = (c.left - c.right) / 2, y = -c.bottom / 2, d = Math.abs(x - cam.shift) + Math.abs(y - cam.lift);
+  const k = still() || d < 1 ? 1 : 0.2;
+  cam.shift += (x - cam.shift) * k; cam.lift += (y - cam.lift) * k;
+  return d >= 1;
 }
 const sideWidth = () => ($("#map-side").classList.contains("closed") || view.width < 700 ? 0 : 264);
 
@@ -470,10 +500,10 @@ function flyTo(n, zoom = true) {
     const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
     if (n.building && n.spot) {
       // Also one that holds others: it is looked at itself, from a clear side.
-      const c = project(n.spot.x + 0.5, n.spot.y + 0.5);
+      const c = project(n.at.x, n.at.y);
       f.x = c.x; f.y = c.y;
       if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
-      Object.assign(f, clearView(cam.land, (n.spot.x + 0.5) * PLOT, (n.spot.y + 0.5) * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw));
+      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw, [0.1, 0.24, 0.4, 0.6, 0.8]));
     // Walled land is looked down into, over its walls.
     } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);
@@ -497,7 +527,6 @@ const narrow = () => (view.width < 620 ? 1.3 : 1);
 function heroView() {
   const c = firstCity();
   if (!c) return null;
-  cam.shift = sideWidth() / 2;
   return firstView(c, cam, narrow());
 }
 
@@ -531,7 +560,7 @@ function fitAll(animate = false) {
 
 function showReach() {
   const keys = [...nearOf(links, state.selected)].map((k) => model.nodes.get(k)).filter(Boolean);
-  const b = keys.map((n) => (n.building ? boundsOf({ x: n.spot.x, y: n.spot.y, w: 1, h: 1 }) : boundsOf(n)));
+  const b = keys.map((n) => (n.building && !n.at ? boundsOf({ x: n.spot.x, y: n.spot.y, w: 1, h: 1 }) : boundsOf(n)));
   const x = Math.min(...b.map((k) => k.x)), y = Math.min(...b.map((k) => k.y));
   touched = true;
   moveTo(frameBox({ x, y, w: Math.max(...b.map((k) => k.x + k.w)) - x, h: Math.max(...b.map((k) => k.y + k.h)) - y }), true);
@@ -556,8 +585,6 @@ export function flyToCloud(cloud) {
 }
 
 // ---- the pointer -----------------------------------------------------------
-const within = (n, x, y) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h;
-
 // at finds what is under a point. A building stands up from its plot, so the
 // ground a little below the point is asked too, nearest the viewer first.
 function at(sx, sy) {
@@ -567,7 +594,7 @@ function at(sx, sy) {
     const p = unproject(w.x, w.y + d), n = standing(p.x, p.y);
     if (n && Math.abs(w.x - centreOf(n).x) < 46) return n;
   }
-  for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
+  for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = flat.domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
   return landAt(w);
 }
 function landAt(w) {
@@ -692,7 +719,9 @@ function wire() {
   flag("#map-pause", "paused", () => { couriers = []; invalidate(); });
   flag("#map-reads", "reads", () => {});
   flag("#map-lines", "lines", invalidate);
-  $("#map-help").addEventListener("click", () => { const l = $("#map-legend"); l.hidden = !l.hidden; $("#map-help").setAttribute("aria-expanded", String(!l.hidden)); if (!l.hidden && model) legend(); });
+  $("#map-help").addEventListener("click", () => {
+    if (state.mode === "world") return; // it is a panel there: world-panels.js
+    const l = $("#map-legend"); l.hidden = !l.hidden; $("#map-help").setAttribute("aria-expanded", String(!l.hidden)); if (!l.hidden && model) legend(); });
   $("#map-legend-close").addEventListener("click", () => { $("#map-legend").hidden = true; $("#map-help").setAttribute("aria-expanded", "false"); $("#map-help").focus(); });
   $("#map-places-toggle").addEventListener("click", () => {
     const open = $("#map-side").classList.toggle("closed") === false;
@@ -752,8 +781,8 @@ function drawMinimap() {
     g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
   };
   const e = model.empire;
-  quad(-400, -400, 400.4, 400.4, "#dcb964");
-  for (const n of e.children) {
+  if (model.coast) miniWorld(g, c, m); else quad(-400, -400, 400.4, 400.4, "#dcb964");
+  for (const n of model.coast ? [] : e.children) {
     if (n.absent) continue;
     quad(n.x, n.y, n.w, n.h, "#eadfc4", "#" + tableOf(n.cloud).BANNER.toString(16).padStart(6, "0"));
     for (const k of n.children) if (!k.building) { quad(k.x, k.y, k.w, k.h, k.kind === "network" ? "#c98a6b" : "#cdb983"); if (k.kind === "network") for (const d of k.children) if (!d.building) quad(d.x, d.y, d.w, d.h, "#7fa58a"); }
@@ -768,6 +797,27 @@ function drawMinimap() {
   const a = cam.toWorld(0, 0), b = cam.toWorld(view.width, view.height);
   g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
   g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
+}
+
+// miniWorld is the coast and the land of the 3D world. The coast is looked up
+// once for each layout, for every second pixel.
+let coastOf = null, coastArt = null;
+function miniWorld(g, c, m) {
+  const W = Math.ceil(c.clientWidth / 2), H = Math.ceil(c.clientHeight / 2);
+  if (coastOf !== model || coastArt.width !== W) {
+    coastOf = model; coastArt = Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const k = coastArt.getContext("2d");
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = unproject((x * 2 - m.x) / m.k, (y * 2 - m.y) / m.k), s = model.coast.shore(p.x, p.y); if (s < 0) { k.fillStyle = s > -3 ? "#e9cf8c" : "#c9ab5e"; k.fillRect(x, y, 1, 1); } }
+  }
+  g.drawImage(coastArt, 0, 0, W * 2, H * 2);
+  const at = (p) => { const q = project(p.x, p.y); return [q.x * m.k + m.x, q.y * m.k + m.y]; };
+  const shape = (poly, fill, stroke) => { g.beginPath(); for (const p of poly) g.lineTo(...at(p)); g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.6; g.stroke(); } };
+  g.strokeStyle = "#8a6a3a"; g.lineWidth = 1; for (const r of model.roads) { g.beginPath(); for (const p of r.pts) g.lineTo(...at(p)); g.stroke(); }
+  for (const n of model.empire.children) {
+    if (n.absent) continue;
+    shape(n.poly, "#eadfc4", "#" + tableOf(n.cloud).BANNER.toString(16).padStart(6, "0"));
+    for (const k of n.children) if (!k.building && k.poly) { shape(k.poly, k.kind === "network" ? "#c98a6b" : "#cdb983"); if (k.kind === "network") for (const d of k.children) if (!d.building) shape(d.poly, "#7fa58a"); }
+  }
 }
 
 // ---- the legend and the picture --------------------------------------------

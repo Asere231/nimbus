@@ -54,7 +54,12 @@ const cypressAt = (m, x, z, s = 1) => { m.cyl(x, 0, z, 0.2 * s, 1 * s, trunk, { 
 function horse(m, x, z, turn = 0, hex = 0x8a5a33) {
   m.at(x, 0, z, turn, () => { m.box(0, 1, 0, 2, 0.85, 0.62, hex); for (const a of [-0.75, 0.75]) for (const b of [-0.2, 0.2]) m.box(a, 0, b, 0.2, 1.05, 0.2, tone(hex, -0.2)); m.box(1.15, 1.5, 0, 0.45, 1.1, 0.36, hex); m.box(1.5, 2.2, 0, 0.8, 0.4, 0.34, hex); m.box(-1.1, 1, 0, 0.18, 0.8, 0.18, dark); });
 }
-function person(m, x, z, robe, y = 0) { m.cyl(x, y, z, 0.42, 1.45, robe, { r2: 0.2, n: 7, cap: false }); m.dome(x, y + 1.42, z, 0.19, 0.36, skin, { n: 6, rings: 2, ribs: false }); m.dome(x, y + 1.5, z - 0.03, 0.21, 0.32, trunk, { n: 6, rings: 2, ribs: false }); }
+function person(m, x, z, robe, y = 0) {
+  // A tunic to the ankle, a cloak over one shoulder, arms, and a head with hair.
+  m.cyl(x, y, z, 0.3, 0.95, robe, { r2: 0.19, n: 7, cap: false }); m.cyl(x, y + 0.95, z, 0.19, 0.5, tone(robe, 0.12), { r2: 0.24, n: 7, top: tone(robe, 0.12) });
+  if (m.fine) { m.box(x, y + 0.93, z, 0.42, 0.07, 0.42, gold); for (const s of [-1, 1]) { m.box(x + 0.05, y + 0.82, z + s * 0.27, 0.13, 0.6, 0.12, tone(robe, -0.12)); m.box(x + 0.07, y + 0.72, z + s * 0.27, 0.1, 0.12, 0.1, skin); } m.box(x - 0.14, y + 0.35, z, 0.1, 1.08, 0.46, tone(robe, -0.3)); }
+  m.cyl(x, y + 1.42, z, 0.07, 0.1, skin, { n: 5, cap: false }); m.dome(x, y + 1.6, z, 0.13, 0.17, skin, { n: 7, rings: 2, ribs: false }); m.cyl(x, y + 1.48, z, 0.06, 0.12, skin, { r2: 0.13, n: 7, cap: false }); m.dome(x - 0.025, y + 1.62, z, 0.145, 0.18, trunk, { n: 7, rings: 2, ribs: false });
+}
 function hull(m, x, y, z, long, wide, high, hex) {
   const n = 8, side = (i) => { const t = i / n, a = (t - 0.5) * long, w = (wide / 2) * Math.sin(Math.PI * Math.min(0.94, 0.12 + t * 0.82)) ** 0.6, lift = (Math.abs(t - 0.5) * 2) ** 3 * high * 0.7; return [a, w, lift]; };
   for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
@@ -169,6 +174,13 @@ export const MODELS = {
   dromon(m) { hull(m, 0, -0.6, 0, 30, 5.6, 2.6, 0x5a3426); sail(m, 3, 1.6, 0, 9, 9, purple); sail(m, -6, 1.6, 0, 7, 7, purple); if (m.fine) for (let i = 0; i < 11; i++) for (const s of [-1, 1]) m.quad([-10 + i * 2, 1.2, s * 2.6], [-9.7 + i * 2, 1.2, s * 2.6], [-9.7 + i * 2, -0.6, s * 7], [-10 + i * 2, -0.6, s * 7], [0, 0.9, s * 0.4], wood); m.box(13.6, 2.6, 0, 1, 2, 1, gold, G); },
   rider(m) { horse(m, 0, 0, 0); m.at(-0.1, 1.5, 0, 0, () => person(m, 0, 0, purple)); m.box(0.5, 2.3, 0.4, 0.5, 0.4, 0.1, cream); m.box(0.5, 2.4, 0.46, 0.16, 0.16, 0.04, red); },
   ...SCENERY,
+  // ---- more people of the streets ----
+  woman0(m) { person(m, 0, 0, 0x9a4f6a); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0xe7d3b0, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.28, 0xe7d3b0, { n: 7, rings: 2, ribs: false }); },
+  woman1(m) { person(m, 0, 0, 0xc98a2e); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0x6f8aa8, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.26, 0x6f8aa8, { n: 7, rings: 2, ribs: false }); m.cyl(0, 1.8, 0, 0.1, 0.34, 0xa8623f, { r2: 0.17, n: 6 }); },
+  porter(m) { person(m, 0, 0, 0xb89a6a); m.box(-0.12, 1.5, 0.16, 0.42, 0.34, 0.62, 0xd8c08a); },
+  monk(m) { person(m, 0, 0, 0x2a2228); m.dome(-0.04, 1.5, 0, 0.2, 0.34, 0x2a2228, { n: 6, rings: 2, ribs: false }); m.box(0.32, 0, 0.3, 0.06, 2.2, 0.06, wood); },
+  soldier(m) { person(m, 0, 0, red); m.dome(0, 1.62, 0, 0.17, 0.27, 0xb9b2a0, { n: 7, rings: 2, ribs: false }); m.cyl(0, 0.6, 0, 0.3, 0.86, 0x8d8a80, { r2: 0.26, n: 7, cap: false }); m.box(0.1, 0, 0.45, 0.06, 2.9, 0.06, wood); m.box(0.32, 0.6, -0.1, 0.08, 0.9, 0.6, gold, G); },
+  donkey(m) { m.at(0, 0, 0, 0, () => horse(m, 0, 0, 0, 0x8c8278)); m.box(-0.2, 1.3, 0.62, 1, 0.8, 0.5, 0xcdb27a); m.box(-0.2, 1.3, -0.62, 1, 0.8, 0.5, 0xcdb27a); m.at(1.9, 0, 0.7, 0, () => person(m, 0, 0, 0x7d6a48)); },
   ...Object.fromEntries([red, blue, green, cream, purple].map((c, i) => ["citizen" + i, (m) => person(m, 0, 0, c)])),
 };
 
@@ -187,6 +199,15 @@ export function modelOf(kind, roof, v = 0, fine = true) {
   for (let i = 0; i < g.position.length; i += 3) { g.position[i] = (g.position[i] + dx) * k; g.position[i + 1] *= k; g.position[i + 2] *= k; }
   g.top *= k; g.reach = g.position.reduce((r, p, i) => (i % 3 === 1 ? r : Math.max(r, Math.abs(p))), 0);
   return g;
+}
+
+// blockOf is a building seen from very far away: its body and its roof, or its
+// dome, as large as they are and in their colours.
+export function blockOf(kind, roof) {
+  const m = mesh(false), g = modelOf(kind, roof, 0, false), hex = typeof roof === "string" ? parseInt(roof.slice(1), 16) : roof, w = Math.min(21, g.reach * 1.75), h = g.top;
+  if (DOMED.test(kind)) { m.box(0, 0, 0, w, h * 0.46, w * 0.86, rose, P, tone(hex, 0.1), 0); m.cyl(0, h * 0.46, 0, w * 0.27, h * 0.16, cream, { n: 8, cap: false }); m.dome(0, h * 0.62, 0, w * 0.3, h * 0.26, hex, { n: 8, rings: 2 }); }
+  else { m.box(0, 0, 0, w, h * 0.68, w * 0.8, rose, P); m.hip(0, h * 0.68, 0, w + 1, h * 0.26, w * 0.8 + 1, hex); }
+  return m.done();
 }
 
 // How high a kind stands, for the camera, for clicks and for its name.

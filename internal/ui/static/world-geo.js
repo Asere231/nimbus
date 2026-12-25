@@ -1,9 +1,9 @@
 // The 3D world's geometry. Pure: no DOM and no Three.js, so node can test it.
 //
-// Everything stands where the 2D map puts it. A plot is 24 metres, x goes to
-// the east and the map's y becomes z, with height on y. The camera takes and
-// gives points in the 2D map's own pixels, which are only another way of
-// writing a place on the ground, so what works on one map works on the other.
+// A plot is 24 metres, x goes to the east and the layout's y becomes z, with
+// height on y. The camera takes and gives points in the 2D map's own pixels,
+// which are only another way of writing a place on the ground, so that the
+// page can ask both cameras the same things.
 
 import { project, unproject, hash32 } from "./map-geo.js";
 
@@ -30,7 +30,7 @@ export function worldCamera(view, world, land) {
   const goal = { x: 0, z: 0, dist: 900, yaw: 0, tilt: 0 }, now = { ...goal };
   const focal = () => view.height / 2 / Math.tan(FOV / 2);
   const cam = {
-    view, world, land, fov: FOV, min: 0.02, max: 20, shift: 0,
+    view, world, land, fov: FOV, min: 0.02, max: 20, shift: 0, lift: 0,
     eye: { x: 0, y: 0, z: 0 }, look: { x: 0, y: 0, z: 0 }, pitch: 0,
     get x() { return project(goal.x / PLOT, goal.z / PLOT).x; },
     set x(v) { const p = unproject(v, cam.y); goal.x = p.x * PLOT; goal.z = p.y * PLOT; },
@@ -74,12 +74,12 @@ export function worldCamera(view, world, land) {
       const depth = dx * F.x + dy * F.y + dz * F.z;
       if (depth < 0.5) return { x: -1e5, y: -1e5, depth, behind: true };
       const f = focal() / depth;
-      return { x: view.width / 2 + cam.shift + (dx * R.x + dz * R.z) * f, y: view.height / 2 - (dx * U.x + dy * U.y + dz * U.z) * f, depth };
+      return { x: view.width / 2 + cam.shift + (dx * R.x + dz * R.z) * f, y: view.height / 2 + cam.lift - (dx * U.x + dy * U.y + dz * U.z) * f, depth };
     },
     // scaleAt is how many screen pixels a map pixel has at a depth.
     scaleAt: (depth) => focal() / (PX * Math.max(1, depth)),
     ray(sx, sy) {
-      const f = focal(), a = (sx - view.width / 2 - cam.shift) / f, b = (view.height / 2 - sy) / f;
+      const f = focal(), a = (sx - view.width / 2 - cam.shift) / f, b = (view.height / 2 + cam.lift - sy) / f;
       const d = { x: F.x + R.x * a + U.x * b, y: F.y + U.y * b, z: F.z + R.z * a + U.z * b }, n = Math.hypot(d.x, d.y, d.z);
       return { x: d.x / n, y: d.y / n, z: d.z / n };
     },
@@ -149,88 +149,68 @@ function noise(x, y, s) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-const FAR_SHORE = 74;                  // plots across the strait
 export const SEA = -1.3;               // how far below the quays the water is
 
 // buildTerrain lays the land out on a grid whose lines are close together
 // where the cities are and far apart towards the horizon. `at` reads the very
-// triangles that are drawn, so a tree stands on the hill and not in it.
+// triangles that are drawn, so a tree stands on the hill and not in it. The
+// coast itself is world-coast.js.
 export function buildTerrain(model) {
-  const e = model.empire, cities = e.children.filter((c) => !c.absent);
-  const taken = cities.map((c) => [c.x, c.y, c.w, c.h]);
-  for (const c of cities) for (const k of c.children) if (k.zone === "beyond") taken.push([k.x - 0.6, k.y - 0.6, k.w + 1.2, k.h + 1.2]);
-  const away = (x, y) => { let d = 1e9; for (const [a, b, w, h] of taken) d = Math.min(d, Math.hypot(Math.max(a - x, 0, x - a - w), Math.max(b - y, 0, y - b - h))); return d; };
-  // The coast is straight in front of a city and wanders between them.
-  const capital = cities.find((c) => c.landmark), horn = capital && model.horn;
-  const coastAt = (axis, a) => {
-    let near = 9;
-    for (const c of cities) {
-      const on = axis === "y" ? c.y + c.h > -0.01 : c.x + c.w > -0.01;
-      if (!on) continue;
-      const [p, s] = axis === "y" ? [c.x, c.w] : [c.y, c.h];
-      near = Math.min(near, Math.max(0, p - a, a - p - s));
-    }
-    const wild = Math.min(1, near / 2.5);
-    return 0.42 + wild * (Math.sin(a * 0.4) * 1.1 + Math.sin(a * 0.13 + 1) * 2.6 - 1.2);
-  };
-  // shore is how far a point is out at sea, in plots; negative on land.
-  // The Golden Horn runs up into the land and narrows; across the strait lies
-  // another shore, with hills of its own.
-  const inlet = (x, y) => {
-    if (!horn || y > 1.5) return -1e3;
-    const t = -y / horn.deep, mid = horn.x + Math.sin(y * 0.16) * 1.2 * Math.min(1, -y / 6);
-    return t < 1 ? horn.half * Math.sqrt(1 - Math.max(0, t)) - Math.abs(x - mid) : -Math.hypot((t - 1) * horn.deep, x - mid);
-  };
-  const strait = (x, y) => { const u = (x + y) * Math.SQRT1_2, v = (x - y) * Math.SQRT1_2; return FAR_SHORE + 9 * Math.sin(v * 0.045 + 1) + 5 * Math.sin(v * 0.13) + Math.max(0, Math.abs(v) - 70) * 0.35 - u; };
-  const shore = (x, y) => Math.min(strait(x, y), Math.max(y - coastAt("y", Math.min(x, 0.42)), x - coastAt("x", Math.min(y, 0.42)), inlet(x, y)));
+  const e = model.empire, cities = e.children.filter((c) => !c.absent), { shore } = model.coast;
+  const alone = e.children.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && k.frame && !k.absent)).map((k) => ({ x: k.mid.x, y: k.mid.y, r: Math.hypot(k.w, k.h) / 2 + 0.5 }));
+  // away is how far a point is from everything that stands on level ground.
+  const away = (x, y) => { let d = 1e9; for (const c of cities) d = Math.min(d, c.gap(x, y) - 1.6); for (const k of alone) d = Math.min(d, Math.hypot(x - k.x, y - k.y) - k.r); return Math.max(0, d); };
   const raw = (x, y) => {
     const s = shore(x, y), d = away(x, y);
-    if (d <= 1.01) return s > 0.05 ? -6 : 0;
-    const beach = s > 0 ? -Math.min(9, 0.6 + s * 6) : Math.min(0, -(s + 0.35) * 0) - (s > -0.5 ? 1.2 * (s + 0.5) * 2 : 0);
-    if (s > -0.5) return beach;
+    // Along a quay the water is deep at once.
+    if (d <= 1.01) return s > -0.3 ? -6 : 0;
+    if (s > -0.5) return s > 0 ? -Math.min(9, 0.6 + s * 6) : -1.2 * (s + 0.5) * 2;
     // Here and there the land ends in a cliff and not on a beach.
-    const cliff = smooth(2.5, 5, d) * smooth(0.5, 0.62, noise(x / 9 + 40, y / 9, 6)) * smooth(0.5, 1.3, -s);
-    const rise = Math.max(smooth(3, 20, d) * smooth(0.5, 9, -s), cliff * 0.55);
-    const small = noise(x / 7, y / 7, 1) * 0.35 + noise(x / 17, y / 17, 2) * 0.65;
-    const big = noise(x / 45, y / 45, 3);
-    const back = smooth(30, 150, d);
-    return rise * (2 + 58 * small * small + back * (30 + 250 * big * big)) + cliff * 9;
+    const cliff = smooth(3, 7, d) * smooth(0.47, 0.6, noise(x / 11 + 40, y / 11, 6)) * smooth(0.6, 1.5, -s);
+    const rise = Math.max(smooth(3, 22, d) * smooth(0.5, 11, -s), cliff * 0.7);
+    const small = noise(x / 7, y / 7, 1) * 0.35 + noise(x / 17, y / 17, 2) * 0.65, big = noise(x / 45, y / 45, 3), ridge = 1 - Math.abs(2 * noise(x / 30 + 9, y / 30, 5) - 1);
+    const back = smooth(34, 170, d);
+    return rise * (2 + 64 * small * small + 16 * ridge * smooth(10, 40, d) + back * (30 + 260 * big * big)) + cliff * 15;
   };
-  const lines = (from) => {
-    const out = [];
-    for (let v = 6; v > from; v -= 1) out.unshift(v);
-    for (let v = 6, s = 1.3; v < 260; s = Math.min(9, s * 1.2)) { v += s; out.push(v); }
-    for (let v = out[0], s = 1.4; v > from - 330; s *= 1.13) { v -= s; out.unshift(v); }
+  // Lines a plot apart through the cities, wider between them.
+  const lines = (at, size) => {
+    const spans = [...cities.map((c) => [c.mid[at] - Math.max(c.a, c.b) * 1.12 - 14, c.mid[at] + Math.max(c.a, c.b) * 1.12 + 10]), ...alone.map((k) => [k[at] - 3, k[at] + 3])], lo = e[at] - 14, hi = e[at] + size + 14, out = [];
+    const fine = Math.max(1, size / 330);
+    for (let v = lo; v < hi; ) { out.push(v); v += spans.some(([a, b]) => v >= a && v <= b) ? fine : 2; }
+    for (let v = out[out.length - 1], s = 2; v < hi + 900; s = Math.min(70, s * 1.15)) { v += s; out.push(v); }
+    for (let v = out[0], s = 2; v > lo - 1300; s = Math.min(70, s * 1.12)) { v -= s; out.unshift(v); }
     return out;
   };
-  const xs = lines(Math.floor(e.x) - 16), ys = lines(Math.floor(e.y) - 16), W = xs.length, H = ys.length;
-  const z = new Float32Array(W * H);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) z[j * W + i] = raw(xs[i], ys[j]);
+  const xs = lines("x", e.w), ys = lines("y", e.h), W = xs.length, H = ys.length;
+  const z = new Float32Array(W * H), sea = new Float32Array(W * H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { z[j * W + i] = raw(xs[i], ys[j]); sea[j * W + i] = shore(xs[i], ys[j]); }
   const find = (list, v) => { let lo = 0, hi = list.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (list[m] <= v) lo = m; else hi = m - 1; } return lo; };
   const at = (x, y) => {
     const i = find(xs, x), j = find(ys, y), u = clamp((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1), v = clamp((y - ys[j]) / (ys[j + 1] - ys[j]), 0, 1);
     const a = z[j * W + i], b = z[j * W + i + 1], c = z[(j + 1) * W + i], d = z[(j + 1) * W + i + 1];
     return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   };
-  return { xs, ys, z, at, shore, away, coastAt, noise };
+  return { xs, ys, z, sea, at, shore, away, noise };
 }
 
 // ---- what stands on it -----------------------------------------------------
 // heightsOf knows how high everything is. `boxes` are in plots, with `top` in
 // metres.
 const SLOPE = 0.09; // of a plot, over which a roof comes down to the street
+// boxAt is a solid thing on the ground: its middle, half its sides, how it is
+// turned and how high it is.
+export const boxAt = (f, x, y, w, h, top, node, extra) => ({ x: f.x + (x + w / 2) * f.c - (y + h / 2) * f.s, y: f.y + (x + w / 2) * f.s + (y + h / 2) * f.c, hw: w / 2, hh: h / 2, c: f.c, s: f.s, top, node, ...extra });
+const outside = (b, x, y) => { const dx = x - b.x, dy = y - b.y; return Math.max(Math.abs(dx * b.c + dy * b.s) - b.hw, Math.abs(dy * b.c - dx * b.s) - b.hh); };
 export function heightsOf(boxes, terrain) {
-  const grid = new Map(), key = (i, j) => i + "," + j, tallest = boxes.reduce((h, b) => Math.max(h, b.top), 0);
-  for (const b of boxes) for (let i = Math.floor(b.x - SLOPE); i <= Math.floor(b.x + b.w + SLOPE); i++) for (let j = Math.floor(b.y - SLOPE); j <= Math.floor(b.y + b.h + SLOPE); j++) {
-    const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);
+  const grid = new Map(), key = (i, j) => (i + 4096) * 8192 + j + 4096, tallest = boxes.reduce((h, b) => Math.max(h, b.top), 0);
+  for (const b of boxes) {
+    const rx = b.hw * Math.abs(b.c) + b.hh * Math.abs(b.s) + SLOPE, ry = b.hw * Math.abs(b.s) + b.hh * Math.abs(b.c) + SLOPE;
+    for (let i = Math.floor(b.x - rx); i <= Math.floor(b.x + rx); i++) for (let j = Math.floor(b.y - ry); j <= Math.floor(b.y + ry); j++) { const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); }
   }
-  const ground = (x, y) => terrain.at(x, y);
+  const ground = (x, y) => terrain.at(x, y), near = (x, y) => grid.get(key(Math.floor(x), Math.floor(y))) || [];
   const floor = (x, y) => {
     let top = 0;
-    for (const b of grid.get(key(Math.floor(x), Math.floor(y))) || []) {
-      const out = Math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h);
-      if (out < SLOPE) top = Math.max(top, b.top * (1 - smooth(-0.02, SLOPE, out)));
-    }
+    for (const b of near(x, y)) { const out = outside(b, x, y); if (out < SLOPE) top = Math.max(top, b.top * (1 - smooth(-0.02, SLOPE, out))); }
     return Math.max(top, terrain.at(x, y), 0);
   };
   // sees walks from the eye towards a point and asks whether a house is in
@@ -243,7 +223,7 @@ export function heightsOf(boxes, terrain) {
       if (k > stop) break;
       const x = (eye.x + dx * k) / PLOT, y = (eye.z + dz * k) / PLOT, h = eye.y + dy * k;
       if (h > tallest) { if (dy >= 0) break; continue; }
-      for (const b of grid.get(key(Math.floor(x), Math.floor(y))) || []) if (h < b.top - 1 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !(tx > b.x && tx < b.x + b.w && ty > b.y && ty < b.y + b.h)) return false;
+      for (const b of near(x, y)) if (h < b.top - 1 && outside(b, x, y) < 0 && outside(b, tx, ty) >= 0) return false;
     }
     return true;
   };
@@ -272,10 +252,12 @@ export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5
   return { yaw, tilt: tilts[tilts.length - 1] };
 }
 
-// hitBox is how far along a ray a box on the ground is met.
+// hitBox is how far along a ray a box is met. The ray is in metres and is
+// turned into the box's own frame first.
 export function hitBox(o, d, b) {
+  const x = o.x - b.x * PLOT, z = o.z - b.y * PLOT;
   let near = 0, far = Infinity;
-  for (const [p, v, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.z, d.z, b.z0, b.z1], [o.y, d.y, -5, b.top]]) {
+  for (const [p, v, lo, hi] of [[x * b.c + z * b.s, d.x * b.c + d.z * b.s, -b.hw * PLOT, b.hw * PLOT], [z * b.c - x * b.s, d.z * b.c - d.x * b.s, -b.hh * PLOT, b.hh * PLOT], [o.y, d.y, -5, b.top]]) {
     if (Math.abs(v) < 1e-9) { if (p < lo || p > hi) return Infinity; continue; }
     const a = (lo - p) / v, c = (hi - p) / v;
     near = Math.max(near, Math.min(a, c)); far = Math.min(far, Math.max(a, c));

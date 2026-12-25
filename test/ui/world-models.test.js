@@ -28,7 +28,7 @@ test("a building is whole, stays on its plot and is no taller than Hagia Sophia"
 test("far away a building costs a fraction, and is as tall", () => {
   for (const k of [...Object.keys(KINDS), "wall", "outer", "tower", "bastion", "gate", "olive"]) {
     const near = modelOf(k, LEAD), far = modelOf(k, LEAD, 0, false);
-    assert.ok(near.triangles < 2600, `${k} near: ${near.triangles}`); assert.ok(far.triangles < 700, `${k} far: ${far.triangles}`);
+    assert.ok(near.triangles < 2600, `${k} near: ${near.triangles}`); assert.ok(far.triangles < 760, `${k} far: ${far.triangles}`);
     if (/^(house|insula|library|wall|granary)$/.test(k)) assert.ok(near.pat.includes(PAT.window) !== (k === "wall") && !far.pat.includes(PAT.window), k + " has windows only close by");
     assert.ok(far.top > near.top * 0.68, `${k} shrinks from ${near.top} to ${far.top}`);
   }

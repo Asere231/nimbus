@@ -4,18 +4,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap, centreOf } from "../../internal/ui/static/map-layout.js";
+import { layoutWorld, centreOf } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
-import { chooseWorldLabels, churchBox, NAMES_TO } from "../../internal/ui/static/world-labels.js";
+import { chooseWorldLabels, churchBox, signsOf, NAMES_TO } from "../../internal/ui/static/world-labels.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
-const model = layoutMap(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))), { grand: true });
+const model = layoutWorld(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));
 const town = buildTown(model), view = { width: 1200, height: 780 };
 const measure = (t, role) => t.length * (role === "badge" ? 6 : 7);
 const badgeOf = (n) => (n.r ? n.r.type.split("/").pop().slice(0, 4) : "out");
 const camAt = (n, dist, yaw = 0) => { const c = worldCamera(view, model.world, town.heights), p = centreOf(n); c.x = p.x; c.y = p.y; c.scale = c.scale * c.dist / dist; c.yaw = yaw; c.settle(); return c; };
-const choose = (cam, o = {}) => chooseWorldLabels(model, cam, view, { measure, badgeOf, sees: town.heights.sees, ...o });
+const choose = (cam, o = {}) => chooseWorldLabels(model, cam, view, { measure, badgeOf, sees: town.heights.sees, signs, ...o });
+const signs = signsOf(model), nameOf = (l) => (l.node ? l.node.name : l.name);
 const houses = everyBuilding(model).filter((n) => !n.absent);
 const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -26,9 +27,9 @@ test("no label lies on another or under a panel, from anywhere", () => {
     const l = choose(camAt(n, dist, yaw), { blocked: [panel] });
     many += l.length;
     for (let i = 0; i < l.length; i++) {
-      assert.ok(!over(l[i], panel), l[i].node.name + " under the panel");
+      assert.ok(!over(l[i], panel), nameOf(l[i]) + " under the panel");
       assert.ok(l[i].x >= 0 && l[i].y >= 0 && l[i].x + l[i].w <= view.width && l[i].y + l[i].h <= view.height, "off the screen");
-      for (let j = 0; j < i; j++) assert.ok(!over(l[i], l[j]), `${l[i].node.name} on ${l[j].node.name}`);
+      for (let j = 0; j < i; j++) assert.ok(!over(l[i], l[j]), `${nameOf(l[i])} on ${nameOf(l[j])}`);
     }
   }
   assert.ok(many > 500);
@@ -42,8 +43,9 @@ test("what is selected is always named in full, and so is what it is connected t
   }
 });
 
+// From a side where Hagia Sophia is not behind it: there a name gives way.
 test("a name is written near by and not from far, and is larger the nearer it is", () => {
-  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60)).find((l) => l.node === n), mid = choose(camAt(n, 240)).find((l) => l.node === n);
+  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60, 3)).find((l) => l.node === n), mid = choose(camAt(n, 200, 3), { sees: () => true }).find((l) => l.node === n);
   assert.ok(near && near.lines.length, "near"); assert.ok(mid && near.size > mid.size);
   assert.equal(choose(camAt(n, NAMES_TO * 3)).some((l) => l.kind === "building"), false);
 });
@@ -62,7 +64,7 @@ test("from above every city is named, with the number of its resources", () => {
 });
 
 test("nothing is written over Hagia Sophia, unless she is most of the view", () => {
-  const capital = model.empire.children.find((c) => c.landmark), at = { spot: null, ...capital }, mid = { x: capital.landmark.x + capital.landmark.w / 2, y: capital.landmark.y + capital.landmark.h / 2 };
+  const capital = model.empire.children.find((c) => c.landmark), at = { spot: null, ...capital }, mid = { x: capital.landmark.frame.x, y: capital.landmark.frame.y };
   let looked = 0, labels = 0;
   for (const dist of [350, 500, 900, 1800, 3000]) for (const yaw of [0, 0.8, 2, 3.4, 5]) {
     const cam = camAt(at, dist, yaw), p = { x: (mid.x - mid.y) * 64, y: (mid.x + mid.y) * 32 };
@@ -70,19 +72,35 @@ test("nothing is written over Hagia Sophia, unless she is most of the view", () 
     const box = churchBox(model, cam, view);
     if (!box) continue;
     looked++;
-    for (const l of choose(cam, { selected: houses[3].key })) { labels++; assert.ok(!over(l, box), l.node.name + " over the church from " + dist); }
+    for (const l of choose(cam, { selected: houses[3].key })) { labels++; assert.ok(!over(l, box), nameOf(l) + " over the church from " + dist); }
   }
   assert.ok(looked > 15 && labels > 100, looked + " views, " + labels + " labels");
 });
 test("from far off only the cities are named", () => {
   // With a group so large that there would be room for its name.
   const one = list.find((r) => /storageaccounts$/i.test(r.type)), more = Array.from({ length: 400 }, (_, i) => ({ ...one, id: one.id + "x" + i, name: one.name + i }));
-  const big = layoutMap(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r]))), { grand: true }), land = buildTown(big).heights, mark = everyBuilding(big).find((n) => n.name === one.name);
+  const big = layoutWorld(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r])))), land = buildTown(big).heights, mark = everyBuilding(big).find((n) => n.name === one.name);
   for (const dist of [1500, 2000, 2600]) {
     const cam = worldCamera(view, big.world, land), p = centreOf(mark);
     cam.x = p.x; cam.y = p.y; cam.scale = cam.scale * cam.dist / dist; cam.settle();
     const l = chooseWorldLabels(big, cam, view, { measure, badgeOf, sees: land.sees });
     assert.ok(l.length > 0);
-    assert.deepEqual(l.filter((x) => x.node.kind !== "city").map((x) => x.node.name), [], "from " + dist);
+    assert.deepEqual(l.filter((x) => x.node && x.node.kind !== "city").map((x) => x.node.name), [], "from " + dist);
   }
+});
+
+test("the name of a forum or a street is only letters, has its real name under it, and is no resource", () => {
+  const seen = new Map();
+  for (const at of model.empire.children) for (const dist of [120, 300, 700, 1600]) for (const yaw of [0, 1, 2, 3, 4, 5]) for (const l of choose(camAt(at, dist, yaw))) if (l.kind === "sign") { assert.equal(l.node, undefined); assert.equal(l.count, undefined); seen.set(l.name, l.greek); }
+  assert.ok(seen.has("the Golden Horn") && seen.size >= 4, [...seen.keys()].join());
+  for (const g of seen.values()) assert.match(g, /[\u0370-\u03ff\u1f00-\u1fff]/);
+});
+
+test("nothing is written too faintly to be read, and a selection silences the scenery", () => {
+  let n = 0;
+  for (const h of houses.filter((_, i) => i % 5 === 0)) for (const dist of [60, 200, 290, 600]) {
+    for (const l of choose(camAt(h, dist))) if (l.kind !== "sign") { n++; assert.ok(l.fade >= 0.5, nameOf(l) + " at " + l.fade); }
+    assert.equal(choose(camAt(h, dist), { selected: h.key, lit: new Set([h.key]) }).filter((l) => l.kind === "sign").length, 0);
+  }
+  assert.ok(n > 50);
 });

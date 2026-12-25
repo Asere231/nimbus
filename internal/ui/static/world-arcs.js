@@ -74,11 +74,18 @@ export function pointAt(pts, k) {
 // nothing that the picture does not, so it is there only for the chosen one.
 export const shows = (arc, all) => arc.chosen || (!arc.inside && (all || arc.built));
 
-// How strong a ribbon is drawn: all alike when nothing is chosen, and with a
-// choice its own full and the others faint, but still there.
-export const FAINT = 0.2;
+// How strong a ribbon is drawn: quiet when nothing is chosen, so that the city
+// is seen, and with a choice or a filter its own full and the others faint, but
+// still there. Only a full one has a banner.
+export const QUIET = 0.34, FAINT = 0.14;
 export function strengthOf(arc, selected, bright = null, model = null) {
   if (selected) return arc.e.from === selected || arc.e.to === selected || arc.e.via === selected ? 1 : FAINT;
   if (bright && !(bright(model.nodes.get(arc.e.from)) || bright(model.nodes.get(arc.e.to)))) return FAINT;
-  return 0.88;
+  return bright ? 1 : QUIET;
+}
+
+// saidOf is what its banner says: who names whom, as what, and in what state.
+// short cuts a name that is too long to read.
+export function saidOf(arc, model, short = (t) => t) {
+  return `${short(model.nodes.get(arc.e.from).name)}, ${arc.text} → ${short(model.nodes.get(arc.e.to).name)}`;
 }

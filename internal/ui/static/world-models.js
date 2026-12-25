@@ -9,6 +9,7 @@ import { mesh, COL, PAT, tone } from "./world-mesh.js";
 import { sophia } from "./world-sophia.js";
 import { SCENERY } from "./world-scenery.js";
 import { hash32 } from "./map-geo.js";
+import { scaleOf, standing } from "./map-scale.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, purple, red, blue, green, cream, leaf, cypress, olive, trunk, skin, rope } = COL;
 const { brick: B, ashlar: A, window: W, water: SEA, gold: G, plaster: P, tile: T } = PAT;
@@ -222,5 +223,15 @@ export const FOOT = 4;
 const AFLOAT = /^(jetty|harbour|bridge|causeway|shipyard)$/;
 const DOMED = /^(monastery|church|cell|treasury|baths|milion|hospital|palace|customs|kiln|hippodrome|forum|dovecote|seal|mint|ally|fountain)$/;
 export const footOf = (n) => (AFLOAT.test(n.kind) || n.zone === "shore" ? 0 : FOOT);
-export const tallOf = (n) => (footOf(n) ? (DOMED.test(n.kind) ? 1.12 : 1.4) + (hash32(n.key, 5) % 100) / 600 : 1);
+// A large machine is a taller house and a small one a lower. Several of a thing
+// are as many houses on one plot, each narrower and a little drawn out, so that
+// ten are not lower than one.
+const BY_SIZE = [0.8, 1, 1.3, 1.6];
+const scales = new WeakMap();
+export function rowOf(n) {
+  if (!n.r) return { row: standing(1), high: 1 };
+  if (!scales.has(n.r)) { const s = scaleOf(n.r), row = standing(s.count), k = row[0].k; scales.set(n.r, { row, high: (s.size === null ? 1 : BY_SIZE[s.size]) * (k === 1 ? 1 : k * (k > 0.4 ? 1.55 : 2.1)) }); }
+  return scales.get(n.r);
+}
+export const tallOf = (n) => (footOf(n) ? (DOMED.test(n.kind) ? 1.12 : 1.4) + (hash32(n.key, 5) % 100) / 600 : 1) * rowOf(n).high;
 export const roofOf = (n) => footOf(n) + topOf(n.kind) * tallOf(n);

@@ -36,6 +36,21 @@ export const KIND_OF = [
   [/^aws::iam::/, "mint"],
 ];
 
+// See map-azure.js. AWS has words for the sizes of its machines; a function's
+// is its memory, and 1,769 MB of that are one core.
+export const COUNTS = [
+  [/^nimbus\.kubernetes\/(deployments|replicasets)$/, "properties.replicas"],
+  [/^aws::eks::nodegroup$/, "scalingConfig.desiredSize"],
+];
+const CORES = { nano: 1, micro: 1, small: 1, medium: 2, large: 2 };
+export const SIZE = {
+  "aws::ec2::instance": ["instanceType", (s) => {
+    const m = String(s).match(/^[a-z][a-z0-9-]*\.(?:(\d*)xlarge|(nano|micro|small|medium|large)|(metal)[a-z0-9-]*)$/);
+    return m && (m[3] ? 96 : m[2] ? CORES[m[2]] : 4 * Number(m[1] || 1));
+  }],
+  "aws::lambda::function": ["MemorySize", (mb) => (Number.isInteger(mb) ? mb / 1769 : null)],
+};
+
 export const kindFrom = () => null;
 
 const first = (list) => (Array.isArray(list) ? list : []);

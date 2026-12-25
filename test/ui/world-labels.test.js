@@ -104,3 +104,16 @@ test("nothing is written too faintly to be read, and a selection silences the sc
   }
   assert.ok(n > 50);
 });
+
+test("a place says how many in it have failed or are being built", () => {
+  const cam = camAt(model.empire.children.find((c) => c.landmark), 1500), city = (o, v = view) => chooseWorldLabels(model, cam, v, { measure, badgeOf, sees: town.heights.sees, ...o }).find((l) => l.big && l.node.landmark);
+  const l = city({});
+  assert.deepEqual(l.pills.map((p) => p.text), [`${l.node.failed} failed`, `${l.node.starting} being built`]);
+  assert.ok(l.w / l.size >= l.pills.reduce((w, p) => w + p.w, 0) + l.cw + measure(l.lines[0].text, "city"), "with room for them");
+  const calm = model.empire.children.find((c) => !c.failed && !c.starting);
+  if (calm) assert.deepEqual(choose(camAt(calm, 1500)).find((x) => x.node === calm).pills, []);
+});
+
+test("what is not asked about has no name over it", () => {
+  for (const h of houses.filter((_, i) => i % 6 === 0)) for (const l of choose(camAt(h, 90), { bright: (n) => n === h })) assert.ok(!l.node || l.node === h || l.node.kind === "city", nameOf(l));
+});

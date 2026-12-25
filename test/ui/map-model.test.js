@@ -331,3 +331,23 @@ test("ruins are left by a delete and not by hiding", () => {
   assert.equal(fallen(old, now, new Set()).length, 0);
   assert.deepEqual(fallen(old, now, new Set([pod("a").id.toLowerCase()])).map((r) => r.name), ["a"]);
 });
+
+test("a place says how many in it have failed or are being built", () => {
+  const all = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
+  const m = buildModel(new Map(all.map((r) => [r.id.toLowerCase(), r])));
+  const bad = [...m.nodes.values()].filter((n) => n.building && n.status.state === "failed");
+  assert.ok(bad.length > 0);
+  assert.equal(m.empire.failed, bad.length);
+  for (const n of bad) for (let p = n; p; p = p.parent) assert.ok(p.failed >= 1, p.name);
+  for (const c of m.empire.children) assert.equal(c.failed, bad.filter((n) => { let p = n; while (p.kind !== "city") p = p.parent; return p === c; }).length);
+  assert.equal(m.empire.starting, [...m.nodes.values()].filter((n) => n.building && n.status.state === "creating").length);
+});
+
+test("a network or a subnet that has failed counts too, and a plan or a replay does not", () => {
+  const sub = { id: "/subscriptions/s", type: "Microsoft.Resources/subscriptions", name: "s", cloud: "azure" };
+  const net = { id: "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network/virtualNetworks/n", type: "Microsoft.Network/virtualNetworks", name: "n", cloud: "azure", parentId: "/subscriptions/s", body: { properties: { provisioningState: "Failed" } } };
+  const of = (r, o) => buildModel(new Map([sub, r].map((x) => [x.id.toLowerCase(), x])), o).empire.failed;
+  assert.equal(of(net), 1);
+  assert.equal(of({ ...net, ghost: true }), 0);
+  assert.equal(of(net, { present: () => true }), 0);
+});

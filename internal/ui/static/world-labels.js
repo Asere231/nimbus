@@ -96,7 +96,8 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if (n.building) {
       const x = n.at.x * PLOT, z = n.at.y * PLOT, y = roofOf(n) + 2, far = Math.hypot(x - e.x, y - e.y, z - e.z);
       const rank = n.key === selected ? 0 : lit && lit.has(n.key) ? 1 : 2;
-      if ((rank < 2 || far < NAMES_TO) && !(rank === 2 && bright && !bright(n) && far > 160)) buildings.push({ n, x, y, z, far, rank });
+      // What is not asked about lies low, and has no name over it.
+      if (rank < 2 || (far < NAMES_TO && (!bright || bright(n)))) buildings.push({ n, x, y, z, far, rank });
     } else if (n.kind !== "empire") places.push(n);
     for (const c of n.children) visit(c);
   };
@@ -140,9 +141,11 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if ((foot.behind || (!big && wide < ROOM[n.kind] && n.key !== selected)) && !here) return;
     const text = middle(n.name, phone ? 190 : 300, measure), count = String(n.count), title = titleOf(n), range = !big && (wide > 240 || here) && !phone ? rangeOf(n) : "", rw = range ? measure(range, "range") + 14 : 0;
     const m = markOf(n), mw = m ? measure(m, "badge") + 16 : 0, gw = guarded && guarded.has(n.key) ? 24 : 0, cw = measure(count, "count") + 16;
+    // What has failed or is being built in there is said beside the number.
+    const pills = [[n.failed, "failed", "failed"], [phone ? 0 : n.starting, "being built", "creating"]].filter(([k]) => k).map(([k, word, state]) => ({ text: `${k} ${word}`, state, w: measure(`${k} ${word}`, "badge") + 16 })), pw = pills.reduce((w, p) => w + p.w, 0);
     const small = !big && (depth[n.kind] === 2 || phone), size = big ? (phone ? 0.86 : away < 900 && !here ? 1.12 : 1) : small ? 0.9 : 1;
-    const w0 = big ? Math.max(measure(text, "city") + cw + mw + 44, measure(title, "seat") + 44) : gw + mw + rw + cw + measure(text, "place") + 30, h0 = big ? 58 : 30, w = w0 * size, h = h0 * size;
-    const l = { node: n, kind: "place", big, title, lines: [{ text, role: big ? "city" : "place" }], count, cw, mark: m, mw, gw, range, w, h, size, fade: big || here || n.key === selected ? 1 : (0.25 + 0.75 * ease(ROOM[n.kind], ROOM[n.kind] * 1.8, wide)) * (1 - 0.7 * ease(PLACES_TO * 0.6, PLACES_TO, away)) };
+    const w0 = big ? Math.max(measure(text, "city") + cw + mw + pw + 44, measure(title, "seat") + 44) : gw + mw + pw + rw + cw + measure(text, "place") + 30, h0 = big ? 58 : 30, w = w0 * size, h = h0 * size;
+    const l = { node: n, kind: "place", big, title, lines: [{ text, role: big ? "city" : "place" }], count, cw, mark: m, mw, pills, gw, range, w, h, size, fade: big || here || n.key === selected ? 1 : (0.25 + 0.75 * ease(ROOM[n.kind], ROOM[n.kind] * 1.8, wide)) * (1 - 0.7 * ease(PLACES_TO * 0.6, PLACES_TO, away)) };
     if (faint(l)) return;
     // From down in the streets another city is named only if it can be seen.
     if (big && !here && cam.dist < 330 && n.key !== selected && !sees(e, { x: cx, y: base + 20, z: cz })) return;

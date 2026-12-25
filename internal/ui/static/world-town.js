@@ -13,7 +13,7 @@ import { tableOf } from "./map-clouds.js";
 import { tierOf } from "./types.js";
 import { buildTerrain, heightsOf, boxAt, PLOT, SEA } from "./world-geo.js";
 import { PAT, tone } from "./world-mesh.js";
-import { footOf, roofOf, tallOf } from "./world-models.js";
+import { footOf, roofOf, rowOf, tallOf } from "./world-models.js";
 import { SOPHIA_SCALE } from "./world-sophia.js";
 
 const SLAB = 0xcdbf9f, JOINT = 0xa99a7c, QUAY = 0xc7b793, MOAT = 0x4a93a0, YARD = 0xd9c794, COURT = 0xcbb27c, MARBLE = 0xeadfc4, GOLD = 0xe0ad2f, PLAN = 0x2f6db5, DIRT = 0xb79a63;
@@ -29,7 +29,7 @@ export const SMOKES = { house: [-4, -4, 9], workshop: [7, -6, 15], refectory: [-
 
 export function buildTown(model, ruins = []) {
   const terrain = buildTerrain(model);
-  const items = [], ground = [], boxes = [], smokes = [], kitchens = [];
+  const items = [], ground = [], boxes = [], smokes = [], kitchens = [], plots = [];
   // stand puts a model at a place of a frame, and turns it with the frame.
   // `c` and `s` are how the model's own x and z lie in the world.
   const stand = (F, kind, x, y, extra = {}) => {
@@ -234,13 +234,17 @@ export function buildTown(model, ruins = []) {
     const own = { node: n, turn: row < 0.5 ? 2 : 0, alpha: { planned: 0.5, deleting: 0.5 }[state] || (stored ? 0.74 : 1) };
     const up = footOf(n), tall = tallOf(n);
     if (up) stand(F, "plinth", cx, cy, { ...own, grime: 0, foot: true });
-    stand(F, n.kind, cx, cy, { ...own, up, tall, roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : 0, lit: state === "ok" ? 1 : state === "creating" ? 0.25 : 0, grime: state === "failed" ? 0.55 : state === "stopped" ? 0.4 : 0, main: true });
+    // One house, or as many as the resource is of.
+    const { row: rows } = rowOf(n);
+    for (const h of rows) stand(F, n.kind, cx + h.x * M, cy + h.y * M, { ...own, up, scale: h.k, tall: tall / h.k, roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : 0, lit: state === "ok" ? 1 : state === "creating" ? 0.25 : 0, grime: state === "failed" ? 0.55 : state === "stopped" ? 0.4 : 0, main: true });
     if (state === "deleting") stand(F, "ruins", cx, cy, { ...own, up });
     if (state === "creating") stand(F, "scaffold", cx, cy, { ...own, up, tall: tall * 1.25, alpha: 1 });
     const top = roofOf(n);
     if (state === "failed") smokes.push({ node: n, x: n.at.x, y: n.at.y, up: top * 0.8, dark: true });
-    else if (state === "ok" && SMOKES[n.kind]) { const [a, b, h] = SMOKES[n.kind], s = own.turn ? -1 : 1, q = outOf(F, cx + a * s * M, cy + b * s * M); smokes.push({ node: n, x: q.x, y: q.y, up: up + h * tall }); }
+    else if (state === "ok" && SMOKES[n.kind]) { const [a, b, h] = SMOKES[n.kind], { x: ox, y: oy, k } = rows[0], s = own.turn ? -k : k, q = outOf(F, cx + (ox + a * s) * M, cy + (oy + b * s) * M); smokes.push({ node: n, x: q.x, y: q.y, up: up + h * tall }); }
     solid(F, x + 0.06, y + 0.06, 0.88, 0.88, top, n);
+    const p0 = outOf(F, cx, cy), a0 = (own.turn * Math.PI) / 2 - F.a;
+    plots.push({ node: n, X: p0.x * PLOT, Z: p0.y * PLOT, c: Math.cos(a0), s: Math.sin(a0), alpha: own.alpha, top });
   }
 
   const walk = (n, deep) => {
@@ -294,7 +298,7 @@ export function buildTown(model, ruins = []) {
     const up = terrain.at(x, y), kind = up > 24 ? "pine" : terrain.noise(x / 9, y / 9, 11) < 0.55 ? "olive" : hash32(i, 3) % 3 ? "tree" : "pine";
     stand(WORLD, kind, x, y, { up: up - 0.3, scale: 0.8 + (hash32(i, 4) % 100) / 130, turn: hash32(i, 5) % 4 }); trees++;
   }
-  return { items, ground, boxes, smokes: smokes.concat(kitchens), terrain, heights: heightsOf(boxes, terrain) };
+  return { items, ground, boxes, plots, smokes: smokes.concat(kitchens), terrain, heights: heightsOf(boxes, terrain) };
 }
 const every = (pts, step, along) => { const out = []; along(pts, step, (q, i) => out.push([q, i])); return out; };
 // Before the point, a little to the left of the avenue's end.

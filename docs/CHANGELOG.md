@@ -33,6 +33,19 @@
 - **Fixed**: flying to a building could end with another one in front of it.
 - **Added**: trackpad gestures on the map in Chrome and Safari: pinch to zoom,
   two fingers sideways to move.
+- **Added**: a column of light with a sign stands over everything that failed, is
+  being built or is stopped, and the banners of cities and quarters count them.
+- **Added**: several replicas or nodes are as many houses on one plot, and a large
+  machine is a taller one. Both come only from a field of the resource.
+- **Added**: Night, a button in 3D: moonlight, lamps on the avenue and lit windows.
+- **Changed**: in 3D the connections are faint until something is chosen, and then
+  each banner names both ends. What is not asked for lies low as a ground plan.
+- **Changed**: the 3D picture has fewer pixels while the camera moves, and all of
+  them when it stops: two to three times as many frames on a 2x screen.
+- **Changed**: the Reset button is called "Delete all", which is what it does.
+- **Fixed**: the search finds networks and subnets too.
+- **Fixed**: on a phone three panels could not be reached, and buttons were too
+  small for a finger.
 - **Added**: the map tells a screen reader what was chosen, and the keyboard has
   a way past the toolbar.
 - Same resources, facts, connections and riders as the 2D map. Drawn with

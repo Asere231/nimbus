@@ -339,13 +339,13 @@ $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
 $("#clear-feed").addEventListener("click", clearFeed);
 $("#reset").addEventListener("click", async () => {
-  if (!confirm("Delete every emulated resource, and stop what runs behind them?")) return;
+  if (!confirm("Delete every resource in every cloud? Files, messages and secrets in them go too, and what runs behind them is stopped. This cannot be undone.")) return;
   // Stopping containers takes seconds, and until then nothing seems to happen.
   // Not `disabled`, which would throw the keyboard off the button.
   const b = $("#reset");
   if (b.getAttribute("aria-disabled")) return;
-  b.setAttribute("aria-disabled", "true"); b.textContent = "Resetting…";
-  try { await api.reset(); } finally { b.removeAttribute("aria-disabled"); b.textContent = "Reset"; }
+  b.setAttribute("aria-disabled", "true"); b.textContent = "Deleting…";
+  try { await api.reset(); } finally { b.removeAttribute("aria-disabled"); b.textContent = "Delete all"; }
 });
 // The clusters' own pods are left out of the graph, the feed, the runs and
 // every count until this is on. A new stream is opened with it, and the feed

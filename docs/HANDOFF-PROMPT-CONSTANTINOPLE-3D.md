@@ -278,7 +278,8 @@ and not checked, so the delete was not changed.
 
 ### Improvements, ranked again
 
-**None is built.** Each waits for Bryan. "Mock" means that it was drawn by changing
+**Bryan picked 1 to 7, 9, 10, and 11 if it could be made proper. They are built, see
+the next section. 8, 12 and 13 wait.** What follows is the list as he saw it. "Mock" means that it was drawn by changing
 the page's files in the browser only. Frames are Chrome at 1440 x 820 on the 2x
 screen, without a frame limit: empire 43, city 59, street 65 before.
 
@@ -301,6 +302,42 @@ screen, without a frame limit: empire 43, city 59, street 65 before.
 Tried and not proposed: paler scenery. It washed the city out and the resources did
 not stand out more.
 
+## Built from that list
+
+1 to 7, 9, 10 and 11. Pictures are not in git.
+
+| # | What was done | Proof |
+|---|---|---|
+| 1 | Ribbons are faint until something is chosen. Then its own have a banner with both ends: "web, runs in → env-shop" (`saidOf`, `strengthOf`) | tests, live |
+| 2 | 1.25 pixels to a point while the camera moves, all of them 140 ms after it stops (`world-sharp.js`) | tests, Chrome, Safari's engine |
+| 3 | Columns with a cross, dots or two bars (`columnOf`), in one draw call each | tests, live: a failing container app and a stopped EC2 instance |
+| 4 | "1 failed", "1 being built" on banners, in Places and in the spoken words | tests, live |
+| 5 | What is not asked for is drawn at a tenth of its height, and clicks use that height | looked at |
+| 6 | `map-search.js`. "vnet" found 0 of 16 and finds the networks now | tests, live |
+| 7 | `map-scale.js`, with the fields in `COUNTS` and `SIZE` of the three cloud tables. No field, no claim | tests; live, an app scaled from 3 to 5 by Terraform had 5 houses in the open page |
+| 9 | Below 700 px the panels have a row of their own and what is pressed is 44 px. "Fly in" and "Small map" are left out there | 390 and 360 px, every panel opened, nothing cut off or covered; 340 to 1728 px without an overlap |
+| 10 | "Delete all", with a clearer question | live: 2.4 s, no container left, three cities stay |
+| 11 | The first mock was rejected: too dark, black land, bright sea. Now the land is readable by the moon, the sea is dark with the moon's road, windows and lamps are warm, there are stars, and plaques are dark | looked at from the sea, from above and from a street, in Chrome and Safari's engine |
+
+Frames, Chrome, 1440 x 820 on the 2x screen, no frame limit, camera moving:
+
+| | Empire | City | Street |
+|---|---|---|---|
+| before | 43 | 59 | 65 |
+| now, 64 resources | 111 | 130 | 139 |
+| now, 1,000 resources | 100 | 124 | 123 |
+| now, at night | 97 | 111 | 125 |
+
+Safari's engine shows at most 60 a second, and had 58 at night.
+
+28 faults put in on purpose, one for almost each new line of the pure modules, were
+each caught by a test. The page has no accessibility violation that axe can find.
+The scene itself (light, columns, low outlines) is looked at and not asserted: only
+that every shader with the sky is told whether it is night.
+
+At night from high up the roofs hide the windows, so the warmth there comes from
+the streets, the avenue and the shore.
+
 ## How it is made
 
 Everything that says something true comes from the 2D map's modules: the
@@ -315,7 +352,10 @@ holds a scene and a camera for each.
 | `world-layout.js` | where every city, quarter, house and road is (pure) |
 | `world-ways.js` | the streets a rider takes, by gates and never through water (pure) |
 | `world-arcs.js` | the connections as ribbons over the roofs, and how strong each is (pure) |
-| `world-glow.js` | the colour of the light round a resource (pure) |
+| `world-glow.js` | the colour of the light round a resource, and its column (pure) |
+| `world-sharp.js` | how many pixels a picture has while the camera moves (pure) |
+| `map-scale.js` | how many of something a resource is, and how large (pure) |
+| `map-search.js` | what a search and the filters find (pure) |
 | `world-life.js` | ships, gulls and people, and where each is at a time (pure) |
 | `world-panels.js` | the panels over the world, their keys and what is remembered |
 | `world-overlay.js` | draws the plaques, banners and signs |
@@ -463,6 +503,7 @@ Project skills in main's folder, ignored by git through `.git/info/exclude`:
 
 ## Next
 
-1. Bryan picks from "Improvements, ranked again", and tries the trackpad and a phone.
+1. Bryan looks at the night and the rest of "Built from that list", and tries the
+   trackpad and a phone. 8, 12 and 13 wait for him.
 2. If he says yes to the branch: the merge. Decide then whether the 2D map stays as
    the fallback.

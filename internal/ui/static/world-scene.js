@@ -14,10 +14,10 @@ import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { thin } from "./world-arcs.js";
 import { outOf } from "./world-layout.js";
-import { glowOf } from "./world-glow.js";
+import { glowOf, columnOf, columnHeight } from "./world-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
 
-const SUN = [-0.84, 0.25, 0.46], HAZE = 0xf0c48e, GOLD = 0xffc93c, INK = 0x2a0b2e;
+const SUN = [-0.84, 0.25, 0.46], MOON = [-0.62, 0.62, 0.48], HAZE = 0xf0c48e, GOLD = 0xffc93c, INK = 0x2a0b2e;
 const PLAIN = 0.2;                      // how far scenery is toned down against a resource
 const NEAR = 260;                       // metres within which a building has its windows
 const PROPS = { bollard: 300, stele: 700, stoa: 3000, stall: 520, crane: 1500, fountain: 1200, standard: 2600, standards: 1500, tree: 3000, olive: 2400, pine: 3400, plinth: 2600, lamp: 420, cart: 480, goods: 420, farm: 5200, beacon: 5000 };
@@ -26,6 +26,7 @@ const BLOCK_AT = 1200;                  // and a resource's building a body and 
 const HIGH = 1500;                      // metres from which everything is drawn at once
 const SPECK = 2100;                     // and there, a plain house is one box
 const PUFFS = 4, MOST_SMOKES = 60;
+const LOW = 0.1;                        // how high is left of what is not asked for
 
 // Said twice, once for each step of the shader.
 const NOISE = `
@@ -33,11 +34,24 @@ float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.3
 float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y); }
 `;
 
+// The cities, where lamps are lit at night: how much of their light there is
+// somewhere, 1 inside and nothing a little way out.
+const CITIES = 8;
+const TOWNS = `
+uniform vec4 uTowns[${CITIES}];
+float lampsAt(vec2 p, float soft_) { float g = 0.; for (int i = 0; i < ${CITIES}; i++) if (uTowns[i].z > 0.) g = max(g, 1. - smoothstep(uTowns[i].z, uTowns[i].z + soft_, distance(p, uTowns[i].xy))); return g; }
+`;
+
 // The sky by the direction one looks in. The haze over the land and the sea is
 // the sky at the horizon, so that far away they become one.
 const SKY = `
+uniform float uNight;
 vec3 skyAt(vec3 v, vec3 sun) {
   float h = max(v.y, 0.), s = max(dot(v, sun), 0.);
+  if (uNight > .5) {
+    vec3 n = mix(vec3(.046, .074, .145), vec3(.022, .042, .105), smoothstep(0., .22, h));
+    return mix(n, vec3(.007, .015, .050), smoothstep(.15, .8, h)) + vec3(.55, .68, 1.) * (pow(s, 5.) * .055 + pow(s, 90.) * .16);
+  }
   vec3 c = mix(vec3(.93, .63, .33), vec3(.80, .60, .47), smoothstep(0., .14, h));
   c = mix(c, vec3(.25, .39, .63), smoothstep(.08, .60, h));
   c = mix(c, vec3(.62, .56, .56), .45 * (1. - smoothstep(-.6, .5, dot(v, sun))) * (1. - smoothstep(.0, .3, h)));
@@ -61,19 +75,21 @@ export async function createWorldScene(host) {
 
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 1, 30000);
   scene.fog = new T.Fog(HAZE, 500, 9000);
-  scene.add(new T.HemisphereLight(0xb9c6ee, 0xb98350, 1.5));
+  const air = new T.HemisphereLight(0xb9c6ee, 0xb98350, 1.5);
+  scene.add(air);
   const sun = new T.SunLight(0xffc27c, 4.7);
   sun.position.set(...SUN).multiplyScalar(1000);
   sun.castShadow = true; sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
   scene.add(sun);
   const clock = { value: 0 }, sunAt = { value: new T.Vector3(...SUN).normalize() };
+  const dark = { value: 0 }, towns = { value: Array.from({ length: CITIES }, () => new T.Vector4()) };
 
   // ---- materials ----
   // One material for all that is built. `look` belongs to each copy: how far
   // it is faded, how lit its windows are, how solid it is and how sooty.
   const stone = new T.MeshLambertMaterial({ vertexColors: true });
   stone.onBeforeCompile = (s) => {
-    s.uniforms.uSun = sunAt; s.uniforms.uTime = clock;
+    s.uniforms.uSun = sunAt; s.uniforms.uTime = clock; s.uniforms.uNight = dark; s.uniforms.uTowns = towns;
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
 attribute float pat; attribute float lie; attribute vec4 look; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW; varying float vTint;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -89,12 +105,11 @@ vP *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(
 if (lie != 0.) { float lc = cos(lie), ls = sin(lie); vP.xz = vec2(vP.x * lc + vP.z * ls, vP.z * lc - vP.x * ls); }
 vW = wp.xyz;`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW; varying float vTint;${NOISE}${SKY}`)
+uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW; varying float vTint;${NOISE}${SKY}${TOWNS}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   // A pale thing lets some of what is behind it through, as a fine sieve.
-  // Plain houses are only washed out: through a sieve they would be a fog.
-  float solid = vLook.z * (1. - .5 * step(.9, vLook.x));
+  float solid = vLook.z;
   if (solid < .99 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) > solid) discard;
   float px = length(fwidth(vP)), fine = 1. - smoothstep(.12, .7, px), rough = 1. - smoothstep(.5, 2.4, px);
   float along = abs(vN.x) > abs(vN.z) ? vP.z : vP.x;
@@ -158,7 +173,7 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
   if (vPat > 3.5 && vPat < 4.5) {
     // Lamplight behind panes of alabaster.
     vec2 g = abs(fract(vec2(abs(vN.x) > abs(vN.z) ? vP.z : vP.x, vP.y) / .45) - .5);
-    float bars = 1. - .4 * (1. - smoothstep(.12, .6, length(fwidth(vP)))) * step(.42, max(g.x, g.y));
+    float bars = (1. + .9 * uNight) - .4 * (1. - smoothstep(.12, .6, length(fwidth(vP)))) * step(.42, max(g.x, g.y));
     // Not every room has as many lamps, and a flame is never quite still.
     vec2 room = floor(vec2((abs(vN.x) > abs(vN.z) ? vP.z : vP.x) / 3., vP.y / 3.6)); float lamp = hash21(room + floor(vTint * 97.));
     float glow = mix(.42, 1.22, lamp) * (1. + .07 * sin(uTime * (3. + 4. * lamp) + lamp * 40.));
@@ -169,7 +184,24 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
     totalEmissiveRadiance += (diffuseColor.rgb * .28 + vec3(1.3, .85, .3) * s) * keep;
   } else if (vPat > 4.5 && vPat < 5.5) {
     float w = soft(vW.xz * .35 + uTime * .25) + soft(vW.zx * .6 - uTime * .2);
-    totalEmissiveRadiance += mix(vec3(.015, .06, .07), vec3(.42, .36, .26), smoothstep(1.25, 1.75, w) * (1. - smoothstep(.3, 2.5, length(fwidth(vW.xz))))) * keep;
+    totalEmissiveRadiance += mix(vec3(.015, .06, .07), vec3(.42, .36, .26), smoothstep(1.25, 1.75, w) * (1. - smoothstep(.3, 2.5, length(fwidth(vW.xz))))) * keep * (1. - .75 * uNight);
+  }
+  if (uNight > .5 && keep > 0.) {
+    float px = length(fwidth(vP));
+    if (vPat > 7.5 && abs(vN.y) < .5) {
+      // In some rooms of the plain houses somebody is awake: an oil lamp, far
+      // less than what burns in a resource. From afar the rooms run together.
+      float a = abs(vN.x) > abs(vN.z) ? vQ.z : vQ.x, shop = 1. - step(4.2, vQ.y);
+      vec2 size = mix(vec2(3., 3.3), vec2(4., 4.2), shop), q = vec2(a, vQ.y - 4.2 * (1. - shop)) / size, id = floor(q), m = (fract(q) - vec2(.5, 0.)) * size;
+      float R = mix(.52, 1.15, shop), foot = mix(.85, -1., shop), top = mix(1.95, 2.35, shop), h = hash21(id + floor(vTint * 97.) * 5.3 + 1.7);
+      float s = m.y > top ? length(vec2(m.x, m.y - top)) - R : max(abs(m.x) - R, foot - m.y), e = max(px, .02), awake = step(h, mix(.34, .5, shop));
+      vec3 flame = mix(vec3(.95, .40, .10), vec3(1., .62, .26), hash21(id + 9.));
+      totalEmissiveRadiance += flame * keep * mix(awake * (1. - smoothstep(-e, e, s)) * (.55 + .5 * hash21(id + 4.)), .15, smoothstep(.5, 2.2, px));
+    } else if (abs(vN.y) > .9 && vW.y < 1.4 && (vPat < .5 || (vPat > 2.5 && vPat < 3.5))) {
+      // Lamps at the corners light the streets in pools.
+      vec2 c = vW.xz / 34., f = fract(c) - .5; float d = length(f + (vec2(hash21(floor(c)), hash21(floor(c) + 5.)) - .5) * .5);
+      totalEmissiveRadiance += vec3(1., .47, .14) * diffuseColor.rgb * keep * lampsAt(vW.xz, 60.) * (.17 + .62 * exp(-d * d * 16.));
+    }
   }
 }`)
       .replace("#include <fog_fragment>", HAZY);
@@ -179,6 +211,7 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
   float hazy = smoothstep(fogNear, fogFar, vFogDepth); hazy = min(1., hazy * hazy * .55 + hazy * .45);
   if (hazy > .004) {
     vec3 way = normalize(vW - cameraPosition); way.y = max(way.y, 0.) * .5;
+    hazy *= 1. - .25 * uNight;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(toneMapping(skyAt(normalize(way), uSun)), 1.)).rgb, hazy);
   }
 #endif`;
@@ -193,7 +226,7 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
 
   const land = new T.MeshLambertMaterial({ color: 0xffffff });
   land.onBeforeCompile = (s) => {
-    s.uniforms.uSun = sunAt;
+    s.uniforms.uSun = sunAt; s.uniforms.uNight = dark;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float wild; varying float vWild; varying vec3 vW; varying vec3 vN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWild = wild; vW = position; vN = normal;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uSun; varying float vWild; varying vec3 vW; varying vec3 vN;${NOISE}${SKY}`)
@@ -227,18 +260,28 @@ uniform vec3 uSun; uniform float uTime; varying float vPat; varying vec4 vLook; 
   };
 
   const sky = new T.Mesh(new T.SphereGeometry(1, 32, 20), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { uSun: sunAt, uTime: clock },
+    side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { uSun: sunAt, uTime: clock, uNight: dark },
     vertexShader: "varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = vec4(p.xy, p.w * .99999, p.w); }",
     fragmentShader: `varying vec3 d; uniform vec3 uSun; uniform float uTime;${NOISE}${SKY}
 void main() {
   vec3 v = normalize(d); float h = max(v.y, 0.), s = max(dot(v, uSun), 0.);
-  vec3 c = skyAt(v, uSun) + vec3(3., 2.2, 1.1) * smoothstep(.9994, .9997, s);
+  vec3 c = skyAt(v, uSun) + (uNight > .5 ? vec3(1.7, 1.75, 1.8) * smoothstep(.99955, .9997, s) * (.78 + .22 * soft(v.xy * 90.)) : vec3(3., 2.2, 1.1) * smoothstep(.9994, .9997, s));
+  if (uNight > .5) {
+    // Stars: one in some of the cells of a grid round the viewer, few of them bright.
+    vec3 a = abs(v); vec2 u = a.y > a.x && a.y > a.z ? v.xz / a.y : a.x > a.z ? v.yz / a.x + 7. : v.xy / a.z + 13.;
+    for (int i = 0; i < 2; i++) {
+      vec2 g = u * (i == 0 ? 46. : 95.), id = floor(g); float r = hash21(id + float(i) * 31.), big = hash21(id + 3.3);
+      vec2 at = vec2(hash21(id + 1.1), hash21(id + 2.2)) * .6 + .2; float d = length(fract(g) - at), w = max(length(fwidth(g)) * .7, .03);
+      c += mix(vec3(.75, .85, 1.1), vec3(1.15, .95, .75), hash21(id + 4.4)) * step(r, i == 0 ? .26 : .15) * (1. - smoothstep(w * .4, w * 1.3, d)) * (.18 + .95 * big * big * big) * (.88 + .12 * sin(uTime * (1. + 2. * big) + r * 60.)) * smoothstep(.02, .22, h);
+    }
+  }
   // Long low clouds, lit from below.
   vec2 q = v.xz / (h + .16);
   float k = soft(q * vec2(1.1, 2.6) + uTime * .004) * .5 + soft(q * vec2(3., 7.) + uTime * .006) * .3 + soft(q * vec2(8., 17.) - uTime * .005) * .2;
   float body = smoothstep(.46, .74, k), rim = smoothstep(.46, .56, k) - smoothstep(.56, .78, k);
   vec3 cloud = mix(vec3(.98, .70, .48), vec3(.56, .45, .52), smoothstep(.02, .5, h) * .8) + vec3(.55, .32, .14) * rim * (.35 + pow(s, 3.));
-  c = mix(c, cloud, body * smoothstep(.015, .12, h) * .8);
+  if (uNight > .5) cloud = vec3(.040, .055, .105) + vec3(.10, .13, .20) * rim * (.25 + pow(s, 6.));
+  c = mix(c, cloud, body * smoothstep(.015, .12, h) * mix(.8, .55, uNight));
   gl_FragColor = vec4(c, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -247,9 +290,9 @@ void main() {
   scene.add(sky);
 
   const sea = new T.ShaderMaterial({
-    transparent: true, uniforms: { uSun: sunAt, uTime: clock, uHaze: { value: new T.Color(HAZE) }, uFog: { value: new T.Vector3(500, 9000, 0) } },
+    transparent: true, uniforms: { uSun: sunAt, uTime: clock, uNight: dark, uTowns: towns, uHaze: { value: new T.Color(HAZE) }, uFog: { value: new T.Vector3(500, 9000, 0) } },
     vertexShader: "attribute float off; varying float vOff; varying vec3 vW; void main() { vOff = off; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }",
-    fragmentShader: `uniform vec3 uSun; uniform vec3 uHaze; uniform vec3 uFog; uniform float uTime; varying float vOff; varying vec3 vW;${NOISE}${SKY}
+    fragmentShader: `uniform vec3 uSun; uniform vec3 uHaze; uniform vec3 uFog; uniform float uTime; varying float vOff; varying vec3 vW;${NOISE}${SKY}${TOWNS}
 vec2 swell(vec2 p, float t) { vec2 g = vec2(0.); float a = 1.; mat2 m = mat2(.8, .6, -.6, .8); for (int i = 0; i < 4; i++) { float f = dot(p, vec2(.78, .62)) + t * (1. + .3 * float(i)) + 1.7 * soft(p * .35 + float(i) * 7.); g += a * cos(f) * vec2(.78, .62); p = m * p * 1.93; a *= .62; } return g; }
 void main() {
   vec3 V = cameraPosition - vW; float far = length(V); V /= far;
@@ -262,8 +305,17 @@ void main() {
   float patch_ = soft(vW.xz * .012 + 3.) * .5 + soft(vW.xz * .045) * .5;
   vec3 deep = mix(vec3(.012, .085, .135), vec3(.02, .15, .19), patch_);
   vec3 body = mix(vec3(.13, .42, .40), deep, smoothstep(.15, 3.2, vOff + (patch_ - .5)));
+  if (uNight > .5) body = body * vec3(.07, .10, .16) + vec3(.002, .004, .010);
   vec3 c = mix(body, up, min(f, .82));
   float glint = max(dot(r, uSun), 0.);
+  if (uNight > .5) {
+    // The moon's road over the water, and the lamps of the shore drawn out in it.
+    c += vec3(.62, .74, 1.) * (pow(glint, 90.) * (.30 + .5 * calm) + pow(glint, 9.) * .035);
+    float lamps = 1. - smoothstep(0., 3.4, vOff), streak = soft(vec2(dot(vW.xz, normalize(vec2(-V.z, V.x))) * .34, dot(vW.xz, normalize(V.xz)) * .03 + g.x * 4.));
+    lamps *= lamps * lampsAt(vW.xz, 160.);
+    c += vec3(1., .50, .17) * lamps * mix(smoothstep(.45, .95, streak) * .30, .055, smoothstep(.6, 3., px));
+    glint = 0.;
+  }
   // Sparks where a small wave turns to the sun.
   vec2 sp = vW.xz * 1.5; float spark = step(.955, hash21(floor(sp) + floor(uTime * 2.5 + hash21(floor(sp)) * 7.))) * (1. - smoothstep(.1, .45, length(fract(sp) - .5)));
   c += vec3(3.2, 2.2, 1.1) * spark * pow(glint, 12.) * (1. - smoothstep(.3, 1.4, px));
@@ -272,9 +324,9 @@ void main() {
   float wash = vOff * 24. - 1.5 - 2. * sin(uTime * .6 + soft(vW.xz * .05) * 9.), lace = soft(vW.xz * .5 + uTime * .1);
   float foam = (1. - smoothstep(0., 4.5, abs(wash - 3.))) * smoothstep(.35, .7, lace) + (1. - smoothstep(.0, 2., wash)) * .75;
   foam += smoothstep(.80, .86, soft(vW.xz * vec2(.05, .11) + vec2(uTime * .05, 0.))) * smoothstep(.62, .8, lace) * calm * .4 * (1. - smoothstep(.6, 3., px));
-  c = mix(c, vec3(.92, .86, .74), clamp(foam, 0., 1.) * (1. - smoothstep(3., 14., px)));
+  c = mix(c, mix(vec3(.92, .86, .74), vec3(.16, .20, .29), uNight), clamp(foam, 0., 1.) * (1. - smoothstep(3., 14., px)));
   float hazy = smoothstep(uFog.x, uFog.y, far); vec3 way = -V; way.y = 0.;
-  c = mix(c, skyAt(normalize(way), uSun), min(1., hazy * hazy * .55 + hazy * .45));
+  c = mix(c, skyAt(normalize(way), uSun), min(1., hazy * hazy * .55 + hazy * .45) * (1. - .25 * uNight));
   gl_FragColor = vec4(c, smoothstep(-.12, .22, vOff) * mix(.72, 1., smoothstep(.1, 1.6, vOff)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -434,7 +486,7 @@ void main() {
       const { kind, roof, v } = list[0], far = shape(kind, roof, v, false), near = shape(kind, roof, v, true), same = near.geometry.attributes.position.count - far.geometry.attributes.position.count < 60;
       const g = { kind, list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 2600 : list[0].monument ? 750 : /^(tower|bastion|gate)$/.test(kind) ? 420 : NEAR, mass: kind === "tenement" ? keepFixed(many(shape("mass", 0, v, false), list.length)) : list[0].main ? keepFixed(many(shape(kind, roof, "block", false), list.length)) : null, massAt: list[0].main ? BLOCK_AT : MASS, until: PROPS[kind] || Infinity };
       g.speck = kind === "tenement" ? keepFixed(many(shape("speck", 0, v, false), list.length)) : null;
-      for (const it of list) { it.X = it.x * PLOT; it.Z = it.y * PLOT; it.look = [0, it.lit, it.alpha, it.grime]; }
+      for (const it of list) { it.X = it.x * PLOT; it.Z = it.y * PLOT; it.look = [0, it.lit, it.alpha, it.grime]; it.Y = it.up; it.T = it.tall; }
       g.tiles = tilesOf(list, near.reach);
       return g;
     });
@@ -446,7 +498,8 @@ void main() {
     moving = { ship: mk("ship", ships), dromon: mk("dromon", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), puff: mk("puff", MOST_SMOKES * PUFFS) };
     moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
-    setRings();
+    setRings(); setColumns(); setLamps();
+    towns.value.forEach((v, i) => { const c = model.empire.children.filter((n) => !n.absent)[i]; if (c) v.set(c.mid.x * PLOT, c.mid.y * PLOT, Math.max(c.a, c.b) * PLOT * 0.93, 0); else v.set(0, 0, 0, 0); });
     renderer.shadowMap.needsUpdate = stale = true;
     look(dim, null);
     return town;
@@ -462,17 +515,24 @@ void main() {
     return [...tiles.values()].map((items) => {
       const n = items.length, mid = (k) => items.reduce((v, it) => v + it[k], 0) / n, t = { items, x: mid("X"), y: mid("up"), z: mid("Z"), r: 0 };
       const m = { instanceMatrix: { array: new Float32Array(n * 16) }, look: { array: new Float32Array(n * 4) } };
-      items.forEach((it, i) => { t.r = Math.max(t.r, Math.hypot(it.X - t.x, it.up - t.y, it.Z - t.z) + reach * it.scale * Math.max(1, it.tall)); place(m, i, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall); });
+      items.forEach((it, i) => { t.r = Math.max(t.r, Math.hypot(it.X - t.x, it.up - t.y, it.Z - t.z) + reach * it.scale * Math.max(1, it.tall)); place(m, i, it.X, it.Y, it.Z, it.c, it.s, it.scale, it.look, it.T); });
       t.places = m.instanceMatrix.array; t.looks = m.look.array;
       return t;
     });
   }
 
-  // look says what is bright: everything, or only what is asked for.
+  // look says what is bright: everything, or only what is asked for. A resource
+  // that is not lies low, as its own ground plan, so that nothing stands in
+  // front of what is asked for. Until 2026-12-24 it was a dotted veil instead.
+  const low = (n, great) => Boolean(dim && n && !great && !dim(n));
   function look(bright) {
     dim = bright; stale = true;
     if (town) for (const it of town.items) it.look[0] = it.node ? (!bright || bright(it.node) ? 0 : 1) : bright ? 0.62 : it.kind === "tenement" || it.kind === "farm" ? PLAIN : 0;
-    for (const g of groups) for (const t of g.tiles) t.items.forEach((it, i) => { t.looks[i * 4] = it.look[0]; });
+    for (const g of groups) for (const t of g.tiles) t.items.forEach((it, i) => {
+      const k = low(it.node, it.great) ? LOW : 1;
+      it.Y = it.up * k; it.T = it.tall * k;
+      t.looks[i * 4] = it.look[0]; t.places[i * 16 + 5] = it.scale * it.T; t.places[i * 16 + 13] = it.Y;
+    });
     dimRings();
   }
 
@@ -480,7 +540,7 @@ void main() {
   // A ribbon is as wide on the screen from anywhere, with a pale edge, so that
   // it stands out from roofs and sea alike. Those of what is chosen are drawn a
   // second time, faintly, over whatever stands before them.
-  const lens = { uRes: { value: new T.Vector3(1, 1, 0) }, uMpp: { value: 1 }, uFar: { value: 0 } };
+  const lens = { uRes: { value: new T.Vector3(1, 1, 0) }, uMpp: { value: 1 }, uFar: { value: 0 }, uFine: { value: 1 } };
   const ribbonOf = (veil) => new T.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: !veil, side: T.DoubleSide, uniforms: { ...lens, uVeil: { value: veil ? 0.3 : 1 } },
     vertexShader: `attribute vec3 dir; attribute vec4 info; attribute vec4 paint; attribute vec2 dash; uniform vec2 uRes; uniform float uMpp; varying vec4 vPaint; varying vec4 vInfo; varying float vDash;
@@ -570,11 +630,11 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
   let rings = [], ringed = [];
   function setRings() {
     clearOf(rings);
-    ringed = town.items.filter((it) => it.main && it.node);
+    ringed = town.plots;
     if (!ringed.length) return;
     const n = ringed.length * 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 4), paint = new Float32Array(n * 4); let k = 0;
     for (const it of ringed) {
-      const y = Math.max(0, town.terrain.at(it.x, it.y)) + 1.1, c = linear(glowOf(it.node));
+      const y = Math.max(0, town.terrain.at(it.X / PLOT, it.Z / PLOT)) + 1.1, c = linear(glowOf(it.node));
       for (const [u, v] of [[-1, -1], [-1, 1], [1, 1], [-1, -1], [1, 1], [1, -1]]) { pos.set([it.X, y, it.Z], k * 3); at.set([u, v, it.c, it.s], k * 4); paint.set([...c, it.alpha < 0.6 ? 0.5 : 1], k * 4); k++; }
     }
     const g = flat([["position", 3, pos], ["at", 4, at], ["paint", 4, paint]]);
@@ -585,6 +645,72 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
     const a = rings[0].geometry.attributes.paint;
     ringed.forEach((it, i) => { const v = (it.alpha < 0.6 ? 0.5 : 1) * (!dim || dim(it.node) ? 1 : 0.12); for (let k = 0; k < 6; k++) a.array[(i * 6 + k) * 4 + 3] = v; });
     a.needsUpdate = true;
+    if (!columns.length) return;
+    const c = columns[0].geometry.attributes.paint;
+    columned.forEach((it, i) => { const v = !dim || dim(it.node) ? 1 : 0.1; for (let k = 0; k < 6; k++) c.array[(i * 6 + k) * 4 + 3] = v; });
+    c.needsUpdate = true;
+  }
+
+  // ---- the lamps at night ----
+  // The flame of every street lamp, and its light on the paving. A flame is
+  // never smaller than can be seen, so the avenue is a string of lights.
+  const flames = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { ...lens, uTime: clock },
+    vertexShader: `attribute vec4 at; uniform vec2 uRes; uniform float uFine; varying vec3 vAt;
+void main() { vAt = vec3(at.xy, at.z); vec4 p = projectionMatrix * viewMatrix * vec4(position + (at.z > .5 ? vec3(at.x, 0., at.y) * 11. : vec3(0.)), 1.);
+  if (at.z < .5) p.xy += at.xy * max(2.6, 1.5 / uFine) * 2. / uRes * p.w; gl_Position = p; }`,
+    fragmentShader: `uniform float uFine; varying vec3 vAt;
+void main() { float d = length(vAt.xy); if (d > 1.) discard; float a = vAt.z > .5 ? .30 * (1. - d) * (1. - d) * (1. - smoothstep(1., 3., uFine)) : (pow(1. - d, 2.) * .9 + smoothstep(.42, .1, d)) * mix(1., .55, smoothstep(1., 4., uFine));
+  gl_FragColor = vec4(mix(vec3(1., .50, .16), vec3(1., .84, .56), vAt.z > .5 ? 0. : smoothstep(.45, .05, d)) * a, 1.);
+  #include <colorspace_fragment>
+}` });
+  let lampLights = [];
+  function setLamps() {
+    clearOf(lampLights);
+    const list = town.items.filter((it) => it.kind === "lamp"), pos = [], at = [];
+    if (!list.length) return;
+    for (const it of list) for (const [y, z] of [[5.2 * it.scale, 0], [0.75, 1]]) for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { pos.push(it.x * PLOT, it.up + y, it.y * PLOT); at.push(u, v, z, 0); }
+    flames.side = T.DoubleSide;
+    const o = new T.Mesh(flat([["position", 3, pos], ["at", 4, at]]), flames); o.renderOrder = 4; o.frustumCulled = false; o.visible = dark.value > 0; scene.add(o); lampLights.push(o);
+  }
+
+  // night puts out the sun and lights the moon and the lamps, or the reverse.
+  function night(on) {
+    if (dark.value === Number(on)) return;
+    dark.value = Number(on);
+    sunAt.value.set(...(on ? MOON : SUN)).normalize(); sun.position.set(...(on ? MOON : SUN)).multiplyScalar(1000);
+    sun.color.set(on ? 0xa9c3ff : 0xffc27c); sun.intensity = on ? 1.55 : 4.7;
+    air.color.set(on ? 0x7d95d6 : 0xb9c6ee); air.groundColor.set(on ? 0x4a4660 : 0xb98350); air.intensity = on ? 0.95 : 1.5;
+    for (const l of lampLights) l.visible = on;
+    stale = true;
+  }
+
+  // ---- the columns of light ----
+  // Each is turned to the viewer and as high on the screen from anywhere. From
+  // high up it shows through what stands before it, as the rings do.
+  const beamOf = (veil) => new T.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: !veil, side: T.DoubleSide, uniforms: lens,
+    vertexShader: `attribute vec4 at; attribute vec4 paint; uniform vec2 uRes; uniform float uFine; varying vec2 vAt; varying vec4 vPaint;
+void main() { vAt = at.xy; vPaint = paint; vec4 p = projectionMatrix * viewMatrix * vec4(position + vec3(0., max(at.w, at.z * uFine) * at.y, 0.), 1.);
+  p.x += at.x * max(5., 3.2 / uFine) * 2. / uRes.x * p.w; gl_Position = p; }`,
+    fragmentShader: `uniform float uFar; varying vec2 vAt; varying vec4 vPaint;
+void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92, .42, vAt.y) * vPaint.a${veil ? " * uFar" : ""}; if (a < .01) discard;
+  gl_FragColor = vec4(mix(vPaint.rgb, vec3(1.), .45 * (1. - smoothstep(0., .4, e)) * (1. - vAt.y)), a);
+  #include <colorspace_fragment>
+}` });
+  const pillar = beamOf(false), pillarFar = beamOf(true);
+  let columns = [], columned = [];
+  function setColumns() {
+    clearOf(columns);
+    columned = town.plots.filter((it) => columnOf(it.node));
+    if (!columned.length) return;
+    const n = columned.length * 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 4), paint = new Float32Array(n * 4); let k = 0;
+    for (const it of columned) {
+      const c = columnOf(it.node), hue = linear(c.color);
+      for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { pos.set([it.X, it.top, it.Z], k * 3); at.set([u, v, c.px, columnHeight(c, 0)], k * 4); paint.set([...hue, 1], k * 4); k++; }
+    }
+    const g = flat([["position", 3, pos], ["at", 4, at], ["paint", 4, paint]]);
+    for (const [m, order] of [[pillar, 6], [pillarFar, 9]]) { const o = new T.Mesh(g, m); o.renderOrder = order; o.frustumCulled = false; scene.add(o); columns.push(o); }
   }
 
   // ---- the mark on what is selected ----
@@ -696,9 +822,9 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
         if (d > g.until) continue;
         ball.center.set(it.X, it.up, it.Z); ball.radius = g.reach * it.scale * Math.max(1, it.tall) + (d < 700 ? 90 : 0); // the shadow of what is just outside still falls inside
         if (!frustum.intersectsSphere(ball)) continue;
-        if (g.near && d < g.within && a < room) place(g.near, a++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
-        else if (g.mass && d > g.massAt) place(g.mass, c++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
-        else place(g.far, b++, it.X, it.up, it.Z, it.c, it.s, it.scale, it.look, it.tall);
+        if (g.near && d < g.within && a < room) place(g.near, a++, it.X, it.Y, it.Z, it.c, it.s, it.scale, it.look, it.T);
+        else if (g.mass && d > g.massAt) place(g.mass, c++, it.X, it.Y, it.Z, it.c, it.s, it.scale, it.look, it.T);
+        else place(g.far, b++, it.X, it.Y, it.Z, it.c, it.s, it.scale, it.look, it.T);
        }
       }
       if (g.near) { g.near.count = a; if (a) push(g.near); }
@@ -720,6 +846,7 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
     scene.fog.near = 120 + dist * 0.75; scene.fog.far = 4800 + dist * 3; sea.uniforms.uFog.value.set(scene.fog.near, scene.fog.far, 0);
     sun.shadow.camera.far = Math.min(4200, 420 + dist * 2.4);
     lens.uRes.value.set(view.width, view.height, 0); lens.uMpp.value = 2 ** (Math.round(Math.log2((dist * 2 * Math.tan(cam.fov / 2)) / view.height) * 2) / 2);
+    lens.uFine.value = (dist * 2 * Math.tan(cam.fov / 2)) / view.height;
     lens.uFar.value = 0.9 * Math.min(1, Math.max(0, (dist - 700) / 900));
     sort(cam);
     renderer.info.reset();
@@ -734,25 +861,25 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
     const day = new T.SunLight(0xffdca6, 3.4); day.position.set(...SUN);
     stage.background = new T.Color(0xdcb964); stage.add(m, day, new T.HemisphereLight(0xcfd9f2, 0xb08a5c, 1.6));
     c.position.set(r * 3.6, r * 2.9, r * 4.6); c.lookAt(0, s.top * 0.42, 0);
-    const k = renderer.getPixelRatio();
+    const k = renderer.getPixelRatio(), was = dark.value; dark.value = 0;
     renderer.setViewport(0, 0, w / k, h / k); renderer.setScissor(0, 0, w / k, h / k); renderer.setScissorTest(true);
     renderer.render(stage, c);
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h });
     out.getContext("2d").drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, canvas.width / k, canvas.height / k);
-    forget(m); day.dispose();
+    forget(m); day.dispose(); dark.value = was;
     return out;
   }
 
   const api = {
-    setModel, setArcs, setMark, look, alive, draw, canvas, portrait, world: true, onRestored: null,
+    setModel, setArcs, setMark, look, night, alive, draw, canvas, portrait, world: true, onRestored: null,
     riders: (list) => { riders = list; },
     town: () => town,
     pick(cam, sx, sy) {
       const d = cam.ray(sx, sy); let best = null, near = Infinity;
       for (const b of town.boxes) {
         if (!b.node) continue;
-        const far = hitBox(cam.eye, d, b);
+        const far = hitBox(cam.eye, d, low(b.node, b.great) ? { ...b, top: b.top * LOW } : b);
         if (far < near) { near = far; best = b.node; }
       }
       return best;
@@ -760,7 +887,10 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
     renderer: () => "webgl (three.js)",
     cost: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     finish: () => { const g = renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); },
-    resize(w, h) { renderer.setPixelRatio(Math.min(small ? 1.5 : 2, window.devicePixelRatio || 1)); renderer.setSize(Math.max(1, w), Math.max(1, h)); stale = true; },
+    // sharp draws with so many pixels to a point from the next picture on.
+    full: () => Math.min(small ? 1.5 : 2, window.devicePixelRatio || 1),
+    sharp(ratio) { if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio); },
+    resize(w, h) { renderer.setPixelRatio(api.full()); renderer.setSize(Math.max(1, w), Math.max(1, h)); stale = true; },
   };
   return api;
 }

@@ -5,10 +5,10 @@ import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
 import { STREET, layoutWorld, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
 import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js";
-import { glowOf, GLOW_WORDS } from "../../internal/ui/static/world-glow.js";
+import { glowOf, GLOW_WORDS, columnOf, columnHeight, COLUMNS } from "../../internal/ui/static/world-glow.js";
 import { tableOf } from "../../internal/ui/static/map-clouds.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
-import { modelOf, roofOf } from "../../internal/ui/static/world-models.js";
+import { modelOf, roofOf, topOf } from "../../internal/ui/static/world-models.js";
 import { project } from "../../internal/ui/static/map-geo.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
@@ -21,7 +21,8 @@ const { m, t } = worldOf(list);
 test("every resource that is a building stands once, and nothing else is a building", () => {
   const want = everyBuilding(m).filter((n) => !n.absent).map((n) => n.key).sort();
   assert.ok(want.length > 30);
-  assert.deepEqual(t.items.filter((i) => i.main).map((i) => i.node.key).sort(), want);
+  assert.deepEqual(t.plots.map((p) => p.node.key).sort(), want);
+  assert.deepEqual([...new Set(t.items.filter((i) => i.main).map((i) => i.node.key))].sort(), want);
   assert.ok(t.items.filter((i) => !i.node).every((i) => ["tree", "olive", "pine", "fountain", "bollard", "standard", "ship", "dromon"].includes(i.kind) || i.kind in SCENERY), "scenery only");
 });
 
@@ -169,4 +170,37 @@ test("flying from any building to any other, more than half of it can be seen", 
     assert.ok(share > 0.5, `${from.name} to ${n.name}: ${Math.round(share * 100)}% of it can be seen`);
   }
   assert.ok(flights > 300, flights + " flights");
+});
+
+test("three of a thing are three houses on its plot, with one ring and one place to click", () => {
+  const pool = list.find((r) => /agentpools$/i.test(r.type)), at = (count) => {
+    const { m, t } = worldOf(list.map((r) => (r === pool ? { ...r, body: { ...r.body, properties: { ...r.body.properties, count } } } : r))), n = m.nodes.get(pool.id.toLowerCase());
+    return { n, main: t.items.filter((i) => i.main && i.node === n), plots: t.plots.filter((p) => p.node === n), boxes: t.boxes.filter((b) => b.node === n) };
+  };
+  const one = at(1);
+  for (const k of [1, 3, 9, 30]) {
+    const a = at(k);
+    assert.equal(a.main.length, Math.min(9, k)); assert.equal(a.plots.length, 1); assert.equal(a.boxes.length, 1);
+    assert.equal(new Set(a.main.map((i) => i.x + "," + i.y)).size, a.main.length);
+    assert.ok(roofOf(a.n) > 0.7 * roofOf(one.n), k + " are not much lower than one");
+    for (const i of a.main) assert.ok(Math.abs(i.up + topOf(i.kind) * i.scale * i.tall - roofOf(a.n)) < 0.01, "the roof is where the name and the click are");
+  }
+});
+
+test("a large machine is a taller house than a small one", () => {
+  const vm = list.find((r) => /virtualmachines$/i.test(r.type)), high = (vmSize) => roofOf(worldOf(list.map((r) => (r === vm ? { ...r, body: { ...r.body, properties: { ...r.body.properties, hardwareProfile: { vmSize } } } } : r))).m.nodes.get(vm.id.toLowerCase()));
+  const [s, m, l, x, none] = ["Standard_B1s", "Standard_D2s_v5", "Standard_D8s_v5", "Standard_D64s_v5", "what"].map(high);
+  assert.ok(s < m && m < l && l < x); assert.equal(none, m, "one of no known size is of the usual size");
+});
+
+test("a column of light stands over what failed, starts or is stopped, and over nothing else", () => {
+  const { m } = worldOf(list), seen = new Set();
+  for (const n of m.nodes.values()) {
+    const c = columnOf(n), state = n.building && n.r ? n.status.state : "";
+    assert.equal(Boolean(c), ["failed", "creating", "stopped"].includes(state), n.name); if (c) seen.add(state);
+    if (c) { assert.ok(columnHeight(c, 4) > columnHeight(c, 1)); assert.ok(columnHeight(c, 0) > 10, "close by it has a height of its own"); }
+  }
+  assert.equal(seen.size, 3);
+  assert.equal(columnOf({ building: true, r: { ghost: true }, status: { state: "failed" } }), null);
+  const all = Object.values(COLUMNS); assert.equal(new Set(all.map((c) => c.sign)).size, all.length, "each has a sign of its own, not only a colour"); assert.ok(COLUMNS.failed.px > COLUMNS.creating.px && COLUMNS.creating.px > COLUMNS.stopped.px);
 });

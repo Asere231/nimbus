@@ -71,6 +71,20 @@ export const KIND_OF = [
   [/^microsoft\.(recoveryservices|dataprotection)\//, "hospital"],
 ];
 
+// COUNTS is the field that says how many of something a resource is, with the
+// word before the number where it is not simply their number. SIZE is the field
+// that says how large one is, and how many cores that means: from the parts of
+// a machine's name that the cloud documents, and null for any other.
+export const COUNTS = [
+  [/^nimbus\.kubernetes\/(deployments|replicasets)$/, "properties.replicas"],
+  [/^microsoft\.containerservice\/managedclusters\/agentpools$/, "properties.count"],
+  [/^microsoft\.(compute\/virtualmachinescalesets|web\/serverfarms)$/, "sku.capacity"],
+  [/^microsoft\.app\/containerapps$/, "properties.template.scale.minReplicas", "at least"],
+];
+export const SIZE = {
+  "microsoft.compute/virtualmachines": ["properties.hardwareProfile.vmSize", (s) => { const m = String(s).match(/^(?:Standard|Basic)_[A-Z]+(\d+)/i); return m && Number(m[1]); }],
+};
+
 // A site says itself, in `kind`, that it runs functions.
 export const kindFrom = (r, type) =>
   (/^microsoft\.web\/sites(\/slots)?$/.test(type) && /functionapp/i.test((r.body || {}).kind || "") ? "scriptorium" : null);

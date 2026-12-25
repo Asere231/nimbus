@@ -4,20 +4,28 @@
 // text is as sharp as the page's own. Which words, and where, is decided in
 // world-labels.js.
 
-import { pointAt } from "./world-arcs.js";
+import { pointAt, saidOf } from "./world-arcs.js";
+import { middle } from "./map-labels.js";
+import { scaleOf } from "./map-scale.js";
 import { centreOf } from "./world-layout.js";
 import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseWorldLabels, churchBox, houseBox, signsOf } from "./world-labels.js";
 import { MARKS } from "./plan.js";
+import { columnOf, columnHeight } from "./world-glow.js";
+import { roofOf } from "./world-models.js";
+import { PLOT } from "./world-geo.js";
 
 const SANS = 'ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', GREEK = '"Palatino Linotype", Palatino, "Book Antiqua", "Iowan Old Style", Georgia, serif';
 const FONTS = {
   name: `650 14.5px ${SANS}`, badge: `700 11px ${SANS}`, place: `650 15px ${SANS}`, count: `700 13px ${SANS}`, city: `600 15px ${SANS}`, seat: `italic 700 21px ${GREEK}`,
   greek: `italic 13.5px ${GREEK}`, range: "600 12px ui-monospace, Consolas, monospace", edge: `650 13px ${SANS}`, sign: `italic 700 19px ${GREEK}`, signs: `italic 14px ${GREEK}`,
 };
-const INK = "#2a0b2e", PAPER = "#fbf3dc", GOLD = "#e0ad2f", PURPLE = "#4a1248", PALE = "#f8dd8f";
+// By night the plaques are dark with pale letters, or they would be the
+// brightest things in the picture.
+let INK = "#2a0b2e", PAPER = "#fbf3dc", GOLD = "#e0ad2f", PURPLE = "#4a1248", PALE = "#f8dd8f", RIM = "#b8871a";
+function lightAs(night) { [INK, PAPER, GOLD, PURPLE, RIM] = night ? ["#efe3c8", "#262038", "#8d7440", "#c9b3d8", "#6f5f45"] : ["#2a0b2e", "#fbf3dc", "#e0ad2f", "#4a1248", "#b8871a"]; }
 const LAND = { network: "#7c2f1d", district: "#24503f", ward: "#5b4a26" };
 
 export function createWorldOverlay(canvas) {
@@ -48,8 +56,8 @@ export function createWorldOverlay(canvas) {
   // ribbon when its state is not simply running.
   function building(l, o) {
     const n = l.node, chosen = o.selected === n.key, tier = n.r ? tierOf(n.r) : "state", mid = l.w / 2;
-    shade(0, 0, l.w, l.h); plate(0, 0, l.w, l.h, chosen ? PALE : PAPER, chosen ? INK : "#b8871a", 4, chosen ? 2.4 : 1.6);
-    write(l.lines[0].text, mid, 17.5, "name", INK, "center");
+    shade(0, 0, l.w, l.h); plate(0, 0, l.w, l.h, chosen ? PALE : PAPER, chosen ? "#2a0b2e" : RIM, 4, chosen ? 2.4 : 1.6);
+    write(l.lines[0].text, mid, 17.5, "name", chosen ? "#2a0b2e" : INK, "center");
     const x = mid - (l.bw + (l.sw ? l.sw + 4 : 0)) / 2;
     g.beginPath(); g.roundRect(x, 23, l.bw, 16.5, 3); g.fillStyle = "#2a1230"; g.fill();
     g.strokeStyle = n.r ? typeStyle(n.r.type, n.r.cloud)[1] : "#b9a9a0"; g.lineWidth = tier === "real" ? 2.6 : 1.4; g.setLineDash(tier === "state" ? [3, 2] : []); g.stroke(); g.setLineDash([]);
@@ -57,7 +65,7 @@ export function createWorldOverlay(canvas) {
     if (n.status.state === "none") { g.strokeStyle = "#b9a9a0"; g.lineWidth = 1.2; g.stroke(); } else { g.fillStyle = STATE_COLORS[n.status.state]; g.fill(); }
     write(l.badge, x + l.bw / 2 + 5, 35.3, "badge", "#f7ecd2", "center");
     if (l.sw) { const open = n.r && exposure(n.r), X = x + l.bw + 4; g.beginPath(); g.moveTo(X, 23); g.lineTo(X + l.sw, 23); g.lineTo(X + l.sw - 5, 31.2); g.lineTo(X + l.sw, 39.5); g.lineTo(X, 39.5); g.closePath(); g.fillStyle = open ? "#b3261e" : STATE_MARKS[n.status.state] ? STATE_COLORS[n.status.state] : "#2f6db5"; g.fill(); write(l.state, X + 5, 35.3, "badge", "#fff"); }
-    if (l.greek) write(greekOf(n.kind) + (noEngine(n) ? ", no engine" : ""), mid, 54.5, "greek", PURPLE, "center");
+    if (l.greek) write(greekOf(n.kind) + (noEngine(n) ? ", no engine" : ""), mid, 54.5, "greek", chosen ? "#4a1248" : PURPLE, "center");
   }
 
   // A city's banner hangs in its cloud's colour. A smaller place has a plate.
@@ -77,8 +85,10 @@ export function createWorldOverlay(canvas) {
       if (l.gw) { g.beginPath(); g.moveTo(8, 6); g.lineTo(26, 6); g.lineTo(26, 15); g.quadraticCurveTo(25, 22, 17, 26); g.quadraticCurveTo(9, 22, 8, 15); g.closePath(); g.fillStyle = "#a83222"; g.fill(); g.strokeStyle = PAPER; g.lineWidth = 1.6; g.stroke(); }
     }
     const right = l.w - (l.big ? 18 : 6), base = l.big ? 41 : 20;
-    plate(right - l.cw, base - 13.5, l.cw, 18, "#fdf4dd", null, 9); write(l.count, right - l.cw / 2, base, "count", INK, "center");
+    plate(right - l.cw, base - 13.5, l.cw, 18, "#fdf4dd", null, 9); write(l.count, right - l.cw / 2, base, "count", "#2a0b2e", "center");
     if (l.mark) { plate(right - l.cw - l.mw, base - 13.5, l.mw - 4, 18, "#2f6db5", "#fff", 3, 1); write(l.mark, right - l.cw - l.mw / 2 - 2, base - 0.6, "badge", "#fff", "center"); }
+    let x = right - l.cw - l.mw;
+    for (const p of l.pills) { plate(x - p.w, base - 13.5, p.w - 4, 18, STATE_COLORS[p.state], "#fff", 9, 1); write(p.text, x - p.w / 2 - 2, base - 0.6, "badge", "#fff", "center"); x -= p.w; }
   }
   // The name of a forum or of a water: letters only.
   function sign(l) {
@@ -87,22 +97,22 @@ export function createWorldOverlay(canvas) {
   }
   const scaled = (l, fn) => { g.save(); g.translate(l.x, l.y); g.scale(l.size, l.size); fn({ ...l, w: l.w / l.size, h: l.h / l.size }); g.restore(); };
 
-  // A banner on a connection: what it is, in the resource's own words, and its
-  // state. It hangs on the ribbon, near the top of its arch.
-  function edges(cam, list, taken, sees) {
-    const out = [], hits = (b, x) => b.x < x.x + x.w && x.x < b.x + b.w && b.y < x.y + x.h && x.y < b.y + b.h, most = Math.max(6, Math.round((cam.view.width * cam.view.height) / 70000));
+  // A banner on a connection: who names whom, as what, in the resource's own
+  // words, and its state. It hangs on the ribbon, near the top of its arch.
+  function edges(cam, model, list, taken, sees) {
+    const longest = cam.view.width < 620 ? 84 : 170, short = (t) => middle(t, longest, (s) => measure(s, "edge")), out = [], hits = (b, x) => b.x < x.x + x.w && x.x < b.x + b.w && b.y < x.y + x.h && x.y < b.y + b.h, most = Math.max(6, Math.round((cam.view.width * cam.view.height) / 70000));
     let asked = 0;
     for (const a of list) {
       if (out.length >= most || asked > 160) break;
       if (a.strength < 0.5) continue;
       // Too short on the screen for its own words: they would hide it.
-      const from = cam.see(a.pts[0].x, a.pts[0].y, a.pts[0].z), last = a.pts[a.pts.length - 1], to = cam.see(last.x, last.y, last.z), w = measure(a.text, "edge") + 30, h = 24;
+      const from = cam.see(a.pts[0].x, a.pts[0].y, a.pts[0].z), last = a.pts[a.pts.length - 1], to = cam.see(last.x, last.y, last.z), said = saidOf(a, model, short), w = measure(said, "edge") + 30, h = 24;
       if (!a.chosen && !from.behind && !to.behind && Math.hypot(from.x - to.x, from.y - to.y) < w * 1.15) continue;
       asked++;
       for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
         const p = pointAt(a.pts, k), s = cam.see(p.x, p.y, p.z), b = { x: s.x - w / 2, y: s.y - h - 7, w, h, tip: s };
         if (s.behind || b.x < 6 || b.y < 6 || b.x + w > cam.view.width - 6 || b.y + h > cam.view.height - 6 || [...taken, ...out].some((x) => hits(b, x)) || (sees && !sees(cam.eye, p))) continue;
-        out.push(Object.assign(b, { text: a.text, color: a.style.color })); break;
+        out.push(Object.assign(b, { text: said, color: a.style.color })); break;
       }
     }
     return out;
@@ -115,6 +125,31 @@ export function createWorldOverlay(canvas) {
     g.save(); g.translate(1.5, 3); path(); g.fillStyle = "rgba(24,6,28,.34)"; g.fill(); g.restore();
     path(); g.fillStyle = PAPER; g.fill(); g.strokeStyle = b.color; g.lineWidth = 2.4; g.lineJoin = "round"; g.stroke();
     write(b.text, x + w / 2, y + 16.6, "edge", INK, "center");
+  }
+
+  // signsAt are the signs on the columns of light, the worst first. One that
+  // would lie on another is left out: its column still stands there.
+  let troubled = [], troubledFor = null;
+  function signsAt(cam, model, bright, panels) {
+    if (troubledFor !== model) { troubledFor = model; troubled = [...model.nodes.values()].filter((n) => n.at && columnOf(n)).sort((a, b) => columnOf(a).rank - columnOf(b).rank || (a.key < b.key ? -1 : 1)); }
+    const mpp = (cam.dist * 2 * Math.tan(cam.fov / 2)) / cam.view.height, out = [], full = new Set();
+    for (const n of troubled) {
+      if (out.length >= 60) break;
+      if (bright && !bright(n)) continue;
+      const c = columnOf(n), p = cam.see(n.at.x * PLOT, roofOf(n) + columnHeight(c, mpp), n.at.y * PLOT), b = { x: p.x - 11, y: p.y - 11, w: 22, h: 22 };
+      if (p.behind || b.x < 0 || b.y < 0 || b.x + 22 > cam.view.width || b.y + 22 > cam.view.height || panels.some((q) => b.x < q.x + q.w && q.x < b.x + 22 && b.y < q.y + q.h && q.y < b.y + 22)) continue;
+      const cell = Math.round(p.x / 22) + "," + Math.round(p.y / 22); if (full.has(cell)) continue; full.add(cell);
+      out.push({ ...b, cx: p.x, cy: p.y, c });
+    }
+    return out;
+  }
+  function trouble({ cx, cy, c }) {
+    g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fillStyle = "#" + c.ink.toString(16).padStart(6, "0"); g.fill(); g.strokeStyle = PAPER; g.lineWidth = 2; g.stroke();
+    g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 2.6; g.lineCap = "round"; g.beginPath();
+    if (c.sign === "cross") { g.moveTo(cx - 3.6, cy - 3.6); g.lineTo(cx + 3.6, cy + 3.6); g.moveTo(cx + 3.6, cy - 3.6); g.lineTo(cx - 3.6, cy + 3.6); g.stroke(); }
+    else if (c.sign === "bars") { g.moveTo(cx - 3, cy - 4); g.lineTo(cx - 3, cy + 4); g.moveTo(cx + 3, cy - 4); g.lineTo(cx + 3, cy + 4); g.stroke(); }
+    else { for (const d of [-4.6, 0, 4.6]) { g.moveTo(cx + d + 1.6, cy); g.arc(cx + d, cy, 1.6, 0, 7); } g.fill(); }
+    g.lineCap = "butt";
   }
 
   // ring marks a change: once, and it is over.
@@ -139,21 +174,24 @@ export function createWorldOverlay(canvas) {
     draw(cam, model, o) {
       const planned = (n) => (o.planOf && o.planOf(n) ? MARKS[o.planOf(n)] : "");
       // ! is open to anyone, and + ~ - are Terraform's own marks for a plan.
-      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n)].filter(Boolean).join(" ");
+      const timesOf = (n) => { const s = n.r && n.building ? scaleOf(n.r) : {}; return s.count > 1 ? `\u00d7${s.count}${s.countWord ? "+" : ""}` : ""; };
+      const signed = (n) => [n.r && exposure(n.r) ? "!" : "", planned(n), badgeOf(n), timesOf(n)].filter(Boolean).join(" ");
       const stateOf = (n) => [n.r && exposure(n.r) && exposure(n.r).label, STATE_MARKS[n.status.state] || "", planned(n) && !(n.r && n.r.ghost) ? "plan " + planned(n) : ""].filter(Boolean).join(", ");
       const rangeOf = (n) => { const f = n.r && !n.r.ghost && tableOf(n.cloud).facts(n.r).find(([k]) => /^Address/.test(k)); return f ? String(f[1]) : ""; };
       const markOf = (n) => (planned(n) ? "plan " + planned(n) : "");
+      lightAs(o.night);
       if (signsFor !== model) { signsFor = model; signs = signsOf(model); }
       const dpr = canvas.width / cam.view.width, view = cam.view;
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, view.width, view.height);
-      const sel = model.nodes.get(o.selected), church = churchBox(model, cam, view), mine = sel && sel.at ? houseBox(sel, cam, view) : null, panels = o.panels || [], kept = [...panels, church, mine].filter(Boolean);
+      const sel = model.nodes.get(o.selected), church = churchBox(model, cam, view), mine = sel && sel.at ? houseBox(sel, cam, view) : null, panels = o.panels || [], marks = signsAt(cam, model, o.bright, panels), kept = [...panels, church, mine, ...marks].filter(Boolean);
       // The banner of the chosen building is settled before the connections'.
       const say = { sees: o.sees, bright: o.bright, measure, badgeOf: signed, stateOf, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, signs };
       const first = sel ? chooseWorldLabels(model, cam, view, { ...say, lit: new Set([sel.key]), blocked: panels, bright: (n) => n === sel, signs: [] }).filter((l) => l.node === sel) : [];
       // Nor does a banner lie on the pointer from a name to its building.
       const pole = first.filter((l) => l.tip).map((l) => ({ x: Math.min(l.x + l.w / 2, l.tip.x) - 8, y: Math.min(l.y + l.h, l.tip.y), w: Math.abs(l.x + l.w / 2 - l.tip.x) + 16, h: Math.abs(l.tip.y - l.y - l.h) + 6 }));
-      const words = edges(cam, o.arcs, [...kept, ...first, ...pole], o.sees);
-      const labels = chooseWorldLabels(model, cam, view, { ...say, blocked: [...panels, ...words.map((b) => ({ x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 10 }))] });
+      const words = edges(cam, model, o.arcs, [...kept, ...first, ...pole], o.sees);
+      const labels = chooseWorldLabels(model, cam, view, { ...say, blocked: [...panels, ...marks, ...words.map((b) => ({ x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 10 }))] });
+      g.globalAlpha = 1; for (const m of marks) trouble(m);
       for (const l of labels) if (l.kind === "sign") { g.globalAlpha = l.fade; scaled(l, sign); }
       for (const b of words) { g.globalAlpha = 1; banner(b); }
       for (const l of labels.slice().reverse()) {

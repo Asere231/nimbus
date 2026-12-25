@@ -9,7 +9,7 @@ import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
 import { camera, hash32, project, unproject } from "./map-geo.js";
-import { buildModel, everyBuilding, tally } from "./map-model.js";
+import { buildModel, tally } from "./map-model.js";
 import * as flat from "./map-layout.js";
 import * as flatWays from "./map-ways.js";
 import * as round from "./world-layout.js";
@@ -17,7 +17,8 @@ import * as roundWays from "./world-ways.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
 import { courierFor, gateOf } from "./map-traffic.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
-import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
+import { edgeStyle } from "./map-kinds.js";
+import { searchOf } from "./map-search.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
 import { worldCamera, clearView, FLY_TILTS, PLOT } from "./world-geo.js";
@@ -29,6 +30,7 @@ import { createWorldOverlay } from "./world-overlay.js";
 import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend, inWords, news } from "./map-panel.js";
 import { wheelMove, pinches } from "./map-hand.js";
+import { sharpener } from "./world-sharp.js";
 
 const lower = (s) => String(s || "").toLowerCase();
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -62,7 +64,7 @@ const filter = { text: "", groups: new Set(), states: new Set() };
 const calls = { seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
 // `arcs` is what `lines` is on the 2D map: all connections, which the 3D world
 // shows from the start, since they fly over the roofs.
-const options = { paused: false, reads: false, lines: false, arcs: true };
+const options = { paused: false, reads: false, lines: false, arcs: true, night: false };
 
 const view = { width: 1, height: 1 };
 
@@ -174,7 +176,7 @@ export function updateMap() {
   showCouncil();
   relook();
   drawConnections(model, links, model.nodes.get(state.selected), { go, showAll: showReach });
-  drawPlaces(model, here, { go, matches: filtering() ? matches : null, selected: state.selected });
+  drawPlaces(model, here, { go, matches: search && search.bright, selected: state.selected });
   drawFilters(model, filter, () => updateMap());
   say();
   invalidate();
@@ -297,27 +299,19 @@ function clearRuins() {
 }
 
 // ---- what is bright --------------------------------------------------------
-const filtering = () => Boolean(filter.text || filter.groups.size || filter.states.size);
-function matches(n) {
-  const text = filter.text;
-  const self = (m) => (!text || lower(m.name).includes(text) || (m.r && (lower(m.r.type).includes(text) || lower(m.r.name).includes(text))) || lower(englishOf(m.kind)).includes(text)) &&
-    (!filter.groups.size || (m.building && filter.groups.has(groupOf(m.kind)))) &&
-    (!filter.states.size || (m.building && filter.states.has(m.status.state)));
-  return self(n);
-}
-let bright = null, lit = null;
+let bright = null, lit = null, search = null;
 function relook() {
   const sel = model.nodes.get(state.selected);
   lit = sel ? reachOf(links, sel.key) : null;
   // A place is bright with everything inside it.
   if (sel && !sel.building) { const add = (n) => { lit.add(n.key); n.children.forEach(add); }; add(sel); }
   if (lit) for (const k of [...lit]) for (let p = model.nodes.get(k); p; p = p.parent) if (!p.building) lit.add(p.key);
-  const on = filtering();
-  bright = !lit && !on ? null : (n) => (!lit || lit.has(n.key)) && (!on || !n.building || matches(n));
+  // What is chosen is shown with all it is connected to, also out of a search.
+  search = searchOf(model, filter);
+  bright = lit ? (n) => lit.has(n.key) : search && search.bright;
   scene.look(bright, sel);
   drawn = "";
-  const all = everyBuilding(model).filter((n) => n.r);
-  $("#map-matches").textContent = on ? `${all.filter(matches).length} of ${all.length} buildings match` : "";
+  $("#map-matches").textContent = search ? `${search.hits.size} found` : "";
 }
 
 const isRoad = (e) => e.road || e.host !== undefined ||
@@ -375,12 +369,16 @@ function frame(t) {
   after(gliding || leaning);
 }
 
+const sharp = sharpener();
+let settling = null;
 // drawWorld is the 3D picture, once everything has moved.
 function drawWorld(t, riding, moving) {
-  const list = flying();
+  const list = flying(), how = sharp([cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.shift, cam.lift].join(), t, scene.full());
+  scene.sharp(how.ratio); scene.night(options.night);
+  clearTimeout(settling); if (how.until) settling = setTimeout(invalidate, how.until - t + 4);
   scene.draw(cam);
   overlay.draw(cam, model, {
-    selected: state.selected, lit, bright, ruins, arcs: list, panels: panels(),
+    selected: state.selected, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
     guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: riding, sees: cam.land && cam.land.sees,
@@ -780,6 +778,8 @@ function wire() {
   };
   flag("#map-pause", "paused", () => { couriers = []; invalidate(); });
   flag("#map-reads", "reads", () => {});
+  const dusk = () => document.body.classList.toggle("night", options.night);
+  flag("#map-night", "night", () => { dusk(); invalidate(); }); dusk();
   $("#map-lines").addEventListener("click", () => { const k = state.mode === "world" ? "arcs" : "lines"; options[k] = !options[k]; remember(); showLinesButton(); invalidate(); });
   $("#map-help").addEventListener("click", () => {
     if (state.mode === "world") return; // it is a panel there: world-panels.js
@@ -816,9 +816,9 @@ function stepBy(d) {
 
 let searchAt = -1;
 function nextMatch(d) {
-  const found = [...model.nodes.values()].filter((n) => n.r && !n.absent && matches(n)).sort((a, b) =>
+  const found = [...(search ? search.hits : [])].map((k) => model.nodes.get(k)).sort((a, b) =>
     Number(!lower(a.name).startsWith(filter.text)) - Number(!lower(b.name).startsWith(filter.text)) || a.name.localeCompare(b.name));
-  if (!filtering() || !found.length) return;
+  if (!found.length) return;
   searchAt = (searchAt + d + found.length) % found.length;
   go(found[searchAt]);
   $("#map-matches").textContent += `, showing ${searchAt + 1}`;
@@ -898,6 +898,7 @@ function legend() {
 // exportMap is the map as it is on the screen, names included.
 export function exportMap() {
   if (!scene || !model) return;
+  if (scene.sharp) scene.sharp(scene.full());
   scene.draw(cam); // the drawing buffer is only sure to be there right after
   const top = $("#map-overlay"), c = Object.assign(document.createElement("canvas"), { width: top.width, height: top.height });
   const g = c.getContext("2d");

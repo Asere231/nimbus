@@ -197,11 +197,12 @@ export function buildModel(resources, { present = null } = {}) {
     settle(empire);
   }
 
-  // The number of resources in every place, its own included.
+  // The number of resources in every place, its own included, and how many of
+  // them have failed or are being built. A run being replayed has no states.
   const count = (n) => {
-    n.count = (n.r && !n.r.ghost && !n.absent ? 1 : 0);
-    for (const c of n.children) n.count += count(c);
-    return n.count;
+    const real = Boolean(n.r) && !n.r.ghost && !n.absent, state = real && !present ? (n.status || statusOf(n.r)).state : "";
+    n.count = real ? 1 : 0; n.failed = Number(state === "failed"); n.starting = Number(state === "creating");
+    for (const c of n.children) { count(c); n.count += c.count; n.failed += c.failed; n.starting += c.starting; }
   };
   count(empire);
   empire.children.sort((a, b) => CLOUD_ORDER.indexOf(a.cloud) - CLOUD_ORDER.indexOf(b.cloud) ||

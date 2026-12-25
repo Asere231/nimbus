@@ -34,6 +34,20 @@ export const KIND_OF = [
   [/^pubsub\.googleapis\.com\//, "dromos"],
 ];
 
+// See map-azure.js. Google writes a machine's cores at the end of its name.
+export const COUNTS = [
+  [/^nimbus\.kubernetes\/(deployments|replicasets)$/, "properties.replicas"],
+  [/^container\.googleapis\.com\/nodepool$/, "initialNodeCount"],
+  [/^run\.googleapis\.com\/service$/, "template.scaling.minInstanceCount", "at least"],
+];
+const CORES = { micro: 1, small: 1, medium: 2 };
+export const SIZE = {
+  "compute.googleapis.com/instance": ["machineType", (s) => {
+    const t = String(s).split("/").pop(), m = t.match(/^[a-z]\d[a-z]?-[a-z]+-(\d+)$/), w = t.match(/^[a-z]\d[a-z]?-(micro|small|medium)$/);
+    return m ? Number(m[1]) : w ? CORES[w[1]] : null;
+  }],
+};
+
 export const kindFrom = () => null;
 
 const first = (list) => (Array.isArray(list) ? list : []);

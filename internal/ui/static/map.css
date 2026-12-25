@@ -168,6 +168,8 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-world .map-low { left: 10px; bottom: 10px; width: auto; }
 .mode-world #map-mini { display: none; width: 204px; height: 112px; }
 .mode-world.open-mini #map-mini { display: block; }
+.mode-world.night #map-mini { filter: brightness(.55) saturate(.7); } .mode-world.night .canvas { background: #0b1226; }
+@media (max-width: 699px) { .mode-world #map-tour { display: none; } }
 .mode-world .map-tools { right: 10px; bottom: 10px; gap: 4px; max-width: calc(100% - 236px); transition: right .18s; }
 .mode-world .map-tools .btn { background: var(--glass); font-size: 12.5px; padding: 3px 9px; }
 .mode-world .map-tools .btn[aria-pressed="true"] { background: var(--accent); color: #2a0b2e; }
@@ -203,13 +205,27 @@ body:not(.mode-world) .world-only { display: none !important; }
   .mode-world .side { top: 92px; } .mode-world .map-skip { top: 94px; }
   .mode-world.open-filters #map-filters { top: 46px; left: 8px; flex-wrap: wrap; } .mode-world #map-filters .chips { flex-wrap: wrap; } .mode-world.open-filters #world-more { top: 46px; left: 20px; }
 }
+/* On a phone everything that is pressed is as large as a fingertip, and the
+   panels have a row of their own: they once ran on past the edge with nothing
+   to say so. */
 @media (max-width: 699px) {
-  .mode-world .top { gap: 8px; } .mode-world .cloud { padding: 3px 9px; }
+  .mode-world { --row: 44px; }
+  .mode-world .top { gap: 8px; height: 48px; } .mode-world .cloud { min-height: var(--row); padding: 3px 11px; } .mode-world .clouds { padding: 0; }
+  .mode-world .views { padding: 0; } .mode-world .views .view { min-height: var(--row); min-width: var(--row); padding-left: 10px; padding-right: 10px; }
+  .mode-world .btn, .mode-world .tab, .mode-world .crumb, .mode-world .chip, .mode-world .toggle, .mode-world .map-tools .square, .mode-world #tl-close, .mode-world #council-close, .mode-world #tl-run { min-height: var(--row); min-width: var(--row); }
+  .mode-world #filter { min-height: var(--row); font-size: 16px; }
+  .mode-world .canvas-toolbar { top: 48px; height: auto; flex-wrap: wrap; gap: 2px 8px; padding: 2px 6px 0; }
+  .mode-world .panel-keys { flex: 1 0 100%; gap: 0; overflow: visible; } .mode-world .panel-keys .btn { flex: 1 1 auto; padding: 3px 2px; min-width: 0; }
+  .mode-world .map-side, .mode-world .council { top: 146px; } .mode-world .map-skip { top: 148px; }
+  .mode-world.open-filters #map-filters { top: 96px; padding-top: 52px; max-height: 60vh; overflow: auto; } .mode-world.open-filters #world-more { top: 98px; }
+  .mode-world .planbar { top: 146px; width: calc(100% - 24px); }
   .mode-world .side { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46%; border-radius: 10px 10px 0 0; }
-  .mode-world .map-side { max-height: 46%; } .mode-world .map-legend { top: 50%; left: 0; right: 0; bottom: 0; width: auto; max-width: none; }
-  .mode-world .map-low { display: block; } .mode-world #map-mini { width: 116px; height: 66px; }
-  .mode-world .map-tools { max-width: calc(100% - 144px); } .mode-world.open-side .map-tools, .mode-world.open-legend .map-tools { display: none; }
+  .mode-world .side .tabs { padding-right: 84px; }
+  .mode-world .map-side { max-height: 46%; } .mode-world .place { min-height: var(--row); }
+  .mode-world .map-legend { top: 50%; left: 0; right: 0; bottom: 0; width: auto; max-width: none; }
+  .mode-world .map-low { display: block; } .mode-world #map-mini { width: 96px; height: 92px; }
+  .mode-world .map-tools { max-width: calc(100% - 118px); } .mode-world.open-side .map-tools, .mode-world.open-legend .map-tools { display: none; }
   .mode-world #map-lines { display: inline-block; } .mode-world #map-reads, .mode-world #map-pause { display: none; } .mode-world .btn[data-panel="mini"] { display: none; }
   .mode-world.open-side .map-low, .mode-world.open-legend .map-low { display: none; }
-  .mode-world .timeline, .mode-world.open-side .timeline, .mode-world.open-legend .timeline { bottom: 84px; left: 50%; width: calc(100% - 16px); } .mode-world .tl-row { flex-wrap: wrap; }
+  .mode-world .timeline, .mode-world.open-side .timeline, .mode-world.open-legend .timeline { bottom: 112px; left: 50%; width: calc(100% - 16px); } .mode-world .tl-row { flex-wrap: wrap; }
 }

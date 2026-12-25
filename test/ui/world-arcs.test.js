@@ -8,7 +8,7 @@ import { layoutWorld } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { PLOT } from "../../internal/ui/static/world-geo.js";
 import { roofOf } from "../../internal/ui/static/world-models.js";
-import { shows, thin, arcsOf, arcOf, pointAt, strengthOf, CLEAR, FAINT } from "../../internal/ui/static/world-arcs.js";
+import { shows, thin, arcsOf, arcOf, pointAt, strengthOf, CLEAR, FAINT, QUIET, saidOf } from "../../internal/ui/static/world-arcs.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const model = layoutWorld(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r])))), links = buildLinks(model), town = buildTown(model), floor = town.heights.floor;
@@ -52,7 +52,8 @@ test("two between the same houses are two, whichever way they run", () => {
 test("the chosen one's ribbons are full and the rest are faint, not gone", () => {
   const a = arcs[0], b = arcs.find((x) => ![x.e.from, x.e.to, x.e.via].includes(a.e.from));
   assert.equal(strengthOf(a, a.e.from), 1); assert.equal(strengthOf(b, a.e.from), FAINT); assert.ok(FAINT > 0.1);
-  assert.ok(strengthOf(a, null) > 0.8);
+  assert.equal(strengthOf(a, null), QUIET, "with nothing chosen all are quiet"); assert.ok(QUIET < 0.5 && QUIET > FAINT);
+  assert.equal(strengthOf(a, null, () => true, model), 1, "what a filter finds is full");
   assert.equal(strengthOf(a, null, () => false, model), FAINT, "a filter that finds neither end dims it");
 });
 
@@ -73,4 +74,13 @@ test("thousands of ribbons are thinner, and each is still there", () => {
   assert.equal(thin(arcs.length), 1); assert.equal(thin(0), 1); assert.ok(thin(5000) >= 0.3 && thin(5000) < 0.5); assert.ok(thin(900) < 1 && thin(900) > thin(5000));
   const e = links.edges.filter((x) => !x.containment), many = { edges: Array.from({ length: 2000 }, (_, i) => e[i % e.length]) }, all = arcsOf(model, many, () => 0);
   assert.ok(all.length > 1500, all.length + " of 2000"); assert.ok(all.every((a) => a.pts.length <= 23 && a.pts.every((p) => Number.isFinite(p.y))));
+});
+
+test("a banner names both ends, from the one that names to the one that is named", () => {
+  for (const a of arcs) {
+    const [from, to] = [model.nodes.get(a.e.from), model.nodes.get(a.e.to)], said = saidOf(a, model);
+    assert.equal(said, `${from.name}, ${a.text} → ${to.name}`);
+  }
+  const long = saidOf(arcs[0], model, (t) => t.slice(0, 3));
+  assert.ok(long.includes(arcs[0].text), "its words are never cut, the names are");
 });

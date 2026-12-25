@@ -10,6 +10,7 @@ import { tableOf } from "./map-clouds.js";
 import { connectionsOf } from "./map-links.js";
 import { everyBuilding } from "./map-model.js";
 import { GLOW_WORDS } from "./world-glow.js";
+import { scaleOf } from "./map-scale.js";
 
 export const wordsFor = (n) => (n.building ? KINDS[n.kind] : PLACES[n.kind]) || KINDS.building;
 
@@ -22,6 +23,9 @@ function make(tag, cls, text, parent) {
 }
 const greek = (text, parent) => { const s = make("span", "greek", text, parent); s.lang = "el"; return s; };
 
+// troubles are how many in a place have failed or are being built, in words.
+const troubles = (n) => [n.failed && `${n.failed} failed`, n.starting && `${n.starting} being built`].filter(Boolean);
+
 // inWords is what a screen reader is told when something is chosen or gone to:
 // its name, what it is, how it is, and where it stands.
 export function inWords(n) {
@@ -30,7 +34,7 @@ export function inWords(n) {
   const out = [n.name, wordsFor(n).english];
   if (n.building && n.status.state !== "none") out.push(n.status.text);
   if (n.r && exposure(n.r)) out.push(exposure(n.r).label);
-  if (n.children.length) out.push(n.count === 1 ? "1 resource" : `${n.count} resources`);
+  if (n.children.length) out.push(n.count === 1 ? "1 resource" : `${n.count} resources`, ...troubles(n));
   return out.join(", ") + (n.parent && n.parent.kind !== "empire" ? `. In ${n.parent.name}` : "");
 }
 
@@ -72,6 +76,7 @@ export function drawPlaces(model, here, { go, matches, selected }) {
         make("span", "place-state", n.status.text, what).style.color = STATE_COLORS[n.status.state];
       }
       if (n.r && exposure(n.r)) make("span", "place-state", exposure(n.r).label, what).style.color = STATE_COLORS.failed;
+      if (n.children.length && n.failed && !(n.building && n.status.state === "failed")) make("span", "place-state", `${n.failed} failed`, what).style.color = STATE_COLORS.failed;
       if (n.children.length) make("span", "place-count", String(n.count), b).title = `${n.count} resources, this one included`;
       b.addEventListener("click", () => go(n));
     }
@@ -111,7 +116,10 @@ export function drawConnections(model, links, n, { go, showAll }) {
   if (n.building) fact("State", n.status.text, n.status.field && "read from " + n.status.field);
   if (n.r) for (const [k, v, field] of tableOf(n.cloud).facts(n.r)) fact(k, v, "read from " + field);
   if (n.landmark) fact("Landmark", "Hagia Sophia stands for this subscription");
-  if (n.children.length) fact("Holds", `${n.count} resources, this one included`);
+  const s = n.r && n.building ? scaleOf(n.r) : {};
+  if (s.count !== null && s.count !== undefined) fact("How many", [s.countWord, s.count].filter((v) => v !== undefined).join(" "), "read from " + s.countField);
+  if (s.sizeWord) fact("Drawn as", s.sizeWord, "read from " + s.sizeField);
+  if (n.children.length) fact("Holds", [`${n.count} resources, this one included`, ...troubles(n)].join(", "));
 
   if (model.replaying) make("p", "muted small", "The facts and connections are the ones on record now. A run does not keep what they were at each step.", out);
   const c = connectionsOf(links, n.key);
@@ -215,12 +223,15 @@ export function drawLegend(model, links, picture, solid = false) {
   box.innerHTML = "";
   make("h3", "", "Reading the map", box);
   make("p", "", "A city is a subscription, an account or a project. Walls with a moat are a network, the coloured quarters inside them are subnets, and the open quarters outside hold what names no subnet. Every building is one resource, under its real name. Roofs tell the clouds apart: grey-blue lead for Azure, red tile for AWS, green copper for GCP. A pale building on a dashed plot is kept on record with nothing running behind it. Hagia Sophia, the great church of the capital, stands for the Azure subscription itself.", box);
-  if (solid) make("p", "", "The plain houses with red-brown roofs and dark windows are only scenery. So are the monuments along the great avenue, the suburbs and farms, the aqueduct, the country roads between the cities, the harbours, the market stalls and the lighthouse. They stand for nothing, cannot be selected and are not counted. A road through the country is not a connection. Where a forum, a street or a water has its historic name, the name is in slanted letters with no plate behind it. A resource stands on a stone foot, under its cloud's roof, with a name when you come near.", box);
+  if (solid) make("p", "", "The plain houses with red-brown roofs are only scenery. Their windows are dark, and at night a lamp burns in some. So are the monuments along the great avenue, the suburbs and farms, the aqueduct, the country roads between the cities, the harbours, the market stalls and the lighthouse. They stand for nothing, cannot be selected and are not counted. A road through the country is not a connection. Where a forum, a street or a water has its historic name, the name is in slanted letters with no plate behind it. A resource stands on a stone foot, under its cloud's roof, with a name when you come near.", box);
   if (solid) {
     make("h4", "", "Resource or scenery", box);
     const rows = make("ul", "legend-edges", undefined, box), hex = (c) => "#" + c.toString(16).padStart(6, "0"), row = (color, text) => { const li = make("li", "", undefined, rows), i = make("i", "legend-ring", undefined, li); if (color) i.style.cssText = `border-color:${color};box-shadow:0 0 7px ${color}`; else i.className += " none"; make("span", "", text, li); };
     for (const c of new Set(model.empire.children.map((n) => n.cloud))) row(hex(tableOf(c).GLOW), `a ring of light: a resource of ${tableOf(c).TITLE}`);
     row(hex(GLOW_WORDS.failed), "a resource that has failed"); row(hex(GLOW_WORDS.stopped), "a resource that is stopped"); row(null, "no ring, brown roof, dull and dark: only scenery");
+    make("p", "", "A column of light stands over what needs a look, so that it is seen from far off: red with a cross for failed, amber with dots for being built, grey with two bars for stopped. The banner of a city or a quarter says how many of them are in it.", box);
+    make("p", "", "Several of one thing, such as three nodes of a pool or three replicas, are as many houses on one plot, up to nine, and the number is on the plaque. A large machine is a taller house and a small one a lower. Both are read from a field of the resource, which the inspector names. Where no field says it there is one house of the usual height, and heights otherwise mean nothing.", box);
+    make("p", "", "With something selected or searched for, every other resource lies low as its own ground plan. Nothing has happened to it.", box);
   }
   const here = new Set(everyBuilding(model).map((n) => n.kind));
   const list = make("ul", "legend-kinds", undefined, box);
@@ -240,7 +251,7 @@ export function drawLegend(model, links, picture, solid = false) {
     make("span", "", k, li);
   }
   if (!kinds.length) make("li", "muted", "none", el);
-  make("p", "", "A connection is drawn only where a field of one resource names another. Select a resource to see the field. " + (solid ? "It flies over the roofs, and its arrow points to what is named. With a resource selected, its own connections are bright and the rest are faint. One that only names the place the resource stands in is shown when you select that resource. The height and the bend of a ribbon say nothing. Riders go by the streets." : "It follows the streets and gates because that is easier to read; the streets themselves are not data. A peering, a VPN and a dedicated circuit are resources, and are built as stone roads."), box);
+  make("p", "", "A connection is drawn only where a field of one resource names another. Select a resource to see the field. " + (solid ? "It flies over the roofs, and its arrow points to what is named. All are faint until you select a resource: then its own are bright, and each has a banner with the names of both ends. One that only names the place the resource stands in is shown when you select that resource. The height and the bend of a ribbon say nothing. Riders go by the streets." : "It follows the streets and gates because that is easier to read; the streets themselves are not data. A peering, a VPN and a dedicated circuit are resources, and are built as stone roads."), box);
   make("p", "", "On a badge, ! means anyone can reach it, and + ~ - are what a loaded plan will create, change and destroy.", box);
   make("h4", "", "What moves", box);
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);

@@ -203,7 +203,7 @@ body:not(.mode-world) .world-only { display: none !important; }
   .mode-world .map-side { max-height: 46%; } .mode-world .map-legend { top: 50%; left: 0; right: 0; bottom: 0; width: auto; max-width: none; }
   .mode-world .map-low { display: block; } .mode-world #map-mini { width: 116px; height: 66px; }
   .mode-world .map-tools { max-width: calc(100% - 144px); } .mode-world.open-side .map-tools, .mode-world.open-legend .map-tools { display: none; }
-  .mode-world #map-reads, .mode-world #map-pause { display: none; } .mode-world .btn[data-panel="mini"] { display: none; }
+  .mode-world #map-lines { display: inline-block; } .mode-world #map-reads, .mode-world #map-pause { display: none; } .mode-world .btn[data-panel="mini"] { display: none; }
   .mode-world.open-side .map-low, .mode-world.open-legend .map-low { display: none; }
   .mode-world .timeline, .mode-world.open-side .timeline, .mode-world.open-legend .timeline { bottom: 84px; left: 50%; width: calc(100% - 16px); } .mode-world .tl-row { flex-wrap: wrap; }
 }

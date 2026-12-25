@@ -1,16 +1,17 @@
 # Handoff: Constantinople in 3D
 
-Written 2026-12-24 on Windows, after the third round ("polish"). Branch `constantinople-3d`, made from
+Written 2026-12-24 on Windows, after the fourth round ("fix"). Branch `constantinople-3d`, made from
 `constantinople` (the 2D map, itself unmerged). Worktree
 `C:\Users\Bryan\Desktop\nimbus-constantinople-3d`. Main and the 2D branch are
 unchanged.
 
 ## Where it stands
 
-Three rounds are built. The first made the world; Bryan's verdict was "3D better
+Four rounds are built. The first made the world; Bryan's verdict was "3D better
 but misses grandiose wow effect, scale still small, model village on table".
 The second round was about scale, density, light and camera. The third gives the
-world the whole window and a city and coast without a grid. His test for both:
+world the whole window and a city and coast without a grid. The fourth fixes what
+he met when he used it. His test for all:
 **would this pass as a real city in a game?** Bryan has to judge the pictures.
 **Nothing is merged, and nothing may be until he has approved them AND a Mac
 check has passed.** If he says no, delete the branch and its worktree.
@@ -18,6 +19,40 @@ check has passed.** If he says no, delete the branch and its worktree.
 The page has three views, **3D, Map, Classic**, and opens in 3D on this branch.
 The choice is kept in `localStorage` under `nimbus.view`. `?3d`, `?map` and
 `?classic` open one directly.
+
+## What the fourth round did
+
+Bryan tried the third round and named five things.
+
+- **The replay can be closed**: an X on its bar and on the council, Escape, the
+  button and the T key. All go back to live and are remembered as closed. The bar
+  had stayed because a style rule held it open while a run played. Opening
+  another panel does not end a replay. With nothing to replay the button is not
+  there.
+- **Cities no longer vanish.** Two causes, both found live:
+  - The server keeps the last 1,000 events when it runs without `--persist`, and
+    requests are events. After about a thousand calls the creation of the cities
+    had gone out of that record, so a replay began with an empty world.
+    `startOf` in `replay.js` now adds what the live store knows to be older than
+    the run, and every cloud's root. This helps the 2D map and Classic too.
+  - `Reset` deleted the subscription, the account and the project, and nothing
+    made them again before a restart. `core.Store.OnReset` puts them back.
+- **Connections fly** (`world-arcs.js`): ribbons from roof to roof, over what
+  stands between, as wide on the screen from anywhere, with an arrow and a banner
+  that says the kind and the state. All are on from the start; the button "All
+  connections" puts them away, and the choice is kept. With something selected
+  its own are bright and the rest faint. A ribbon that only names the place a
+  resource stands in shows when one of the two is selected. **Riders still go by
+  the streets.** The colours, dashes and words are the 2D map's.
+- **A resource is told from scenery** (`world-glow.js`): a ring of light round its
+  foot, blue for Azure, amber for AWS, green for Google Cloud, red when it has
+  failed, grey when it is stopped. From high up it shows through the roofs.
+  Plain houses are duller. The legend shows each.
+- **More room**: a street round every plot inside a quarter (38 m from one
+  resource to the next, before 30 m on average) and at least 36 m between
+  quarters (before 23 m). The plain houses there are broader, so it is as full.
+  A city's size goes in steps, and everything in it moves on a step: 3 times or
+  fewer in 24 new resources, by a test.
 
 ## What the third round did
 
@@ -80,7 +115,9 @@ holds a scene and a camera for each.
 |---|---|
 | `world-coast.js` | the shore, the Horn, the far coast (pure) |
 | `world-layout.js` | where every city, quarter, house and road is (pure) |
-| `world-ways.js` | the streets a connection takes, by gates and never through water (pure) |
+| `world-ways.js` | the streets a rider takes, by gates and never through water (pure) |
+| `world-arcs.js` | the connections as ribbons over the roofs, and how strong each is (pure) |
+| `world-glow.js` | the colour of the light round a resource (pure) |
 | `world-life.js` | ships, gulls and people, and where each is at a time (pure) |
 | `world-panels.js` | the panels over the world, their keys and what is remembered |
 | `world-overlay.js` | draws the plaques, banners and signs |
@@ -97,7 +134,8 @@ holds a scene and a camera for each.
 - **Scale:** a plot is 24 m. The catalogue's section "The 3D world" has every
   measure beside the real one, with its source.
 - **Plain houses** have painted windows (`PAT.facade`, in the graphics card) and
-  are two boxes from 900 m on, so ten thousand cost little.
+  are two boxes from 900 m on, and one from 2,100 m on. From 1,500 m up nothing is
+  left out of the picture and nothing is sent to the graphics card again.
 - **The 3D camera answers in the 2D map's own pixels** (`x`, `y`, `scale`,
   `toScreen`, `toWorld`), which is why the panels, search, filters, minimap
   and replay work for both. A plot's diagonal is 128 of those pixels.
@@ -134,18 +172,33 @@ a picture in milliseconds:
 
 | Resources | Empire | City | Street | Slowest allowed |
 |---|---|---|---|---|
-| 1,000 | 14.2 | 14.6 | 6.9 | 16.7 |
-| 5,000 | 20.8 | 14.6 | 9.7 | 22.2 |
-| 10,000 | 26.3 | 24.0 | 13.1 | 33.3 |
+| 1,000 | 13.0 | 15.7 | 6.3 | 16.7 |
+| 5,000 | 9.9 | 19.7 | 8.8 | 22.2 |
+| 10,000 | 12.5 | 12.0 | 16.6 | 33.3 |
+| 1,000, 829 ribbons | 16.0 | 14.8 | 12.2 | 16.7 |
+| 5,000, 4,631 ribbons | 12.4 | 21.5 | 12.1 | 22.2 |
 
 These are medians, and by them every floor (60, 45 and 30 a second) is met. **Not
-every picture is that fast**: at 5,000 the slowest 5% in the city view take 35 ms.
-Opening 10,000 takes about 3.9 s, once. What was cut for speed is distant detail
+every picture is that fast**: at 5,000 the slowest 5% in the city view take 37 ms,
+and 46 ms with the ribbons. One run differs from the next by a few milliseconds.
+Opening 10,000 takes about 4.4 s, once. Selecting something among 4,631 ribbons
+takes 19 ms. What was cut for speed is distant detail
 only. The RTX was not measured. **No phone was measured** for speed.
 
 ## Proven
 
-- 249 Node tests, and about 30 faults put into copies of the files. All were caught
+- Fourth round: 270 Node tests, 30 faults put into copies, all caught (two only
+  after a test was added). The seven shared files of the 2D map are byte for byte
+  those of the 2D branch.
+- Fourth round, live on ports 4710 to 4715: the four stacks below, then 1,100
+  calls, then two tables. The three cities were there through every tab, a search,
+  a replay, its end and a Reset. The replay began before the two tables and
+  closed by both X buttons, the button, T, and Escape from the slider. 16 of 16
+  clicks. Selecting each building made its own ribbons bright.
+- Fourth round, two reviews: two faults, both fixed. The ribbons could not be put
+  away on a phone, and thousands of them missed the speed floor.
+
+- Third round: 249 Node tests, and about 30 faults put into copies of the files. All were caught
   but these: one in the 2D map's `map-model.js`, which changes both pictures
   alike, and two guards on ships that each cover for the other (both removed
   together is caught). `gofmt`, `go vet` and `go test ./...` are clean. `-race`
@@ -197,7 +250,9 @@ only. The RTX was not measured. **No phone was measured** for speed.
   quarter goes with it. The 2D map does the same.
 - House heights, street width, the palace's plan and the gate's size rest on no
   source. The catalogue says so for each.
-- "All connections" with many thousands of them was not measured in 3D.
+- More than about 5,000 ribbons were not measured.
+- A subscription that a client makes by using its id shows from the first step of a
+  replay, also when the run itself made it.
 - People walk on straight lines and do not turn to face their way.
 
 ## Installed for this work

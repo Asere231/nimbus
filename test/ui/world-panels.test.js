@@ -54,3 +54,9 @@ test("closing the replay goes back to live, and making room for another panel do
   assert.equal(escapes({ replay: true }, null), true); assert.equal(escapes({ replay: true }, "timeline"), true); assert.equal(escapes({ replay: true }, "typing"), false); assert.equal(escapes({ replay: false }, null), false);
   assert.equal(escapes({ replay: false }, null, true), true, "a run whose bar made room for something else can still be left");
 });
+
+test("on a phone the connections of the 3D world can be put away too", () => {
+  // They are there from the start, so the button that hides them must be.
+  const sheet = readFileSync(new URL("../../internal/ui/static/map.css", import.meta.url), "utf8");
+  assert.match(sheet, /\.mode-world #map-lines \{ display: inline-block; \}/);
+});

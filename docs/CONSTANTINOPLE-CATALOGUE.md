@@ -993,7 +993,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 ## The 3D world
 
-The 3D world builds the same resources in the same forms, and adds the city they stand in. **Everything marked scenery stands for nothing**: it has no name and no badge, cannot be selected and is not counted, and the legend says so. A resource is told from it by its stone foot, its cloud's roof, its lit windows and its name.
+The 3D world builds the same resources in the same forms, and adds the city they stand in. **Everything marked scenery stands for nothing**: it has no name and no badge, cannot be selected and is not counted, and the legend says so. A resource is told from it by a ring of light round its foot, its stone foot, its cloud's roof, its lit windows and its name.
 
 `internal/ui/static/world-models.js` draws the resources, `world-scenery.js` the scenery, `world-sophia.js` the church. All of it is drawn in code from these measures. No model or picture was copied.
 
@@ -1001,7 +1001,9 @@ The 3D world builds the same resources in the same forms, and adds the city they
 | --- | --- | --- | --- | --- | --- |
 | sophia in 3D | `sophia` | 81 by 73 m, dome 55 m high | 2.5 times that: about 140 m to the dome | The one building made larger than life against the rest, so that she is vast. At her real size she would be only twice as high as the houses. A ring of gold runs round the foot of the dome. | W1 |
 | Theodosian walls | `wall`, `outer`, `tower`, `bastion`, `gate` | inner wall 12 m, its towers 15 to 20 m, outer wall 8.5 to 9 m, moat 20 m wide | 2.5 times: 29 m, 45 m, 13 m. The corner towers, 63 m with their flag, are invented | A network. The tall blind arches on the inner wall are invented, to make its height read. The gate is after the Golden Gate, whose size was not found, so its size is ours. | W2 |
-| Plain house | `tenement`, `mass`, `speck` | not found | 12 to 28 m, on streets of about 6 m | **Scenery.** Four wings round a yard, shops at the street, arched windows without light, dull brown-red tiles. The number of floors and the width of the streets rest on no source: they were chosen so that a street feels narrow. From far away it is drawn as two boxes, and from high over the empire as one. |  - |
+| Plain house | `tenement`, `mass`, `speck` | not found | 12 to 28 m, on streets of about 5 m | **Scenery.** Four wings round a yard, shops at the street, arched windows without light, dull brown-red tiles. The number of floors and the width of the streets rest on no source: they were chosen so that a street feels narrow. From far away it is drawn as two boxes, and from high over the empire as one. |  - |
+| Ring of light | - | - | 30 m across | Blue for Azure, amber for AWS, green for Google Cloud, red for what has failed, grey for what is stopped. It belongs to the resource. Invented. | - |
+| Connections | - | - | 9 m or more over the roofs | Ribbons through the air, in the colours and dashes of the 2D map, with an arrow and a banner. Invented, so that they can be seen from above. | - |
 | Stone foot | `plinth` | - | 4 m | What a resource stands on, so that it stands over the plain houses. It belongs to the resource. Invented. | - |
 | Μέση, the great avenue | `stoa`, `standards` | about 25 m wide, with covered walks on both sides | 24 m | **Scenery.** From the square of the church to the shore. Banners with a gold cross, in the city's colour. | W3 |
 | Αὐγουσταῖον, the square before the church | `augustaion` | the column's height is disputed, from 30 to over 50 m | 62 m, with the rider | **Scenery.** Justinian on horseback on his column, a senate house, fountains. The senate house is invented. | W4 |

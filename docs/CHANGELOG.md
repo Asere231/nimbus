@@ -16,6 +16,11 @@
   as they were left.
 - **Changed**: the 3D cities are round and uneven, on a winding coast with
   harbours, farther apart, joined by country roads that are only scenery.
+- **Added**: in 3D the connections fly over the roofs with their kind and state, and
+  every resource has a ring of light in its cloud's colour.
+- **Fixed**: a replay on a server in long use began without its cities.
+- **Fixed**: Reset took away the subscription, the account and the project until
+  the next start.
 - Same resources, facts, connections and riders as the 2D map. Drawn with
   Three.js r188, vendored, so it works offline.
 

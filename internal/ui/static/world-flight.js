@@ -3,6 +3,8 @@
 // Sophia, and out again to the first view. Only numbers; map-view.js flies it.
 
 import { project } from "./map-geo.js";
+import { fitTo, pitchAt, PLOT } from "./world-geo.js";
+import { SOPHIA_SCALE } from "./world-sophia.js";
 import { outOf } from "./world-layout.js";
 
 export const FLIGHT_MS = 19000;
@@ -16,6 +18,39 @@ const spot = (cam, city, x, y, dist, turn, tilt) => ({ ...project(...Object.valu
 export function firstView(city, cam, far = 1) {
   if (!city.landmark) return spot(cam, city, 0, city.a * 0.1, 470 * far, 0.2, 0);
   return spot(cam, city, 0.6, 5.5, 430 * far, 0.2, -0.02);
+}
+
+// sightsOf are the points that the view from above has to hold, in metres: the
+// edge of every city, her dome, and whatever stands on a quay or in the country.
+export function sightsOf(model) {
+  const out = [], put = (p, up) => out.push({ x: p.x * PLOT, y: up, z: p.y * PLOT });
+  for (const c of model.empire.children) {
+    if (c.absent) continue;
+    for (const p of c.poly) put(p, 0);
+    if (c.landmark) put(c.landmark.mid, 64 * SOPHIA_SCALE);
+    for (const k of c.children) if (k.zone && k.poly && !k.absent) for (const p of k.poly) put(p, 12);
+  }
+  return out;
+}
+
+// fitView is that view. It looks down as steeply as it has to for the cities to
+// fill the window both ways, and at least so steeply that there is hardly any
+// sky. `room` is what the panels cover on each side, in pixels.
+const LEAST = 0.56, STEEPEST = 1.0, EDGE = 26, BUTTONS = 52, NAMES = 74;
+export function fitView(model, cam, room) {
+  const points = sightsOf(model); if (!points.length) return null;
+  const { width, height } = cam.view, focal = height / 2 / Math.tan(cam.fov / 2), mid = (height - room.bottom) / 2;
+  // Over the farthest city its banner needs room, too.
+  const half = { side: Math.max(60, (width - room.left - room.right) / 2 - EDGE) / focal, up: Math.max(60, mid - room.top - NAMES) / focal, down: Math.max(60, mid - BUTTONS) / focal };
+  let pitch = LEAST, best = fitTo(points, pitch, half);
+  while (pitch < STEEPEST) { const next = fitTo(points, pitch + 0.02, half); if (!next.wide) break; pitch += 0.02; best = next; }
+  // What the camera is told is the point of the ground it looks at.
+  const { eye, way } = best; let dist = 0, at = null;
+  for (let i = 0, base = 0; i < 6; i++) {
+    dist = (eye.y - base - 3 - Math.min(3, (dist || 900) * 0.02)) / -way.y; at = { x: eye.x + way.x * dist, z: eye.z + way.z * dist };
+    base = Math.max(0, cam.land.ground ? cam.land.ground(at.x / PLOT, at.z / PLOT) : 0);
+  }
+  return { ...project(at.x / PLOT, at.z / PLOT), scale: cam.distAt(1) / dist, yaw: 0, tilt: pitch - pitchAt(dist) };
 }
 
 // flightOver is the list of places the flight goes through. There is none

@@ -8,7 +8,7 @@ import { layoutWorld, centreOf } from "../../internal/ui/static/world-layout.js"
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { underName } from "../../internal/ui/static/map-kinds.js";
 import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
-import { chooseWorldLabels, churchBox, signsOf, NAMES_TO } from "../../internal/ui/static/world-labels.js";
+import { chooseWorldLabels, churchBox, signsOf, NAMES_TO, mostPlaces } from "../../internal/ui/static/world-labels.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const model = layoutWorld(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));
@@ -77,17 +77,31 @@ test("nothing is written over Hagia Sophia, unless she is most of the view", () 
   }
   assert.ok(looked > 15 && labels > 100, looked + " views, " + labels + " labels");
 });
-test("from far off only the cities are named", () => {
-  // With a group so large that there would be room for its name.
+test("from far off no building is named, and of the quarters only a few, each wide enough for it", () => {
+  // Until 2026-12-25 only the cities were. With 200 resources that said nothing.
   const one = list.find((r) => /storageaccounts$/i.test(r.type)), more = Array.from({ length: 400 }, (_, i) => ({ ...one, id: one.id + "x" + i, name: one.name + i }));
   const big = layoutWorld(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r])))), land = buildTown(big).heights, mark = everyBuilding(big).find((n) => n.name === one.name);
+  let named = 0;
   for (const dist of [1500, 2000, 2600]) {
     const cam = worldCamera(view, big.world, land), p = centreOf(mark);
     cam.x = p.x; cam.y = p.y; cam.scale = cam.scale * cam.dist / dist; cam.settle();
     const l = chooseWorldLabels(big, cam, view, { measure, badgeOf, sees: land.sees });
     assert.ok(l.length > 0);
-    assert.deepEqual(l.filter((x) => x.node && x.node.kind !== "city").map((x) => x.node.name), [], "from " + dist);
+    const quarters = l.filter((x) => x.node && x.node.kind !== "city");
+    assert.deepEqual(quarters.filter((x) => x.kind === "building").map((x) => x.node.name), [], "from " + dist);
+    assert.ok(quarters.length <= mostPlaces(view), quarters.length + " from " + dist);
+    named += quarters.length;
   }
+  assert.ok(named > 0, "the large group is named");
+});
+
+test("of many quarters only the largest few are named from above", () => {
+  const rg = list.find((r) => /\/resourceGroups$/i.test(r.type)), st = list.find((r) => /storageaccounts$/i.test(r.type)), more = [];
+  for (let g = 0; g < 40; g++) { const id = rg.id + "-" + g; more.push({ ...rg, id, name: "rg" + g, body: {} }); for (let i = 0; i < 30; i++) more.push({ ...st, id: id + "/x/s" + i, name: "s" + i, parentId: id, body: {} }); }
+  const big = layoutWorld(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r])))), land = buildTown(big).heights, small = { width: 1100, height: 700 }, cam = worldCamera(small, big.world, land), p = centreOf(big.empire.children.find((c) => c.landmark));
+  Object.assign(cam, { x: p.x, y: p.y, tilt: 0.4 }); cam.scale = cam.scale * cam.dist / 1100; cam.settle();
+  const l = chooseWorldLabels(big, cam, small, { measure, badgeOf, sees: land.sees }).filter((x) => x.node && x.node.kind === "ward");
+  assert.equal(l.length, mostPlaces(small));
 });
 
 test("the name of a forum or a street is only letters, has its real name under it, and is no resource", () => {

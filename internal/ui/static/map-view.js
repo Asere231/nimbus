@@ -23,7 +23,7 @@ import { searchOf } from "./map-search.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
 import { worldCamera, clearView, FLY_TILTS, PLOT } from "./world-geo.js";
-import { firstView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
+import { firstView, fitView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { arcsOf, strengthOf, shows } from "./world-arcs.js";
 import { createOverlay } from "./map-overlay.js";
@@ -614,9 +614,9 @@ function tourStep(t) {
 function tourTo(k) { Object.assign(cam, along(tour ? tour.at : tourStops(), k)); cam.settle(); }
 
 function fitAll(animate = false) {
-  const f = frameBox(model.frame, 1.1);
+  const top = $(".top"), f = (cam.eye && fitView(model, cam, { ...covered(), top: top.offsetHeight })) || frameBox(model.frame, 1.1);
   // Facing north again, by the shortest way round.
-  if (cam.eye) { f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI; f.tilt = 0; }
+  if (cam.eye) f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI;
   moveTo(f, animate);
 }
 

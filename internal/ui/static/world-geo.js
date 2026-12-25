@@ -138,7 +138,26 @@ export function worldCamera(view, world, land) {
 }
 // How steeply the camera looks down from a distance, in radians.
 // It stays low: a city is looked across, and only from the sky looked down on.
-const pitchAt = (d) => 0.05 + 0.27 * smooth(Math.log(30), Math.log(1500), Math.log(d)) + 0.3 * smooth(Math.log(1500), Math.log(6000), Math.log(d));
+export const pitchAt = (d) => 0.05 + 0.27 * smooth(Math.log(30), Math.log(1500), Math.log(d)) + 0.3 * smooth(Math.log(1500), Math.log(6000), Math.log(d));
+
+// fitTo is the place from which all of a list of points is seen, as large as
+// they can be, by an eye that looks down at `pitch` and north. `half` is how far
+// from the middle of the picture there is room: to each side, up and down, in
+// parts of the focal length.
+//
+// A point is in the picture when it lies between four planes through the eye.
+// Along the line of sight each pair of planes says how far back the eye has to
+// be, so the answer is worked out and not searched for.
+export function fitTo(points, pitch, half) {
+  const a = Math.PI / 4, c = Math.cos(pitch), s = Math.sin(pitch), F = [-Math.sin(a) * c, -s, -Math.cos(a) * c], R = [Math.cos(a), 0, -Math.sin(a)], U = [-Math.sin(a) * s, c, -Math.cos(a) * s];
+  const dot = (v, p) => v[0] * p.x + v[1] * p.y + v[2] * p.z;
+  let r = -Infinity, l = -Infinity, u = -Infinity, d = -Infinity;
+  for (const p of points) { const x = dot(R, p), y = dot(U, p), z = dot(F, p); r = Math.max(r, x - half.side * z); l = Math.max(l, -x - half.side * z); u = Math.max(u, y - half.up * z); d = Math.max(d, -y - half.down * z); }
+  const wide = -(r + l) / (2 * half.side), tall = -(u + d) / (half.up + half.down), z = Math.min(wide, tall);
+  // The way that has room to spare is shared out on both sides.
+  const x = (r + half.side * z - l - half.side * z) / 2, y = (u + half.up * z - d - half.down * z) / 2;
+  return { eye: { x: R[0] * x + U[0] * y + F[0] * z, y: U[1] * y + F[1] * z, z: R[2] * x + U[2] * y + F[2] * z }, way: { x: F[0], y: F[1], z: F[2] }, wide: wide <= tall };
+}
 
 // ---- the ground ------------------------------------------------------------
 // value noise, the same every time

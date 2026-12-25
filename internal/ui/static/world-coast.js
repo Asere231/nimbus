@@ -94,7 +94,9 @@ export function buildCoast({ capital, left, right }) {
   const cape = capital ? edge(capital, capital.horn ? -1.95 : -1.5, 2.05) : [];
   const horn = capital && capital.horn ? hornOf(capital) : null;
   const first = L.length ? L[L.length - 1][0] : horn ? horn.far[0] : cape[0] || R[0][0];
-  const start = { x: first.x - 330, y: first.y - 40 };
+  // Behind the cities the coast turns away to both sides. It once went straight
+  // back, and the land ended as a strip in the haze.
+  const start = { x: first.x - 330, y: first.y + 150 };
   let from = start;
   const reach = (to, name, depth, by = null) => { const all = curve([from, ...wander(from, by || to, name, depth), ...(by ? [by] : []), to], 1.4); add(all.slice(line.length ? 1 : 0, -1), null, name); };
   for (let i = L.length - 1; i >= 0; i--) { reach(L[i][0], "left" + i, 14); add(L[i], left[i]); from = last(); }
@@ -107,15 +109,15 @@ export function buildCoast({ capital, left, right }) {
   } else if (cape.length) reach(cape[0], "cape", 9);
   if (cape.length) { add(cape, capital); from = last(); }
   for (let i = 0; i < R.length; i++) { reach(R[i][0], "right" + i, 14); add(R[i], right[i]); from = last(); }
-  const end = { x: from.x - 40, y: from.y - 330 };
+  const end = { x: from.x + 150, y: from.y - 330 };
   add(curve([from, ...wander(from, end, "far right", 13), end], 1.6).slice(1), null, "end");
   // Out of sight the land goes on for ever.
-  line.unshift({ x: line[0].x - 900, y: line[0].y - 60 }); line.push({ x: last().x - 60, y: last().y - 900 });
+  line.unshift({ x: line[0].x - 900, y: line[0].y + 300 }); line.push({ x: last().x + 300, y: last().y - 900 });
 
   const main = nearLine(line), base = capital || left[0] || right[0], f = base.frame, tip = base.a;
   // Asia comes near on the left, where the Bosphorus is, and falls back on the
   // right, where the open sea begins.
-  const side = -base.b * 0.9, asia = (u, v) => tip + 46 + 8 * Math.sin(u * 0.045 + 1) + 4.5 * Math.sin(u * 0.13) + 2 * Math.sin(u * 0.31 + 2) + (u > 20 ? (u - 20) * 1.5 : 0) + (u < side ? (u - side) * 1.08 : 0) - v;
+  const side = -base.b * 0.9, asia = (u, v) => tip + 46 + 8 * Math.sin(u * 0.045 + 1) + 4.5 * Math.sin(u * 0.13) + 2 * Math.sin(u * 0.31 + 2) + (u > 20 ? (u - 20) * 1.5 : 0) + (u < side ? (u - side) * 0.5 : 0) - v;
   const ISLES = [[74, tip + 26, 7.5], [93, tip + 41, 5.2], [66, tip + 50, 4]];
   const shore = (x, y) => {
     const dx = x - f.x, dy = y - f.y, u = dx * f.c + dy * f.s, v = -dx * f.s + dy * f.c;

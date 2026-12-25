@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Buildings for what a resource does, tested live (2026-12-25)
+
+- **Changed**: every type stands as a historical building with the same work, 85 kinds,
+  in 3D and on the map, which draws the same models. See the mapping and the catalogue.
+- **Added**: the AWS and Google Cloud cities have a landmark each. What is not known of
+  them is written in the catalogue. Parish churches and baths are scenery.
+- **Added**: a chariot runs when Nimbus records that a function ran.
+- **Added**: the record of a call to a function, an app, a storage account, a vault or a
+  topic says which one was reached. Every Lambda run is recorded, whoever asked for it.
+- **Fixed**: a setting that holds another resource's exact address, such as `DB_HOST`, a
+  connection string or a queue's URL, is a connection to it. It was none, or left for outside.
+- **Fixed**: the services of a storage account were counted and never drawn.
+- **Fixed**: without `--persist`, a container that polls pushed what was built out of the
+  record, so a run in the list could not be replayed, and no run ended.
+- **Fixed**: a deleted building nearly never left its ruin.
+- Every type was tried live, one at a time: 194 of 199 pass, 5 cannot be made. See
+  `docs/MAP-LIVE-TEST.md`.
+
 ### The map in 3D (2026-12-24)
 
 - **Added**: a 3D view beside the map and Classic, and the page opens in it.

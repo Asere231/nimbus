@@ -142,3 +142,14 @@ export function camera(view, world) {
   cam.setWorld(world);
   return cam;
 }
+
+// cityBefore says which city a viewer looks at: the one whose edge is nearest to
+// the middle of the picture. `boxes` are [cloud, box] in map pixels. The one
+// before, `was`, stays until another is clearly nearer, so that it cannot flicker.
+export function cityBefore(boxes, x, y, was = null) {
+  const off = ([, b]) => Math.hypot(b.x + b.w / 2 - x, b.y + b.h / 2 - y) - Math.max(b.w, b.h) / 2;
+  let best = null;
+  for (const b of boxes) if (!best || off(b) < off(best)) best = b;
+  const old = boxes.find(([c]) => c === was);
+  return !best ? null : old && off(old) - off(best) < 0.1 * Math.max(best[1].w, best[1].h) ? was : best[0];
+}

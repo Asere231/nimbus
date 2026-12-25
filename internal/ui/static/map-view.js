@@ -8,7 +8,7 @@ import { $ } from "./dom.js";
 import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
-import { camera, hash32, project, unproject } from "./map-geo.js";
+import { camera, cityBefore, hash32, project, unproject } from "./map-geo.js";
 import { buildModel, tally } from "./map-model.js";
 import * as flat from "./map-layout.js";
 import * as flatWays from "./map-ways.js";
@@ -61,7 +61,7 @@ let ways = null, drawn = "";     // the streets, and which ways are painted on t
 let clock = 0, tick = 0;         // the scenery's own time, which stops with it
 let couriers = [], pulses = [], ruins = [];
 const races = new Map(); // the functions that run, and since when
-let hover = null, onSelect = () => {}, onTally = () => {};
+let hover = null, onSelect = () => {}, onTally = () => {}, onCity = () => {};
 let plan = new Map();
 const filter = { text: "", groups: new Set(), states: new Set() };
 const calls = { seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
@@ -74,6 +74,7 @@ const view = { width: 1, height: 1 };
 export function initMap(handlers) {
   onSelect = handlers.onSelect;
   onTally = handlers.onTally || onTally;
+  onCity = handlers.onCity || onCity;
   try { Object.assign(options, JSON.parse(localStorage.getItem("nimbus.map") || "{}")); } catch (_) { /* no storage */ }
   wire();
   initPanels(() => { if (!$("#map-legend").hidden && model) legend(); invalidate(); });
@@ -317,6 +318,17 @@ function relook() {
   $("#map-matches").textContent = search ? `${search.hits.size} found` : "";
 }
 
+// lookedAt tells the page which city is before the viewer, once a move of the
+// camera has brought another there. A flight says it where it ends.
+let looked = "";
+function lookedAt() {
+  const at = Math.round(cam.x) + "," + Math.round(cam.y);
+  if (at === looked) return;
+  looked = at;
+  const now = cityBefore(model.empire.children.filter((c) => !c.absent).map((c) => [c.cloud, boundsOf(c)]), cam.x, cam.y, state.cloud);
+  if (now && now !== state.cloud) onCity(now);
+}
+
 const isRoad = (e) => e.road || e.host !== undefined ||
   (!e.containment && model.nodes.get(e.from).cloud !== model.nodes.get(e.to).cloud);
 
@@ -344,6 +356,7 @@ function frame(t) {
     if (k >= 1) flight = null;
   }
   const gliding = cam.step ? (still() ? (cam.settle(), false) : cam.step(Math.min(0.1, Math.max(0.001, (t - tick) / 1000)))) : false;
+  if (!flight && !tour) lookedAt();
   const leaning = cam.eye ? lean() : false;
   if (leaning && cam.settle && still()) cam.settle();
   searching = false;

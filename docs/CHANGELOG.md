@@ -11,6 +11,8 @@
 - **Changed**: from far off, the connections between two quarters are one ribbon with
   their number. They open when you come near or select one end. What has failed, and a
   connection that is not up, always stands by itself.
+- **Changed**: the cloud buttons follow the camera in 3D and on the map: the city before
+  you is the one lit, and the one Classic opens with.
 
 ### Buildings for what a resource does, tested live (2026-12-25)
 

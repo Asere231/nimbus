@@ -143,6 +143,17 @@ function showSnippet() {
   $("#snippet").textContent = url && make ? make(url) : "";
 }
 
+// The camera has come to another city: its button is the one that is lit. The
+// buttons stay the same ones, so whoever is on them with the keyboard stays.
+function atCity(name) {
+  if (name === state.cloud || !onMap()) return;
+  state.cloud = name;
+  useCloud();
+  for (const b of $("#clouds").children) { b.classList.toggle("active", b.dataset.cloud === name); b.setAttribute("aria-pressed", String(b.dataset.cloud === name)); }
+  renderViewTabs();
+  showSnippet();
+}
+
 async function selectCloud(name) {
   if (onMap()) {
     // One empire holds every cloud, so a tab is a place to go to.
@@ -367,7 +378,7 @@ $("#copy-json").addEventListener("click", () => {
   if (r && navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(r.body, null, 2));
 });
 
-initMap({ onSelect: selectOnMap, onTally: showTally });
+initMap({ onSelect: selectOnMap, onTally: showTally, onCity: atCity });
 setMapRenderer(updateMap);
 setMode(firstMode(), false);
 window.nimbusMap = mapState;

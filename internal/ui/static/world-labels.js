@@ -8,6 +8,7 @@
 // the building that is selected. A name that finds no room by its own house is
 // left out: a long pole across the picture would say less than it hides.
 
+import { underName } from "./map-kinds.js";
 import { middle } from "./map-labels.js";
 import { tableOf } from "./map-clouds.js";
 import { PLOT } from "./world-geo.js";
@@ -117,7 +118,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if (rank === 2 && !sees(e, { x, y, z })) return;
     const size = rank < 2 ? 1 : Math.max(0.8, Math.min(1.1, 1.16 - far / 900)), badge = badgeOf(n), state = stateOf(n), bw = measure(badge, "badge") + 24, sw = state ? measure(state, "badge") + 14 : 0;
     const greek = rank === 0 || far < 120, text = middle(n.name, rank < 2 ? 300 : phone ? 150 : 210, measure);
-    const w0 = Math.max(bw + sw + 14, measure(text, "name") + 24), h0 = 44 + (greek ? 17 : 0), w = w0 * size, h = h0 * size;
+    const w0 = Math.max(bw + sw + 14, measure(text, "name") + 24, greek ? measure(underName(n), "greek") + 20 : 0), h0 = 44 + (greek ? 17 : 0), w = w0 * size, h = h0 * size;
     const l = { node: n, kind: "building", badge, bw, state, sw, greek, lines: [{ text, role: "name" }], size, w, h, fade: rank < 2 ? 1 : 1 - 0.75 * ease(NAMES_TO * 0.55, NAMES_TO, far) };
     if (faint(l)) return;
     const sx = rank ? p.x : Math.max(w / 2 + 8, Math.min(view.width - w / 2 - 8, p.behind ? view.width / 2 : p.x)), sy = rank ? p.y : Math.max(h + 16, Math.min(view.height - 12, p.behind ? view.height - 12 : p.y));

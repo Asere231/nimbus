@@ -34,3 +34,24 @@ func TestACallToAnAppIsRecordedWithTheAppItReached(t *testing.T) {
 		t.Errorf("an app that is not there was reached: %q", got)
 	}
 }
+
+// A storage account and a vault are hostnames too, and their paths are only
+// what is inside them.
+func TestADataPlaneCallIsRecordedWithTheResourceItReached(t *testing.T) {
+	s := newTestServerForFunctions(t)
+	const base = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg/providers/"
+	putResource(t, s, "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg", `{"location":"eastus"}`)
+	putResource(t, s, base+"Microsoft.Storage/storageAccounts/streach", `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`)
+	putResource(t, s, base+"Microsoft.KeyVault/vaults/kvreach", `{"location":"eastus","properties":{"tenantId":"t","sku":{"family":"A","name":"standard"}}}`)
+	for host, want := range map[string]string{
+		"streach.queue." + s.storageSuffix(): "/storageAccounts/streach", "kvreach." + s.keyVaultSuffix(): "/vaults/kvreach", "nobody.blob." + s.storageSuffix(): "",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Host = host
+		s.ServeHTTP(httptest.NewRecorder(), req)
+		all := s.bus.History()
+		if got := all[len(all)-1].ResourceID; !strings.HasSuffix(got, want) || (want == "") != (got == "") {
+			t.Errorf("%s reached %q", host, got)
+		}
+	}
+}

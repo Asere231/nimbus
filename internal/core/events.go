@@ -50,11 +50,18 @@ type Bus struct {
 	nextID  int
 	seq     atomic.Int64
 	history []Event
+	calls   int // how many of them are requests
 	max     int
 	journal *Journal
 }
 
-// NewBus creates a bus that remembers the last `keep` events.
+// changesKept is how many times as many changes as requests a bus remembers. A
+// replay is made of the changes, and a container that polls would push them
+// out within the hour if one limit held for both.
+const changesKept = 20
+
+// NewBus creates a bus that remembers the last `keep` requests, and
+// changesKept times as many of everything else.
 func NewBus(keep int) *Bus {
 	return &Bus{subs: map[int]chan Event{}, max: keep}
 }
@@ -68,8 +75,13 @@ func (b *Bus) Publish(e Event) {
 	}
 	b.mu.Lock()
 	b.history = append(b.history, e)
-	if len(b.history) > b.max {
-		b.history = b.history[len(b.history)-b.max:]
+	if e.Kind == "request" {
+		b.calls++
+	}
+	// A quarter over before anything is dropped, so that it is not done for
+	// every event.
+	if over := b.max + b.max/4; b.calls > over || len(b.history)-b.calls > changesKept*over {
+		b.forget()
 	}
 	for _, ch := range b.subs {
 		select {
@@ -80,6 +92,24 @@ func (b *Bus) Publish(e Event) {
 	journal := b.journal
 	b.mu.Unlock()
 	journal.Append(e)
+}
+
+// forget drops the oldest requests and the oldest changes over their limits.
+func (b *Bus) forget() {
+	calls, changes := b.calls-b.max, len(b.history)-b.calls-changesKept*b.max
+	kept := make([]Event, 0, len(b.history))
+	for _, e := range b.history {
+		left := &changes
+		if e.Kind == "request" {
+			left = &calls
+		}
+		if *left > 0 {
+			*left--
+			continue
+		}
+		kept = append(kept, e)
+	}
+	b.history, b.calls = kept, min(b.calls, b.max)
 }
 
 // SetJournal gives the bus somewhere durable to write events. Without one,

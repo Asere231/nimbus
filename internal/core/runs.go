@@ -34,6 +34,11 @@ import (
 // replays only half the stack.
 const RunGap = 30 * time.Second
 
+// ChangeGap ends a run in which nothing changed for that long, however busy
+// the wire was: something that runs here may be polling it. It is longer than
+// anything Nimbus makes a client wait for.
+const ChangeGap = 5 * time.Minute
+
 // RunResource is a resource that already existed when a run began. It
 // carries what a card needs to be drawn and nothing else.
 type RunResource struct {
@@ -103,19 +108,24 @@ func Runs(events []Event) []Run {
 
 	var runs []Run
 	var group []Event
+	var last time.Time // the last change in it
 	marked := newMarks(sorted)
 	flush := func() {
 		if run, ok := summarise(group, marked.seen); ok {
 			runs = append(runs, run)
 		}
-		group, marked.seen = nil, nil
+		group, marked.seen, last = nil, nil, time.Time{}
 	}
 	for _, e := range sorted {
-		quiet := len(group) > 0 && !marked.inside() && e.Time.Sub(group[len(group)-1].Time) >= RunGap
+		quiet := len(group) > 0 && !marked.inside() && (e.Time.Sub(group[len(group)-1].Time) >= RunGap ||
+			changed(e) && !last.IsZero() && e.Time.Sub(last) >= ChangeGap)
 		if quiet || marked.begins(e) {
 			flush()
 		}
 		group = append(group, e)
+		if changed(e) {
+			last = e.Time
+		}
 		if marked.take(e) {
 			flush()
 		}
@@ -162,9 +172,18 @@ func summarise(group []Event, marks []RunMark) (Run, bool) {
 	if run.Steps == 0 && len(marks) == 0 {
 		return Run{}, false
 	}
-	// The start time names the run. It survives a restart, unlike the
-	// sequence numbers, which begin again at 1 in a new process.
-	run.ID = run.Start.UTC().Format("20060102T150405.000Z")
+	// The time of its first change names the run, or its start when nothing
+	// changed. It survives a restart, unlike the sequence numbers, which begin
+	// again at 1 in a new process, and the forgetting of old requests, which
+	// moves the start.
+	named := run.Start
+	for _, e := range group {
+		if changed(e) {
+			named = e.Time
+			break
+		}
+	}
+	run.ID = named.UTC().Format("20060102T150405.000Z")
 	return run, true
 }
 

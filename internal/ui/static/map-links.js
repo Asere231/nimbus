@@ -21,6 +21,7 @@ export function buildLinks(model) {
   const seen = new Map();
   const missing = new Map();
   const joined = new Set(); // pairs with any connection at all
+  const addressed = [];     // [from, to, field], where only an address says so
 
   const add = (from, to, kind, field, extra = {}) => {
     if (!from || !to || from === to || !there(from) || !there(to)) return null;
@@ -64,8 +65,8 @@ export function buildLinks(model) {
         // An address of another resource, exact and whole, in a setting.
         for (const at of model.addressesIn(text)) {
           const parent = lower((resources.get(at) || {}).parentId);
-          if (at === key || parent === key || lower(r.parentId) === at || (model.nodes.get(key).reaches || []).some((x) => x.to === at)) continue;
-          add(key, at, "names the address of", field);
+          if (at === key || parent === key || lower(r.parentId) === at) continue;
+          addressed.push([key, at, field]);
         }
         if (table.looksLikeID(text) && !table.isCatalogue(text) && !table.isSelf(text, r)) miss(key, text, field);
         return;
@@ -105,6 +106,11 @@ export function buildLinks(model) {
   for (const n of model.nodes.values()) {
     for (const x of n.reaches || []) if (!x.to) miss(n.key, x.host, x.field); else add(n.key, x.to, x.words, x.field, { host: x.host });
   }
+
+  // Said once: an address adds nothing where an ID or a field's own word has
+  // joined the two already.
+  const byID = new Set(joined);
+  for (const [from, to, field] of addressed) if (!byID.has(from + "\n" + to)) add(from, to, "names the address of", field);
 
   // What a thing is part of, when nothing above already joins the two.
   for (const n of model.nodes.values()) {

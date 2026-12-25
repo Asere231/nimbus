@@ -640,17 +640,25 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	// The storage data plane shares this listener and is told apart by Host:
 	// {account}.{service}.storage.nimbus.localhost. ARM requests arrive on the
 	// plain host, so this never shadows them.
+	//
+	// Every hostname names a resource that the path does not, so each branch
+	// says which one was reached.
 	if t, ok := storage.ParseHost(r.Host, s.storageSuffix()); ok {
+		core.Reached(r, s.storageAccountID(t.Account))
 		return s.storage.Serve(w, r, t)
 	}
 	// The same trick for Key Vault: {vault}.vault.nimbus.localhost.
 	if name, ok := keyvault.ParseHost(r.Host, s.keyVaultSuffix()); ok {
+		if v := s.vaultResource(name); v != nil {
+			core.Reached(r, v.ID)
+		}
 		return s.keyvault.Serve(w, r, name)
 	}
 	// And an Event Grid custom topic: {topic}.{region}-1.eventgrid...
 	// or a namespace, whose hostname has the same shape and whose paths do not.
 	if isNamespacePath(r.URL.Path) {
 		if ns := s.namespaceForHost(r.Host); ns != nil {
+			core.Reached(r, ns.ID)
 			return s.serveNamespace(w, r, ns)
 		}
 	}
@@ -659,6 +667,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 		return s.serveMQTTHost(w, r)
 	}
 	if res, ok := s.topicForHost(r.Host); ok {
+		if res != nil {
+			core.Reached(r, res.ID)
+		}
 		return s.serveTopic(w, r, res)
 	}
 	// Service Bus, Event Hubs and Relay: {namespace}.servicebus...

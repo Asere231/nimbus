@@ -392,3 +392,12 @@ test("a policy at the subscription, and a run service by its own name, are found
   assert.match(to("http://other.run.nimbus.localhost:4703/").edges.find((e) => e.kind === "delivers to").to, /^inn:/);
   assert.equal((to("http://x.example/").missing.get("projects/p/global/routes/r") || []).length, 0, "the way to the internet is not a resource that is missing");
 });
+
+test("an address adds no second line beside an ID, and a function's source is in its bucket", () => {
+  const P = RG + "/providers/", kv = { ...az(P + "Microsoft.KeyVault/vaults/kv", "Microsoft.KeyVault/vaults"), body: { properties: { vaultUri: "https://kv.vault.nimbus.localhost:4701/" } } };
+  const a = { ...az(P + "Microsoft.AlertsManagement/alerts/a", "Microsoft.AlertsManagement/alerts"), body: { properties: { url: "https://kv.vault.nimbus.localhost:4701/secrets/x", then: kv.id } } };
+  assert.deepEqual(buildLinks(buildModel(asMap([...base, kv, a]))).edges.filter((e) => e.from === a.id.toLowerCase() && !e.containment).map((e) => e.kind), ["refers to"]);
+  const g = (id, type, body, parentId = "projects/p") => ({ cloud: "gcp", id, type, name: id.split("/").pop(), parentId, body });
+  const list = [g("projects/p", "cloudresourcemanager.googleapis.com/Project", {}, ""), g("http://localhost:4703/storage/v1/b/src", "storage.googleapis.com/Bucket", { name: "src" }), g("projects/p/locations/l/functions/f", "cloudfunctions.googleapis.com/Function", { labels: { x: "src" }, buildConfig: { source: { storageSource: { bucket: "src", object: "f.zip" } } } })];
+  assert.deepEqual(buildLinks(buildModel(asMap(list))).edges.filter((e) => !e.containment).map((e) => [e.to, ...e.fields]), [["http://localhost:4703/storage/v1/b/src", "buildConfig.source.storageSource.bucket"]]);
+});

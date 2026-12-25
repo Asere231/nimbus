@@ -49,3 +49,9 @@ test("the track is empty until then", () => {
   for (let i = 0; i < g.position.length; i += 3) { const [x, y, z] = [g.position[i], g.position[i + 1], g.position[i + 2]]; if (y > 0.4 && y < 3 && x > -5 && x < 2 && Math.abs(z) > 1.7 && Math.abs(z) < 5) low++; }
   assert.equal(low, 0);
 });
+
+test("a call to an account's data goes to the account", () => {
+  const A = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/st", root = { cloud: "azure", id: "/subscriptions/s", type: "Microsoft.Resources/subscriptions", name: "s" };
+  const m = buildModel(new Map([root, { cloud: "azure", id: A, type: "Microsoft.Storage/storageAccounts", name: "st", parentId: root.id }].map((r) => [r.id.toLowerCase(), r])));
+  assert.equal(courierFor({ kind: "request", action: "call", cloud: "azure", method: "PUT", path: "/docs/a.txt", status: 201, resourceId: A }, m).to, A.toLowerCase());
+});

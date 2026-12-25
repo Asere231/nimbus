@@ -117,7 +117,7 @@ export const EDGE_KINDS = [
 // Machine types, images and the like are Google's catalogue. A disk has no
 // record of its own here, and an operation or a region is not a resource.
 export const isCatalogue = (s) =>
-  /\/(machinetypes|disktypes|images|disks|zones|regions|operations|licenses|acceleratortypes)(\/|$)[^/]*$/i.test(s) || /\/global\/gateways\/default-internet-gateway$/i.test(s);
+  /\/(machinetypes|disktypes|images|imagefamilyviews|disks|zones|regions|operations|licenses|acceleratortypes)(\/|$)[^/]*$/i.test(s) || /\/global\/gateways\/default-internet-gateway$/i.test(s);
 
 export const isSelf = (s, r) => short(s) === short(r.id);
 
@@ -128,6 +128,7 @@ export const aliases = (r) => {
   const out = ["gcp:" + short(r.id)];
   const b = r.body || {};
   if (b.email) out.push(b.email);
+  if (/^storage\.googleapis\.com\/bucket$/i.test(r.type) && b.name) out.push("bucket:" + b.name);
   for (const u of [b.uri, (b.serviceConfig || {}).uri]) if (typeof u === "string" && u) out.push(u);
   // A Cloud Run service answers at a name of its own as well, and each of its
   // tags before that name.
@@ -135,6 +136,10 @@ export const aliases = (r) => {
   if (run) for (const t of ["", ...(Array.isArray(b.traffic) ? b.traffic : []).map((x) => x && x.tag).filter(Boolean).map((t) => t + "---")]) out.push(`${t}${run[2]}.run.nimbus.localhost${run[1] || ""}`);
   return out;
 };
+// named is for the fields that hold a bucket's bare name by their definition:
+// a function's source, and nothing else.
+export const named = (field, value) => (/(^|\.)storageSource\.bucket$/i.test(field) ? "bucket:" + value : null);
+
 export function resolve(text, has) {
   if (/\s/.test(text) || text.length > 600) return null;
   const id = text.toLowerCase().replace(/^serviceaccount:/, "");

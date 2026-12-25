@@ -153,3 +153,6 @@ export const STATE_MARKS = {
 export const STATE_COLORS = {
   ok: "#2f7d5b", creating: "#b57a12", failed: "#b3261e", stopped: "#5b5360", deleting: "#8a3b12", planned: "#2f6db5", other: "#6d5b4a", none: "#8d7f6b",
 };
+
+// underName is what a card says under the name of a building.
+export const underName = (n) => greekOf(n.kind) + (noEngine(n) ? ", no engine" : "");

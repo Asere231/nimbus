@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
 import { layoutWorld, centreOf } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
+import { underName } from "../../internal/ui/static/map-kinds.js";
 import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
 import { chooseWorldLabels, churchBox, signsOf, NAMES_TO } from "../../internal/ui/static/world-labels.js";
 
@@ -116,4 +117,13 @@ test("a place says how many in it have failed or are being built", () => {
 
 test("what is not asked about has no name over it", () => {
   for (const h of houses.filter((_, i) => i % 6 === 0)) for (const l of choose(camAt(h, 90), { bright: (n) => n === h })) assert.ok(!l.node || l.node === h || l.node.kind === "city", nameOf(l));
+});
+
+test("a card is as wide as everything written on it", () => {
+  let greek = 0;
+  for (const n of houses) for (const l of choose(camAt(n, 60), { selected: n.key })) {
+    if (l.kind !== "building" || !l.greek) continue;
+    greek++; assert.ok(l.w / l.size >= measure(underName(l.node), "greek") + 12, `${l.node.name}: ${underName(l.node)}`);
+  }
+  assert.ok(greek > 50);
 });

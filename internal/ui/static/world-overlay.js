@@ -8,7 +8,7 @@ import { pointAt, saidOf } from "./world-arcs.js";
 import { middle } from "./map-labels.js";
 import { scaleOf } from "./map-scale.js";
 import { centreOf } from "./world-layout.js";
-import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
+import { underName, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseWorldLabels, churchBox, houseBox, signsOf } from "./world-labels.js";
@@ -65,7 +65,7 @@ export function createWorldOverlay(canvas) {
     if (n.status.state === "none") { g.strokeStyle = "#b9a9a0"; g.lineWidth = 1.2; g.stroke(); } else { g.fillStyle = STATE_COLORS[n.status.state]; g.fill(); }
     write(l.badge, x + l.bw / 2 + 5, 35.3, "badge", "#f7ecd2", "center");
     if (l.sw) { const open = n.r && exposure(n.r), X = x + l.bw + 4; g.beginPath(); g.moveTo(X, 23); g.lineTo(X + l.sw, 23); g.lineTo(X + l.sw - 5, 31.2); g.lineTo(X + l.sw, 39.5); g.lineTo(X, 39.5); g.closePath(); g.fillStyle = open ? "#b3261e" : STATE_MARKS[n.status.state] ? STATE_COLORS[n.status.state] : "#2f6db5"; g.fill(); write(l.state, X + 5, 35.3, "badge", "#fff"); }
-    if (l.greek) write(greekOf(n.kind) + (noEngine(n) ? ", no engine" : ""), mid, 54.5, "greek", chosen ? "#4a1248" : PURPLE, "center");
+    if (l.greek) write(underName(n), mid, 54.5, "greek", chosen ? "#4a1248" : PURPLE, "center");
   }
 
   // A city's banner hangs in its cloud's colour. A smaller place has a plate.

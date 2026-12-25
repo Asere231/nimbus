@@ -16,6 +16,7 @@ import { TYPES as awsTypes } from "../../internal/ui/static/types-aws.js";
 import { TYPES as gcpTypes } from "../../internal/ui/static/types-gcp.js";
 
 import { layoutMap, fallen } from "../../internal/ui/static/map-layout.js";
+import { layoutWorld, fallen as fallenThere } from "../../internal/ui/static/world-layout.js";
 import { groundOf } from "../../internal/ui/static/replay.js";
 const fixture = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
 const asMap = (list) => new Map(list.map((r) => [r.id.toLowerCase(), r]));
@@ -332,6 +333,17 @@ test("ruins are left by a delete and not by hiding", () => {
   assert.deepEqual(fallen(old, now, new Set([pod("a").id.toLowerCase()])).map((r) => r.name), ["a"]);
 });
 
+test("every deleted building leaves a ruin, on a plot that is empty now, in both views", () => {
+  const pods = ["a", "b", "c", "d", "e", "f", "g"].map((n) => az(RG + "/providers/Microsoft.Cache/redis/" + n, "Microsoft.Cache/redis")), key = (r) => r.id.toLowerCase();
+  for (const [lay, fell, at] of [[layoutMap, fallen, (n) => [n.spot.x, n.spot.y]], [layoutWorld, fallenThere, (n) => [n.at.x, n.at.y]]]) for (const gone of [[0], [3], [6], [0, 1, 2], [1, 3, 5]]) {
+    const old = lay(buildModel(asMap([...base, ...pods]))), now = lay(buildModel(asMap([...base, ...pods.filter((_, i) => !gone.includes(i))])));
+    const left = fell(old, now, new Set(gone.map((i) => key(pods[i])))), where = left.map((r) => (r.spot ? [r.spot.x, r.spot.y] : [r.world.x, r.world.y]));
+    assert.deepEqual(left.map((r) => r.name), gone.map((i) => pods[i].name), String(gone));
+    const stands = [...now.nodes.values()].filter((n) => n.building).map(at);
+    where.forEach((a, i) => { for (const b of [...stands, ...where.slice(0, i)]) assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.85, "a ruin on something: " + a + " and " + b); });
+  }
+});
+
 test("a place says how many in it have failed or are being built", () => {
   const all = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
   const m = buildModel(new Map(all.map((r) => [r.id.toLowerCase(), r])));
@@ -379,6 +391,10 @@ test("a function's setting that holds a queue's URL is a connection to the queue
   const to = (env) => buildLinks(buildModel(asMap([root, q, f(env)]))).edges.filter((e) => !e.containment).map((e) => e.to);
   assert.deepEqual(to("http://localhost:4702/000000000000/orders"), [q.id.toLowerCase()]);
   assert.deepEqual(to("http://localhost:4702/000000000000/orders2"), []); assert.deepEqual(to("orders"), []);
+  // What somebody called a variable is no evidence of what is done with it.
+  const words = (name, v) => buildLinks(buildModel(asMap([root, q, { ...f(""), body: { Environment: { Variables: { [name]: v } } } }]))).edges.filter((e) => !e.containment).map((e) => e.kind);
+  for (const name of ["QUEUE_URL", "DestinationQueueUrl", "x"]) assert.deepEqual(words(name, "http://localhost:4702/000000000000/orders"), ["names the address of"]);
+  assert.deepEqual(words("TARGET_ARN", q.id), ["refers to"]);
 });
 
 test("a policy at the subscription, and a run service by its own name, are found", () => {

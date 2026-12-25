@@ -198,18 +198,27 @@ export function boundsOf(n) {
 
 // fallen is where ruins go after a rebuild: one for each building that was
 // DELETED. A building can also leave the map because it is not being shown,
-// and that leaves nothing.
+// and that leaves nothing. Where the neighbours have closed up over its plot,
+// the ruin stands on the nearest one of theirs that is empty now.
 export function fallen(old, model, deleted) {
   const out = [];
   const covers = (c, x, y) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
   for (const key of deleted) {
     const n = old.nodes.get(key), p = n && n.parent && model.nodes.get(n.parent.key);
     if (!p || !n.spot || model.nodes.has(key)) continue;
-    const spot = { x: n.spot.x + p.x - n.parent.x, y: n.spot.y + p.y - n.parent.y };
-    if (p.children.some((c) => covers(c, spot.x + 0.5, spot.y + 0.5))) continue; // built over already
+    const spot = emptied(n, n.parent.children.filter((c) => c.spot), (c) => ({ x: c.spot.x + p.x - n.parent.x, y: c.spot.y + p.y - n.parent.y }),
+      (at) => p.children.some((c) => covers(c, at.x + 0.5, at.y + 0.5)) || out.some((r) => r.spot.x === at.x && r.spot.y === at.y));
+    if (!spot) continue;
     out.push({ name: n.name, spot, at: centreOf({ spot }) });
   }
   return out;
+}
+
+// emptied is the plot of n, or the nearest of its old neighbours', that nothing
+// stands on any more. `moved` is where an old plot lies today.
+export function emptied(n, old, moved, taken) {
+  const from = moved(n), far = (p) => Math.hypot(p.x - from.x, p.y - from.y);
+  return [from, ...old.filter((c) => c !== n).map(moved).sort((a, b) => far(a) - far(b))].find((p) => !taken(p)) || null;
 }
 
 // centreOf is where a line to a node ends: the foot of the building, or the

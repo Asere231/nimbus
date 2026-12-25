@@ -79,7 +79,7 @@ export function buildLinks(model) {
         add(key, other, "joins", field);
         return;
       }
-      add(key, other, kindOfEdge(table, field), field);
+      add(key, other, kindOfEdge(table, field, text), field);
     }, (part) => {
       // A parent often carries whole copies of its children: a network its
       // subnets. What the copy names, the child names -- not the parent.
@@ -138,7 +138,12 @@ function byAlias(model, table, field, text) {
   return name ? model.byName(name) : null;
 }
 
-function kindOfEdge(table, field) {
+// The keys under these are names somebody chose for a setting, a tag or a
+// label. What is said under them is that the value is there, and no more.
+const CHOSEN = /(^|\.)(variables|env|appsettings|tags|labels|annotations|metadata\.items)[.[]/i;
+
+function kindOfEdge(table, field, text) {
+  if (CHOSEN.test(field)) return /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? "names the address of" : "refers to";
   // The most specific name in the path decides, read from its end.
   const parts = field.split(".");
   for (let i = parts.length - 1; i >= 0; i--) {

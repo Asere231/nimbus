@@ -58,6 +58,8 @@ export function buildTown(model, ruins = []) {
   // house stands a plain house with its middle in the middle of a frame, and
   // square a little open place. Where each goes was settled with the layout.
   function house(F, x, y, h, up = 0) {
+    // Not where a ruin lies: the lot is empty for as long as it does.
+    if (ruins.length) { const at = outOf(F, x, y); if (ruins.some((r) => Math.hypot(r.world.x - at.x, r.world.y - at.y) < 0.5 + h.size / 2)) return; }
     const tall = 0.63 + ((h.k >>> 4) % 100) / 300, half = h.size / 2 - 0.03;
     // Here and there a lot is a parish church's, or a bath house's.
     const of = h.size > 0.94 && h.size <= 1.1 ? (h.k >>> 6) % 61 : -1, other = of === 7 || of === 23 ? "parish0" : of === 41 ? "parish1" : of === 53 ? "bathhouse" : "";

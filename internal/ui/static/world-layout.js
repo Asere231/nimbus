@@ -12,6 +12,7 @@
 // thing asks for places its own ID gives, so that one more of them moves as
 // little as it can.
 
+import { emptied } from "./map-layout.js";
 import { hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { buildCoast, curve } from "./world-coast.js";
@@ -500,14 +501,16 @@ function frameOf(cities, pad) {
 }
 
 // fallen is where ruins go after a rebuild: one for each building that was
-// DELETED. One that is only not being shown leaves nothing.
+// DELETED. One that is only not being shown leaves nothing. See map-layout.js
+// for where it stands when the neighbours have closed up.
 export function fallen(old, model, deleted) {
   const out = [];
   for (const key of deleted) {
     const n = old.nodes.get(key), p = n && n.parent && model.nodes.get(n.parent.key);
     if (!p || !n.at || model.nodes.has(key) || !p.frame) continue;
-    const q = into(n.parent.frame, n.at.x, n.at.y), at = outOf(p.frame, q.x, q.y);
-    if (p.children.some((c) => (c.w > 1 ? within(c, at.x, at.y) : c.at && Math.hypot(c.at.x - at.x, c.at.y - at.y) < 0.9))) continue; // built over already
+    const at = emptied(n, n.parent.children.filter((c) => c.building && c.at), (c) => { const q = into(n.parent.frame, c.at.x, c.at.y); return outOf(p.frame, q.x, q.y); },
+      (at) => p.children.some((c) => (c.w > 1 ? within(c, at.x, at.y) : c.at && Math.hypot(c.at.x - at.x, c.at.y - at.y) < 0.9)) || out.some((r) => Math.hypot(r.world.x - at.x, r.world.y - at.y) < 0.9));
+    if (!at) continue;
     out.push({ name: n.name, world: at, turn: n.frame.a, at: project(at.x, at.y) });
   }
   return out;

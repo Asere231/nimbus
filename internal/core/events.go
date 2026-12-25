@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// ActionInvoke is the action of the record that a function ran, whoever asked
+// for it. It is kept beside the request, if there was one, and is no request.
+const ActionInvoke = "invoke"
+
 // Event is something that happened in the emulator. The visualizer streams
 // these to the browser over Server-Sent Events.
 type Event struct {

@@ -144,6 +144,8 @@ func summarise(group []Event, marks []RunMark) (Run, bool) {
 	}
 	for _, e := range group {
 		switch {
+		case e.Action == ActionInvoke:
+			// The call that asked for it is there as well, and is counted.
 		case e.Kind == "request":
 			run.Requests++
 		case e.Action == "create":

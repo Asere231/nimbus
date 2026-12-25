@@ -254,6 +254,9 @@ func TestEveryRunIsRecordedWithItsFunction(t *testing.T) {
 		for _, e := range s.bus.History() {
 			if e.Action == "invoke" {
 				n, id = n+1, e.ResourceID
+				if e.Method == "" {
+					t.Error("the feed has no word for a run")
+				}
 			}
 		}
 		return

@@ -143,7 +143,8 @@ export function callFor(events, i) {
   const when = new Date(step.time).getTime();
   for (let k = from + 1; k < events.length; k++) {
     const e = events[k];
-    if (e.kind !== "request") continue;
+    // That a function ran is a record beside the call, not the call.
+    if (e.kind !== "request" || e.action === "invoke") continue;
     if (new Date(e.time).getTime() - when > CALL_WINDOW) break;
     return e;
   }

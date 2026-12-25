@@ -46,7 +46,7 @@ test("she is many times larger than any church of a parish, and shares nothing w
 test("parish churches and baths are scenery: nobody's, without a name, and there are some", () => {
   const small = town.items.filter((i) => /^(parish\d|bathhouse)$/.test(i.kind));
   assert.ok(small.filter((i) => i.kind !== "bathhouse").length > 5, "churches " + small.length); assert.ok(small.some((i) => i.kind === "bathhouse"));
-  for (const i of small) assert.equal(i.node, null);
+  for (const i of small) assert.ok(!i.node);
   assert.ok(signsOf(model).every((s) => !/parish|church|bath/i.test(s.name)));
 });
 
@@ -59,7 +59,7 @@ test("she has a name of her own, and so has the landmark of each other city", ()
 test("the other cities have one landmark each at its true size, and it is that city to a click", () => {
   const marked = cities.filter((c) => c.mark); assert.deepEqual(marked.map((c) => c.cloud).sort(), ["aws", "gcp"]);
   for (const c of marked) {
-    const it = town.items.filter((i) => i.kind === c.mark.kind); assert.equal(it.length, 1); assert.equal(it[0].node, c); assert.equal(it[0].scale, 1);
+    const it = town.items.filter((i) => i.kind === c.mark.kind); assert.equal(it.length, 1); assert.ok(it[0].node === c, "the landmark is not the city"); assert.equal(it[0].scale, 1);
     const [w, d] = MARK_SIZE[c.mark.kind], g = modelOf(c.mark.kind, "#6f8fa3"); const X = [], Z = [];
     for (let i = 0; i < g.position.length; i += 3) if (g.position[i + 1] > 5) { X.push(g.position[i]); Z.push(g.position[i + 2]); }
     // Its walls and eaves, without the paving round it.

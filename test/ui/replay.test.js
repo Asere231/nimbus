@@ -271,3 +271,8 @@ test("what the run itself takes away still goes, a city too", () => {
   const base = startOf({ start: early, baseline: [{ cloud: "aws", id: ACCOUNT, type: "AWS::Account", name: "acct" }], events }, live, root);
   assert.deepEqual([0, 1, 2].map((n) => stateAt(events, n, live, base).size), [2, 1, 0]);
 });
+
+test("the record that a function ran is not the call that caused a step", () => {
+  const at = "2026-12-25T10:00:00.000Z", events = [{ kind: "resource", action: "create", resourceId: "/log", name: "log", time: at }, { kind: "request", action: "invoke", method: "RUN", path: "arn", time: at }, { kind: "request", action: "call", method: "POST", path: "/invocations", time: at }];
+  assert.equal(callFor(events, 0).path, "/invocations");
+});

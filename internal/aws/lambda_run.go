@@ -66,7 +66,7 @@ func (s *Server) runResolved(ctx context.Context, fn *lambdaFunction, requestID 
 	// Every run, whoever asked for it: a client, a function URL, a queue or a
 	// table that Nimbus reads, an event from a bucket. Only here are they all
 	// seen, so the record says it here and not at each of those.
-	s.bus.Publish(core.Event{Kind: "request", Action: "invoke", Cloud: "aws", ResourceID: s.lambdaARN(fn.FunctionName),
+	s.bus.Publish(core.Event{Kind: "request", Action: core.ActionInvoke, Cloud: "aws", Method: "RUN", ResourceID: s.lambdaARN(fn.FunctionName),
 		Path: fn.FunctionArn, Status: http.StatusOK, DurationMs: float64(result.Duration.Microseconds()) / 1000, Note: "ran " + fn.FunctionName})
 	return result, nil
 }

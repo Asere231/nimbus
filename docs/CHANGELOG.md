@@ -23,6 +23,8 @@
   the next start.
 - **Fixed**: Reset left containers running with no resource behind them. It now
   stops them first, in all three clouds.
+- **Fixed**: another web page open in the browser could reset Nimbus, or change
+  its plan and runs. The visualizer now refuses writes from other sites.
 - **Fixed**: flying to a building could end with another one in front of it.
 - **Added**: trackpad gestures on the map in Chrome and Safari: pinch to zoom,
   two fingers sideways to move.

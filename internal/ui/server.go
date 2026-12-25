@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -204,7 +206,30 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 		}
 	})
 
-	return mux
+	return sameSiteWrites(mux)
+}
+
+// sameSiteWrites refuses a write that another web page made the browser send.
+// Any page can POST to localhost, and a Reset deletes everything and stops what
+// runs. A browser says where a request comes from, in Sec-Fetch-Site or, on
+// plain http to another machine, only in Origin. curl and the nimbus commands
+// send neither, and are let through.
+func sameSiteWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
+			foreign := site != "" && site != "same-origin" && site != "none"
+			if origin != "" {
+				u, err := url.Parse(origin)
+				foreign = foreign || err != nil || !strings.EqualFold(u.Host, r.Host)
+			}
+			if foreign {
+				http.Error(w, "this request came from another web page, and only Nimbus's own page may change anything here", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // wantsSystem is whether a page asked for the clusters' own machinery too:

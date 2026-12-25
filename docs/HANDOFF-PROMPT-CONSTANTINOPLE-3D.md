@@ -231,6 +231,14 @@ at the time. WebKit 60, 60 and 60.
 on a 2x screen, where Chrome doubles what a wheel reports. The old pinch to 2x
 really zoomed about 1.12x, not 1.25x.
 
+**Other web pages can no longer write.** Any page open in the browser could
+POST to `localhost:4700/api/reset`, which now also stops containers. Every write
+to the visualizer from another site is refused with 403 (`sameSiteWrites`,
+`internal/ui/server.go`); tried in Chrome from another page (403) and with the
+Reset button (200). `main` has the same opening. Not covered: a page that points
+its own hostname at 127.0.0.1 (DNS rebinding), which would need a list of allowed
+host names.
+
 **Found and left:** what is stored survives a Reset. A bucket made again under
 the same name still holds its old files. `main` does the same. It was measured
 for S3; the other stores were not tried.

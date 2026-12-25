@@ -32,6 +32,10 @@
   what is behind it. On the 2D map a click belongs to the building that is painted there.
   A quarter that is chosen always has its name, however much it holds. A subnet is
   Ῥεγεών, with the breathing that was approved.
+- **Fixed**, and found by it: an SQS queue is joined to the dead letter queue its
+  RedrivePolicy names. AWS keeps that policy as text, and the map did not look inside. On
+  the 2D map a chosen building has its name from any distance, and on a phone every city has
+  its name from above.
 - **Fixed**: `sts:AssumeRole` takes only a `RoleSessionName` that STS takes: 2 to 64
   letters, digits and `_+=,.@-`.
 

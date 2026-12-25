@@ -43,6 +43,29 @@ events and still simulated: a trackpad, a phone and the night are for a person.
 **The clients:** Terraform with azurerm 4.81.0 for NovaBank, aws-cli, gcloud and kubectl. The
 other Azure types were made with ARM requests written for this, not with Terraform or `az`.
 
+### The run with the program in the repository (2026-12-25, evening)
+
+Over a server with 190 resources made with ARM, aws-cli and REST calls, a second one with
+Terraform stacks, a function and a real cluster with a deployment made by kubectl, and the
+example sets of 64 and 226. In 3D and on the 2D map, "nothing wrong" at the end.
+
+**186 of the 198 types in the mapping were there and pass.** The other 12 were not in this
+run, and passed or could not be made in the first one: `eip`, `natgateway`, `networkacl` and
+`route` of EC2, an EKS add-on and Fargate profile, a Cloud Function, an alert, and four of Event
+Grid (a CA certificate, a private endpoint connection, and the subscriptions of a namespace
+topic and of a system topic).
+
+It cannot notice everything. A click that lands 60 pixels beside a large building still
+counts when it opens the right one. All its clicks and gestures are simulated.
+
+| Found by it | Now |
+|---|---|
+| A quarter with yards of many sizes took nine times the land it needed, and with 30 namespaces the page never finished. This came with the new order of the quarters, a few hours before | A full band takes another row, and yards stand against each other |
+| A queue was not joined to its dead letter queue | It is |
+| A click on a name plate chose what is behind it | It chooses what it names |
+| A chosen quarter or network could lose its name to what it holds, and on the 2D map a chosen namespace had none from far off | What is chosen is always named |
+| On a phone the third city had no name from above | It has |
+
 ## What was found and fixed
 
 | Expected | What happened | Now |

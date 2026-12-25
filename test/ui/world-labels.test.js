@@ -7,6 +7,7 @@ import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js
 import { layoutWorld, centreOf } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { underName } from "../../internal/ui/static/map-kinds.js";
+import { fitView } from "../../internal/ui/static/world-flight.js";
 import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
 import { chooseWorldLabels, churchBox, signsOf, NAMES_TO, mostPlaces } from "../../internal/ui/static/world-labels.js";
 
@@ -62,6 +63,17 @@ test("from above every city is named, with the number of its resources", () => {
   cam.x = f.x + f.w / 2; cam.y = f.y + f.h / 2; cam.scale = Math.min(view.width / f.w, view.height / f.h) * 0.8; cam.settle();
   const l = choose(cam);
   for (const c of model.empire.children) assert.equal(l.find((x) => x.node === c)?.count, String(c.count), c.name);
+});
+
+test("on a phone too every city is named from above, though a banner is most of the width", () => {
+  const small = { width: 390, height: 844 }, cam = worldCamera(small, model.world, town.heights), bar = { x: 0, y: 0, w: 390, h: 142 }, tools = { x: 0, y: 740, w: 390, h: 104 };
+  cam.lift = -52; Object.assign(cam, fitView(model, cam, { left: 0, right: 0, top: 142, bottom: 104 })); cam.settle();
+  const l = chooseWorldLabels(model, cam, small, { measure, badgeOf, titleOf: (n) => ({ azure: "Κωνσταντινούπολις, Azure", aws: "Εμπόριον, AWS", gcp: "Πανδιδακτήριον, Google Cloud" })[n.cloud], sees: () => true, signs, blocked: [bar, tools] });
+  for (const c of model.empire.children) {
+    const its = l.find((x) => x.node === c), at = cam.see(c.mid.x * PLOT, 0, c.mid.y * PLOT);
+    assert.ok(its, c.name + " has no name");
+    assert.ok(at.x > its.x - 45 && at.x < its.x + its.w + 45 && Math.abs(at.y - its.y) < 200, `the name of ${c.name}, at ${at.x.toFixed()},${at.y.toFixed()}, is on ${its.x.toFixed()},${its.y.toFixed()}`);
+  }
 });
 
 test("nothing is written over Hagia Sophia, unless she is most of the view", () => {

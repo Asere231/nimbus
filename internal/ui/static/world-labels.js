@@ -166,6 +166,9 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
       for (const s of [-1, 1]) tries.push([top.x + s * (w * 0.6 + 12), top.y - h - 4, null]);
       if (big) for (const up of [60, 90, 130]) tries.push([top.x, top.y - h - up, foot]);
       if (!mark) tries.push([foot.x, foot.y - h / 2, null]);
+      // A banner is wide for a phone: it is moved in from the edge, over its city
+      // still, and then goes under it.
+      if (big && foot.x > 0 && foot.x < view.width) { const x = Math.max(w / 2 + 8, Math.min(view.width - w / 2 - 8, top.x)); for (const up of [0, 30, 60, 90, 130, 170]) tries.push([x, top.y - h - up, foot]); for (const down of [14, 40, 70]) tries.push([x, foot.y + down, null]); }
     }
     if (here) for (let y = 10; y < 130; y += h + 6) tries.push([view.width / 2, y, null]);
     // A city under a panel or at the edge is still named, as near as can be.

@@ -155,9 +155,15 @@ export const SEA = -1.3;               // how far below the quays the water is
 // where the cities are and far apart towards the horizon. `at` reads the very
 // triangles that are drawn, so a tree stands on the hill and not in it. The
 // coast itself is world-coast.js.
+// Making the hills is half the work of a new model, and one resource more
+// seldom changes them, so the last land is given again when all that shapes it
+// is the same.
+let last = null;
 export function buildTerrain(model) {
   const e = model.empire, cities = e.children.filter((c) => !c.absent), { shore } = model.coast;
   const alone = e.children.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && k.frame && !k.absent)).map((k) => ({ x: k.mid.x, y: k.mid.y, r: Math.hypot(k.w, k.h) / 2 + 0.5 }));
+  const form = JSON.stringify([e.x, e.y, e.w, e.h, cities.map((c) => [c.key, c.a, c.b, c.r, c.frame, (c.basins || []).map((b) => [b.x, b.y, b.r])]), alone, model.coast.line]);
+  if (last && last.form === form) return last;
   // away is how far a point is from everything that stands on level ground.
   const away = (x, y) => { let d = 1e9; for (const c of cities) d = Math.min(d, c.gap(x, y) - 1.6); for (const k of alone) d = Math.min(d, Math.hypot(x - k.x, y - k.y) - k.r); return Math.max(0, d); };
   const raw = (x, y) => {
@@ -190,7 +196,7 @@ export function buildTerrain(model) {
     const a = z[j * W + i], b = z[j * W + i + 1], c = z[(j + 1) * W + i], d = z[(j + 1) * W + i + 1];
     return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   };
-  return { xs, ys, z, sea, at, shore, away, noise };
+  return (last = { form, xs, ys, z, sea, at, shore, away, noise });
 }
 
 // ---- what stands on it -----------------------------------------------------

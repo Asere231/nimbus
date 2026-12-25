@@ -45,7 +45,7 @@ test("what is selected is always named in full, and so is what it is connected t
 
 // From a side where Hagia Sophia is not behind it: there a name gives way.
 test("a name is written near by and not from far, and is larger the nearer it is", () => {
-  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60, 3)).find((l) => l.node === n), mid = choose(camAt(n, 200, 3), { sees: () => true }).find((l) => l.node === n);
+  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60, 3), { sees: () => true }).find((l) => l.node === n), mid = choose(camAt(n, 200, 3), { sees: () => true }).find((l) => l.node === n);
   assert.ok(near && near.lines.length, "near"); assert.ok(mid && near.size > mid.size);
   assert.equal(choose(camAt(n, NAMES_TO * 3)).some((l) => l.kind === "building"), false);
 });

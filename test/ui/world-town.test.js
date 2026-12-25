@@ -119,3 +119,13 @@ test("nobody walks on the water and no ship sails on land, at any time", () => {
     for (const s of life.ships) { const o = shipAt(s, at); assert.ok(m.coast.shore(o.x, o.y) > 0.2, "a " + s.picture + " aground at " + o.x + "," + o.y); }
   }
 });
+
+test("one resource more keeps the same land, and another city makes a new one", () => {
+  const one = list.find((r) => /storageaccounts$/i.test(r.type)), before = worldOf(list).t;
+  assert.equal(worldOf([...list, { ...one, id: one.id + "x", name: "another" }]).t.terrain, before.terrain);
+  const less = worldOf(list.filter((r) => r.cloud !== "gcp")).t;
+  assert.notEqual(less.terrain, before.terrain);
+  // And what is remembered is what would be made.
+  const again = worldOf(list).t.terrain;
+  assert.notEqual(again, before.terrain); assert.deepEqual(again.z, before.terrain.z);
+});

@@ -133,6 +133,7 @@ function measureStage() {
 }
 
 // ---- building --------------------------------------------------------------
+const pause = (cost) => Math.min(cost * 6, Math.max(1000, cost * 2));
 // updateMap is what render() calls. It rebuilds only when the resources, the
 // replay or the plan are not the ones already drawn.
 export function updateMap() {
@@ -144,9 +145,10 @@ export function updateMap() {
   const same = model && now.kit === built.kit && now.rev === built.rev && now.replay === built.replay && now.plan === built.plan;
   if (!same) {
     // A big map takes a while to lay out, so a busy apply does not get a new
-    // one for every event.
-    if (model && now.kit === built.kit && buildCost > 60 && !rebuildTimer && performance.now() - built.at < buildCost * 6) {
-      rebuildTimer = setTimeout(() => { rebuildTimer = null; updateMap(); }, buildCost * 6);
+    // one for every event. A single change is never kept waiting long.
+    const rest = pause(buildCost) - (performance.now() - built.at);
+    if (model && now.kit === built.kit && buildCost > 60 && !rebuildTimer && rest > 0) {
+      rebuildTimer = setTimeout(() => { rebuildTimer = null; updateMap(); }, rest);
     }
     if (!rebuildTimer || now.kit !== built.kit) rebuild(now);
   }

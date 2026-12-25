@@ -344,7 +344,7 @@ void main() {
 
   // ---- the world ----
   const fixed = [];                      // what a new model replaces
-  let town = null, groups = [], life = null, moving = null, smokes = [], stale = true, dim = null, beam = null;
+  let town = null, groups = [], life = null, moving = null, smokes = [], stale = true, dim = null, beam = null, country = null;
   const keepFixed = (o) => { fixed.push(o); scene.add(o); return o; };
   const drop = (o) => { scene.remove(o); forget(o); };
 
@@ -412,7 +412,12 @@ void main() {
   function setModel(model, ruins = []) {
     while (fixed.length) drop(fixed.pop());
     town = buildTown(model, ruins);
-    keepFixed(terrainMesh(town.terrain)); keepFixed(seaMesh(town.terrain)); if (town.ground.length) keepFixed(pavingMesh(town.ground, town.terrain));
+    if (!country || country.of !== town.terrain) {
+      if (country) country.meshes.forEach(drop);
+      country = { of: town.terrain, meshes: [terrainMesh(town.terrain), seaMesh(town.terrain)] };
+      scene.add(...country.meshes);
+    }
+    if (town.ground.length) keepFixed(pavingMesh(town.ground, town.terrain));
     for (const it of town.items) if (it.kind === "sophia") keepFixed(mosaic(it));
     const byShape = new Map();
     for (const it of town.items) {

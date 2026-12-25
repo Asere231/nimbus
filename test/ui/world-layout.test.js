@@ -51,6 +51,16 @@ test("no two pieces of land overlap, however they are turned", () => {
   assert.ok(looked > 200);
 });
 
+test("many things on the quays and out in the country each have a place of their own, on land and near by", () => {
+  const out = nodes.filter((n) => n.zone && n.r && n.cloud === "azure"), zones = new Set(out.map((n) => n.zone));
+  assert.deepEqual([...zones].sort(), ["beyond", "shore"]);
+  const more = out.flatMap((n) => Array.from({ length: 25 }, (_, i) => ({ ...n.r, id: n.r.id + "-more" + i, name: n.r.name + i })));
+  const b = of([...list, ...more]), kept = [...b.nodes.values()].filter((n) => n.zone && n.w).map((n) => [n, land(n)]);
+  assert.ok(kept.length > 60);
+  for (let i = 0; i < kept.length; i++) for (let j = 0; j < i; j++) assert.ok(!meets(kept[i][1], kept[j][1], -0.01), `${kept[i][0].name} on ${kept[j][0].name}`);
+  for (const [n] of kept) if (n.zone === "beyond") assert.ok(b.coast.shore(n.mid.x, n.mid.y) < 0, n.name + " is in the sea");
+});
+
 test("plain houses and monuments stand on ground that no resource has", () => {
   let many = 0;
   const pieces = nodes.filter((n) => n.w && !/^(empire|city)$/.test(n.kind));
@@ -102,6 +112,22 @@ test("every connection finds its way, and none goes through Hagia Sophia or the 
     }
   }
   assert.ok(n > 10);
+});
+
+test("a way goes into and out of a network only by its gates", () => {
+  const links = buildLinks(m), ways = buildWays(m), walled = nodes.filter((n) => n.kind === "network" && !n.absent); let crossed = 0;
+  for (const e of links.edges.filter((x) => !x.containment)) {
+    const w = ways.wayFor(e.from, e.to);
+    for (const n of walled) {
+      let was = null;
+      for (let i = 1; i < w.length; i++) { const d = Math.ceil(Math.hypot(w[i].x - w[i - 1].x, w[i].y - w[i - 1].y) / 0.05) || 1; for (let k = 0; k <= d; k++) {
+        const o = into(n.frame, w[i - 1].x + ((w[i].x - w[i - 1].x) * k) / d, w[i - 1].y + ((w[i].y - w[i - 1].y) * k) / d), x = o.x - n.x, y = o.y - n.y, inn = x > 0 && y > 0 && x < n.w && y < n.h;
+        if (was !== null && inn !== was) { crossed++; const front = Math.abs(y - n.h) < 0.4 && x > n.gates.front - 0.5 && x < n.gates.front + 1.5, side = Math.abs(x - n.w) < 0.4 && y > n.gates.side - 0.5 && y < n.gates.side + 1.5; assert.ok(front || side, `${e.from} to ${e.to} goes through the wall of ${n.name} at ${x.toFixed(1)}, ${y.toFixed(1)}`); }
+        was = inn;
+      } }
+    }
+  }
+  assert.ok(crossed > 5, "gates were used: " + crossed);
 });
 
 const places = (x) => JSON.stringify([...x.nodes.values()].filter((n) => n.frame).map((n) => [n.key, n.x, n.y, n.frame, n.at, n.squares, (n.fabric || []).map((h) => [h.x, h.y, h.k, h.size]).sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) + JSON.stringify(x.suburbs.map((h) => [h.x, h.y, h.k]).sort());

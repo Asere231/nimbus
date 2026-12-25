@@ -64,7 +64,9 @@ export const SCENERY = {
     if (m.fine) { m.box(0, 0.2, 0.6, 6.6, 0.06, 7, 0x8a9a5b); cypressAt(m, 1.4, 0.2, 1.6, 1); m.cyl(-1.6, 0.2, -0.6, 0.8, 0.9, stone, { n: 8, top: dark }); }
   },
   // The same from very far away.
-  mass(m, r, v = 0) { const n = FLOORS[v % 6], a = 4.2 + n[0] * 3.3, b = 4.2 + n[2] * 3.3; m.box(-6, -6, 0, 12, a + 6, 23.6, WALLS[v], F); m.hip(-6, a, 0, 13, 2.4, 24.4, ROOFS[v % 4]); m.box(6, -6, 0, 12, b + 6, 23.6, WALLS[(4 + v) % 6], F); m.hip(6, b, 0, 13, 2.4, 24.4, ROOFS[(2 + v) % 4]); },
+  mass(m, r, v = 0) { const n = FLOORS[v % 6], a = 4.2 + n[0] * 3.3, b = 4.2 + n[2] * 3.3; m.walls(-6, -6, 0, 12, a + 6, 23.6, WALLS[v], F, a <= b ? 1 : 0); m.hip(-6, a, 0, 13, 2.4, 24.4, ROOFS[v % 4]); m.walls(6, -6, 0, 12, b + 6, 23.6, WALLS[(4 + v) % 6], F, b < a ? -1 : 0); m.hip(6, b, 0, 13, 2.4, 24.4, ROOFS[(2 + v) % 4]); },
+  // And from high over the empire, where it is a few pixels.
+  speck(m, r, v = 0) { const n = FLOORS[v % 6], a = 4.2 + ((n[0] + n[2]) / 2) * 3.3; m.walls(0, -6, 0, 23.6, a + 6, 23.6, WALLS[v], F); m.hip(0, a, 0, 24.4, 3.4, 24.4, ROOFS[v % 4]); },
   // What a resource's building stands on, so that it stands over the houses.
   plinth(m) { m.box(0, 0, 0, 23.2, 3.6, 23.2, stone, A, marble, A); m.box(0, 3.6, 0, 23.6, 0.4, 23.6, marble, 0, marble, A); for (let i = 0; i < 6; i++) m.box(0, 0, 11.6 + 0.35 * (6 - i) - 0.2, 7, 0.6 * (i + 1), 0.5, marble, 0); },
   stoa(m, r) { stoa(m, 24, r); },

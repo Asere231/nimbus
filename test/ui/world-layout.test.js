@@ -155,6 +155,15 @@ test("one resource more moves almost nothing, and nothing in another city", () =
   }
 });
 
+test("many quarters in one city keep their distance too", () => {
+  // The sample has too few of them to lie close.
+  const rg = list.find((r) => /\/resourceGroups$/i.test(r.type)), st = list.find((r) => /storageaccounts$/i.test(r.type)), more = [];
+  for (let g = 0; g < 14; g++) { const id = rg.id + "-" + g; more.push({ ...rg, id, name: "rg" + g, body: {} }); for (let i = 0; i < 6; i++) more.push({ ...st, id: id + "/x/s" + i, name: "s" + i, parentId: id, body: {} }); }
+  const ps = of([...list, ...more]).empire.children.find((c) => c.landmark).children.filter((k) => !k.zone && k.w > 1);
+  assert.ok(ps.length >= 15, ps.length + " quarters");
+  for (const a of ps) for (const b of ps) if (a !== b) assert.ok(!meets(land(a), land(b), 1.4), a.name + " and " + b.name);
+});
+
 test("a city that grows one resource at a time moves only now and then", () => {
   // A city has a size that goes in steps, and on a step everything in it moves.
   const one = list.find((r) => /storageaccounts$/i.test(r.type)); let was = m, still = 0; const rs = list.slice();

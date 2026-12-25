@@ -42,6 +42,13 @@ export function mesh(fine = true) {
     // at moves everything made inside fn.
     at(x, y, z, turn, fn) { const s = [ox, oy, oz, turned], [a, b] = spin(x, z); ox += a; oy += y; oz += b; turned = (turned + turn) % 4; fn(); [ox, oy, oz, turned] = s; return m; },
     quad, tri,
+    // walls are the four sides of a box, for what has a roof on it and is seen
+    // from far; `but` leaves out the side that stands against another.
+    walls(x, y, z, w, h, d, hex, k = 0, but = 0) {
+      const a = x - w / 2, b = x + w / 2, c = z - d / 2, e = z + d / 2, t = y + h;
+      quad([a, y, e], [b, y, e], [b, t, e], [a, t, e], [0, 0, 1], hex, k); quad([a, y, c], [b, y, c], [b, t, c], [a, t, c], [0, 0, -1], hex, k);
+      if (but !== 1) quad([b, y, c], [b, y, e], [b, t, e], [b, t, c], [1, 0, 0], hex, k); if (but !== -1) quad([a, y, c], [a, y, e], [a, t, e], [a, t, c], [-1, 0, 0], hex, k);
+    },
     box(x, y, z, w, h, d, hex, k = 0, top = hex, kt = 0) {
       const a = x - w / 2, b = x + w / 2, c = z - d / 2, e = z + d / 2, t = y + h;
       quad([a, y, e], [b, y, e], [b, t, e], [a, t, e], [0, 0, 1], hex, k); quad([a, y, c], [b, y, c], [b, t, c], [a, t, c], [0, 0, -1], hex, k);

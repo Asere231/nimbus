@@ -254,6 +254,11 @@ test("a replay begins with everything that is older than the run, also what the 
   assert.ok(stateAt(run.events, 0, live, base).has(ACCOUNT.toLowerCase())); assert.ok(groundOf(run.events, live, base).has(PROJECT));
 });
 
+test("what the record and the store both know is there once", () => {
+  const live = new Map([held("aws", "AWS::Account", ACCOUNT, early)]), had = { cloud: "aws", id: ACCOUNT, type: "AWS::Account", name: "as it was" };
+  assert.deepEqual(startOf({ start: late, baseline: [had], events: [] }, live, root), [had], "and as the record has it");
+});
+
 test("a city stands from the first step, also when the run is the one the server started in", () => {
   const live = new Map([held("aws", "AWS::Account", ACCOUNT, late), held("aws", "AWS::S3::Bucket", "arn:aws:s3:::a", late, ACCOUNT)]);
   const events = [created(ACCOUNT, "AWS::Account", "acct", ""), created("arn:aws:s3:::a", "AWS::S3::Bucket", "a", ACCOUNT)], base = startOf({ start: early, events }, live, root);

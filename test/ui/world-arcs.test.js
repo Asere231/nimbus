@@ -8,7 +8,7 @@ import { layoutWorld } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { PLOT } from "../../internal/ui/static/world-geo.js";
 import { roofOf } from "../../internal/ui/static/world-models.js";
-import { shows, arcsOf, arcOf, pointAt, strengthOf, CLEAR, FAINT } from "../../internal/ui/static/world-arcs.js";
+import { shows, thin, arcsOf, arcOf, pointAt, strengthOf, CLEAR, FAINT } from "../../internal/ui/static/world-arcs.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const model = layoutWorld(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r])))), links = buildLinks(model), town = buildTown(model), floor = town.heights.floor;
@@ -67,4 +67,10 @@ test("a ribbon to the place a thing stands in shows only when one of the two is 
   assert.ok(inner.length > 0 && outer.length > 15);
   for (const a of inner) { assert.equal(shows(a, true), false, a.text); assert.equal(shows({ ...a, chosen: true }, false), true); }
   for (const a of outer) { assert.equal(shows(a, true), true); assert.equal(shows(a, false), a.built, "with all connections off the built roads stay"); }
+});
+
+test("thousands of ribbons are thinner, and each is still there", () => {
+  assert.equal(thin(arcs.length), 1); assert.equal(thin(0), 1); assert.ok(thin(5000) >= 0.3 && thin(5000) < 0.5); assert.ok(thin(900) < 1 && thin(900) > thin(5000));
+  const e = links.edges.filter((x) => !x.containment), many = { edges: Array.from({ length: 2000 }, (_, i) => e[i % e.length]) }, all = arcsOf(model, many, () => 0);
+  assert.ok(all.length > 1500, all.length + " of 2000"); assert.ok(all.every((a) => a.pts.length <= 23 && a.pts.every((p) => Number.isFinite(p.y))));
 });

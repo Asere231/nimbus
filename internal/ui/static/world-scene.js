@@ -12,6 +12,7 @@ import { buildTown } from "./world-town.js";
 import { modelOf, blockOf } from "./world-models.js";
 import { linear, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
+import { thin } from "./world-arcs.js";
 import { outOf } from "./world-layout.js";
 import { glowOf } from "./world-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
@@ -22,6 +23,8 @@ const NEAR = 260;                       // metres within which a building has it
 const PROPS = { bollard: 300, stele: 700, stoa: 3000, stall: 520, crane: 1500, fountain: 1200, standard: 2600, standards: 1500, tree: 3000, olive: 2400, pine: 3400, plinth: 2600, lamp: 420, cart: 480, goods: 420, farm: 5200, beacon: 5000 };
 const MASS = 620;                       // metres past which a plain house is two boxes
 const BLOCK_AT = 1200;                  // and a resource's building a body and a roof
+const HIGH = 1500;                      // metres from which everything is drawn at once
+const SPECK = 2100;                     // and there, a plain house is one box
 const PUFFS = 4, MOST_SMOKES = 60;
 
 // Said twice, once for each step of the shader.
@@ -430,11 +433,12 @@ void main() {
     groups = [...byShape.values()].map((list) => {
       const { kind, roof, v } = list[0], far = shape(kind, roof, v, false), near = shape(kind, roof, v, true), same = near.geometry.attributes.position.count - far.geometry.attributes.position.count < 60;
       const g = { kind, list, reach: near.reach, near: same ? null : keepFixed(many(near, Math.min(list.length, 700))), far: keepFixed(many(same ? near : far, list.length)), within: list[0].great ? 2600 : list[0].monument ? 750 : /^(tower|bastion|gate)$/.test(kind) ? 420 : NEAR, mass: kind === "tenement" ? keepFixed(many(shape("mass", 0, v, false), list.length)) : list[0].main ? keepFixed(many(shape(kind, roof, "block", false), list.length)) : null, massAt: list[0].main ? BLOCK_AT : MASS, until: PROPS[kind] || Infinity };
+      g.speck = kind === "tenement" ? keepFixed(many(shape("speck", 0, v, false), list.length)) : null;
       for (const it of list) { it.X = it.x * PLOT; it.Z = it.y * PLOT; it.look = [0, it.lit, it.alpha, it.grime]; }
       g.tiles = tilesOf(list, near.reach);
       return g;
     });
-    for (const g of groups) if (g.mass) g.mass.castShadow = false;
+    for (const g of groups) for (const m of [g.mass, g.speck]) if (m) m.castShadow = false;
     life = lifeOf(model, (x, y) => town.heights.floor(x, y) < 0.8);
     const mk = (kind, n) => keepFixed(many(shape(kind, 0, 0, true), n));
     beam = null; for (const it of town.items) if (it.beam) beam = keepFixed(beamMesh(it));
@@ -505,26 +509,47 @@ void main() {
   // setArcs is given each ribbon with its strength, and whether it is chosen.
   function setArcs(list) {
     clearOf(ribbons);
-    const sets = [new Strip(), new Strip()];
+    const slim = thin(list.length);
+    const room = [0, 0]; for (const a of list) room[a.chosen ? 1 : 0] += a.pts.length;
+    const sets = [new Strip(room[0], list.length), new Strip(room[1], list.length)];
     for (const a of list) {
-      const set = sets[a.chosen ? 1 : 0], p = a.pts, wide = (a.built ? 9 : 7) * (small ? 0.8 : 1) * (a.chosen ? 1.35 : a.strength < 0.5 ? 0.8 : 1), hue = [...linear(tone(parseInt(a.style.color.slice(1), 16), 0.12)), a.strength], pale = [0.9, 0.8, 0.55, a.strength];
-      const dirs = p.map((_, i) => { const u = p[Math.max(0, i - 1)], v = p[Math.min(p.length - 1, i + 1)], d = Math.hypot(v.x - u.x, v.y - u.y, v.z - u.z) || 1; return [(v.x - u.x) / d, (v.y - u.y) / d, (v.z - u.z) / d]; });
+      const set = sets[a.chosen ? 1 : 0], p = a.pts, wide = (a.built ? 9 : 7) * (small ? 0.8 : 1) * (a.chosen ? 1.35 : slim) * (a.chosen ? 1 : a.strength < 0.5 ? 0.8 : 1), hue = [...linear(tone(parseInt(a.style.color.slice(1), 16), 0.12)), a.strength], pale = [0.9, 0.8, 0.55, a.strength];
       const on = a.style.dash.length ? Math.max(0.3, a.style.dash[0] / (a.style.dash[0] + a.style.dash[1])) : 1;
-      let far = 0;
-      for (let i = 1; i < p.length; i++) {
-        const was = far; far += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y, p[i].z - p[i - 1].z);
-        for (const [k, side] of [[i - 1, -1], [i - 1, 1], [i, 1], [i - 1, -1], [i, 1], [i, -1]]) set.add(p[k], dirs[k], [side, wide, 0, k === i ? far : was], hue, [on, a.long]);
+      // Two corners for each point, which the pieces before and after it share.
+      let far = 0, dx = 0, dy = 0, dz = 0;
+      for (let i = 0; i < p.length; i++) {
+        const u = p[Math.max(0, i - 1)], v = p[Math.min(p.length - 1, i + 1)], d = Math.hypot(v.x - u.x, v.y - u.y, v.z - u.z) || 1;
+        dx = (v.x - u.x) / d; dy = (v.y - u.y) / d; dz = (v.z - u.z) / d;
+        if (i) far += Math.hypot(p[i].x - u.x, p[i].y - u.y, p[i].z - u.z);
+        const k = set.add(p[i], dx, dy, dz, -1, wide, 0, far, hue, on, a.long); set.add(p[i], dx, dy, dz, 1, wide, 0, far, hue, on, a.long);
+        if (i) { set.face(k - 2, k - 1, k + 1); set.face(k - 2, k + 1, k); }
       }
       // The head of an arrow where it ends, as large from anywhere.
-      const e = p[p.length - 1], d = dirs[p.length - 1];
-      for (const [w, back, tip, c] of [[wide * 3.6, -wide * 2.2, wide * 1.3, pale], [wide * 2.4, -wide * 1.8, wide * 0.6, hue]]) for (const [side, on2] of [[-1, back], [1, back], [0, tip]]) set.add(e, d, [side, w, on2, 0], c, [-1, a.long]);
+      const e = p[p.length - 1];
+      for (const [w, back, tip, c] of [[wide * 3.6, -wide * 2.2, wide * 1.3, pale], [wide * 2.4, -wide * 1.8, wide * 0.6, hue]]) { const k = set.add(e, dx, dy, dz, -1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 1, w, back, 0, c, -1, a.long); set.add(e, dx, dy, dz, 0, w, tip, 0, c, -1, a.long); set.face(k, k + 1, k + 2); }
     }
     const show = (set, material, order) => { if (!set.n) return; const m = new T.Mesh(set.mesh(), material); m.renderOrder = order; m.frustumCulled = false; scene.add(m); ribbons.push(m); };
     show(sets[1], through, 6); show(sets[0], ribbon, 7); show(sets[1], ribbon, 8);
   }
-  function Strip() { this.n = 0; this.data = [[], [], [], [], []]; }
-  Strip.prototype.add = function (p, d, info, paint, dash) { this.n++; const [a, b, c, e, f] = this.data; a.push(p.x, p.y, p.z); b.push(...d); c.push(...info); e.push(...paint); f.push(...dash); };
-  Strip.prototype.mesh = function () { return flat([["position", 3, this.data[0]], ["dir", 3, this.data[1]], ["info", 4, this.data[2]], ["paint", 4, this.data[3]], ["dash", 2, this.data[4]]]); };
+  // A Strip collects ribbons: `points` in all, and two arrowheads for each.
+  function Strip(points, arcs) {
+    const n = points ? points * 2 + arcs * 6 : 0;
+    this.n = 0; this.faces = 0; this.index = new Uint32Array(points ? points * 6 + arcs * 6 : 0);
+    this.position = new Float32Array(n * 3); this.dir = new Float32Array(n * 3); this.info = new Float32Array(n * 4); this.paint = new Float32Array(n * 4); this.dash = new Float32Array(n * 2);
+  }
+  Strip.prototype.add = function (p, dx, dy, dz, side, wide, back, far, hue, on, long) {
+    const n = this.n++, a = n * 3, b = n * 4, c = n * 2;
+    this.position[a] = p.x; this.position[a + 1] = p.y; this.position[a + 2] = p.z; this.dir[a] = dx; this.dir[a + 1] = dy; this.dir[a + 2] = dz;
+    this.info[b] = side; this.info[b + 1] = wide; this.info[b + 2] = back; this.info[b + 3] = far;
+    this.paint[b] = hue[0]; this.paint[b + 1] = hue[1]; this.paint[b + 2] = hue[2]; this.paint[b + 3] = hue[3]; this.dash[c] = on; this.dash[c + 1] = long;
+    return n;
+  };
+  Strip.prototype.face = function (a, b, c) { this.index[this.faces++] = a; this.index[this.faces++] = b; this.index[this.faces++] = c; };
+  Strip.prototype.mesh = function () {
+    const g = new T.BufferGeometry();
+    for (const [k, size] of [["position", 3], ["dir", 3], ["info", 4], ["paint", 4], ["dash", 2]]) g.setAttribute(k, new T.BufferAttribute(this[k].subarray(0, this.n * size), size));
+    g.setIndex(new T.BufferAttribute(this.index.subarray(0, this.faces), 1)); return g;
+  };
 
   // ---- what is a resource ----
   // A ring of light in the cloud's colour lies round the foot of every
@@ -628,15 +653,33 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
   function sort(cam) {
     const id = [cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.view.width, cam.view.height, cam.shift, cam.lift].join();
     if (id === seen && !stale) return;
-    seen = id; stale = false;
+    const fresh = stale; seen = id; stale = false;
+    // High over the empire nearly all of it is in view. Then nothing is left out
+    // and, while the same tiles are drawn the same way, nothing is copied to the
+    // graphics card again: that cost more than drawing the rest.
+    const above = cam.dist > HIGH;
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
     const e = cam.eye;
     for (const g of groups) {
       // From very high up the shadow of a tree is less than a pixel.
       if (PROPS[g.kind]) g.far.castShadow = cam.dist < 1800 && PROPS[g.kind] > 1000;
-      let a = 0, b = 0, c = 0;
+      const high = above && g.within <= HIGH; // the great church keeps her windows
+      if (high) {
+        let way = "h"; for (const t of g.tiles) { const D = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z); way += D > g.until ? 0 : g.speck && D > SPECK ? 3 : g.mass && D > g.massAt ? 2 : 1; }
+        if (way === g.way && !fresh) continue;
+        g.way = way;
+      } else g.way = "";
+      let a = 0, b = 0, c = 0, z = 0, at = 0;
+      if (g.speck) g.speck.count = 0;
       const room = g.near ? g.near.instanceMatrix.count : 0;
       for (const t of g.tiles) {
+       if (high) {
+         const how = g.way[++at]; if (how === "0") continue;
+         const m = how === "3" ? g.speck : how === "2" ? g.mass : g.far, i = how === "3" ? z : how === "2" ? c : b;
+         m.instanceMatrix.array.set(t.places, i * 16); m.look.array.set(t.looks, i * 4);
+         if (how === "3") z += t.items.length; else if (how === "2") c += t.items.length; else b += t.items.length;
+         continue;
+       }
        const D = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), from = D - t.r, to = D + t.r;
        if (from > g.until) continue;
        ball.center.set(t.x, t.y, t.z); ball.radius = t.r + (from < 700 ? 90 : 0);
@@ -659,6 +702,7 @@ void main() { vec2 q = abs(vAt) - .8; float d = length(max(q, 0.)) + min(max(q.x
        }
       }
       if (g.near) { g.near.count = a; if (a) push(g.near); }
+      if (z) { g.speck.count = z; push(g.speck); }
       if (g.mass) { g.mass.count = c; if (c) push(g.mass); }
       g.far.count = b; if (b) push(g.far);
     }

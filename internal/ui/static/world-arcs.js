@@ -24,8 +24,8 @@ export function footing(n, floor) {
 // arcOf is the way from one footing to another. It rises with the distance,
 // and more if a roof on the way would touch it. `side` bends it to one side,
 // so that two between the same houses are two.
-export function arcOf(a, b, floor, side = 0) {
-  const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), n = Math.max(14, Math.min(48, Math.ceil(d / 26))), ux = d ? -dz / d : 0, uz = d ? dx / d : 0;
+export function arcOf(a, b, floor, side = 0, most = 48) {
+  const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), n = Math.max(14, Math.min(most, Math.ceil(d / 26))), ux = d ? -dz / d : 0, uz = d ? dx / d : 0;
   const at = (t) => { const s = side * d * 4 * t * (1 - t); return [a.x + dx * t + ux * s, a.z + dz * t + uz * s, a.y + (b.y - a.y) * t]; };
   let high = Math.max(20, Math.min(260, d * 0.2));
   for (let i = 1; i < n; i++) {
@@ -38,6 +38,11 @@ export function arcOf(a, b, floor, side = 0) {
   return pts;
 }
 
+// With thousands of ribbons in the air each is thinner, or together they would
+// hide the city and take too long to paint. None is left out.
+const MANY = 1500;
+export const thin = (count) => Math.max(0.34, Math.min(1, Math.sqrt(400 / Math.max(1, count))));
+
 // holds says whether one place has the other in it.
 const holds = (n, x) => { for (let p = x.parent; p; p = p.parent) if (p === n) return true; return false; };
 
@@ -45,7 +50,7 @@ const holds = (n, x) => { for (let p = x.parent; p; p = p.parent) if (p === n) r
 // the built roads and those between cities, then the longest. What only says
 // that a thing is part of another has none: the place it stands in says that.
 export function arcsOf(model, links, floor) {
-  const out = [], pairs = new Map();
+  const out = [], pairs = new Map(), most = links.edges.length > MANY ? 22 : 48;
   for (const e of links.edges) {
     if (e.containment) continue;
     const a = model.nodes.get(e.from), b = model.nodes.get(e.to);
@@ -53,7 +58,7 @@ export function arcsOf(model, links, floor) {
     const pair = e.from < e.to ? e.from + "\n" + e.to : e.to + "\n" + e.from, nth = pairs.get(pair) || 0; pairs.set(pair, nth + 1);
     // The same bend whichever way round it is drawn, and the next to its other side.
     const lean = 0.05 + (hash32(pair) % 5) * 0.012 + Math.floor(nth / 2) * 0.05, side = (nth % 2 ? -1 : 1) * (e.from < e.to ? 1 : -1) * lean;
-    const pts = arcOf(footing(a, floor), footing(b, floor), floor, side), long = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].z - pts[0].z);
+    const pts = arcOf(footing(a, floor), footing(b, floor), floor, side, most), long = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].z - pts[0].z);
     out.push({ e, pts, long, style: edgeStyle(e.kind), built: Boolean(e.road), inside: holds(a, b) || holds(b, a), first: e.road ? 2 : a.cloud !== b.cloud ? 1 : 0, text: e.kind + (e.state ? `: ${e.state}` : "") });
   }
   return out.sort((a, b) => b.first - a.first || b.long - a.long || (a.e.from + a.e.to + a.text < b.e.from + b.e.to + b.text ? -1 : 1));

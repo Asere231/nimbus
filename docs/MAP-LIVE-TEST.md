@@ -60,7 +60,7 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 
 | Found by it | Now |
 |---|---|
-| A quarter with yards of many sizes took nine times the land it needed, and with 30 namespaces the page never finished. This came with the new order of the quarters, a few hours before | A full band takes another row, and yards stand against each other |
+| A quarter with yards of many sizes took nine times the land it needed, and one of 240 buildings and 30 namespaces took 16 seconds to lay out, now 0.2. This came with the new order of the quarters, a few hours before | A full band takes another row, and yards stand against each other |
 | A queue was not joined to its dead letter queue | It is |
 | A click on a name plate chose what is behind it | It chooses what it names |
 | A chosen quarter or network could lose its name to what it holds, and on the 2D map a chosen namespace had none from far off | What is chosen is always named |

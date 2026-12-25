@@ -22,18 +22,38 @@ function make(tag, cls, text, parent) {
 }
 const greek = (text, parent) => { const s = make("span", "greek", text, parent); s.lang = "el"; return s; };
 
+// inWords is what a screen reader is told when something is chosen or gone to:
+// its name, what it is, how it is, and where it stands.
+export function inWords(n) {
+  if (!n) return "";
+  if (n.kind === "empire") return `All clouds, ${n.count} resources`;
+  const out = [n.name, wordsFor(n).english];
+  if (n.building && n.status.state !== "none") out.push(n.status.text);
+  if (n.r && exposure(n.r)) out.push(exposure(n.r).label);
+  if (n.children.length) out.push(n.count === 1 ? "1 resource" : `${n.count} resources`);
+  return out.join(", ") + (n.parent && n.parent.kind !== "empire" ? `. In ${n.parent.name}` : "");
+}
+
+// news is which of the two there is to tell of: what was just chosen, or else
+// the place just gone to, which a cloud's tab changes and leaves the choice.
+export const news = (was, now) => (now.chosen && now.chosen !== was.chosen ? now.chosen : now.at !== was.at ? now.at : null);
+
 export const trailOf = (n) => { const out = []; for (let p = n; p; p = p.parent) out.unshift(p); return out; };
 
 // ---- places ----------------------------------------------------------------
 const PAGE = 150;
 export function drawPlaces(model, here, { go, matches, selected }) {
   const crumbs = $("#map-crumbs"), list = $("#map-places");
+  // The trail is made anew when one of it is chosen, and the keyboard would be
+  // left nowhere.
+  const wasOn = crumbs.contains(document.activeElement);
   crumbs.innerHTML = "";
   for (const n of trailOf(here)) {
     const b = make("button", "crumb", n.kind === "empire" ? "Empire" : n.name, crumbs);
     if (n === here) b.setAttribute("aria-current", "location");
     b.addEventListener("click", () => go(n));
   }
+  if (wasOn && crumbs.lastElementChild) crumbs.lastElementChild.focus();
   const kids = here.children.filter((n) => !n.absent).sort((a, b) =>
     Number(Boolean(a.building)) - Number(Boolean(b.building)) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -226,5 +246,5 @@ export function drawLegend(model, links, picture, solid = false) {
   make("p", "", "A rider is an API call Nimbus answered or a delivery it made, and carries its method and status. Nimbus routes no packets, so there is no network traffic to show. A call that names no resource stops at the city gate. Everything else that moves is scenery and says nothing: people keep to one street, and ships, gulls, waves, smoke and trees stand for no resource. Pause motion stops all of it.", box);
   make("h4", "", "Keys", box);
   make("p", "", "Arrows move, + and - zoom, 0 shows everything," + (solid ? " Q and E turn, R and F tilt," : "") + " / searches, N and P step through what stands here, Escape clears the selection." + (solid ? " O opens the places, V the filters, A the activity, I the inspector, L this legend, M the small map and T the replay. H puts every panel away and brings them back." : ""), box);
-  if (solid) make("p", "", "With a mouse, drag to move, drag with the right button (or with Shift) to turn and tilt, and roll the wheel to come down to the street. With two fingers, pinch to zoom, twist to turn, and slide both up or down to tilt.", box);
+  if (solid) make("p", "", "With a mouse, drag to move, drag with the right button (or with Shift) to turn and tilt, and roll the wheel to come down to the street. On a trackpad, pinch or slide two fingers up and down to zoom, and slide them sideways to move. On a touch screen, pinch to zoom, twist to turn, and slide both fingers up or down to tilt.", box);
 }

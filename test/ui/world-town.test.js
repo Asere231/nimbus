@@ -8,10 +8,11 @@ import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js
 import { glowOf, GLOW_WORDS } from "../../internal/ui/static/world-glow.js";
 import { tableOf } from "../../internal/ui/static/map-clouds.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
-import { modelOf } from "../../internal/ui/static/world-models.js";
+import { modelOf, roofOf } from "../../internal/ui/static/world-models.js";
+import { project } from "../../internal/ui/static/map-geo.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
-import { PLOT, worldCamera } from "../../internal/ui/static/world-geo.js";
+import { PLOT, worldCamera, clearView, FLY_TILTS, hitBox } from "../../internal/ui/static/world-geo.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const worldOf = (rs) => { const m = layoutWorld(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])))); return { m, t: buildTown(m) }; };
@@ -138,4 +139,34 @@ test("a resource is told from scenery: a light in its cloud's colour, and scener
   assert.equal(new Set(glows).size, clouds.length, "each cloud has its own");
   for (const it of t.items.filter((i) => i.main)) { const s = it.node.status.state, g = glowOf(it.node); if (s === "failed" || s === "stopped") assert.equal(g, GLOW_WORDS[s]); else assert.equal(g, tableOf(it.node.cloud).GLOW); }
   assert.ok(t.items.filter((i) => i.kind === "tenement").every((i) => !i.main && !i.node), "a plain house is nobody's");
+});
+
+test("flying from any building to any other, more than half of it can be seen", () => {
+  const cam = worldCamera({ width: 1440, height: 820 }, m.world, t.heights), all = everyBuilding(m).filter((n) => !n.absent && n.spot);
+  const boxes = t.boxes.filter((b) => b.top > 0), own = new Map(boxes.filter((b) => b.node).map((b) => [b.node, b]));
+  const fly = (n) => {
+    const at = project(n.at.x, n.at.y), scale = Math.max(1.5, Math.min(cam.scale, 2.6));
+    Object.assign(cam, { x: at.x, y: at.y, scale, ...clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(scale), cam.yaw, FLY_TILTS) });
+    cam.settle();
+  };
+  // Rays to sixteen places on its front, met by the boxes that a click meets.
+  const seen = (n) => {
+    const b = own.get(n), a = cam.yaw + Math.PI / 4, hits = [];
+    for (const u of [-0.35, -0.12, 0.12, 0.35]) for (const k of [0.3, 0.5, 0.7, 0.9]) {
+      const s = cam.see((n.at.x + Math.cos(a) * u) * PLOT, roofOf(n) * k, (n.at.y - Math.sin(a) * u) * PLOT), ray = cam.ray(s.x, s.y), far = hitBox(cam.eye, ray, b);
+      if (far < Infinity) hits.push(boxes.every((o) => o === b || hitBox(cam.eye, ray, o) >= far - 0.01));
+    }
+    return hits.filter(Boolean).length / hits.length;
+  };
+  // Every building is flown to from eight others, spread over the cities.
+  let flights = 0;
+  for (let i = 0; i < 8; i++) for (const n of all) {
+    const from = all[Math.floor((i * all.length) / 8)];
+    if (from === n) continue;
+    Object.assign(cam, { yaw: 0, tilt: 0, scale: 0.4 }); cam.settle();
+    fly(from); fly(n); flights++;
+    const share = seen(n);
+    assert.ok(share > 0.5, `${from.name} to ${n.name}: ${Math.round(share * 100)}% of it can be seen`);
+  }
+  assert.ok(flights > 300, flights + " flights");
 });

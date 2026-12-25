@@ -21,6 +21,10 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-map .canvas-toolbar { gap: 10px 12px; }
 .map, #map-stage { position: absolute; inset: 0; overflow: hidden; }
 #map-stage canvas { position: absolute; inset: 0; display: block; }
+/* Said by a screen reader and not drawn. */
+.said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link { position: fixed; left: 8px; top: -60px; z-index: 20; padding: 8px 14px; border-radius: 6px; background: var(--accent); color: #2a0b2e; font-weight: 600; }
+.skip-link:focus { top: 6px; }
 #map-overlay { cursor: grab; touch-action: none; }
 .mode-map #empty { z-index: 2; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--bg-2); border: 2px solid #b8871a; border-radius: 6px; max-width: 92%; }
 
@@ -40,7 +44,7 @@ body:not(.mode-world) .world-only { display: none !important; }
 .map-side.closed .map-side-toggle::after { content: "show"; margin-left: 14px; }
 .map-side.closed .crumbs, .map-side.closed .places { display: none; }
 .crumbs { display: flex; flex-wrap: wrap; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.crumb { border: 0; background: transparent; padding: 1px 4px; cursor: pointer; color: var(--accent); font-size: 12.5px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb { border: 0; background: transparent; padding: 1px 4px; min-height: 24px; min-width: 24px; cursor: pointer; color: var(--accent); font-size: 12.5px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb:not(:last-child)::after { content: " /"; color: var(--muted); }
 .crumb[aria-current] { color: var(--text); font-weight: 600; }
 .places { list-style: none; margin: 0; padding: 4px; overflow: auto; }
@@ -142,7 +146,9 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-world .brand .tag { display: none; } .mode-world .brand .name { font-size: 15px; }
 .mode-world .clouds { padding: 2px; } .mode-world .cloud { padding: 3px 10px; font-size: 13px; }
 .mode-world .status { font-size: 12.5px; gap: 8px; white-space: nowrap; }
-.mode-world .canvas-toolbar { position: absolute; left: 296px; right: 262px; top: 0; height: 43px; padding: 0; border: 0; z-index: 7; flex-wrap: nowrap; gap: 8px; background: none; }
+/* What is on the right of the bar is as wide as its words, and the page tells
+   this row how wide that is (world-panels.js). */
+.mode-world .canvas-toolbar { position: absolute; left: 296px; right: var(--status-w, 262px); top: 0; height: 43px; padding: 0; border: 0; z-index: 7; flex-wrap: nowrap; gap: 8px; background: none; }
 .mode-world .views .view { padding-top: 3px; padding-bottom: 3px; font-size: 13px; }
 .mode-world #filter { width: auto; flex: 0 1 210px; min-width: 90px; padding: 4px 9px; background: rgba(20, 5, 24, .8); }
 .panel-keys { display: flex; gap: 4px; }
@@ -187,8 +193,8 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-world #tl-close, .mode-world #council-close { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; flex: none; }
 .mode-world .timeline:not(.replaying) .tl-call { display: none; }
 .mode-world:has(#timeline[hidden]) #map-replay { display: none; }
-@media (max-width: 1240px) { .mode-world #counts, .mode-world .sep { display: none; } .mode-world .canvas-toolbar { right: 180px; } }
-@media (max-width: 1080px) { .mode-world .brand .name, .mode-world #conn-text { display: none; } .mode-world .canvas-toolbar { left: 226px; right: 96px; } .mode-world .panel-keys .btn { padding: 3px 6px; } }
+@media (max-width: 1320px) { .mode-world #counts, .mode-world .sep { display: none; } }
+@media (max-width: 1080px) { .mode-world .brand .name, .mode-world #conn-text { display: none; } .mode-world .canvas-toolbar { left: 226px; } .mode-world .panel-keys .btn { padding: 3px 6px; } }
 @media (max-width: 900px) {
   .mode-world .canvas-toolbar { left: 0; right: 0; top: 44px; height: 40px; padding: 0 8px; background: var(--glass); }
   .mode-world #filter { flex: 1 1 80px; } .mode-world #map-matches { display: none; }

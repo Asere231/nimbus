@@ -198,6 +198,43 @@ Missing: **the nine isometric skills.** Their source is known
 (`0xheycat/isometric-game-skills`), but it holds 21 and nothing says which nine
 Windows has. `diagnosing-bugs` was not installed, as asked.
 
+## Improvements 1 to 5, built
+
+2026-12-24 on the Mac, after Bryan approved them from the ranked list above.
+Items 6 and 7 and the five smaller ones wait. Nothing is merged.
+
+| # | What changed | Proof |
+|---|---|---|
+| 1 | **Trackpad** (`map-hand.js`). A pinch zooms by as much as the fingers spread, in Chrome and in Safari, and Safari no longer zooms the page. Two fingers sideways move the map. A mouse wheel is as it was | A pinch to 2x zooms 2.00x in Chrome and in WebKit, to 0.5x zooms 0.50x. A wheel notch 1.169x, was 1.174x |
+| 2 | **Top bar.** The buttons end where the status begins, however wide that is (`--status-w`). The counts now step aside below 1320 px, not 1240 | No overlap at 86 widths from 700 to 1728 in Chrome, each also with a five-digit count, and at seven widths in WebKit |
+| 3 | **Flying to a building** (`clearView`). It is looked at in nine places over its width and height, not in a strip of 6 m, and where nothing is quite clear the best view is taken, not the last tried | Of the 2,450 flights between two buildings of the fixture, 176 ended with less than half of it in sight. Now none. In the page: 26 flights and the one that was reported, all clear, and a click chooses the right one |
+| 4 | **Reset stops containers** in all three clouds, by the same steps as each type's own delete. What is created while it runs is kept. The button says "Resetting…" | Six stacks, ten containers, `--persist`: none left after 3.2 s, networks included, three cities still there. Also with a Reset 0, 0.3 and 1 s after a launch |
+| 5 | **Keyboard and screen reader.** The tabs say which is chosen and keep the focus. What is chosen or gone to is said in words. "Skip to the map" is the first stop. Breadcrumb buttons are 24 px high | axe finds nothing, also with Places open. Driven with the keyboard. VoiceOver was not listened to |
+
+**`main` needs number 4 too.** Its `Store.Reset` only empties the store. This
+branch brings the fix with the merge. If the branch is not merged, take
+`internal/core/store.go`, the three `reset.go` files with their tests, and
+`markClusterStopping` in `gke_delete.go`.
+
+Checks: all Go tests, 283 UI tests, `-race` on the five packages touched. 29
+faults put in on purpose. All are caught; five were not at first: two of those
+lines did nothing and are gone, and three tests were made stronger. Reviewed
+twice: one fault found, a container left when a Reset met a slow EC2 launch,
+fixed with a test.
+
+**Frames.** The changes cost none. Old and new build in turn, three times each,
+gave the same: 52, 43 and 45 fps in Chrome (empire, city, street). That is less
+than in the table above for both, with a Safari window drawing the same world
+at the time. WebKit 60, 60 and 60.
+
+**A correction.** The trackpad numbers of the Mac check were taken at 1x pixels
+on a 2x screen, where Chrome doubles what a wheel reports. The old pinch to 2x
+really zoomed about 1.12x, not 1.25x.
+
+**Found and left:** what is stored survives a Reset. A bucket made again under
+the same name still holds its old files. `main` does the same. It was measured
+for S3; the other stores were not tried.
+
 ## How it is made
 
 Everything that says something true comes from the 2D map's modules: the
@@ -360,8 +397,8 @@ Project skills in main's folder, ignored by git through `.git/info/exclude`:
 
 ## Next
 
-1. Bryan judges the Mac result, tries the trackpad and a phone, and says which
-   improvements to build.
-2. Build those on this branch and measure again.
-3. Only after his yes: the merge. Decide then whether the 2D map stays as the
+1. Bryan tries the trackpad and a phone and judges the result.
+2. If he says yes: the merge. Decide then whether the 2D map stays as the
    fallback.
+3. After that, from the list: numbers 6 and 7, the five smaller ones, and
+   whether a Reset should also empty what is stored.

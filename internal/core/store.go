@@ -62,6 +62,8 @@ type Store struct {
 	file      string // empty = memory only
 	saveMu    sync.Mutex
 	onReset   []func()
+	atReset   []func()
+	resetMu   sync.Mutex
 }
 
 // NewStore creates a store. If dataDir is not empty, state is loaded from and
@@ -375,15 +377,56 @@ func (s *Store) Publish(e Event) { s.bus.Publish(e) }
 // ensureSubscription in internal/azure). Call it while the server is made.
 func (s *Store) OnReset(f func()) { s.onReset = append(s.onReset, f) }
 
-// Reset deletes everything but what a fresh server has.
+// BeforeReset registers what stops the containers behind one cloud's resources
+// and deletes their records. Every cloud's runs at once and Reset waits for
+// all of them. Call it while the server is made.
+//
+// Until 2026-12-24 a reset only emptied the store: a Cloud Run container was
+// still up afterwards with no resource behind it. Without --persist it went
+// when Nimbus stopped, and with --persist nothing would ever have removed it.
+func (s *Store) BeforeReset(f func()) { s.atReset = append(s.atReset, f) }
+
+// Reset deletes everything but what a fresh server has, and stops what runs.
+//
+// That takes seconds, and what is created meanwhile is kept: nothing stopped
+// what it runs, so dropping its record would leave that with no owner.
 func (s *Store) Reset() {
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	then := map[string]time.Time{}
+	for _, r := range s.List(nil) {
+		then[key(r.ID)] = r.CreatedAt
+	}
+	var wg sync.WaitGroup
+	for _, f := range s.atReset {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+	wg.Wait()
+
 	s.mu.Lock()
-	s.resources = map[string]*Resource{}
+	var kept []*Resource
+	for k, r := range s.resources {
+		// A resource deleted and made again is a new one under an old name.
+		if at, there := then[k]; there && at.Equal(r.CreatedAt) {
+			delete(s.resources, k)
+		} else {
+			kept = append(kept, r)
+		}
+	}
 	s.mu.Unlock()
 	s.bus.Publish(Event{Kind: "reset", Action: "reset"})
 	s.save()
 	for _, f := range s.onReset {
 		f()
+	}
+	// Whoever listens has just forgotten everything, these included.
+	sort.Slice(kept, func(i, j int) bool { return kept[i].ID < kept[j].ID })
+	for _, r := range kept {
+		s.bus.Publish(Event{Kind: "resource", Action: "create", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	}
 }
 

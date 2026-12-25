@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="map.css">
 </head>
 <body>
+  <a class="skip-link map-only" href="#map-overlay">Skip to the map</a>
   <header class="top">
     <div class="brand">
       <span class="logo" aria-hidden="true">
@@ -68,7 +69,8 @@
         <svg id="graph" class="classic-only" role="img" aria-label="Resource topology"></svg>
         <div class="map map-only" id="map">
           <div id="map-stage">
-            <canvas id="map-overlay" tabindex="0" role="application" aria-label="Map of the resources. The list of places beside it holds the same things in words."></canvas>
+            <canvas id="map-overlay" tabindex="0" role="application" aria-label="Map of the resources. N and P go to the next and the previous one. The list of places holds the same things in words."></canvas>
+            <p class="said" id="map-said" role="status"></p>
           </div>
           <div class="map-side" id="map-side">
             <button class="map-side-toggle" id="map-places-toggle" aria-expanded="true" aria-controls="map-places">Places</button>

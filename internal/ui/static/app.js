@@ -96,7 +96,7 @@ const SNIPPETS = {
 
 function renderCloudTabs() {
   const clouds = Object.keys((state.info && state.info.clouds) || {}).sort();
-  const nav = $("#clouds");
+  const nav = $("#clouds"), wasOn = nav.contains(document.activeElement);
   nav.innerHTML = "";
   if (!clouds.includes(state.cloud)) state.cloud = clouds[0] || state.cloud;
   for (const name of clouds) {
@@ -104,8 +104,11 @@ function renderCloudTabs() {
     b.className = "cloud" + (name === state.cloud ? " active" : "");
     b.dataset.cloud = name;
     b.textContent = CLOUD_LABELS[name] || name;
+    b.setAttribute("aria-pressed", String(name === state.cloud));
     b.addEventListener("click", () => selectCloud(name));
     nav.appendChild(b);
+    // The tabs are made anew when one is chosen, and the keyboard stays on it.
+    if (wasOn && name === state.cloud) b.focus();
   }
   renderViewTabs();
   showSnippet();
@@ -116,7 +119,7 @@ function renderCloudTabs() {
 function renderViewTabs() {
   const available = viewsFor(state.cloud);
   if (!available.some((v) => v.id === state.view)) state.view = available[0].id;
-  const nav = $("#views");
+  const nav = $("#views"), wasOn = nav.contains(document.activeElement);
   nav.innerHTML = "";
   for (const v of available) {
     const b = document.createElement("button");
@@ -128,7 +131,9 @@ function renderViewTabs() {
       renderViewTabs();
       render();
     });
+    b.setAttribute("aria-pressed", String(v.id === state.view));
     nav.appendChild(b);
+    if (wasOn && v.id === state.view) b.focus();
   }
 }
 
@@ -334,8 +339,13 @@ $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
 $("#clear-feed").addEventListener("click", clearFeed);
 $("#reset").addEventListener("click", async () => {
-  if (!confirm("Delete every emulated resource?")) return;
-  await api.reset();
+  if (!confirm("Delete every emulated resource, and stop what runs behind them?")) return;
+  // Stopping containers takes seconds, and until then nothing seems to happen.
+  // Not `disabled`, which would throw the keyboard off the button.
+  const b = $("#reset");
+  if (b.getAttribute("aria-disabled")) return;
+  b.setAttribute("aria-disabled", "true"); b.textContent = "Resetting…";
+  try { await api.reset(); } finally { b.removeAttribute("aria-disabled"); b.textContent = "Reset"; }
 });
 // The clusters' own pods are left out of the graph, the feed, the runs and
 // every count until this is on. A new stream is opened with it, and the feed

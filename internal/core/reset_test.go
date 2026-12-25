@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+)
 
 // A cloud's root -- the subscription, the account, the project -- is there from
 // the start, and a reset has to leave a server as it was at the start. Without
@@ -26,5 +30,71 @@ func TestAResetPutsBackWhatAFreshServerHas(t *testing.T) {
 	events := bus.AllEvents()
 	if last := events[len(events)-1]; last.Kind != "resource" || last.Action != "create" {
 		t.Errorf("the page hears of it last as %q %q, and it must come after the reset", last.Kind, last.Action)
+	}
+}
+
+func newResetStore(t *testing.T) (*Store, *Bus) {
+	t.Helper()
+	bus := NewBus(100)
+	s, err := NewStore(bus, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, bus
+}
+
+// What runs is stopped while its record still says whose it is, in every
+// cloud, and Reset is not over before that is.
+func TestAResetStopsWhatRunsBeforeTheRecordsGo(t *testing.T) {
+	s, _ := newResetStore(t)
+	s.Put(&Resource{Cloud: "aws", ID: "thing", Type: "T"})
+	var stopped atomic.Int32
+	for range 3 {
+		s.BeforeReset(func() {
+			if !s.Exists("thing") {
+				t.Error("the record went before what it runs")
+			}
+			time.Sleep(10 * time.Millisecond)
+			stopped.Add(1)
+		})
+	}
+	s.Reset()
+	if stopped.Load() != 3 || s.Exists("thing") {
+		t.Errorf("stopped %d of 3, and the record exists: %v", stopped.Load(), s.Exists("thing"))
+	}
+}
+
+// Stopping takes seconds, and a resource made in them was not there to be
+// stopped. Dropping its record would leave its container with nobody's name on
+// it, which is the fault this is about.
+func TestAResetKeepsWhatWasMadeWhileItRan(t *testing.T) {
+	s, bus := newResetStore(t)
+	for _, id := range []string{"changed", "replaced"} {
+		s.Put(&Resource{Cloud: "aws", ID: id, Type: "T"})
+	}
+	s.BeforeReset(func() {
+		time.Sleep(time.Millisecond)
+		s.Put(&Resource{Cloud: "aws", ID: "changed", Type: "T"})
+		s.Put(&Resource{Cloud: "aws", ID: "new", Type: "T"})
+		_, _ = s.Delete("replaced")
+		s.Put(&Resource{Cloud: "aws", ID: "replaced", Type: "T"})
+	})
+	s.Reset()
+	if s.Exists("changed") {
+		t.Error("a resource that was there and only changed was kept")
+	}
+	// The page empties itself at the reset, so it has to hear of these after.
+	after := map[string]bool{}
+	for _, e := range bus.AllEvents() {
+		if e.Kind == "reset" {
+			after = map[string]bool{}
+		} else if e.Action == "create" {
+			after[e.ResourceID] = true
+		}
+	}
+	for _, id := range []string{"new", "replaced"} {
+		if !s.Exists(id) || !after[id] {
+			t.Errorf("%s: kept %v, told to the page after the reset %v", id, s.Exists(id), after[id])
+		}
 	}
 }

@@ -53,6 +53,10 @@ export function initPanels(onChange) {
     b.title = `${b.title || PANELS[b.dataset.panel].name} (${PANELS[b.dataset.panel].key.toUpperCase()})`;
     b.addEventListener("click", () => setPanel(b.dataset.panel, !open[b.dataset.panel]));
   }
+  // The row of buttons ends where the status begins, however long that is: it
+  // once had a fixed place, and "Legend" was printed over "live".
+  const status = $(".top .status");
+  new ResizeObserver(() => document.body.style.setProperty("--status-w", Math.ceil(status.offsetWidth) + 22 + "px")).observe(status);
   $("#side-close").addEventListener("click", () => { setPanel("activity", false); setPanel("inspect", false); $("#map-overlay").focus(); });
   $("#tl-close").addEventListener("click", closeReplay);
   $("#council-close").addEventListener("click", closeReplay);

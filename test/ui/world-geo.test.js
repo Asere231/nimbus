@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { project } from "../../internal/ui/static/map-geo.js";
 import { frameAt } from "../../internal/ui/static/world-layout.js";
-import { worldCamera, heightsOf, boxAt, hitBox, clearYaw, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
+import { worldCamera, heightsOf, boxAt, hitBox, clearYaw, clearView, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
 
 const near = (a, b, e = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= e, `${m} ${a} is not ${b}`);
 const view = { width: 1200, height: 800 };
@@ -128,4 +128,18 @@ test("tilting past the end is forgotten, so tilting back works at once", () => {
   c.settle(); const top = c.pitch;
   c.turn(0, -40); c.settle();
   assert.ok(top > 1.3 && c.pitch < top - 0.1, `${top} then ${c.pitch}`);
+});
+
+test("where no way round a house is clear, the view is the one that shows most of it", () => {
+  // Only from one side, and only its upper part, can it be seen at all.
+  const want = 1, land = { floor: () => 0, ground: () => 0, sees: (eye, p) => p.y > 8 && Math.abs(Math.atan2(eye.x, eye.z) - want - Math.PI / 4) < 0.01 };
+  assert.equal(clearView(land, 0, 0, 12, 90, 0, [0, 0.3]).yaw, want);
+});
+
+test("the view that is tried is the one the camera will have, on a hill too", () => {
+  const land = { floor: () => 0, ground: () => 40 }, c = worldCamera({ width: 1440, height: 820 }, { x: -9999, y: -9999, w: 19998, h: 19998 }, land);
+  let eye;
+  clearView({ ...land, sees: (e) => { eye = eye || e; return true; } }, 0, 0, 12, c.distAt(1.5), 0.4, [0.1]);
+  Object.assign(c, { x: 0, y: 0, scale: 1.5, yaw: 0.4, tilt: 0.1 }); c.settle();
+  for (const k of ["x", "y", "z"]) assert.ok(Math.abs(c.eye[k] - eye[k]) < 1e-6, `${k}: ${c.eye[k]} and ${eye[k]}`);
 });

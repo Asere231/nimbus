@@ -20,14 +20,15 @@ import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { groupOf, englishOf, edgeStyle } from "./map-kinds.js";
 import { createScene } from "./map-scene.js";
 import { createWorldScene } from "./world-scene.js";
-import { worldCamera, clearView, PLOT } from "./world-geo.js";
+import { worldCamera, clearView, FLY_TILTS, PLOT } from "./world-geo.js";
 import { firstView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
 import { roofOf } from "./world-models.js";
 import { arcsOf, strengthOf, shows } from "./world-arcs.js";
 import { createOverlay } from "./map-overlay.js";
 import { createWorldOverlay } from "./world-overlay.js";
 import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
-import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend } from "./map-panel.js";
+import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend, inWords, news } from "./map-panel.js";
+import { wheelMove, pinches } from "./map-hand.js";
 
 const lower = (s) => String(s || "").toLowerCase();
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -175,7 +176,18 @@ export function updateMap() {
   drawConnections(model, links, model.nodes.get(state.selected), { go, showAll: showReach });
   drawPlaces(model, here, { go, matches: filtering() ? matches : null, selected: state.selected });
   drawFilters(model, filter, () => updateMap());
+  say();
   invalidate();
+}
+
+// say tells a screen reader what was chosen or gone to. Not what the page
+// opens with, and not again because something else in the world has changed.
+let told = null;
+function say() {
+  const now = { chosen: state.selected, at: here.key };
+  const n = told && news(told, now);
+  if (n) $("#map-said").textContent = inWords(model.nodes.get(n) || (n === here.key ? here : null));
+  told = now;
 }
 
 // A run being replayed is a council in session: the emperor in the middle,
@@ -546,7 +558,7 @@ function flyTo(n, zoom = true) {
       const c = project(n.at.x, n.at.y);
       f.x = c.x; f.y = c.y;
       if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
-      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw, [0.1, 0.24, 0.4, 0.6, 0.8]));
+      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), cam.yaw, FLY_TILTS));
     // Walled land is looked down into, over its walls.
     } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);
@@ -712,12 +724,19 @@ function wire() {
   el.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     if (!model) return;
-    const p = local(ev);
+    const p = local(ev), { zoom, pan } = wheelMove(ev);
     flight = null; touched = true;
-    cam.zoomAt(p.x, p.y, Math.exp(-ev.deltaY * (ev.deltaMode ? 0.05 : 0.0016)));
+    if (pan) cam.pan(pan, 0); else cam.zoomAt(p.x, p.y, zoom);
     drawHover(null);
     invalidate();
   }, { passive: false });
+  pinches(el, () => pointers.size > 0 || !model, (ev, by) => {
+    const p = local(ev);
+    flight = null; touched = true;
+    cam.zoomAt(p.x, p.y, by);
+    drawHover(null);
+    invalidate();
+  });
 
   el.addEventListener("keydown", (ev) => {
     if (!model || ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -747,7 +766,7 @@ function wire() {
   // Whoever takes hold of the world, or presses any key, has seen enough of
   // the flight. The button that skips it goes on to the first view itself.
   const enough = (ev) => { if (tour && !(ev.target.closest && ev.target.closest("#map-skip"))) { touched = true; endTour(); } };
-  for (const what of ["pointerdown", "wheel"]) document.addEventListener(what, enough, { capture: true, passive: true });
+  for (const what of ["pointerdown", "wheel", "gesturestart"]) document.addEventListener(what, enough, { capture: true, passive: true });
   document.addEventListener("keydown", enough, true);
   $("#map-skip").addEventListener("click", () => { opening(); el.focus(); });
   $("#map-tour").addEventListener("click", () => { if (model && cam.eye && !tour) { if (still()) opening(); else startTour(); } });

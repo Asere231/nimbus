@@ -21,6 +21,13 @@
 - **Fixed**: a replay on a server in long use began without its cities.
 - **Fixed**: Reset took away the subscription, the account and the project until
   the next start.
+- **Fixed**: Reset left containers running with no resource behind them. It now
+  stops them first, in all three clouds.
+- **Fixed**: flying to a building could end with another one in front of it.
+- **Added**: trackpad gestures on the map in Chrome and Safari: pinch to zoom,
+  two fingers sideways to move.
+- **Added**: the map tells a screen reader what was chosen, and the keyboard has
+  a way past the toolbar.
 - Same resources, facts, connections and riders as the 2D map. Drawn with
   Three.js r188, vendored, so it works offline.
 

@@ -242,20 +242,33 @@ export function heightsOf(boxes, terrain) {
 export function clearYaw(land, x, z, top, dist, yaw) { return clearView(land, x, z, top, dist, yaw, [0]).yaw; }
 
 // clearView does the same, and where no way round is clear it goes up over the
-// roofs, no higher than it has to.
+// roofs, no higher than it has to. Where even that does not do, it is the view
+// that shows most.
+//
+// A building is looked at in nine places, over most of its width and height.
+// Its middle alone was not enough: on 2026-12-24, 176 of the 2,450 flights
+// between two buildings of the fixture ended with less than half of the
+// building to be seen, and a click on it chose the one in front.
+// FLY_TILTS is how much steeper than usual a building may be looked at when it
+// is flown to.
+export const FLY_TILTS = [0.1, 0.24, 0.4, 0.6, 0.8];
+const ACROSS = [0, -8, 8], UP = [0.3, 0.6, 0.85];
 export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5, 0.75]) {
+  const base = Math.max(0, land.ground ? land.ground(x / PLOT, z / PLOT) : 0);
+  let best = { yaw, tilt: tilts[tilts.length - 1] }, most = -1;
   for (const tilt of tilts) {
     const p = pitchAt(dist) + tilt;
     for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
-      const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
+      const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: base + 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
       if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
-      // Its next neighbour is asked about as well, hence the closer look, and
-      // not only its middle has to be seen but something to each side of it.
-      const clear = (k, side) => land.sees(eye, { x: x + Math.cos(a) * side, y: 3 + (top - 3) * k, z: z - Math.sin(a) * side }, { short: 0.05, step: 1 });
-      if ([[0.35, 0], [0.6, 0], [0.8, 0], [0.6, 3], [0.6, -3]].every(([k, side]) => clear(k, side))) return { yaw: yaw + turn, tilt };
+      // Its next neighbour is asked about as well, hence the closer look.
+      let seen = 0;
+      for (const side of ACROSS) for (const k of UP) if (land.sees(eye, { x: x + Math.cos(a) * side, y: top * k, z: z - Math.sin(a) * side }, { short: 0.05, step: 1 })) seen++;
+      if (seen === ACROSS.length * UP.length) return { yaw: yaw + turn, tilt };
+      if (seen > most) { most = seen; best = { yaw: yaw + turn, tilt }; }
     }
   }
-  return { yaw, tilt: tilts[tilts.length - 1] };
+  return best;
 }
 
 // hitBox is how far along a ray a box is met. The ray is in metres and is

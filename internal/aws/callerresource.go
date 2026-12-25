@@ -15,18 +15,19 @@ import (
 // The access key does not: it is the role's, and ten functions may share one.
 // The token's first part is made from the role AND the session's name, so it
 // can be compared with the one each function or instance of the account was
-// given. Two forms count. Both are made with the server's secret, and nobody can
-// ask for either:
+// given. Two forms count, and nobody can ask for either, because both have a
+// part made with the server's secret (see callerMAC):
 //
 //   - a Lambda's, the only token with no deadline in it
-//   - an instance's, whose session name has a character that STS does not
-//     allow in a RoleSessionName (see checkSessionName)
+//   - an instance's, whose session's name is that part
 //
 // A person's session, a pod's (its token names a service account, which many
 // pods may have) and a plain access key are nobody's in the record.
 
 // instanceSession is the session name of an instance's own credentials.
-func instanceSession(id string) string { return "ec2/" + id }
+func (s *Server) instanceSession(roleARN, id string) string {
+	return s.callerMAC("instance", roleARN, id)
+}
 
 var sessionName = regexp.MustCompile(`^[\w+=,.@-]*$`)
 
@@ -53,8 +54,8 @@ func (s *Server) callerResource(r *http.Request) string {
 	parts := strings.Split(token, ".")
 	if len(parts) == 1 {
 		for _, res := range s.store.List(func(r *core.Resource) bool { return r.Type == typeLambdaFunction }) {
-			var fn struct{ Role, FunctionName string }
-			if json.Unmarshal(res.Body, &fn) == nil && hmac.Equal([]byte(s.lambdaSessionToken(fn.Role, fn.FunctionName)), []byte(sessionTokenPrefix+token)) {
+			var fn struct{ Role, FunctionArn string }
+			if json.Unmarshal(res.Body, &fn) == nil && hmac.Equal([]byte(s.lambdaSessionToken(fn.Role, fn.FunctionArn)), []byte(sessionTokenPrefix+token)) {
 				return res.ID
 			}
 		}
@@ -69,7 +70,7 @@ func (s *Server) callerResource(r *http.Request) string {
 			continue
 		}
 		for _, i := range s.store.List(func(r *core.Resource) bool { return r.Type == typeInstance }) {
-			if stableID(role.ID+"/"+instanceSession(i.ID), 32) == parts[0] {
+			if stableID(role.ID+"/"+s.instanceSession(role.ID, i.ID), 32) == parts[0] {
 				return i.ID
 			}
 		}

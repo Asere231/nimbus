@@ -130,7 +130,7 @@ func (s *Server) serveInstanceIAM(w http.ResponseWriter, r *http.Request, i *ins
 			"Type":            "AWS-HMAC",
 			"AccessKeyId":     sessionKeyFor(role.Arn),
 			"SecretAccessKey": stableID(role.Arn+"/secret", 40),
-			"Token":           s.sessionTokenFor(role.Arn, instanceSession(i.InstanceID), deadline),
+			"Token":           s.sessionTokenFor(role.Arn, s.instanceSession(role.Arn, i.InstanceID), deadline),
 			"Expiration":      deadline.Format("2006-01-02T15:04:05Z"),
 		})
 	default:

@@ -115,9 +115,19 @@ func TestTheRecordNamesTheInstanceThatCalled(t *testing.T) {
 	if withToken(s, c.AccessKeyID, token, "s3", "GET", "/data", "", ""); lastCall(t, s).CallerID != "" {
 		t.Errorf("a person's session has the caller %q", lastCall(t, s).CallerID)
 	}
-	// Nor can they ask for the name the instance's own session has.
+	// Nor with a role whose path ends as another's session begins.
+	for _, r := range []string{s.iamARN("role", "/", "app") + "/ec2", s.iamARN("role", "/", "app") + "/instance"} {
+		withToken(s, c.AccessKeyID, assumeAs(t, s, r, id), "s3", "GET", "/data", "", "")
+		if got := lastCall(t, s).CallerID; got != "" {
+			t.Errorf("a session of %s has the caller %q", r, got)
+		}
+	}
+	if s.callerMAC("a", "b/c", "d") == s.callerMAC("a", "b", "c/d") || s.callerMAC("lambda", "r", "i") == s.callerMAC("instance", "r", "i") {
+		t.Error("two callers have one proof")
+	}
+	// STS refuses a name that its own model does not allow.
 	s.cfg.EnforceIAM = false
-	for _, name := range []string{instanceSession(id), "x", strings.Repeat("x", 65)} {
+	for _, name := range []string{"ec2/" + id, "x", strings.Repeat("x", 65)} {
 		for _, action := range []string{"AssumeRole", "AssumeRoleWithWebIdentity"} {
 			rec := asKey(t, s, "nimbus", "sts", http.MethodPost, "/", "Action="+action+"&Version=2011-06-15&WebIdentityToken=x&RoleArn="+s.iamARN("role", "/", "app")+"&RoleSessionName="+name)
 			if rec.Code != 400 || action == "AssumeRole" && !strings.Contains(rec.Body.String(), "roleSessionName") {

@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -85,7 +84,9 @@ func (s *Server) vmMetadata(id string) http.Handler {
 		exp := now + 3600
 		claims := s.accessTokenClaims(s.cfg.TenantID, resource, ident.principalID, ident.clientID, now, exp)
 		claims["xms_mirid"] = ident.resourceID
-		claims[callerClaim] = s.callerProof(ident.resourceID, ident.principalID, exp)
+		if eq(ident.resourceID, id) { // its own identity, and not one it shares
+			claims[callerClaim] = s.callerProof(id, ident.principalID, exp)
+		}
 		writeJSON(w, 200, map[string]any{
 			"access_token":  fakeJWT(claims),
 			"refresh_token": "",
@@ -118,7 +119,8 @@ func callerSecretFrom(key *core.SigningKey) []byte {
 
 func (s *Server) callerProof(resourceID, principalID string, exp int64) string {
 	mac := hmac.New(sha256.New, s.callerSecret)
-	fmt.Fprintf(mac, "%s\n%s\n%d", strings.ToLower(resourceID), strings.ToLower(principalID), exp)
+	text, _ := json.Marshal([]any{strings.ToLower(resourceID), strings.ToLower(principalID), exp})
+	mac.Write(text)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -135,8 +137,12 @@ func (s *Server) callerResource(r *http.Request) string {
 		return ""
 	}
 	res, err := s.store.Get(id)
-	if err != nil || !eq(res.Type, "Microsoft.Compute/virtualMachines") {
-		return ""
+	var body struct {
+		Identity struct{ PrincipalID string }
+	}
+	if err != nil || !eq(res.Type, "Microsoft.Compute/virtualMachines") || json.Unmarshal(res.Body, &body) != nil ||
+		!eq(body.Identity.PrincipalID, str(claims["oid"])) {
+		return "" // the machine is gone, or has another identity since
 	}
 	return res.ID
 }

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const rgVM = "/subscriptions/" + DefaultSubscriptionID + "/resourceGroups/rg-vm"
+
 // A machine's own token names it in the record. One of an identity that many
 // machines may use, or of a person, names nobody.
 func TestTheRecordNamesTheMachineThatCalled(t *testing.T) {
@@ -35,6 +37,17 @@ func TestTheRecordNamesTheMachineThatCalled(t *testing.T) {
 	if got := ask(str(out["access_token"])); !eq(got, id) {
 		t.Errorf("the caller is %q, want %s", got, id)
 	}
+	// The token of an identity that a machine shares has no proof, though its key
+	// in the body be written as another machine's ID.
+	shared := rgVM + "/providers/Microsoft.Compute/virtualMachines/vm-other"
+	do(t, srv, "PUT", id, map[string]any{"location": "eastus", "properties": body["properties"], "identity": map[string]any{"type": "UserAssigned", "userAssignedIdentities": map[string]any{shared: map[string]any{}}}})
+	if code, doc := imdsToken(t, az, id, true, tokenQuery()); code == 200 && bearerClaims("Bearer " + str(doc["access_token"]))[callerClaim] != nil {
+		t.Errorf("a proof for %s was given to %s", shared, id)
+	}
+	if got := ask(str(out["access_token"])); got != "" {
+		t.Errorf("a machine that has given up its identity is still the caller: %q", got)
+	}
+	do(t, srv, "PUT", id, map[string]any{"location": "eastus", "properties": body["properties"], "identity": map[string]any{"type": "SystemAssigned"}})
 	soon := time.Now().Unix() + 3000
 	altered := func(claim string, v any) string {
 		claims := bearerClaims("Bearer " + str(out["access_token"]))

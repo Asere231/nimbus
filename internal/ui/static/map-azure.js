@@ -15,60 +15,97 @@ export const BANNER = 0x1f4e9c;
 export const ROOF = "#6f8fa3", GROUND = 0xe6d8b6, GLOW = 0x3fb2ff;
 // The capital has a landmark, which stands for the subscription itself.
 export const LANDMARK = "sophia";
+export const MARK = null;
 
 // The first pattern that matches decides, so the narrow ones come first.
 export const KIND_OF = [
-  [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
+  [/^nimbus\.kubernetes\/pods$/, "cell"],
+  [/^nimbus\.kubernetes\/replicasets$/, "choir"],
   [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
   [/^nimbus\.kubernetes\/deployments$/, "refectory"],
-  [/^nimbus\.kubernetes\/services$/, "market"],
+  [/^nimbus\.kubernetes\/services$/, "porter"],
   [/^microsoft\.containerservice\/managedclusters$/, "monastery"],
   [/^microsoft\.containerservice\/managedclusters\/agentpools$/, "insula"],
-  [/^microsoft\.(resources\/deployments|management\/managementgroups)$/, "palace"],
-  [/^microsoft\.authorization\/locks$/, "fortress"],
+  [/^microsoft\.resources\/deployments$/, "lodge"],
+  [/^microsoft\.management\/managementgroups$/, "palace"],
+  [/^microsoft\.authorization\/locks$/, "chain"],
   [/\/(authorizationrules|cacertificates|sshpublickeys)$/, "seal"],
   [/\/networkrulesets$|\/firewallrules$/, "guard"],
-  [/^microsoft\.compute\/(disks|snapshots|images|galleries)/, "pithos"],
-  [/^microsoft\.compute\/(availabilitysets|proximityplacementgroups|hostgroups)$/, "hippodrome"],
-  [/^microsoft\.compute\/virtualmachines\/extensions$/, "cell"],
+  [/^microsoft\.compute\/(disks|snapshots)/, "pithos"],
+  [/^microsoft\.compute\/(images|galleries)/, "iconshop"],
+  [/^microsoft\.compute\/(availabilitysets|proximityplacementgroups|hostgroups)$/, "firewatch"],
+  [/^microsoft\.compute\/virtualmachines\/extensions$/, "annex"],
   [/^microsoft\.compute\/virtualmachinescalesets$/, "insula"],
   [/^microsoft\.compute\//, "house"],
   [/^microsoft\.network\/virtualnetworks\/virtualnetworkpeerings$|^microsoft\.network\/connections$/, "bridge"],
-  [/^microsoft\.network\/publicip/, "harbour"],
-  [/^microsoft\.network\/localnetworkgateways$/, "ally"],
+  [/^microsoft\.network\/publicip/, "skala"],
+  [/^microsoft\.network\/(localnetworkgateways|vpnsites)$/, "ally"],
   [/^microsoft\.network\/expressroute/, "causeway"],
   [/^microsoft\.network\/(virtualhubs|virtualwans)/, "forum"],
-  [/^microsoft\.network\/(virtualnetworkgateways|vpngateways|bastionhosts)/, "gatehouse"],
-  [/^microsoft\.network\/private(endpoints|linkservices)|\/privateendpointconnections$/, "postern"],
+  [/^microsoft\.network\/bastionhosts/, "chalke"],
+  [/^microsoft\.network\/(virtualnetworkgateways|vpngateways)/, "gatehouse"],
+  [/^microsoft\.network\/private(endpoints|linkservices)|\/privateendpointconnections$/, "passage"],
   [/^microsoft\.network\/natgateways$/, "customs"],
-  [/^microsoft\.network\/(loadbalancers|applicationgateways|frontdoors)|^microsoft\.cdn\//, "market"],
-  [/^microsoft\.network\/(azurefirewalls|firewallpolicies|.*waf)/, "fortress"],
+  [/^microsoft\.network\/loadbalancers/, "market"],
+  [/^microsoft\.network\/(applicationgateways|frontdoors)|^microsoft\.cdn\//, "tetrapylon"],
+  [/^microsoft\.network\/(firewallpolicies|.*waf)/, "eparch"],
+  [/^microsoft\.network\/azurefirewalls/, "fortress"],
   [/^microsoft\.network\/(networksecuritygroups|applicationsecuritygroups)/, "guard"],
+  [/^microsoft\.network\/routetables\/routes$/, "milestone"],
   [/^microsoft\.network\/routetables/, "milion"],
-  [/^microsoft\.network\/(dnszones|privatednszones|trafficmanagerprofiles)/, "lighthouse"],
+  [/^microsoft\.network\/(dnszones|privatednszones)/, "notitia"],
+  [/^microsoft\.network\/trafficmanagerprofiles/, "lighthouse"],
   [/^microsoft\.network\/networkwatchers/, "watchtower"],
-  [/^microsoft\.network\/networkinterfaces$/, "jetty"],
-  [/^microsoft\.apimanagement\/service$/, "market"],
-  [/^microsoft\.(app|containerinstance|batch)\//, "shipyard"],
-  [/^microsoft\.(web|logic)\//, "workshop"],
-  [/^microsoft\.storage\/storageaccounts\/managementpolicies$/, "chrysobull"],
-  [/^microsoft\.storage\/.*\/queues$/, "xenodocheion"],
-  [/^microsoft\.storage\/.*\/tables$/, "church"],
+  [/^microsoft\.network\/networkinterfaces$/, "porch"],
+  [/^microsoft\.apimanagement\/service$/, "petitions"],
+  [/^microsoft\.app\/managedenvironments$/, "basin"],
+  [/^microsoft\.(app\/jobs$|batch\/)/, "dromon"],
+  [/^microsoft\.(app|containerinstance)\//, "shipyard"],
+  [/^microsoft\.logic\//, "automaton"],
+  [/^microsoft\.web\/serverfarms$/, "embolos"],
+  [/^microsoft\.web\//, "workshop"],
+  [/^microsoft\.storage\/storageaccounts\/managementpolicies$/, "eparch"],
+  [/^microsoft\.storage\/.*\/queues$/, "steps"],
+  [/^microsoft\.storage\/.*\/tables$/, "register"],
   [/^microsoft\.storage\/.*\/shares$/, "cistern"],
+  [/^microsoft\.storage\/.*\/containers$/, "bay"],
+  [/^microsoft\.storage\/.*\/(blob|queue|table|file)services$/, "clerk"],
   [/^microsoft\.storage\//, "granary"],
   [/^microsoft\.containerregistry\//, "kiln"],
-  [/^microsoft\.cache\//, "baths"],
-  [/^microsoft\.(sql|dbfor[a-z]+|documentdb)\//, "church"],
+  [/^microsoft\.cache\//, "nymphaeum"],
+  [/^microsoft\.documentdb\//, "chartophylakion"],
+  [/^microsoft\.(sql|dbfor[a-z]+)\/.*\/databases$/, "register"],
+  [/^microsoft\.(sql|dbfor[a-z]+)\//, "genikon"],
   [/^microsoft\.keyvault\//, "treasury"],
   [/^microsoft\.managedidentity\//, "mint"],
-  [/^microsoft\.authorization\/|\/permissionbindings$|\/subscriptions\/rules$/, "chrysobull"],
-  [/\/eventsubscriptions$|^microsoft\.eventgrid\/namespaces\/client|\/topics\/subscriptions$|\/consumergroups$/, "dovecote"],
-  [/^microsoft\.servicebus\/namespaces\/queues$/, "xenodocheion"],
+  [/^microsoft\.authorization\/polic|\/subscriptions\/rules$/, "eparch"],
+  [/^microsoft\.authorization\/|\/permissionbindings$/, "chrysobull"],
+  [/\/consumergroups$/, "outlet"],
+  [/\/eventsubscriptions$|^microsoft\.eventgrid\/namespaces\/client|\/topics\/subscriptions$/, "station"],
+  [/^microsoft\.servicebus\/namespaces\/queues$/, "steps"],
   [/^microsoft\.eventhub\//, "aqueduct"],
-  [/^microsoft\.(eventgrid|servicebus|relay)\//, "dromos"],
-  [/^microsoft\.(insights\/(actiongroups|metricalerts|autoscalesettings)|alertsmanagement\/)/, "watchtower"],
+  [/^microsoft\.relay\//, "signalfire"],
+  [/^microsoft\.eventgrid\/partner/, "latins"],
+  [/^microsoft\.(servicebus\/namespaces|eventgrid\/(namespaces|domains))$/, "logothesion"],
+  [/^microsoft\.(eventgrid|servicebus)\//, "dromos"],
+  [/^microsoft\.insights\/actiongroups$/, "vigla"],
+  [/^microsoft\.insights\/autoscalesettings$/, "annona"],
+  [/^microsoft\.insights\/diagnosticsettings$/, "notary"],
+  [/^microsoft\.(insights\/metricalerts|alertsmanagement\/)/, "watchtower"],
   [/^microsoft\.(insights|operationalinsights|operationsmanagement)\//, "library"],
   [/^microsoft\.(recoveryservices|dataprotection)\//, "hospital"],
+];
+
+// FORMS is what a field does to a building, see map-forms.js: for a type, what
+// is read and [the form, its words, the field], or null for the ordinary one.
+const partitions = (b) => { const n = (b.properties || {}).partitionCount; return Number.isInteger(n) && n > 1 ? [Math.min(6, n), `${n} channels, one for each partition`, "properties.partitionCount"] : null; };
+const open = (b) => { const p = (b.properties || {}).publicAccess; return p && !/^none$/i.test(p) ? [1, "its door open: anybody may read it", "properties.publicAccess"] : null; };
+export const FORMS = [
+  [/^microsoft\.eventhub\/namespaces\/eventhubs$/, partitions],
+  [/^microsoft\.storage\/.*\/containers$/, open],
+  [/^microsoft\.compute\/snapshots$/, () => [1, "one sealed jar: a snapshot", "type"]],
+  [/\/(securityrules|networkrulesets|firewallrules)$/, () => [1, "one guard: a single rule", "type"]],
+  [/^microsoft\.relay\/namespaces\/(hybridconnections|wcfrelays)$/, (b) => ((b.properties || {}).listenerCount === 0 ? [1, "unlit: nobody listens", "properties.listenerCount"] : null)],
 ];
 
 // COUNTS is the field that says how many of something a resource is, with the
@@ -87,7 +124,7 @@ export const SIZE = {
 
 // A site says itself, in `kind`, that it runs functions.
 export const kindFrom = (r, type) =>
-  (/^microsoft\.web\/sites(\/slots)?$/.test(type) && /functionapp/i.test((r.body || {}).kind || "") ? "scriptorium" : null);
+  (/^microsoft\.web\/sites(\/slots)?$/.test(type) && /functionapp/i.test((r.body || {}).kind || "") ? "racecourse" : null);
 
 const props = (r) => (r.body || {}).properties || {};
 const first = (list) => (Array.isArray(list) ? list : []);

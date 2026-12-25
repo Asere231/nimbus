@@ -134,6 +134,7 @@ func (s *Server) serveRunService(w http.ResponseWriter, r *http.Request, name, t
 	if g.max == 0 {
 		return refuse(errorf(http.StatusServiceUnavailable, "backendError", "UNAVAILABLE", "Service disabled"))
 	}
+	core.Reached(r, res.ID)
 	if note := s.answer(w, r, g, prefix); note != "" {
 		return "run proxy: " + note
 	}

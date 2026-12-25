@@ -7,7 +7,7 @@ import * as gcp from "./map-gcp.js";
 
 const TABLES = { azure, aws, gcp };
 const EMPTY = {
-  TERRAFORM: "", TITLE: "", SEAT: { greek: "", english: "" }, BANNER: 0x7a6a4a, ROOF: "#8a7750", GROUND: 0xe0d2a8, GLOW: 0xe8d6a0, LANDMARK: "", KIND_OF: [], EDGE_KINDS: [], kindFrom: () => null,
+  TERRAFORM: "", TITLE: "", SEAT: { greek: "", english: "" }, BANNER: 0x7a6a4a, ROOF: "#8a7750", GROUND: 0xe0d2a8, GLOW: 0xe8d6a0, LANDMARK: "", MARK: null, KIND_OF: [], FORMS: [], EDGE_KINDS: [], kindFrom: () => null,
   placeOf: () => null, followPlace: () => [], statusOf: () => [], looksLikeID: () => false,
   isCatalogue: () => false, isSelf: () => false, resolve: () => null, aliases: () => [], outside: () => [], roadOf: () => null, facts: () => [],
   eventNames: () => [], eventSender: () => null,

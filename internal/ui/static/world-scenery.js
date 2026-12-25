@@ -6,10 +6,11 @@
 
 import { COL, PAT, tone } from "./world-mesh.js";
 
-const { rose, stone, marble, porphyry, gold, wood, dark, verd, lit, water, red, blue, green, cream, cypress, leaf, trunk, rope, soil } = COL;
+const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, red, blue, green, cream, cypress, leaf, trunk, rope, soil } = COL;
 const { ashlar: A, brick: B, gold: G, window: W, water: SEA, tile: T, plaster: P, facade: F } = PAT;
 const TAU = Math.PI * 2;
 
+const TILES = 0xa8623f;
 const WALLS = [0xd9c39b, 0xc99f7c, 0xe2d2b0, 0xc4ab84, 0xb98f70, 0xd6b896], ROOFS = [0xa8623f, 0x9a5a3c, 0xb0704a, 0x8f5638];
 // How many floors each of a block's four wings has.
 const FLOORS = [[4, 3, 5, 3], [3, 5, 4, 2], [5, 4, 3, 4], [6, 4, 4, 3], [4, 5, 6, 3], [3, 3, 4, 5]];
@@ -70,6 +71,30 @@ export const SCENERY = {
   // What a resource's building stands on, so that it stands over the houses.
   plinth(m) { m.box(0, 0, 0, 23.2, 3.6, 23.2, stone, A, marble, A); m.box(0, 3.6, 0, 23.6, 0.4, 23.6, marble, 0, marble, A); for (let i = 0; i < 6; i++) m.box(0, 0, 11.6 + 0.35 * (6 - i) - 0.2, 7, 0.6 * (i + 1), 0.5, marble, 0); },
   stoa(m, r) { stoa(m, 24, r); },
+
+  // ---- parish churches and baths ----
+  // The small churches of the quarters, about ten metres broad. They are of
+  // two common kinds and of nobody in particular: plain brick under tiles or
+  // lead, one small dome or none. Hagia Sophia is a model of her own, and no
+  // part of hers is used here.
+  parish0(m) { // four columns and one dome, after the church of the Myrelaion
+    m.box(0, 0, 0, 13, 0.4, 11, stone, A, stone, A); m.box(0, 0.4, 0, 9.4, 5, 7.4, brick, B, TILES); m.vault(0, 5.4, 0, 10, 1.9, 3, TILES, "x", brick); m.vault(0, 5.4, 0, 3, 1.9, 8, TILES, "z", brick);
+    m.cyl(0, 6.6, 0, 1.7, 2, brick, { n: 10, k: B, cap: false }); if (m.fine) for (let i = 0; i < 8; i++) { const a = (i * TAU) / 8; m.box(Math.cos(a) * 1.68, 7, Math.sin(a) * 1.68, 0.5, 1.1, 0.5, dark); } m.dome(0, 8.6, 0, 1.95, 1.3, TILES, { n: 10, rings: 3 }); m.cross(0, 9.8, 0, 0.45);
+    m.cyl(4.7, 0.4, 0, 1.6, 4, brick, { n: 10, a0: -1.6, a1: 1.6, k: B, cap: false }); m.cyl(4.7, 4.4, 0, 1.9, 1.1, TILES, { r2: 0.1, n: 10, a0: -1.6, a1: 1.6 });
+    m.win(-4.7, 0.4, 0, 3, 1.5, 2.6, wood, 0); m.row(0, 1.8, 3.7, 0, 3, 2.6, 0.8, 2, dark, 0); m.row(0, 1.8, -3.7, 2, 3, 2.6, 0.8, 2, dark, 0); cypressAt(m, -7.6, 0, 4.6, 0.7);
+  },
+  parish1(m) { // a small basilica: a nave between two aisles, and no dome
+    m.box(0, 0, 0, 16, 0.4, 11.5, stone, A, stone, A); m.box(0, 0.4, 0, 12, 3.4, 9.6, stone, B); m.quad([-6.4, 3.7, 5.2], [6.4, 3.7, 5.2], [6.4, 4.9, 2.3], [-6.4, 4.9, 2.3], [0, 0.92, 0.38], TILES, T); m.quad([-6.4, 3.7, -5.2], [6.4, 3.7, -5.2], [6.4, 4.9, -2.3], [-6.4, 4.9, -2.3], [0, 0.92, -0.38], TILES, T);
+    m.box(0, 3.8, 0, 12, 3, 4.6, stone, B); m.gable(0, 6.8, 0, 13, 1.7, 5.6, TILES, "x", stone); for (const f of [0, 2]) m.row(0, 5, f ? -2.3 : 2.3, f, 5, 2.1, 0.7, 1.3, dark, 0);
+    m.cyl(6, 0.4, 0, 1.9, 4.6, stone, { n: 10, a0: -1.6, a1: 1.6, k: B, cap: false }); m.cyl(6, 5, 0, 2.2, 1.2, TILES, { r2: 0.1, n: 10, a0: -1.6, a1: 1.6 }); m.win(-6, 0.4, 0, 3, 1.6, 2.6, wood, 0); m.cross(-6.2, 8.5, 0, 0.45); cypressAt(m, 5, 0, 5.4, 0.6);
+  },
+  // Public baths, which stood in every quarter: low vaulted rooms with round
+  // glass in the domes, a boiler's chimney, and a cold pool in front.
+  bathhouse(m) {
+    m.box(0, 0, -2, 18, 4.6, 12, stone, A, TILES, 0); m.dome(-4.6, 4.6, -2, 4.6, 3.4, 0x9aa59a, { n: 14 }); m.dome(3.6, 4.6, -3.6, 3, 2.4, 0x9aa59a, { n: 12 }); m.dome(6, 4.6, 1.4, 2.2, 1.8, 0x9aa59a, { n: 10 });
+    if (m.fine) for (const [x, z, R, h] of [[-4.6, -2, 4.6, 3.4], [3.6, -3.6, 3, 2.4]]) for (let i = 0; i < 6; i++) { const a = i * 1.05; m.cyl(x + Math.cos(a) * R * 0.62, 4.5 + h * 0.78, z + Math.sin(a) * R * 0.62, 0.28, 0.3, cream, { n: 6 }); }
+    m.box(8.2, 0, -6.6, 1.6, 9.6, 1.6, brick, B, dark); m.row(0, 1.2, 4, 0, 5, 3.2, 1.2, 2.4, dark, 0); m.box(0, 0, 7.4, 12, 0.7, 4.4, marble, A, water, SEA);
+  },
 
   // ---- the quarter of the great avenue. North, the church, is -z ----
   // The square before the church: the column of Justinian with the emperor on

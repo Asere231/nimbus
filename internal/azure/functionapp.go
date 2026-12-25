@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/engines/funcs"
 	"github.com/Asere231/nimbus/internal/engines/run"
@@ -787,7 +788,9 @@ func (s *Server) serveFunctionApp(w http.ResponseWriter, r *http.Request, name s
 				"was expected to be up.", name)
 		return "function app " + name + ": not running"
 	}
+	core.Reached(r, svc.ResourceID)
 	if err := s.funcapps.Proxy(w, r, svc, ""); err != nil {
+		core.Reached(r, "")
 		return "function app " + name + ": " + err.Error()
 	}
 	return ""

@@ -21,7 +21,7 @@ test("the 2D map is laid out as it always was", () => {
   // Taken from the 2D branch before there was a second layout.
   const now = [...layoutMap(modelOf(list)).nodes.values()].map((n) => [n.key, n.x, n.y, n.w, n.h, n.spot && n.spot.x, n.spot && n.spot.y].join()).sort();
   let sum = 0; for (const s of now.join("\n")) sum = (Math.imul(sum, 31) + s.codePointAt(0)) | 0;
-  assert.equal(sum, -753296170);
+  assert.equal(sum, 1462131002); // since 2026-12-25 with the landmarks of the two other cities
 });
 
 test("both pictures hold the same facts: the same things, counts, states and connections", () => {

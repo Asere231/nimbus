@@ -15,6 +15,7 @@
 import { hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { buildCoast, curve } from "./world-coast.js";
+import { MARK_SIZE } from "./world-marks.js";
 
 // Inside a quarter every house has a street round it, 14 metres wide, so that a
 // resource and its name have room. The plain houses there are larger for it,
@@ -57,6 +58,8 @@ export function layoutWorld(model) {
   const front = ["azure", "aws", "gcp"].map((c) => cities.find((n) => n.cloud === c && !n.outlying)).find(Boolean) || cities[0];
   // A landmark is for the city on the point, and stands for that city.
   if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, ...CHURCH };
+  // The other cities have one of their own, at its real size.
+  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r && !c.outlying && !c.landmark) { const [w, h] = MARK_SIZE[t.kind]; c.mark = { key: "mark", kind: t.kind, w: w / 24 + 0.4, h: h / 24 + 0.5 }; } }
   const left = [], right = [];
   for (const c of cities) {
     if (c === front) continue;
@@ -205,6 +208,8 @@ function tryCity(n, r, pieces, singles) {
     const line = curve([{ x: b + 9, y: -a - 14 }, { x: b * 0.8, y: -a * 0.86 }, { x: 14.6, y: -13.5 }, { x: 12.6, y: -5.2 }], 1);
     n.aqueduct = line; for (const p of line) taken.push(box(p.x, p.y, 0, 0.5, 0.5));
   }
+  // Beside the avenue, on the side it does not lean to, facing the sea.
+  if (!big && n.mark) add(n.mark.kind, -1.7 - n.mark.w / 2, 1.2 + n.mark.h / 2, n.mark.w, n.mark.h, 0, 0.25);
   const byRoad = (x, y) => roads.some((s) => s.pts.some((p, i) => i && Math.abs(p.x - x) < 3 && Math.abs(p.y - y) < 3 && Math.hypot(p.x - x, p.y - y) < s.w / 2 + 0.62));
   const blocks = (q, gap) => taken.some((t) => meets(q, t, gap)) || roads.some((s) => s.pts.some((p) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 < (q.r + 2) ** 2 && apart(q, p.x, p.y) < s.w / 2 + 0.55));
   const wet = (x, y, room) => basins.some((k) => Math.hypot(k.x - x, k.y - y) < k.r + room);

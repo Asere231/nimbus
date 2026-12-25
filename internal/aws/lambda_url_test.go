@@ -245,3 +245,25 @@ func TestAFunctionURLPathIsNormalised(t *testing.T) {
 		}
 	}
 }
+
+// Whoever asks, a run is recorded with the function it was of. A call that
+// Nimbus refused ran nothing.
+func TestEveryRunIsRecordedWithItsFunction(t *testing.T) {
+	s, _, u := urlServer(t)
+	runs := func() (n int, id string) {
+		for _, e := range s.bus.History() {
+			if e.Action == "invoke" {
+				n, id = n+1, e.ResourceID
+			}
+		}
+		return
+	}
+	callURL(t, s, u, http.MethodGet, "", "")
+	if n, id := runs(); n != 1 || !strings.Contains(id, ":function:") || !s.store.Exists(id) {
+		t.Fatalf("%d runs recorded, of %q", n, id)
+	}
+	callURL(t, s, u[:len(u)-5]+"zzzz/", http.MethodGet, "", "")
+	if n, _ := runs(); n != 1 {
+		t.Errorf("a refused call was recorded as a run")
+	}
+}

@@ -1,5 +1,7 @@
-// The map's pictures, all of them drawn here, in code, when they are needed.
-// Nothing is loaded: the visualizer has to work with no network at all.
+// The map's pictures, all of them drawn in code when they are needed. Nothing
+// is loaded: the visualizer has to work with no network at all. The building
+// of a resource is cast from its model in the 3D world, see map-cast.js; what
+// is drawn here is everything round it.
 //
 // What each one looks like, and the photograph it was modelled on, is in
 // docs/CONSTANTINOPLE-CATALOGUE.md. The rules that make them one style:
@@ -14,6 +16,9 @@
 // the wall v = max faces left ("L") and the wall u = max faces right ("R").
 
 import { SOPHIA, paintSophia } from "./map-sophia.js";
+import { cast } from "./map-cast.js";
+import { KINDS } from "./map-kinds.js";
+import { MARK_SIZE } from "./world-marks.js";
 
 export const CELL_W = 184, CELL_H = 268;
 export const ANCHOR_X = 92, ANCHOR_Y = CELL_H - 80;
@@ -172,22 +177,7 @@ function masonry(p, u0, v0, u1, v1, z0, z1, col = C.marble, step = 11) {
   }
 }
 
-// Windows and doors say whether anything is going on inside.
-const pane = (o) => (o.off ? C.wood : o.lit ? C.glow : C.dark);
-const door = (o, col = C.wood) => (o.off ? C.dark : col);
-function shutters(p, side, at, along, z, w, h, o) {
-  p.arch(side, at, along, z, w, h, pane(o));
-  if (!o.off) { const k = w / 64; p.patch(side, at, along - k * 0.72, z, w * 0.38, h - 2, C.malachite, 0.9); p.patch(side, at, along + k * 0.72, z, w * 0.38, h - 2, C.malachite, 0.9); }
-}
 
-function amphora(p, u, v, z = 0, s = 1) {
-  const [x, y] = p.P(u, v, z), g = p.g;
-  g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x - 7 * s, y - 6 * s, x - 6 * s, y - 14 * s, x - 2 * s, y - 15 * s); g.lineTo(x - 2.4 * s, y - 19 * s); g.lineTo(x + 2.4 * s, y - 19 * s); g.lineTo(x + 2 * s, y - 15 * s); g.bezierCurveTo(x + 6 * s, y - 14 * s, x + 7 * s, y - 6 * s, x, y); g.closePath();
-  g.fillStyle = C.clay; g.fill(); p.ink(1.1);
-  g.beginPath(); g.arc(x - 3.4 * s, y - 15.5 * s, 2 * s, 0.5, 4.4); g.stroke(); g.beginPath(); g.arc(x + 3.4 * s, y - 15.5 * s, 2 * s, -1.2, 2.6); g.stroke();
-}
-function sack(p, u, v) { const [x, y] = p.P(u, v), g = p.g; g.beginPath(); g.moveTo(x - 6, y); g.quadraticCurveTo(x - 7, y - 9, x - 1, y - 10); g.lineTo(x - 2, y - 13); g.lineTo(x + 3, y - 13); g.lineTo(x + 2, y - 10); g.quadraticCurveTo(x + 8, y - 8, x + 6, y); g.closePath(); g.fillStyle = "#d9bf8a"; g.fill(); p.ink(1.1); }
-const crate = (p, u, v, z = 0, s = 0.13, h = 11) => { p.box(u, v, u + s, v + s, z, z + h, C.wood); p.patch("L", v + s, u + s / 2, z + h * 0.35, s * 64, 2, shade(C.wood, 0.35), 0); };
 
 // person is an icon's figure in small: a tunic, a head, no face.
 export function person(p, x, y, coat, extra = "", s = 1) {
@@ -203,555 +193,12 @@ export function person(p, x, y, coat, extra = "", s = 1) {
 }
 const at = (p, u, v, z, fn) => { const [x, y] = p.P(u, v, z); fn(x, y); };
 
-// tambour is a dome's drum with windows round it.
-function tambour(p, u, v, r, z0, z1, col, o) {
-  p.drum(u, v, r, z0, z1, col);
-  const n = Math.max(3, Math.round(r / 5)), [x, y] = p.P(u, v, 0), g = p.g;
-  for (let i = 0; i < n; i++) {
-    const a = Math.PI * (0.1 + (0.8 * i) / (n - 1)), wx = x - Math.cos(a) * r * 0.86, wy = y - z0 + Math.sin(a) * r * 0.43, w = 2.8 * Math.max(0.5, Math.sin(a)), h = (z1 - z0) * 0.6;
-    g.beginPath(); g.moveTo(wx - w / 2, wy - 2); g.lineTo(wx - w / 2, wy - h); g.arc(wx, wy - h, w / 2, Math.PI, 0); g.lineTo(wx + w / 2, wy - 2); g.closePath(); g.fillStyle = pane(o); g.fill(); p.ink(0.7);
-  }
-}
-// vault is a barrel roof along u.
-function vault(p, u0, v0, u1, v1, z, h, col) {
-  const n = 8, m = (v0 + v1) / 2, r = (v1 - v0) / 2, at_ = (i) => { const a = (Math.PI * i) / n; return [m - Math.cos(a) * r, z + Math.sin(a) * h]; };
-  for (let i = 0; i < n; i++) { const [a, za] = at_(i), [b, zb] = at_(i + 1); p.poly([p.P(u0, a, za), p.P(u1, a, za), p.P(u1, b, zb), p.P(u0, b, zb)], shade(col, i < n / 2 ? -0.12 + i * 0.05 : 0.2 - (i - n / 2) * 0.07), 0); }
-  p.poly([...Array(n + 1).keys()].map((i) => p.P(u1, ...at_(i))), shade(C.marble, -0.22), 1.4);
-  p.line([p.P(u0, v1, z), p.P(u1, v1, z)], INK, 1.5); p.line([p.P(u0, at_(4)[0], at_(4)[1]), p.P(u1, at_(4)[0], at_(4)[1])], shade(col, -0.3), 1);
-  for (let k = 1; k < 5; k++) { const u = u0 + ((u1 - u0) * k) / 5; p.g.beginPath(); for (let i = 3; i <= n; i++) { const [a, za] = at_(i), [x, y] = p.P(u, a, za); if (i === 3) p.g.moveTo(x, y); else p.g.lineTo(x, y); } p.g.strokeStyle = shade(col, -0.28); p.g.lineWidth = 0.9; p.g.stroke(); }
-}
 const gold = (p, side, at_, along, z, w, h = 3.4) => p.patch(side, at_, along, z, w, h, C.gold, 0.8);
 
 // Every picture. The names are the kinds of map-kinds.js, and then the parts
 // of the city that are not resources. o is what can differ between two of a
 // kind: roof (the city's), v (a pattern, 0 to 2), lit, off, real.
 const PICTURES = {
-  // ---- compute ----
-  monastery(p, o) {
-    p.shadow(0.66);
-    masonry(p, 0.03, 0.08, 0.97, 0.92, 0, 34);
-    for (const a of [0.16, 0.3, 0.7, 0.84]) p.arch("L", 0.92, a, 8, 7, 18, pane(o));
-    for (const a of [0.2, 0.38, 0.62, 0.8]) p.arch("R", 0.97, a, 8, 6.5, 18, pane(o));
-    p.arch("L", 0.92, 0.5, 0, 17, 28, C.gold); p.arch("L", 0.92, 0.5, 0, 12.5, 24, o.off ? C.dark : C.purple);
-    if (o.lit) p.arch("L", 0.92, 0.5, 0, 5, 16, C.glow);
-    p.patch("L", 0.92, 0.5, 33, 58, 3.4, C.tile, 0.8); p.patch("R", 0.97, 0.5, 33, 52, 3.4, shade(C.tile, -0.25), 0.8);
-    p.gable(0.1, 0.36, 0.95, 0.66, 34, 12, o.roof);
-    for (const [u, v] of [[0.2, 0.22], [0.82, 0.24], [0.2, 0.8]]) { tambour(p, u, v, 11, 34, 44, C.marble, o); p.dome(u, v, 12, 44, 11, o.roof, false); }
-    masonry(p, 0.28, 0.28, 0.72, 0.72, 34, 52, C.marble, 9);
-    tambour(p, 0.5, 0.5, 26, 53, 69, C.marble, o);
-    p.dome(0.5, 0.5, 28, 70, 30, o.roof);
-    tambour(p, 0.82, 0.8, 11, 34, 44, C.marble, o); p.dome(0.82, 0.8, 12, 44, 11, o.roof, false);
-    // The bell arch beside the door.
-    p.box(0.02, 0.94, 0.14, 1.0, 0, 34, C.marble); p.arch("L", 1.0, 0.08, 18, 5, 11, C.dark); at(p, 0.08, 1.0, 21, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 2.3, Math.PI, 0); p.g.lineTo(x + 3, y + 3); p.g.lineTo(x - 3, y + 3); p.g.closePath(); p.g.fillStyle = C.gold; p.g.fill(); p.ink(0.8); });
-  },
-  refectory(p, o) {
-    p.shadow(0.52);
-    p.drum(0.86, 0.5, 13, 0, 24, C.plaster); p.dome(0.86, 0.5, 14, 24, 10, o.roof, false);
-    p.box(0.04, 0.28, 0.82, 0.74, 0, 27, C.plaster);
-    p.patch("L", 0.74, 0.43, 23, 49, 3.2, C.brick, 0);
-    for (const a of [0.12, 0.24, 0.52, 0.64, 0.75]) p.arch("L", 0.74, a, 9, 5.5, 13, pane(o));
-    p.arch("L", 0.74, 0.38, 0, 9, 18, door(o));
-    p.gable(0.01, 0.24, 0.85, 0.78, 27, 17, o.roof);
-    p.box(0.18, 0.4, 0.26, 0.48, 38, 53, C.brick);
-    at(p, 0.6, 0.9, 0, (x, y) => person(p, x, y, C.dark, "monk"));
-  },
-  dormitory(p, o) {
-    p.shadow(0.52);
-    masonry(p, 0.06, 0.26, 0.94, 0.7, 0, 19);
-    for (const a of [0.16, 0.38, 0.62, 0.84]) p.arch("L", 0.7, a, 0, 8, 14, door(o));
-    p.box(0.06, 0.26, 0.94, 0.7, 19, 38, C.plaster);
-    for (const a of [0.16, 0.38, 0.62, 0.84]) p.arch("L", 0.7, a, 23, 6, 10, pane(o));
-    p.arch("R", 0.94, 0.48, 23, 7, 11, pane(o));
-    p.box(0.04, 0.7, 0.96, 0.82, 18, 21, C.wood);
-    for (const a of [0.06, 0.28, 0.5, 0.72, 0.94]) p.line([p.P(a, 0.82, 0), p.P(a, 0.82, 38)], shade(C.wood, -0.2), 2.4);
-    p.line([p.P(0.05, 0.82, 27), p.P(0.95, 0.82, 27)], C.wood, 1.8);
-    p.gable(0.02, 0.22, 0.98, 0.84, 38, 13, o.roof);
-    p.flag(0.1, 0.5, 49, o.roof, 20);
-  },
-  insula(p, o) {
-    p.shadow(0.48);
-    const b = "#c06a45";
-    p.box(0.12, 0.14, 0.88, 0.86, 0, 100, b);
-    for (const z of [22, 47, 72, 96]) { p.patch("L", 0.86, 0.5, z, 48.6, 3, C.band, 0.6); p.patch("R", 0.88, 0.5, z, 46, 3, shade(C.band, -0.25), 0.6); }
-    for (const a of [0.25, 0.5, 0.75]) p.arch("L", 0.86, a, 0, 11, 19, a === 0.5 ? door(o) : o.off ? C.wood : C.dark);
-    for (const z of [28, 53, 78]) { for (const a of [0.22, 0.4, 0.6, 0.78]) p.arch("L", 0.86, a, z, 6, 13, pane(o)); for (const a of [0.28, 0.5, 0.72]) p.arch("R", 0.88, a, z, 6, 13, pane(o)); }
-    for (const a of [0.31, 0.69]) { p.box(a - 0.14, 0.86, a + 0.14, 0.95, 49, 52, C.wood); p.line([p.P(a - 0.14, 0.95, 59), p.P(a + 0.14, 0.95, 59)], INK, 1.4); for (const k of [-0.14, 0, 0.14]) p.line([p.P(a + k, 0.95, 52), p.P(a + k, 0.95, 59)], INK, 1.1); }
-    if (!o.off) { p.line([p.P(0.2, 0.9, 74), p.P(0.8, 0.9, 74)], INK, 0.9); [[0.28, C.white], [0.42, o.roof], [0.55, C.pale], [0.69, C.white]].forEach(([a, c]) => p.patch("L", 0.9, a, 65, 6, 9, c, 0.8)); }
-    p.box(0.09, 0.11, 0.91, 0.89, 100, 106, C.band);
-    p.box(0.5, 0.25, 0.75, 0.5, 106, 116, C.plaster); p.gable(0.47, 0.22, 0.78, 0.53, 116, 8, o.roof);
-  },
-  cell(p, o) {
-    p.shadow(0.3);
-    p.drum(0.5, 0.52, 23, 0, 18, C.white);
-    p.dome(0.5, 0.52, 25, 19, 18, o.roof, false);
-    at(p, 0.5, 0.52, 0, (x, y) => {
-      const g = p.g; g.beginPath(); g.moveTo(x - 13, y + 10); g.lineTo(x - 13, y - 3); g.arc(x - 8, y - 3, 5, Math.PI, 0); g.lineTo(x - 3, y + 11.5); g.closePath(); g.fillStyle = pane({ ...o, off: o.off }); g.fill(); p.ink(1.2);
-      p.line([[x + 7, y - 5], [x + 7, y + 3]], C.tile, 1.6); p.line([[x + 4, y - 2.5], [x + 10, y - 2.5]], C.tile, 1.6);
-      p.line([[x, y - 38], [x, y - 46]], INK, 2.2);
-    });
-  },
-  house(p, o) {
-    p.shadow(0.5);
-    const wall = [C.marble, C.plaster, C.band][o.v];
-    if (o.v === 1) {
-      // Two gables at an angle, the yard in the corner between them.
-      p.box(0.5, 0.12, 0.9, 0.56, 0, 27, wall); p.arch("R", 0.9, 0.34, 9, 7, 12, pane(o)); p.gable(0.46, 0.09, 0.94, 0.6, 27, 13, o.roof);
-      masonry(p, 0.1, 0.3, 0.62, 0.84, 0, 38, wall, 14);
-      p.arch("L", 0.84, 0.24, 0, 10, 19, door(o)); shutters(p, "L", 0.84, 0.47, 12, 7, 11, o); p.arch("L", 0.84, 0.36, 27, 5, 8, pane(o)); p.arch("R", 0.62, 0.68, 14, 7, 12, pane(o));
-      p.gable(0.06, 0.26, 0.66, 0.88, 38, 18, o.roof);
-      p.box(0.66, 0.82, 0.98, 0.86, 0, 9, C.stone); p.box(0.94, 0.6, 0.98, 0.86, 0, 9, C.stone);
-      amphora(p, 0.76, 0.74);
-    } else {
-      p.box(0.66, 0.22, 0.95, 0.72, 0, 20, C.stone); p.arch("R", 0.95, 0.47, 0, 15, 17, C.dark); p.gable(0.63, 0.19, 0.98, 0.75, 20, 9, shade(o.roof, -0.12));
-      masonry(p, 0.1, 0.18, 0.7, 0.8, 0, o.v ? 34 : 41, wall, 13);
-      p.arch("L", 0.8, 0.25, 0, 11, 20, door(o)); shutters(p, "L", 0.8, 0.52, 11, 8, 12, o);
-      if (!o.v) { p.arch("L", 0.8, 0.3, 28, 5, 9, pane(o)); p.arch("L", 0.8, 0.52, 28, 5, 9, pane(o)); }
-      p.gable(0.06, 0.14, 0.74, 0.84, o.v ? 34 : 41, 20, o.roof);
-      // A vine over the door.
-      for (let i = 0; i < 7; i++) at(p, 0.13 + i * 0.045, 0.83, 21 + Math.sin(i * 1.9) * 3, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 3, 0, 7); p.g.fillStyle = i % 3 ? C.leaf : C.olive; p.g.fill(); });
-      if (o.v) crate(p, 0.78, 0.8, 0, 0.12, 9);
-    }
-    const z = o.v === 1 ? 50 : o.v ? 48 : 54; p.box(0.24, 0.36, 0.33, 0.45, z, z + 15, C.brick); p.box(0.22, 0.34, 0.35, 0.47, z + 15, z + 18, C.stone);
-  },
-  hippodrome(p, o) {
-    p.shadow(0.62);
-    const g = p.g, ring = (r, z, c) => { g.beginPath(); for (let i = 0; i <= 24; i++) { const a = Math.PI * (0.5 + i / 24), u = 0.36 + Math.cos(a) * r, v = 0.5 + Math.sin(a) * r, [x, y] = p.P(u, v, z); if (i) g.lineTo(x, y); else g.moveTo(...p.P(0.96, 0.5 + r, z)), g.lineTo(x, y); } g.lineTo(...p.P(0.96, 0.5 - r, z)); g.closePath(); g.fillStyle = c; g.fill(); p.ink(1.4); };
-    ring(0.46, 0, shade(C.marble, -0.3)); ring(0.46, 13, C.marble); ring(0.41, 10, shade(C.marble, -0.08)); ring(0.36, 7, C.marble); ring(0.31, 3, C.sand);
-    p.box(0.28, 0.46, 0.78, 0.54, 3, 8, C.marble);
-    at(p, 0.4, 0.5, 8, (x, y) => { p.poly([[x - 4, y + 1], [x - 2.4, y - 44], [x, y - 49], [x + 2.4, y - 44], [x + 4, y + 1]], "#d98f63", 1.4); for (let i = 1; i < 5; i++) p.line([[x - 1.4, y - i * 9], [x + 1.4, y - i * 9 - 2]], INK, 0.8); });
-    at(p, 0.56, 0.5, 8, (x, y) => { for (let i = 0; i < 9; i++) p.line([[x - 2.6, y - i * 2.6], [x + 2.6, y - i * 2.6 - 1.6]], "#4f7d6a", 2.4); });
-    p.cone(0.72, 0.5, 4, 8, 17, C.gold);
-    for (const v of [0.24, 0.41, 0.59, 0.76]) { p.box(0.92, v - 0.08, 0.99, v + 0.08, 0, 19, C.marble); p.arch("R", 0.99, v, 0, 7, 14, o.off ? C.wood : C.dark); }
-    if (!o.off) at(p, 0.66, 0.76, 3, (x, y) => { g.fillStyle = C.wood; g.beginPath(); g.ellipse(x, y - 5, 7, 3.4, 0.4, 0, 7); g.fill(); p.ink(1); p.box(0.72, 0.74, 0.8, 0.8, 5, 11, C.tile); });
-  },
-  workshop(p, o) {
-    p.shadow(0.5);
-    p.box(0.1, 0.2, 0.9, 0.76, 0, 31, C.band);
-    p.patch("L", 0.76, 0.5, 25, 50, 3, C.brick, 0);
-    p.arch("L", 0.76, 0.28, 0, 19, 24, o.off ? C.wood : C.dark); if (o.lit) p.arch("L", 0.76, 0.28, 0, 8, 15, C.glow);
-    p.patch("L", 0.76, 0.68, 7, 24, 14, pane(o));
-    p.box(0.48, 0.76, 0.88, 0.86, 0, 9, C.wood);
-    if (!o.off) for (let i = 0; i < 4; i++) at(p, 0.54 + i * 0.09, 0.81, 9, (x, y) => { p.g.beginPath(); p.g.arc(x, y - 3, 3.2, 0, 7); p.g.fillStyle = [C.gold, C.tile, C.lapis, C.leaf][i]; p.g.fill(); p.ink(0.9); });
-    p.awning("L", 0.86, 0.5, 26, 50, C.malachite, C.white);
-    p.arch("R", 0.9, 0.48, 9, 9, 15, pane(o));
-    p.box(0.07, 0.17, 0.93, 0.79, 31, 36, C.stone);
-    p.dome(0.34, 0.46, 16, 36, 13, o.roof, false);
-    p.drum(0.72, 0.36, 6.5, 36, 60, C.brick); p.drum(0.72, 0.36, 8, 60, 63, C.stone);
-    p.line([p.P(0.94, 0.8, 26), p.P(1.0, 0.86, 26)], INK, 2); at(p, 0.99, 0.85, 14, (x, y) => { p.g.beginPath(); p.g.arc(x, y - 4, 5, 0, 7); p.g.fillStyle = C.gold; p.g.fill(); p.ink(1.1); });
-  },
-  scriptorium(p, o) {
-    p.shadow(0.4);
-    p.box(0.2, 0.22, 0.84, 0.76, 0, 32, C.marble);
-    p.arch("L", 0.76, 0.52, 0, 31, 30, o.off ? C.dark : C.purple);
-    if (!o.off) {
-      p.patch("L", 0.76, 0.66, 8, 9, 15, C.wood, 0.9); for (const z of [9, 14, 19]) p.patch("L", 0.76, 0.66, z, 7, 3, [C.tile, C.gold, C.lapis][(z - 9) / 5], 0);
-      at(p, 0.45, 0.8, 1, (x, y) => { person(p, x, y, C.lapis); p.poly([[x + 4, y - 1], [x + 15, y + 4], [x + 13, y - 6], [x + 5, y - 9]], C.wood, 1); p.poly([[x + 5, y - 9], [x + 13, y - 6], [x + 11, y - 11], [x + 6, y - 13]], C.white, 0.9); });
-      if (o.lit) at(p, 0.52, 0.77, 25, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 6, 0, 7); p.g.fillStyle = "rgba(255,215,106,.45)"; p.g.fill(); p.g.beginPath(); p.g.arc(x, y, 2.4, 0, 7); p.g.fillStyle = C.glow; p.g.fill(); p.ink(0.9); });
-    }
-    p.arch("R", 0.84, 0.5, 11, 7, 12, pane(o));
-    gold(p, "L", 0.76, 0.52, 31, 41); vault(p, 0.17, 0.18, 0.87, 0.8, 33, 15, o.roof);
-  },
-  shipyard(p, o) {
-    p.shadow(0.56);
-    p.box(0.03, 0.1, 0.97, 0.66, 0, 24, "#d9c9a4");
-    // Vaults run back from the front, so their open ends are what is seen.
-    for (const u of [0.26, 0.74]) {
-      p.arch("L", 0.66, u, 0, 25, 34, C.marble); p.arch("L", 0.66, u, 0, 20, 30, C.dark);
-      const [x, y] = p.P(u, 0.66, 24), [bx, by] = p.P(u, 0.1, 24), g = p.g;
-      g.beginPath(); g.moveTo(x - 14, y - 7); g.quadraticCurveTo(x - 7, y - 21, x + 2, y - 15); g.quadraticCurveTo(x + 12, y - 10, x + 14, y + 7); g.lineTo(bx + 14, by + 7); g.quadraticCurveTo(bx + 12, by - 12, bx + 1, by - 17); g.closePath(); g.fillStyle = o.roof; g.fill(); p.ink(1.5);
-      for (let i = 1; i < 5; i++) { const k = i / 5; p.line([[x + (bx - x) * k + 2, y + (by - y) * k - 15], [x + (bx - x) * k + 13, y + (by - y) * k + 3]], shade(o.roof, -0.28), 1); }
-    }
-    p.box(0.14, 0.66, 0.4, 0.98, 0, 2, C.wood); p.box(0.6, 0.66, 0.88, 0.98, 0, 2, C.wood);
-    for (const u of [0.18, 0.27, 0.36]) p.line([p.P(u, 0.68, 2), p.P(u, 0.97, 2)], shade(C.wood, -0.3), 1.1);
-    if (!o.off) at(p, 0.27, 0.86, 6, (x, y) => { hull(p, x, y, C.wood, C.white, 0.78, o.roof); });
-    crate(p, 0.62, 0.72, 2); crate(p, 0.76, 0.72, 2); crate(p, 0.69, 0.73, 13, 0.12, 10); crate(p, 0.72, 0.87, 2, 0.12, 9);
-  },
-  // ---- data ----
-  granary(p, o) {
-    p.shadow(0.56);
-    masonry(p, 0.05, 0.14, 0.92, 0.8, 0, 38, C.brick, 99);
-    for (const z of [9, 20, 31]) { p.patch("L", 0.8, 0.485, z, 55, 3, C.band, 0); p.patch("R", 0.92, 0.47, z, 42, 3, shade(C.band, -0.28), 0); }
-    for (const a of [0.09, 0.33, 0.64, 0.88]) p.box(a - 0.035, 0.8, a + 0.035, 0.86, 0, 32, shade(C.brick, 0.08));
-    p.arch("L", 0.8, 0.485, 0, 17, 25, C.marble); p.arch("L", 0.8, 0.485, 0, 13, 22, door(o));
-    for (const a of [0.21, 0.76]) p.patch("L", 0.8, a, 27, 3, 8, C.dark, 0.7); for (const a of [0.3, 0.47, 0.64]) p.patch("R", 0.92, a, 25, 3, 9, C.dark, 0.7);
-    p.gable(0.02, 0.1, 0.95, 0.47, 38, 14, o.roof); p.gable(0.02, 0.47, 0.95, 0.84, 38, 14, o.roof);
-    amphora(p, 0.72, 0.95, 0, 0.9); amphora(p, 0.82, 0.93, 0, 0.9); amphora(p, 0.92, 0.91, 0, 0.9); amphora(p, 0.78, 1.0, 0, 0.9);
-    sack(p, 0.22, 0.94); sack(p, 0.32, 0.97);
-    p.line([p.P(0.12, 0.92, 0), p.P(0.12, 0.92, 14)], INK, 2); p.patch("L", 0.92, 0.12, 9, 10, 9, C.white, 1); for (const k of [0, 3, 6]) p.patch("L", 0.92, 0.12, 10 + k, 6, 1, C.brick, 0);
-  },
-  pithos(p, o) {
-    p.shadow(0.5);
-    p.box(0.08, 0.08, 0.92, 0.92, 0, 3, "#b08a5a");
-    p.box(0.08, 0.08, 0.92, 0.13, 3, 15, C.stone); p.box(0.08, 0.13, 0.13, 0.92, 3, 15, C.stone);
-    const jar = (u, v) => { const [x, y] = p.P(u, v, 3), g = p.g; g.beginPath(); g.moveTo(x - 11, y + 2); g.bezierCurveTo(x - 15, y - 12, x - 9, y - 18, x - 6, y - 19); g.lineTo(x - 7, y - 23); g.lineTo(x + 7, y - 23); g.lineTo(x + 6, y - 19); g.bezierCurveTo(x + 9, y - 18, x + 15, y - 12, x + 11, y + 2); g.quadraticCurveTo(x, y + 7, x - 11, y + 2); g.fillStyle = C.clay; g.fill(); g.save(); g.clip(); g.fillStyle = shade(C.clay, -0.25); g.fillRect(x + 3, y - 24, 14, 32); g.restore(); p.ink(1.4); g.beginPath(); g.moveTo(x - 12, y - 8); g.quadraticCurveTo(x, y - 3, x + 12, y - 8); g.strokeStyle = C.pale; g.lineWidth = 1.6; g.stroke(); g.beginPath(); g.ellipse(x, y - 23, 7, 3.2, 0, 0, 7); g.fillStyle = o.off ? C.stone : C.dark; g.fill(); p.ink(1.2); };
-    for (const [u, v] of [[0.3, 0.3], [0.56, 0.3], [0.3, 0.56], [0.8, 0.34], [0.56, 0.58], [0.34, 0.82]]) jar(u, v);
-    for (const u of [0.1, 0.9]) p.line([p.P(u, 0.24, 3), p.P(u, 0.24, 34)], C.wood, 2.2);
-    p.poly([p.P(0.05, 0.06, 40), p.P(0.95, 0.06, 40), p.P(0.95, 0.26, 32), p.P(0.05, 0.26, 32)], o.roof);
-    jar(0.8, 0.78);
-  },
-  church(p, o) {
-    p.shadow(0.56);
-    masonry(p, 0.1, 0.14, 0.9, 0.86, 0, 33);
-    p.drum(0.92, 0.5, 10, 0, 25, C.marble); p.dome(0.92, 0.5, 11, 25, 8, o.roof, false);
-    p.arch("L", 0.86, 0.5, 0, 16, 26, C.white); p.arch("L", 0.86, 0.5, 0, 12, 22, o.off ? C.wood : o.real ? C.glow : C.dark);
-    if (o.real && !o.off) for (const [a, z] of [[0.46, 3], [0.5, 3], [0.54, 3], [0.48, 11], [0.52, 11]]) p.patch("L", 0.86, a, z, 2.3, 6, [C.tile, C.lapis, C.purple][Math.round(a * 50) % 3], 0.5);
-    for (const a of [0.22, 0.78]) p.arch("L", 0.86, a, 10, 6, 14, pane(o)); for (const a of [0.26, 0.74]) p.arch("R", 0.9, a, 10, 6, 14, pane(o));
-    p.gable(0.07, 0.34, 0.93, 0.68, 33, 14, o.roof);
-    p.poly([p.P(0.34, 0.86, 33), p.P(0.66, 0.86, 33), p.P(0.5, 0.86, 48)], C.marble); p.poly([p.P(0.66, 0.86, 33), p.P(0.5, 0.86, 48), p.P(0.5, 0.5, 48), p.P(0.66, 0.5, 33)], shade(o.roof, -0.2)); p.poly([p.P(0.34, 0.86, 33), p.P(0.5, 0.86, 48), p.P(0.5, 0.5, 48), p.P(0.34, 0.5, 33)], shade(o.roof, 0.14));
-    at(p, 0.5, 0.86, 39, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 2.8, 0, 7); p.g.fillStyle = pane(o); p.g.fill(); p.ink(1); });
-    tambour(p, 0.5, 0.48, 18, 44, 62, C.marble, o); p.dome(0.5, 0.48, 20, 62, 20, o.roof);
-  },
-  baths(p, o) {
-    p.shadow(0.56);
-    p.box(0.06, 0.12, 0.94, 0.62, 0, 24, "#d9a58c"); p.patch("L", 0.62, 0.5, 19, 55, 3, C.brick, 0);
-    for (const a of [0.2, 0.5, 0.8]) p.patch("L", 0.62, a, 0, 3, 19, C.brick, 0);
-    p.arch("L", 0.62, 0.35, 0, 9, 14, door(o));
-    p.arch("R", 0.94, 0.37, 0, 11, 13, o.off ? C.dark : "#e0782f");
-    for (const u of [0.2, 0.5, 0.8]) { p.dome(u, 0.37, 18, 24, 15, o.roof, false); at(p, u, 0.37, 24, (x, y) => { for (const [dx, dy] of [[-8, -7], [-2, -11], [4, -8], [-5, -2], [3, -2]]) { p.g.beginPath(); p.g.arc(x + dx, y + dy, 1.7, 0, 7); p.g.fillStyle = o.off ? C.dark : C.pale; p.g.fill(); p.ink(0.6); } }); }
-    p.box(0.1, 0.7, 0.9, 0.96, 0, 5, C.marble);
-    p.poly([p.P(0.15, 0.74, 5), p.P(0.85, 0.74, 5), p.P(0.85, 0.92, 5), p.P(0.15, 0.92, 5)], o.off ? C.stone : C.water);
-    if (!o.off) for (const u of [0.3, 0.52, 0.7]) p.line([p.P(u, 0.82, 5), p.P(u + 0.1, 0.82, 5)], C.white, 1.3);
-  },
-  cistern(p, o) {
-    p.shadow(0.6);
-    // The front half of the ground is cut away: this is what is below.
-    p.poly([p.P(0.03, 0.34, 0), p.P(0.97, 0.34, 0), p.P(0.97, 0.97, 0), p.P(0.03, 0.97, 0)], C.stone);
-    p.poly([p.P(0.08, 0.38, 0), p.P(0.92, 0.38, 0), p.P(0.92, 0.92, 0), p.P(0.08, 0.92, 0)], o.off ? "#8d7f6b" : C.sea);
-    p.poly([p.P(0.08, 0.38, 0), p.P(0.92, 0.38, 0), p.P(0.92, 0.38, 30), p.P(0.08, 0.38, 30)], "#7b3a22"); p.poly([p.P(0.08, 0.38, 0), p.P(0.08, 0.92, 0), p.P(0.08, 0.92, 30), p.P(0.08, 0.38, 30)], "#93482b");
-    if (!o.off) { const g = p.g; for (const u of [0.24, 0.5, 0.76]) for (const v of [0.52, 0.76]) { const [x, y] = p.P(u, v); g.fillStyle = "rgba(255,215,106,.35)"; g.fillRect(x - 2, y, 4, 13); } for (const v of [0.6, 0.72, 0.84]) p.line([p.P(0.16, v), p.P(0.4, v)], "rgba(255,255,255,.55)", 1.1); }
-    for (const v of [0.52, 0.76]) for (const u of [0.24, 0.5, 0.76]) p.column(u, v, 0, 30);
-    at(p, 0.24, 0.76, 0, (x, y) => { p.g.beginPath(); p.g.ellipse(x, y, 7, 5, 0, 0, 7); p.g.fillStyle = C.malachite; p.g.fill(); p.ink(1.2); for (const k of [-3, 3]) { p.g.fillStyle = INK; p.g.fillRect(x + k - 1, y - 1, 2, 2); } });
-    // The square above, on its vaults.
-    p.box(0.03, 0.03, 0.97, 0.42, 30, 37, C.marble); for (const a of [0.2, 0.4, 0.6, 0.8]) p.arch("L", 0.42, a, 24, 11, 9, "#7b3a22");
-    p.box(0.03, 0.42, 0.1, 0.97, 30, 34, C.marble);
-    p.box(0.55, 0.12, 0.82, 0.32, 37, 50, C.plaster); p.arch("L", 0.32, 0.68, 37, 9, 11, door(o)); p.gable(0.52, 0.09, 0.85, 0.35, 50, 9, o.roof);
-    p.drum(0.24, 0.22, 7, 37, 43, C.stone);
-    for (let i = 0; i < 4; i++) p.box(0.84, 0.44 + i * 0.09, 0.95, 0.53 + i * 0.09, 0, 24 - i * 7, C.stone);
-  },
-  kiln(p, o) {
-    p.shadow(0.54);
-    p.drum(0.34, 0.36, 23, 0, 14, C.brick); p.dome(0.34, 0.36, 24, 14, 26, C.clay, false); p.drum(0.34, 0.36, 5, 38, 46, C.brick);
-    at(p, 0.34, 0.36, 0, (x, y) => { const g = p.g; g.beginPath(); g.moveTo(x - 7, y + 11); g.lineTo(x - 7, y + 3); g.arc(x, y + 3, 7, Math.PI, 0); g.lineTo(x + 7, y + 11); g.closePath(); g.fillStyle = o.off ? C.dark : "#e0782f"; g.fill(); p.ink(1.3); if (!o.off) { g.beginPath(); g.arc(x, y + 7, 3.4, 0, 7); g.fillStyle = C.glow; g.fill(); } });
-    // The crane: a mast, a jib and the wheel that men walked in.
-    p.line([p.P(0.82, 0.3, 0), p.P(0.82, 0.3, 72)], INK, 5); p.line([p.P(0.82, 0.3, 0), p.P(0.82, 0.3, 72)], C.wood, 3);
-    p.line([p.P(0.82, 0.3, 70), p.P(0.72, 0.78, 78)], INK, 4.4); p.line([p.P(0.82, 0.3, 70), p.P(0.72, 0.78, 78)], C.wood, 2.4); p.line([p.P(0.72, 0.78, 78), p.P(0.72, 0.78, 24)], INK, 1.2);
-    at(p, 0.86, 0.36, 24, (x, y) => { const g = p.g; g.beginPath(); g.ellipse(x, y, 13, 15, 0, 0, 7); g.fillStyle = "rgba(138,90,51,.35)"; g.fill(); g.strokeStyle = INK; g.lineWidth = 4; g.stroke(); g.strokeStyle = C.wood; g.lineWidth = 2; g.stroke(); for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 4; p.line([[x - Math.cos(a) * 13, y - Math.sin(a) * 15], [x + Math.cos(a) * 13, y + Math.sin(a) * 15]], C.wood, 1.4); } });
-    crate(p, 0.66, 0.72, 12); crate(p, 0.56, 0.82); crate(p, 0.72, 0.82); at(p, 0.625, 0.95, 5, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 2.6, 0, 7); p.g.fillStyle = "#9aa3ab"; p.g.fill(); p.ink(0.8); });
-    for (const [u, v] of [[0.12, 0.72], [0.22, 0.74], [0.32, 0.76], [0.17, 0.84], [0.27, 0.86]]) amphora(p, u, v, 0, 0.85);
-  },
-  // ---- monitoring ----
-  library(p, o) {
-    p.shadow(0.54);
-    p.box(0.06, 0.12, 0.94, 0.9, 0, 4, C.stone); p.box(0.1, 0.16, 0.9, 0.86, 4, 8, C.marble);
-    p.box(0.15, 0.2, 0.86, 0.62, 8, 44, C.marble);
-    p.patch("L", 0.62, 0.505, 11, 40, 27, o.off ? C.wood : C.purple, 1);
-    if (!o.off) for (let r = 0; r < 4; r++) { p.patch("L", 0.62, 0.505, 11 + r * 7, 40, 1.2, C.wood, 0); for (let i = 0; i < 9; i++) at(p, 0.23 + i * 0.068, 0.62, 15 + r * 7, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 2, 0, 7); p.g.fillStyle = [C.pale, C.white, C.tile, C.gold][(i * 3 + r) % 4]; p.g.fill(); }); }
-    p.arch("R", 0.86, 0.41, 14, 10, 20, C.stone); at(p, 0.87, 0.42, 15, (x, y) => person(p, x, y, C.white));
-    for (const u of [0.14, 0.32, 0.5, 0.68, 0.86]) p.column(u, 0.78, 8, 42);
-    p.box(0.08, 0.16, 0.92, 0.86, 44, 49, C.marble); gold(p, "L", 0.86, 0.5, 44, 53);
-    p.gable(0.08, 0.16, 0.92, 0.86, 49, 19, o.roof);
-  },
-  watchtower(p, o) {
-    p.shadow(0.36);
-    p.box(0.26, 0.26, 0.74, 0.74, 0, 8, C.stone);
-    p.box(0.3, 0.3, 0.7, 0.7, 8, 92, C.stone);
-    for (let z = 10; z < 88; z += 13) { p.patch("L", 0.7, 0.33, z, 4, 6, C.brick, 0); p.patch("L", 0.7, 0.67, z + 5, 4, 6, C.brick, 0); p.patch("R", 0.7, 0.33, z + 3, 4, 6, shade(C.brick, -0.25), 0); }
-    p.arch("L", 0.7, 0.5, 24, 9, 16, door(o)); for (const k of [0, 1]) p.line([p.P(0.46 + k * 0.08, 0.86, 0), p.P(0.46 + k * 0.08, 0.71, 25)], C.wood, 1.6); for (let i = 1; i < 6; i++) p.line([p.P(0.46, 0.86 - i * 0.025, i * 4.2), p.P(0.54, 0.86 - i * 0.025, i * 4.2)], C.wood, 1.2);
-    p.arch("L", 0.7, 0.5, 60, 4, 11, pane(o)); p.arch("R", 0.7, 0.5, 48, 4, 11, pane(o));
-    p.box(0.22, 0.22, 0.78, 0.78, 92, 97, C.wood); at(p, 0.32, 0.8, 84, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 4, Math.PI, 0); p.g.lineTo(x + 5, y + 5); p.g.lineTo(x - 5, y + 5); p.g.closePath(); p.g.fillStyle = C.gold; p.g.fill(); p.ink(1); });
-    crenels(p, 0.26, 0.26, 0.74, 0.74, 97, C.stone);
-    p.drum(0.5, 0.5, 9, 97, 107, C.dark);
-    if (o.fire) at(p, 0.5, 0.5, 108, (x, y) => { for (const [w, h, c] of [[10, 30, "#e0582f"], [6, 20, C.glow]]) { p.g.beginPath(); p.g.moveTo(x - w, y); p.g.quadraticCurveTo(x - w, y - h * 0.5, x, y - h); p.g.quadraticCurveTo(x + w, y - h * 0.4, x + w, y); p.g.closePath(); p.g.fillStyle = c; p.g.fill(); p.ink(1.2); } });
-    else for (const k of [-5, 0, 5]) at(p, 0.5, 0.5, 107, (x, y) => p.line([[x + k - 3, y], [x + k + 3, y - 4]], C.wood, 2.4));
-  },
-  hospital(p, o) {
-    p.shadow(0.56);
-    p.box(0.06, 0.08, 0.94, 0.36, 0, 24, C.white); p.gable(0.03, 0.05, 0.97, 0.4, 24, 12, o.roof);
-    p.box(0.66, 0.36, 0.94, 0.9, 0, 22, C.white); p.arch("R", 0.94, 0.5, 7, 7, 11, pane(o)); p.arch("R", 0.94, 0.74, 7, 7, 11, pane(o)); p.arch("L", 0.9, 0.8, 0, 9, 16, o.off ? C.dark : C.malachite);
-    p.poly([p.P(0.63, 0.36, 22), p.P(0.97, 0.36, 22), p.P(0.97, 0.93, 22), p.P(0.63, 0.93, 22)], o.roof); p.poly([p.P(0.63, 0.93, 22), p.P(0.97, 0.93, 22), p.P(0.8, 0.93, 33)], C.white); p.poly([p.P(0.97, 0.36, 22), p.P(0.97, 0.93, 22), p.P(0.8, 0.93, 33), p.P(0.8, 0.36, 33)], shade(o.roof, -0.15)); p.poly([p.P(0.63, 0.36, 22), p.P(0.63, 0.93, 22), p.P(0.8, 0.93, 33), p.P(0.8, 0.36, 33)], shade(o.roof, 0.15));
-    for (const a of [0.16, 0.34, 0.52]) p.arch("L", 0.38, a, 0, 9, 17, C.dark);
-    for (const [u, v] of [[0.1, 0.5], [0.36, 0.5], [0.1, 0.74], [0.36, 0.74]]) { p.box(u, v, u + 0.2, v + 0.16, 0, 3, C.wood); for (let i = 0; i < 6; i++) at(p, u + 0.03 + (i % 3) * 0.07, v + 0.04 + Math.floor(i / 3) * 0.07, 4, (x, y) => { p.g.beginPath(); p.g.arc(x, y - 1, 2.6, 0, 7); p.g.fillStyle = [C.leaf, C.olive, C.malachite][i % 3]; p.g.fill(); }); }
-    at(p, 0.8, 0.94, 21, (x, y) => { p.g.beginPath(); p.g.arc(x, y - 2, 5.5, 0, 7); p.g.fillStyle = C.gold; p.g.fill(); p.ink(1.1); p.line([[x, y + 1], [x, y - 5]], C.tile, 1.6); p.line([[x - 3, y - 2], [x + 3, y - 2]], C.tile, 1.6); });
-  },
-  // ---- identity and management ----
-  treasury(p, o) {
-    p.shadow(0.5);
-    p.box(0.1, 0.1, 0.9, 0.9, 0, 5, C.marble);
-    p.drum(0.5, 0.5, 40, 5, 42, C.porphyry);
-    at(p, 0.5, 0.5, 5, (x, y) => {
-      const g = p.g; g.fillStyle = "rgba(245,215,170,.5)"; for (let i = 0; i < 46; i++) { const a = ((i * 37) % 100) / 100 * Math.PI, h = (i * 53) % 34; g.fillRect(x - Math.cos(a) * 38, y + Math.sin(a) * 19 - 2 - h, 1.3, 1.3); }
-      const d = (dx, dy, w, h, c) => { g.beginPath(); g.moveTo(x + dx - w, y + dy); g.lineTo(x + dx - w, y + dy - h + w); g.arc(x + dx, y + dy - h + w, w, Math.PI, 0); g.lineTo(x + dx + w, y + dy); g.closePath(); g.fillStyle = c; g.fill(); p.ink(1.3); };
-      d(-6, 20, 11, 31, C.marble); d(-6, 20, 8, 27, o.off ? "#8d7f6b" : C.gold);
-      g.beginPath(); g.arc(x - 6, y + 6, 2.6, 0, 7); g.moveTo(x - 6, y + 6); g.lineTo(x - 8, y + 14); g.lineTo(x - 4, y + 14); g.closePath(); g.fillStyle = INK; g.fill();
-      d(23, 12, 4, 13, C.dark); for (const k of [-1.6, 1.6]) p.line([[x + 23 + k, y + 11], [x + 23 + k, y + 1]], C.gold, 1);
-      if (o.off) p.line([[x - 17, y + 7], [x + 5, y + 12]], C.wood, 3.4);
-    });
-    const g = p.g; for (const z of [38, 12]) at(p, 0.5, 0.5, z, (x, y) => { g.beginPath(); g.ellipse(x, y, 40, 20, 0, 0.04, Math.PI - 0.04); g.strokeStyle = INK; g.lineWidth = 4.4; g.stroke(); g.strokeStyle = C.gold; g.lineWidth = 2.6; if (z > 20) g.stroke(); else { g.strokeStyle = shade(C.porphyry, 0.2); g.stroke(); } });
-    tambour(p, 0.5, 0.5, 31, 43, 52, C.purple, o); p.dome(0.5, 0.5, 33, 53, 27, C.gold);
-    if (!o.off) { at(p, 0.24, 0.98, 0, (x, y) => person(p, x, y, C.lapis, "guard", 1.15)); at(p, 0.7, 1.0, 0, (x, y) => person(p, x, y, C.lapis, "guard", 1.15)); }
-  },
-  mint(p, o) {
-    p.shadow(0.46);
-    masonry(p, 0.16, 0.2, 0.86, 0.8, 0, 34, "#a99b80", 15);
-    p.arch("L", 0.8, 0.3, 0, 11, 20, o.off ? C.dark : C.purple); p.patch("L", 0.8, 0.68, 10, 13, 12, pane(o), 1.2); for (const k of [0.63, 0.68, 0.73]) p.patch("L", 0.8, k, 10, 1, 12, INK, 0);
-    p.box(0.12, 0.16, 0.9, 0.84, 34, 39, C.stone);
-    p.drum(0.76, 0.3, 6, 39, 58, C.brick);
-    at(p, 0.42, 0.62, 62, (x, y) => {
-      const g = p.g; p.line([[x, y + 20], [x, y + 28]], INK, 4);
-      g.beginPath(); g.arc(x + 3.4, y, 23, 0, 7); g.fillStyle = shade(C.gold, -0.35); g.fill(); p.ink(1.6); g.beginPath(); g.arc(x, y, 23, 0, 7); g.fillStyle = C.gold; g.fill(); p.ink(1.6);
-      for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.2832; g.beginPath(); g.arc(x + Math.cos(a) * 19.4, y + Math.sin(a) * 19.4, 1.2, 0, 7); g.fillStyle = C.pale; g.fill(); }
-      g.beginPath(); g.moveTo(x - 12, y + 14); g.quadraticCurveTo(x - 10, y + 3, x, y + 3); g.quadraticCurveTo(x + 10, y + 3, x + 12, y + 14); g.closePath(); g.fillStyle = shade(C.gold, -0.3); g.fill(); p.ink(1.1);
-      g.beginPath(); g.ellipse(x, y - 3, 6, 7.4, 0, 0, 7); g.fillStyle = C.pale; g.fill(); p.ink(1.1);
-      p.poly([[x - 7.5, y - 7], [x - 8, y - 14], [x - 4, y - 10], [x, y - 16], [x + 4, y - 10], [x + 8, y - 14], [x + 7.5, y - 7]], shade(C.gold, 0.3), 1.1);
-      for (const k of [-2.4, 2.4]) { g.fillStyle = INK; g.fillRect(x + k - 0.7, y - 4.4, 1.5, 1.5); }
-    });
-  },
-  seal(p, o) {
-    p.shadow(0.32);
-    p.box(0.26, 0.26, 0.74, 0.74, 0, 7, C.stone); p.box(0.34, 0.34, 0.66, 0.66, 7, 19, C.marble);
-    at(p, 0.5, 0.5, 42, (x, y) => {
-      const g = p.g, lead = o.off ? "#6d7278" : "#9aa3ab";
-      p.line([[x - 9, y - 21], [x - 15, y - 33]], C.purple, 3); p.line([[x + 9, y - 21], [x + 14, y - 34]], C.purple, 3);
-      g.beginPath(); g.arc(x + 3.4, y, 23, 0, 7); g.fillStyle = shade(lead, -0.35); g.fill(); p.ink(1.6); g.beginPath(); g.arc(x, y, 23, 0, 7); g.fillStyle = lead; g.fill(); p.ink(1.6);
-      g.beginPath(); g.arc(x, y, 18.5, 0, 7); g.strokeStyle = shade(lead, -0.4); g.lineWidth = 1.2; g.stroke();
-      p.line([[x, y - 14], [x, y + 14]], shade(lead, 0.6), 4); p.line([[x - 14, y], [x + 14, y]], shade(lead, 0.6), 4);
-      g.fillStyle = shade(lead, -0.55); g.font = "bold 9px serif"; g.textAlign = "center"; for (const [t, dx, dy] of [["Θ", -8, -5], ["Κ", 8, -5], ["Β", -8, 11], ["Θ", 8, 11]]) g.fillText(t, x + dx, y + dy);
-    });
-  },
-  chrysobull(p, o) {
-    p.shadow(0.34);
-    p.box(0.28, 0.32, 0.72, 0.7, 0, 6, C.stone); p.box(0.44, 0.44, 0.56, 0.58, 6, 14, C.wood);
-    at(p, 0.5, 0.5, 13, (x, y) => {
-      if (!o.off) {
-        p.poly([[x - 18, y - 60], [x + 18, y - 60], [x + 18, y - 3], [x - 18, y - 3]], "#f3e6c4");
-        p.poly([[x - 13, y - 56], [x + 13, y - 56], [x + 13, y - 44], [x - 13, y - 44]], C.gold, 0.9); for (const k of [-5, 5]) { p.g.fillStyle = k < 0 ? C.purple : C.tile; p.g.fillRect(x + k - 2.4, y - 52, 4.8, 8); p.g.beginPath(); p.g.arc(x + k, y - 53, 2, 0, 7); p.g.fillStyle = C.skin; p.g.fill(); }
-        for (let i = 0; i < 5; i++) p.line([[x - 13, y - 39 + i * 5.4], [x + 13 - (i % 2) * 4, y - 39 + i * 5.4]], C.purple, 1.3);
-        p.line([[x - 11, y - 9], [x - 5, y - 13], [x, y - 8], [x + 8, y - 13]], C.tile, 2);
-        p.line([[x + 12, y - 3], [x + 16, y + 8]], C.purple, 1.6);
-      }
-      for (const dy of [o.off ? -14 : -62, -3]) { p.poly([[x - 23, y + dy - 4], [x + 23, y + dy - 4], [x + 23, y + dy + 3], [x - 23, y + dy + 3]], C.wood); for (const k of [-25, 25]) { p.g.beginPath(); p.g.arc(x + k, y + dy - 0.5, 3.4, 0, 7); p.g.fillStyle = C.gold; p.g.fill(); p.ink(1); } }
-      p.g.beginPath(); p.g.arc(x + 17, y + 11, 7, 0, 7); p.g.fillStyle = C.gold; p.g.fill(); p.ink(1.4); p.line([[x + 17, y + 7], [x + 17, y + 15]], C.tile, 1.4); p.line([[x + 13, y + 11], [x + 21, y + 11]], C.tile, 1.4);
-    });
-  },
-  palace(p, o) {
-    p.shadow(0.68);
-    p.box(0.0, 0.02, 1.0, 1.0, 0, 9, C.white); p.box(0.08, 0.08, 0.94, 0.88, 9, 19, C.marble);
-    gold(p, "L", 1.0, 0.5, 6, 63, 2.4); gold(p, "L", 0.88, 0.51, 15.5, 54, 2.4);
-    p.box(0.12, 0.16, 0.34, 0.76, 19, 42, C.white); p.arch("L", 0.76, 0.23, 23, 7, 14, pane(o)); p.gable(0.09, 0.13, 0.37, 0.79, 42, 11, o.roof);
-    p.box(0.34, 0.14, 0.72, 0.7, 19, 48, C.white); for (const a of [0.42, 0.53, 0.64]) { p.arch("L", 0.7, a, 19, 6.4, 22, a === 0.53 ? door(o, C.gold) : pane(o)); }
-    p.box(0.72, 0.16, 0.92, 0.76, 19, 42, C.white); p.arch("L", 0.76, 0.82, 23, 7, 14, pane(o)); p.arch("R", 0.92, 0.34, 24, 7, 13, pane(o)); p.arch("R", 0.92, 0.58, 24, 7, 13, pane(o)); p.gable(0.69, 0.13, 0.95, 0.79, 42, 11, o.roof);
-    for (const a of [0.38, 0.475, 0.585, 0.68]) { p.drum(a, 0.78, 2.7, 19, 44, C.porphyry); }
-    p.box(0.33, 0.68, 0.73, 0.82, 44, 49, C.gold);
-    tambour(p, 0.53, 0.42, 23, 49, 64, C.marble, o); p.dome(0.53, 0.42, 25, 65, 27, C.gold);
-    for (let i = 0; i < 3; i++) p.box(0.42, 0.88 + i * 0.05, 0.64, 0.93 + i * 0.05, 0, 18 - i * 5, C.marble);
-    for (const u of [0.2, 0.84]) { p.patch("L", 0.9, u, 1, 9, 17, C.purple, 1); at(p, u, 0.9, 9, (x, y) => { p.line([[x, y - 5], [x, y + 4]], C.pale, 1.6); p.line([[x - 3, y - 1], [x + 3, y - 1]], C.pale, 1.6); }); }
-    if (!o.off) { at(p, 0.38, 1.0, 1, (x, y) => person(p, x, y, C.tile, "guard")); at(p, 0.7, 1.0, 1, (x, y) => person(p, x, y, C.tile, "guard")); }
-  },
-  // ---- messaging ----
-  dromos(p, o) {
-    p.shadow(0.54);
-    p.box(0.06, 0.24, 0.94, 0.72, 0, 27, C.band); p.patch("L", 0.72, 0.5, 23, 55, 3, C.lapis, 0);
-    for (const a of [0.22, 0.5, 0.78]) { p.arch("L", 0.72, a, 0, 17, 22, C.dark); }
-    p.arch("R", 0.94, 0.48, 5, 11, 16, pane(o));
-    p.gable(0.02, 0.2, 0.98, 0.76, 27, 15, o.roof); p.flag(0.5, 0.48, 40, C.gold, 28);
-    if (!o.off) horse(p, ...p.P(0.42, 0.92));
-    p.box(0.74, 0.8, 0.96, 0.9, 0, 15, C.wood); for (let i = 0; i < 6; i++) at(p, 0.78 + (i % 3) * 0.07, 0.9, 4 + Math.floor(i / 3) * 6, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 2.3, 0, 7); p.g.fillStyle = i % 2 ? C.pale : C.white; p.g.fill(); p.ink(0.8); });
-  },
-  xenodocheion(p, o) {
-    p.shadow(0.6);
-    p.box(0.04, 0.04, 0.96, 0.96, 0, 2, C.sand);
-    p.box(0.04, 0.04, 0.96, 0.24, 0, 34, C.plaster); p.box(0.04, 0.24, 0.24, 0.96, 0, 34, C.plaster);
-    for (const a of [0.34, 0.5, 0.66, 0.82]) { p.arch("L", 0.24, a, 3, 7, 13, C.dark); p.arch("L", 0.24, a, 20, 7, 11, pane(o)); } for (const a of [0.34, 0.5, 0.66]) { p.arch("R", 0.24, a, 3, 7, 13, C.dark); p.arch("R", 0.24, a, 20, 7, 11, pane(o)); }
-    p.poly([p.P(0.01, 0.01, 40), p.P(0.99, 0.01, 40), p.P(0.99, 0.28, 34), p.P(0.28, 0.28, 34)], o.roof); p.poly([p.P(0.01, 0.01, 40), p.P(0.28, 0.28, 34), p.P(0.28, 0.99, 34), p.P(0.01, 0.99, 40)], shade(o.roof, -0.12));
-    p.drum(0.55, 0.55, 7, 2, 9, C.stone);
-    p.box(0.8, 0.24, 0.96, 0.96, 0, 21, C.plaster); p.arch("R", 0.96, 0.4, 7, 6, 10, pane(o)); p.arch("R", 0.96, 0.64, 7, 6, 10, pane(o)); p.poly([p.P(0.77, 0.24, 21), p.P(0.99, 0.24, 26), p.P(0.99, 0.99, 26), p.P(0.77, 0.99, 21)], shade(o.roof, 0.1));
-    p.box(0.24, 0.82, 0.8, 0.96, 0, 21, C.plaster); p.poly([p.P(0.24, 0.79, 21), p.P(0.8, 0.79, 21), p.P(0.8, 0.99, 26), p.P(0.24, 0.99, 26)], shade(o.roof, 0.16));
-    p.box(0.4, 0.8, 0.62, 0.99, 0, 34, C.marble); p.arch("L", 0.99, 0.51, 0, 11, 26, C.gold); p.arch("L", 0.99, 0.51, 0, 8, 22, door(o, C.dark)); p.box(0.38, 0.78, 0.64, 1.01, 34, 38, C.stone);
-    p.box(0.1, 1.0, 0.34, 1.04, 0, 5, C.wood); if (!o.off) for (const u of [0.14, 0.22, 0.3]) sack(p, u, 1.03);
-  },
-  dovecote(p, o) {
-    p.shadow(0.36);
-    p.drum(0.5, 0.5, 24, 0, 52, C.white);
-    at(p, 0.5, 0.5, 0, (x, y) => {
-      const g = p.g;
-      for (const z of [12, 46]) { g.beginPath(); g.ellipse(x, y - z, 24, 12, 0, 0.04, 3.1); g.strokeStyle = C.brick; g.lineWidth = 3; g.stroke(); }
-      for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) { const a = Math.PI * (0.14 + 0.144 * i + (r % 2) * 0.05); if (a > 3) continue; g.beginPath(); g.ellipse(x - Math.cos(a) * 21.5, y + Math.sin(a) * 11 - 19 - r * 9, 2.4 * Math.max(0.4, Math.sin(a)), 2.7, 0, 0, 7); g.fillStyle = o.off ? C.wood : C.dark; g.fill(); }
-      g.beginPath(); g.moveTo(x - 11, y + 10.5); g.lineTo(x - 11, y - 1); g.arc(x - 6.5, y - 1, 4.5, Math.PI, 0); g.lineTo(x - 2, y + 12); g.closePath(); g.fillStyle = door(o); g.fill(); p.ink(1.1);
-    });
-    p.cone(0.5, 0.5, 28, 52, 24, o.roof);
-    if (!o.off) for (const [dx, dy, f] of [[-21, -45, 1], [13, -49, -1]]) at(p, 0.5, 0.5, 0, (x, y) => { const g = p.g, X = x + dx, Y = y + dy; g.beginPath(); g.ellipse(X, Y, 5, 3, -0.3 * f, 0, 7); g.fillStyle = C.white; g.fill(); p.ink(0.9); g.beginPath(); g.arc(X + 4 * f, Y - 3.4, 2, 0, 7); g.fill(); p.ink(0.9); });
-  },
-  aqueduct(p, o) {
-    p.shadow(0.5);
-    const c = "#d2c39c";
-    p.box(-0.02, 0.4, 1.02, 0.6, 0, 34, c); for (const a of [0.17, 0.5, 0.83]) { p.arch("L", 0.6, a, 0, 16, 28, shade(c, -0.3)); p.arch("L", 0.6, a, 0, 13, 25, "#6f8f8a"); }
-    p.box(-0.04, 0.38, 1.04, 0.62, 34, 38, C.stone);
-    p.box(-0.02, 0.42, 1.02, 0.58, 38, 62, c); for (const a of [0.1, 0.3, 0.5, 0.7, 0.9]) p.arch("L", 0.58, a, 40, 9, 17, "#8fb0ab");
-    p.box(-0.04, 0.39, 1.04, 0.61, 62, 67, C.stone);
-    p.poly([p.P(-0.04, 0.44, 67), p.P(1.04, 0.44, 67), p.P(1.04, 0.56, 67), p.P(-0.04, 0.56, 67)], o.off ? "#a99a7c" : C.water); if (!o.off) for (const u of [0.1, 0.4, 0.7]) p.line([p.P(u, 0.5, 67), p.P(u + 0.14, 0.5, 67)], C.white, 1.4);
-    for (const [u, z] of [[0.33, 20], [0.66, 8], [0.05, 48], [0.8, 60]]) at(p, u, 0.6, z, (x, y) => { p.g.beginPath(); p.g.ellipse(x, y, 5, 2.2, 0.4, 0, 7); p.g.fillStyle = "rgba(63,122,74,.55)"; p.g.fill(); });
-    if (!o.off) { const g = p.g; at(p, 1.03, 0.5, 66, (x, y) => { g.beginPath(); g.moveTo(x - 3, y); g.quadraticCurveTo(x + 9, y + 10, x + 8, y + 58); g.lineTo(x + 2, y + 58); g.quadraticCurveTo(x + 3, y + 14, x - 6, y + 3); g.closePath(); g.fillStyle = C.water; g.fill(); p.ink(1.1); }); }
-    at(p, 1.0, 0.74, 0, (x, y) => { const g = p.g; g.beginPath(); g.ellipse(x + 8, y - 4, 13, 6.5, 0, 0, 7); g.fillStyle = C.marble; g.fill(); p.ink(1.3); g.beginPath(); g.ellipse(x + 8, y - 5, 9.5, 4.4, 0, 0, 7); g.fillStyle = o.off ? C.stone : C.water; g.fill(); });
-  },
-  // ---- network ----
-  guard(p, o) {
-    p.shadow(0.42);
-    masonry(p, 0.28, 0.28, 0.72, 0.72, 0, 58, C.marble, 13);
-    p.arch("L", 0.72, 0.5, 0, 10, 17, door(o)); p.arch("L", 0.72, 0.5, 44, 4, 9, pane(o)); p.arch("R", 0.72, 0.5, 34, 4, 10, pane(o));
-    at(p, 0.5, 0.72, 31, (x, y) => { const g = p.g; g.save(); g.transform(1, 0.5, 0, 1, x, y); g.beginPath(); g.arc(0, 0, 8.4, 0, 7); g.fillStyle = C.tile; g.fill(); p.ink(1.4); g.beginPath(); g.arc(0, 0, 6, 0, 7); g.strokeStyle = C.gold; g.lineWidth = 1.2; g.stroke(); g.restore(); p.line([[x, y - 7], [x, y + 7]], C.pale, 2); p.line([[x - 6, y - 3], [x + 6, y + 3]], C.pale, 2); });
-    p.box(0.22, 0.22, 0.78, 0.78, 58, 64, C.stone); crenels(p, 0.26, 0.26, 0.74, 0.74, 64, C.stone);
-    p.flag(0.5, 0.5, 66, C.tile, 22);
-    if (!o.off) { at(p, 0.2, 0.86, 0, (x, y) => person(p, x, y, C.lapis, "guard", 1.2)); at(p, 0.62, 0.95, 0, (x, y) => person(p, x, y, C.lapis, "guard", 1.2)); }
-  },
-  fortress(p, o) {
-    p.shadow(0.6);
-    const t = (u, v, h) => { p.drum(u, v, 14, 0, h, C.grey); at(p, u, v, h * 0.55, (x, y) => { p.g.fillStyle = C.dark; p.g.fillRect(x - 1.4, y + 2, 2.8, 9); }); p.drum(u, v, 16, h, h + 6, shade(C.grey, 0.1)); for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + 0.3; at(p, u, v, h + 6, (x, y) => { p.g.fillStyle = shade(C.grey, 0.15); p.g.fillRect(x + Math.cos(a) * 13 - 2.4, y + Math.sin(a) * 6.5 - 6, 4.8, 6); p.g.strokeStyle = INK; p.g.lineWidth = 1; p.g.strokeRect(x + Math.cos(a) * 13 - 2.4, y + Math.sin(a) * 6.5 - 6, 4.8, 6); }); } };
-    t(0.18, 0.18, 54); p.box(0.18, 0.16, 0.86, 0.24, 0, 36, C.grey);
-    p.box(0.26, 0.24, 0.8, 0.8, 0, 50, shade(C.grey, 0.08)); for (const z of [14, 28, 42]) p.patch("L", 0.8, 0.53, z, 34, 2.4, C.brick, 0); crenels(p, 0.3, 0.28, 0.76, 0.76, 50, C.grey);
-    t(0.86, 0.18, 48); t(0.18, 0.86, 48);
-    p.arch("L", 0.8, 0.53, 0, 15, 26, C.stone); p.arch("L", 0.8, 0.53, 0, 11, 22, o.off ? C.dark : C.wood);
-    for (const s of [1, -1]) for (let i = 0; i < 6; i++) at(p, 0.53, 0.81, 11, (x, y) => { p.g.beginPath(); p.g.ellipse(x - 10 + i * 4, y - 5 * s + i * 2 * s + (s > 0 ? 0 : 1), 2.5, 1.7, 0.4, 0, 7); p.g.strokeStyle = "#5b5f66"; p.g.lineWidth = 1.7; p.g.stroke(); });
-    at(p, 0.53, 0.82, 6, (x, y) => { p.g.beginPath(); p.g.arc(x, y - 6, 3.4, Math.PI, 0); p.g.strokeStyle = INK; p.g.lineWidth = 2; p.g.stroke(); p.poly([[x - 5, y - 6], [x + 5, y - 6], [x + 5, y + 3], [x - 5, y + 3]], C.gold, 1.2); });
-    t(0.88, 0.88, 54);
-  },
-  gatehouse(p, o) {
-    p.shadow(0.6);
-    p.box(0.28, 0.34, 0.72, 0.66, 0, 42, C.white); masonry(p, 0.72, 0.26, 1.0, 0.74, 0, 62, C.white, 15); masonry(p, 0.0, 0.26, 0.28, 0.74, 0, 62, C.white, 15);
-    p.arch("L", 0.66, 0.5, 0, 22, 34, C.gold); p.arch("L", 0.66, 0.5, 0, 17, 29, C.dark);
-    if (o.off) p.patch("L", 0.66, 0.5, 0, 16, 20, C.wood, 1.2); else for (const u of [0.38, 0.62]) p.patch("L", 0.68, u, 0, 6, 20, C.gold, 1.1);
-    for (const u of [0.14, 0.86]) { p.arch("L", 0.74, u, 34, 6, 13, pane(o)); gold(p, "L", 0.74, u, 27, 17); }
-    gold(p, "L", 0.66, 0.5, 37, 28); crenels(p, 0.32, 0.38, 0.68, 0.62, 42, C.white);
-    for (const u of [0.0, 0.72]) { p.box(u - 0.02, 0.24, u + 0.3, 0.76, 62, 66, C.stone); crenels(p, u + 0.03, 0.29, u + 0.25, 0.71, 66, C.white); }
-    p.flag(0.14, 0.5, 68, o.roof, 24); p.flag(0.86, 0.5, 68, o.roof, 24);
-  },
-  postern(p, o) {
-    p.shadow(0.44);
-    masonry(p, 0.04, 0.4, 0.96, 0.62, 0, 38, C.marble, 11); crenels(p, 0.09, 0.44, 0.91, 0.58, 38, C.marble);
-    p.box(0.36, 0.6, 0.66, 0.68, 0, 32, C.white); p.arch("L", 0.68, 0.51, 0, 12, 24, C.gold); p.arch("L", 0.68, 0.51, 0, 9, 21, o.off ? C.brick : C.purple);
-    at(p, 0.545, 0.69, 8, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 1.5, 0, 7); p.g.fillStyle = C.gold; p.g.fill(); });
-    at(p, 0.51, 0.7, 28, (x, y) => { if (o.lit) { p.g.beginPath(); p.g.arc(x, y, 6, 0, 7); p.g.fillStyle = "rgba(255,215,106,.45)"; p.g.fill(); } p.g.beginPath(); p.g.arc(x, y, 2.6, 0, 7); p.g.fillStyle = o.lit ? C.glow : C.stone; p.g.fill(); p.ink(1); });
-  },
-  customs(p, o) {
-    p.shadow(0.5);
-    masonry(p, 0.12, 0.2, 0.84, 0.7, 0, 28, C.stone, 14);
-    p.arch("L", 0.7, 0.28, 0, 14, 22, door(o, C.dark)); p.patch("L", 0.7, 0.62, 8, 24, 12, pane(o)); p.box(0.44, 0.7, 0.8, 0.76, 0, 8, C.wood);
-    p.awning("L", 0.77, 0.48, 27, 45, C.tile, C.pale); p.box(0.09, 0.17, 0.87, 0.73, 30, 34, C.wood);
-    p.patch("R", 0.84, 0.45, 8, 18, 15, C.white, 1); for (let i = 0; i < 4; i++) p.patch("R", 0.84, 0.45, 10 + i * 3, 13, 1, C.brick, 0);
-    at(p, 0.5, 0.45, 34, (x, y) => { p.line([[x, y], [x, y - 32]], INK, 3.4); p.line([[x - 21, y - 27], [x + 21, y - 31]], INK, 3.2); p.line([[x - 21, y - 27], [x + 21, y - 31]], C.gold, 1.6); for (const [dx, dy] of [[-21, -27], [21, -31]]) { p.line([[x + dx - 8, y + dy + 13], [x + dx, y + dy], [x + dx + 8, y + dy + 13]], INK, 1); p.poly([[x + dx - 9, y + dy + 13], [x + dx + 9, y + dy + 13], [x + dx + 5, y + dy + 19], [x + dx - 5, y + dy + 19]], C.gold, 1.3); } });
-    // A cart at the door.
-    p.box(0.16, 0.86, 0.4, 0.98, 6, 12, C.wood); sack(p, 0.26, 0.92 - 0.1); at(p, 0.22, 1.0, 5, (x, y) => { const g = p.g; g.beginPath(); g.arc(x, y, 5.6, 0, 7); g.fillStyle = shade(C.wood, 0.25); g.fill(); p.ink(1.4); p.line([[x - 5, y], [x + 5, y]], INK, 1); p.line([[x, y - 5], [x, y + 5]], INK, 1); });
-  },
-  market(p, o) {
-    p.shadow(0.6);
-    p.box(0.02, 0.02, 0.98, 0.98, 0, 3, C.marble);
-    for (const a of [0.08, 0.29, 0.5, 0.71, 0.92]) p.column(a, 0.07, 3, 30); p.box(0.03, 0.03, 0.97, 0.11, 30, 34, C.marble);
-    for (const a of [0.29, 0.5, 0.71, 0.92]) p.column(0.07, a, 3, 30); p.box(0.03, 0.11, 0.11, 0.97, 30, 34, C.marble);
-    const stall = (u, v, col) => {
-      p.box(u - 0.13, v - 0.1, u + 0.13, v + 0.1, 3, 12, C.wood);
-      if (!o.off) for (let i = 0; i < 3; i++) at(p, u - 0.08 + i * 0.08, v + 0.03, 14, (x, y) => { p.g.beginPath(); p.g.arc(x, y, 3.2, 0, 7); p.g.fillStyle = [C.gold, C.tile, C.leaf][(i + Math.round(u * 10)) % 3]; p.g.fill(); p.ink(0.9); });
-      p.line([p.P(u - 0.13, v + 0.1, 12), p.P(u - 0.13, v + 0.1, 28)], INK, 1.8); p.line([p.P(u + 0.13, v + 0.1, 12), p.P(u + 0.13, v + 0.1, 28)], INK, 1.8);
-      p.gable(u - 0.17, v - 0.15, u + 0.17, v + 0.15, 28, 10, col);
-    };
-    stall(0.34, 0.3, C.tile); stall(0.78, 0.3, C.lapis); stall(0.3, 0.76, C.malachite);
-    for (const [u, v] of [[0.5, 0.5], [0.72, 0.5], [0.5, 0.72]]) p.column(u, v, 3, 34); p.drum(0.61, 0.61, 7, 3, 9, C.stone); p.column(0.72, 0.72, 3, 34); p.cone(0.61, 0.61, 24, 35, 20, o.roof);
-    stall(0.8, 0.86, C.purple);
-    if (!o.off) at(p, 0.52, 0.94, 3, (x, y) => person(p, x, y, C.tile));
-  },
-  milion(p, o) {
-    p.shadow(0.48);
-    p.box(0.14, 0.14, 0.86, 0.86, 0, 4, C.stone); p.box(0.2, 0.2, 0.8, 0.8, 4, 8, C.marble);
-    for (const [u, v] of [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72]]) p.box(u - 0.08, v - 0.08, u + 0.08, v + 0.08, 8, 40, C.marble);
-    at(p, 0.5, 0.5, 8, (x, y) => { p.poly([[x - 5.4, y + 2], [x - 4.4, y - 22], [x, y - 27], [x + 4.4, y - 22], [x + 5.4, y + 2]], C.gold); p.line([[x - 3, y - 10], [x + 3, y - 10]], C.brick, 1.4); p.line([[x - 3, y - 15], [x + 3, y - 15]], C.brick, 1.4); });
-    p.box(0.64, 0.64, 0.8, 0.8, 8, 40, C.marble);
-    p.box(0.18, 0.18, 0.82, 0.82, 38, 47, C.white); gold(p, "L", 0.82, 0.5, 42, 40); gold(p, "R", 0.82, 0.5, 42, 40);
-    p.dome(0.5, 0.5, 27, 48, 22, o.roof);
-    at(p, 0.96, 0.78, 0, (x, y) => { p.line([[x, y], [x, y - 34]], INK, 3.4); p.line([[x, y], [x, y - 34]], C.wood, 1.8); for (const [dy, d] of [[-31, 1], [-23, -1], [-15, 1]]) p.poly([[x, y + dy], [x + 15 * d, y + dy], [x + 19 * d, y + dy + 3], [x + 15 * d, y + dy + 6], [x, y + dy + 6]], C.white, 1.1); });
-  },
-  lighthouse(p, o) {
-    p.shadow(0.46);
-    p.box(0.14, 0.14, 0.86, 0.86, 0, 10, C.stone);
-    p.box(0.24, 0.24, 0.76, 0.76, 10, 58, C.white); for (const z of [20, 36, 52]) { p.patch("L", 0.76, 0.5, z, 33, 7, C.brick, 0); p.patch("R", 0.76, 0.5, z, 33, 7, shade(C.brick, -0.28), 0); }
-    p.arch("L", 0.76, 0.5, 10, 9, 17, door(o)); p.arch("L", 0.76, 0.5, 40, 5, 10, pane(o)); p.box(0.2, 0.2, 0.8, 0.8, 58, 62, C.stone);
-    p.drum(0.5, 0.5, 17, 62, 90, C.white); at(p, 0.5, 0.5, 70, (x, y) => { p.g.beginPath(); p.g.ellipse(x, y, 17, 8.5, 0, 0.03, 3.11); p.g.strokeStyle = C.brick; p.g.lineWidth = 7; p.g.stroke(); }); p.drum(0.5, 0.5, 20, 90, 94, C.stone);
-    p.drum(0.5, 0.5, 10, 94, 108, o.lit || !o.off ? C.glow : C.dark); p.cone(0.5, 0.5, 14, 108, 14, o.roof);
-    at(p, 0.84, 0.94, 0, (x, y) => { p.line([[x, y], [x, y - 22]], INK, 3); for (const dy of [-21, -13]) p.poly([[x - 11, y + dy], [x + 11, y + dy], [x + 11, y + dy + 6], [x - 11, y + dy + 6]], C.white, 1); });
-  },
-  jetty(p, o) {
-    p.shadow(0.36);
-    for (const [u, v] of [[0.18, 0.36], [0.5, 0.36], [0.84, 0.36]]) p.line([p.P(u, v, 8), p.P(u, v, 0)], INK, 4);
-    p.box(0.12, 0.34, 0.9, 0.66, 7, 11, C.wood); for (let i = 1; i < 8; i++) p.line([p.P(0.12 + i * 0.0975, 0.34, 11), p.P(0.12 + i * 0.0975, 0.66, 11)], shade(C.wood, -0.35), 1);
-    for (const u of [0.2, 0.52, 0.84]) p.line([p.P(u, 0.66, 8), p.P(u, 0.66, -4)], INK, 4);
-    for (const u of [0.18, 0.84]) p.drum(u, 0.42, 4, 11, 30, shade(C.wood, -0.1));
-    p.g.beginPath(); { const [a, b] = p.P(0.18, 0.42, 27), [c, d] = p.P(0.84, 0.42, 27); p.g.moveTo(a, b); p.g.quadraticCurveTo((a + c) / 2, (b + d) / 2 + 13, c, d); p.g.strokeStyle = INK; p.g.lineWidth = 3; p.g.stroke(); p.g.strokeStyle = C.pale; p.g.lineWidth = 1.5; p.g.stroke(); }
-    if (!o.off) crate(p, 0.4, 0.46, 11, 0.15, 11);
-    at(p, 0.7, 0.58, 11, (x, y) => { for (const r of [7, 4.6, 2.2]) { p.g.beginPath(); p.g.ellipse(x, y, r, r / 2, 0, 0, 7); p.g.strokeStyle = r === 7 ? INK : "#c9a86a"; p.g.lineWidth = 2; p.g.stroke(); } });
-  },
-  bridge(p, o) {
-    p.shadow(0.54);
-    p.poly([p.P(-0.04, 0.28), p.P(1.04, 0.28), p.P(1.04, 0.72), p.P(-0.04, 0.72)], C.water, 0);
-    const c = C.stone; p.box(-0.04, 0.34, 1.04, 0.66, 12, 28, c);
-    for (const a of [0.16, 0.5, 0.84]) { p.arch("L", 0.66, a, 0, 19, 24, shade(c, 0.2)); p.arch("L", 0.66, a, 0, 15, 21, C.sea); }
-    for (const a of [0.33, 0.67]) p.box(a - 0.04, 0.62, a + 0.04, 0.72, 0, 20, c);
-    p.box(-0.04, 0.34, 1.04, 0.38, 28, 34, C.marble);
-    p.box(0.42, 0.34, 0.48, 0.66, 28, 54, C.marble); p.box(0.54, 0.34, 0.6, 0.66, 28, 54, C.marble); p.box(0.4, 0.32, 0.62, 0.68, 54, 60, C.white); at(p, 0.51, 0.5, 60, (x, y) => p.cross(x, y, 1.1));
-    p.box(-0.04, 0.62, 1.04, 0.66, 28, 34, C.marble); if (o.off) p.line([p.P(0.5, 0.64, 36), p.P(0.5, 0.36, 36)], C.tile, 4);
-  },
-  harbour(p, o) {
-    p.shadow(0.4);
-    p.box(0.04, 0.02, 0.96, 0.52, 0, 9, C.stone); for (let i = 1; i < 6; i++) p.line([p.P(0.04 + i * 0.153, 0.52, 0), p.P(0.04 + i * 0.153, 0.52, 9)], "rgba(42,11,46,.4)", 1);
-    for (let i = 0; i < 3; i++) p.box(0.66, 0.52 + i * 0.05, 0.88, 0.57 + i * 0.05, 0, 7 - i * 2.4, C.marble);
-    p.drum(0.22, 0.24, 12, 9, 40, C.white); at(p, 0.22, 0.24, 22, (x, y) => { p.g.beginPath(); p.g.ellipse(x, y, 12, 6, 0, 0.04, 3.1); p.g.strokeStyle = C.brick; p.g.lineWidth = 6; p.g.stroke(); }); p.drum(0.22, 0.24, 14, 40, 43, C.stone); p.drum(0.22, 0.24, 7, 43, 52, o.off ? C.dark : C.glow); p.cone(0.22, 0.24, 9.5, 52, 10, o.roof);
-    p.box(0.6, 0.2, 0.72, 0.3, 9, 24, C.white); at(p, 0.66, 0.3, 17, (x, y) => { p.line([[x, y - 4], [x, y + 4]], C.brick, 1.5); p.line([[x - 3, y - 2], [x + 3, y + 1]], C.brick, 1.5); });
-    for (const u of [0.42, 0.9]) p.drum(u, 0.44, 3, 9, 16, C.dark);
-    if (!o.off) at(p, 0.44, 0.84, 0, (x, y) => hull(p, x, y, C.wood, C.white, 1, o.roof));
-  },
-  causeway(p, o) {
-    p.shadow(0.55);
-    p.box(-0.04, 0.32, 1.04, 0.68, 0, 13, C.white); for (const a of [0.12, 0.31, 0.5, 0.69, 0.88]) p.arch("L", 0.68, a, 0, 8, 10, C.dark);
-    for (let i = 0; i < 7; i++) p.line([p.P(0.02 + i * 0.16, 0.32, 13), p.P(0.02 + i * 0.16, 0.68, 13)], "#b9aa88", 1);
-    p.box(-0.04, 0.32, 1.04, 0.35, 13, 18, C.gold); p.box(-0.04, 0.65, 1.04, 0.68, 13, 18, C.gold);
-    p.box(0.42, 0.4, 0.58, 0.56, 13, 20, C.marble); p.drum(0.5, 0.48, 5, 20, 62, C.porphyry); p.box(0.42, 0.4, 0.58, 0.56, 62, 66, C.gold);
-    at(p, 0.5, 0.48, 67, (x, y) => { p.poly([[x, y], [x - 5, y - 6], [x - 18, y - 17], [x - 15, y - 5], [x - 6, y - 1]], C.gold, 1.3); p.poly([[x, y], [x + 5, y - 6], [x + 18, y - 17], [x + 15, y - 5], [x + 6, y - 1]], C.gold, 1.3); p.poly([[x - 5, y + 1], [x - 4, y - 14], [x - 9, y - 19], [x - 2, y - 18], [x, y - 14], [x + 2, y - 18], [x + 9, y - 19], [x + 4, y - 14], [x + 5, y + 1]], C.gold, 1.3); });
-    p.drum(0.14, 0.74, 3.6, 0, 20, C.stone);
-  },
-  forum(p, o) {
-    p.shadow(0.62);
-    p.box(0.03, 0.03, 0.97, 0.97, 0, 3, C.marble); at(p, 0.5, 0.5, 3, (x, y) => { for (const [r, c] of [[46, "#d9c9a4"], [36, C.white], [24, "#cdb7a2"]]) { p.g.beginPath(); p.g.ellipse(x, y, r, r / 2, 0, 0, 7); p.g.fillStyle = c; p.g.fill(); p.ink(1); } });
-    const ring = (back) => { for (let i = 0; i < 16; i++) { if (i % 4 === 0) continue; const a = (i / 16) * 6.2832 + 0.785, u = 0.5 + Math.cos(a) * 0.42, v = 0.5 + Math.sin(a) * 0.42; if ((u + v < 1) === back) { p.column(u, v, 3, 26); } } };
-    ring(true);
-    p.box(0.38, 0.38, 0.62, 0.62, 3, 10, C.marble); p.box(0.42, 0.42, 0.58, 0.58, 10, 22, C.white);
-    p.drum(0.5, 0.5, 8, 22, 98, C.porphyry); for (const z of [36, 50, 64, 78]) at(p, 0.5, 0.5, z, (x, y) => { p.g.beginPath(); p.g.ellipse(x, y, 8, 4, 0, 0.03, 3.11); p.g.strokeStyle = C.gold; p.g.lineWidth = 2.4; p.g.stroke(); });
-    p.box(0.42, 0.42, 0.58, 0.58, 98, 103, C.gold); at(p, 0.5, 0.5, 104, (x, y) => { person(p, x, y, C.gold, "", 1.5); for (let i = 0; i < 7; i++) { const a = Math.PI + (i / 6) * Math.PI; p.line([[x + Math.cos(a) * 5.5, y - 20 + Math.sin(a) * 5.5], [x + Math.cos(a) * 10, y - 20 + Math.sin(a) * 10]], C.gold, 1.6); } });
-    ring(false);
-  },
-  ally(p) {
-    p.shadow(0.66);
-    const w = "#c9bb97"; p.box(0.02, 0.02, 0.98, 0.98, 0, 2, C.olive);
-    p.box(0.04, 0.04, 0.96, 0.1, 0, 25, w); p.box(0.04, 0.04, 0.1, 0.96, 0, 25, w);
-    const h = (u, v, a, b, z, c) => { p.box(u, v, u + a, v + b, 0, z, C.plaster); p.arch("L", v + b, u + a / 2, 3, 5, 9, C.dark); p.gable(u - 0.02, v - 0.02, u + a + 0.02, v + b + 0.02, z, 9, c); };
-    h(0.5, 0.16, 0.26, 0.2, 20, "#7a6a4a"); p.box(0.18, 0.18, 0.42, 0.42, 0, 34, C.white); p.dome(0.3, 0.3, 13, 34, 13, C.malachite); h(0.18, 0.54, 0.22, 0.2, 17, "#8a7750"); h(0.5, 0.5, 0.3, 0.2, 18, C.malachite); h(0.24, 0.78, 0.2, 0.1, 13, "#7a6a4a");
-    p.box(0.9, 0.04, 0.96, 0.96, 0, 21, w); p.box(0.04, 0.9, 0.96, 0.96, 0, 21, w); crenels(p, 0.07, 0.93, 0.93, 0.93, 21, w);
-    for (const [u, v] of [[0.07, 0.93], [0.93, 0.93], [0.93, 0.07]]) { p.box(u - 0.07, v - 0.07, u + 0.07, v + 0.07, 0, 30, w); p.cone(u, v, 8, 30, 10, C.malachite); }
-    p.arch("L", 0.96, 0.5, 0, 12, 18, C.wood); p.flag(0.3, 0.3, 50, C.malachite, 22);
-  },
-  inn(p) {
-    p.shadow(0.58);
-    const w = "#c2ab7c"; p.box(0.06, 0.06, 0.94, 0.94, 0, 2, C.sand); p.box(0.06, 0.06, 0.94, 0.2, 0, 28, w); p.box(0.06, 0.2, 0.2, 0.94, 0, 28, w);
-    for (const a of [0.34, 0.5, 0.66, 0.82]) p.arch("L", 0.2, a, 2, 7, 18, C.dark); for (const a of [0.34, 0.5, 0.66]) p.arch("R", 0.2, a, 2, 7, 18, C.dark);
-    p.drum(0.54, 0.54, 6, 2, 8, C.stone);
-    p.box(0.8, 0.2, 0.94, 0.94, 0, 26, w); p.box(0.2, 0.8, 0.8, 0.94, 0, 26, w); crenels(p, 0.24, 0.84, 0.9, 0.9, 26, w);
-    p.box(0.38, 0.78, 0.62, 0.98, 0, 42, shade(w, 0.12)); p.arch("L", 0.98, 0.5, 0, 12, 31, C.lapis); p.arch("L", 0.98, 0.5, 0, 9, 26, C.wood); crenels(p, 0.41, 0.81, 0.59, 0.95, 42, w);
-    // A board for the name, and a camel.
-    at(p, 0.78, 1.02, 0, (x, y) => { p.line([[x, y], [x, y - 30]], INK, 3); p.poly([[x - 13, y - 30], [x + 13, y - 30], [x + 13, y - 19], [x - 13, y - 19]], C.white, 1.3); for (const k of [-27, -23]) p.line([[x - 9, y + k], [x + 9, y + k]], C.wood, 1.2); });
-    at(p, 0.16, 1.03, 0, (x, y) => { const g = p.g; g.fillStyle = "#c79a5b"; g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.moveTo(x - 12, y); g.lineTo(x - 11, y - 12); g.quadraticCurveTo(x - 9, y - 17, x - 4, y - 15); g.quadraticCurveTo(x, y - 25, x + 4, y - 15); g.quadraticCurveTo(x + 10, y - 14, x + 12, y - 25); g.lineTo(x + 19, y - 25); g.lineTo(x + 18, y - 21); g.lineTo(x + 15, y - 21); g.quadraticCurveTo(x + 13, y - 10, x + 8, y - 9); g.lineTo(x + 8, y); g.lineTo(x + 5, y); g.lineTo(x + 4, y - 8); g.lineTo(x - 7, y - 8); g.lineTo(x - 9, y); g.closePath(); g.fill(); g.stroke(); });
-  },
-  building(p, o) {
-    p.shadow(0.4);
-    p.box(0.2, 0.2, 0.8, 0.8, 0, 30, C.band); p.patch("L", 0.8, 0.5, 25, 38, 2.6, C.stone, 0);
-    p.arch("L", 0.8, 0.38, 0, 11, 19, door(o)); p.arch("L", 0.8, 0.65, 10, 7, 11, pane(o)); p.arch("R", 0.8, 0.5, 10, 8, 12, pane(o));
-    p.poly([p.P(0.15, 0.15, 30), p.P(0.85, 0.15, 30), p.P(0.5, 0.5, 52)], shade(o.roof, -0.2)); p.poly([p.P(0.85, 0.15, 30), p.P(0.85, 0.85, 30), p.P(0.5, 0.5, 52)], shade(o.roof, -0.12)); p.poly([p.P(0.15, 0.85, 30), p.P(0.85, 0.85, 30), p.P(0.5, 0.5, 52)], shade(o.roof, 0.14));
-  },
-
   // ---- what is not a resource ----
   tree(p) { // cypress
     at(p, 0.5, 0.5, 0, (x, y) => { const g = p.g; g.beginPath(); g.ellipse(x + 3, y + 1, 11, 5, 0, 0, 7); g.fillStyle = "rgba(42,11,46,.17)"; g.fill(); p.line([[x, y], [x, y - 9]], C.wood, 4); g.beginPath(); g.moveTo(x, y - 58); g.quadraticCurveTo(x + 13, y - 22, x + 6, y - 6); g.lineTo(x - 6, y - 6); g.quadraticCurveTo(x - 13, y - 22, x, y - 58); g.fillStyle = "#2f6b45"; g.fill(); g.save(); g.clip(); g.fillStyle = "#235237"; g.fillRect(x + 2, y - 60, 14, 60); g.restore(); p.ink(1.5); for (const [a, b] of [[-4, -16], [-3, -27], [-1, -38]]) p.line([[x + a, y + b], [x + a + 3, y + b - 7]], "#6fa37a", 1.7); });
@@ -766,7 +213,6 @@ const PICTURES = {
     at(p, 0.5, 0.5, 0, (x, y) => { const g = p.g; g.beginPath(); g.ellipse(x, y, 22, 11, 0, 0, 7); g.fillStyle = C.marble; g.fill(); p.ink(1.5); g.beginPath(); g.ellipse(x, y - 5, 20, 10, 0, 0, 7); g.fillStyle = C.white; g.fill(); p.ink(1.3); g.beginPath(); g.ellipse(x, y - 5, 16, 7.6, 0, 0, 7); g.fillStyle = C.water; g.fill(); }); p.drum(0.5, 0.5, 4, 5, 22, C.marble); at(p, 0.5, 0.5, 22, (x, y) => { const g = p.g; g.beginPath(); g.ellipse(x, y - 6, 5, 8, 0, 0, 7); g.fillStyle = C.gold; g.fill(); p.ink(1.2); for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x, y - 3); g.quadraticCurveTo(x + 9 * s, y - 6, x + 12 * s, y + 15); g.strokeStyle = "#dff3f2"; g.lineWidth = 1.6; g.stroke(); } });
   },
   stele(p) { p.box(0.42, 0.42, 0.58, 0.58, 0, 4, C.stone); p.box(0.45, 0.45, 0.55, 0.55, 4, 22, C.white); at(p, 0.5, 0.55, 15, (x, y) => { p.line([[x, y - 4], [x, y + 4]], C.tile, 1.5); p.line([[x - 3, y - 2], [x + 3, y + 1]], C.tile, 1.5); }); },
-  milestone(p) { p.box(0.42, 0.42, 0.58, 0.58, 0, 4, C.stone); p.drum(0.5, 0.5, 4.4, 4, 26, C.white); },
   bollard(p) { p.drum(0.5, 0.5, 3.4, 0, 9, C.dark); p.drum(0.5, 0.5, 4.4, 9, 11, C.dark); },
   // One plot of the colonnade along a main street.
   colonnade(p, o) {
@@ -825,7 +271,7 @@ const PICTURES = {
   },
   // ---- what moves ----
   ship(p) { hull(p, ...p.P(0.5, 0.5), C.wood, C.white, 1.25, C.tile, true); },
-  dromon(p) {
+  galley(p) {
     const [x, y] = p.P(0.5, 0.5), g = p.g;
     for (let i = 0; i < 9; i++) p.line([[x - 40 + i * 9, y - 4], [x - 47 + i * 9, y + 9]], C.wood, 1.7);
     g.beginPath(); g.moveTo(x - 50, y - 16); g.quadraticCurveTo(x - 44, y + 4, x - 30, y + 4); g.lineTo(x + 40, y + 3); g.lineTo(x + 58, y - 4); g.lineTo(x + 40, y - 7); g.quadraticCurveTo(x - 20, y - 5, x - 42, y - 9); g.quadraticCurveTo(x - 46, y - 24, x - 38, y - 27); g.quadraticCurveTo(x - 52, y - 27, x - 50, y - 16); g.closePath(); g.fillStyle = "#7a3a24"; g.fill(); p.ink(1.5); p.line([[x - 40, y - 3], [x + 40, y - 2]], C.gold, 1.6);
@@ -858,15 +304,20 @@ function hull(p, x, y, wood, sail, s, flag, lateen) {
   if (flag) p.poly([[x, y - 46 * s], [x - 13 * s, y - 43 * s], [x, y - 40 * s]], flag, 1);
 }
 
-function horse(p, x, y) {
-  const g = p.g; g.fillStyle = C.wood; g.strokeStyle = INK; g.lineWidth = 1.4;
-  g.beginPath(); g.moveTo(x - 15, y - 13); g.quadraticCurveTo(x - 4, y - 18, x + 7, y - 14); g.lineTo(x + 12, y - 26); g.lineTo(x + 15, y - 28); g.lineTo(x + 21, y - 21); g.lineTo(x + 15, y - 18); g.lineTo(x + 11, y - 7); g.lineTo(x + 10, y + 3); g.lineTo(x + 7, y + 3); g.lineTo(x + 5, y - 5); g.lineTo(x - 8, y - 5); g.lineTo(x - 9, y + 3); g.lineTo(x - 12, y + 3); g.closePath(); g.fill(); g.stroke();
-  p.poly([[x - 5, y - 17], [x + 4, y - 17], [x + 3, y - 8], [x - 4, y - 8]], C.tile, 1.1); p.line([[x - 15, y - 13], [x - 19, y - 4]], INK, 2.6);
-}
+
+// Scenery that is cast from its model too: it is a building, and no resource.
+const CASTS = ["parish0", "parish1", "bathhouse"];
 
 // An atlas paints a picture the first time it is asked for. Most of a map is
 // a few kinds repeated, so a page of twenty holds almost any of them.
 const BIG = { sophia: (p) => paintSophia(p), sophiaGlow: (p) => paintSophia(p, { glow: true }) };
+// MARKS are the landmarks of the other cities: how many plots each has, and
+// the canvas it is cast on, which is larger than a plot's.
+const SMALLER = 0.8; // as Hagia Sophia is smaller here than her true size
+export const MARKS = Object.fromEntries(Object.entries(MARK_SIZE).map(([kind, [x, z]]) => {
+  const w = Math.ceil((x * SMALLER) / 24), h = Math.ceil((z * SMALLER) / 24) + (z < 40 ? 1 : 0), high = 90;
+  return [kind, { w, h, cellW: (w + h) * 64 + 24, cellH: (w + h) * 32 + high + 12, ax: h * 64 + 12, ay: high }];
+}));
 const ACROSS = 5, DOWN = 4;
 export function createAtlas(makeCanvas, sharp) {
   const pages = [], cells = new Map();
@@ -874,7 +325,7 @@ export function createAtlas(makeCanvas, sharp) {
   return {
     sharp, pages,
     get(name, o = {}) {
-      const look = { roof: o.roof || PLAIN_ROOF, v: o.v || 0, lit: Boolean(o.lit), off: Boolean(o.off), real: Boolean(o.real), fire: Boolean(o.fire) };
+      const look = { roof: o.roof || PLAIN_ROOF, v: o.v || 0, lit: Boolean(o.lit), off: Boolean(o.off) };
       const key = [name, ...Object.values(look)].join("|");
       let cell = cells.get(key);
       if (cell) return cell;
@@ -888,6 +339,12 @@ export function createAtlas(makeCanvas, sharp) {
         cells.set(key, cell);
         return cell;
       }
+      if (MARKS[name]) {
+        const b = MARKS[name], canvas = cast(makeCanvas, name, { ...look, lit: true }, { w: b.cellW, h: b.cellH, x: b.ax + ((b.w - b.h) / 2) * 64, y: b.ay + ((b.w + b.h) / 2) * 32, k: SMALLER }, sharp).canvas;
+        cell = { page: pages.push({ canvas, dirty: true }) - 1, x: 0, y: 0, w: canvas.width, h: canvas.height, ax: b.ax / b.cellW, ay: b.ay / b.cellH };
+        cells.set(key, cell);
+        return cell;
+      }
       if (used === ACROSS * DOWN) { pages.push({ canvas: makeCanvas(ACROSS * CELL_W * sharp, DOWN * CELL_H * sharp), dirty: true }); used = 0; open = pages.length - 1; }
       const page = pages[open], g = page.canvas.getContext("2d");
       const x = (used % ACROSS) * CELL_W, y = Math.floor(used / ACROSS) * CELL_H;
@@ -895,7 +352,13 @@ export function createAtlas(makeCanvas, sharp) {
       g.save(); g.scale(sharp, sharp);
       g.beginPath(); g.rect(x + 1, y + 1, CELL_W - 2, CELL_H - 2); g.clip();
       g.translate(x + ANCHOR_X, y + ANCHOR_Y);
-      (PICTURES[name] || PICTURES.building)(pen(g), look);
+      if (PICTURES[name]) PICTURES[name](pen(g), look);
+      else {
+        // A resource's building is the one of the 3D world, on its shadow.
+        const kind = KINDS[name] || CASTS.includes(name) ? name : "building", { canvas, reach } = cast(makeCanvas, kind, look, { w: CELL_W, h: CELL_H, x: ANCHOR_X, y: ANCHOR_Y + 32 }, sharp);
+        pen(g).shadow(Math.min(0.6, 0.06 + reach / 24));
+        g.drawImage(canvas, -ANCHOR_X, -ANCHOR_Y, CELL_W, CELL_H);
+      }
       if (look.off) { // in shade, whatever it is
         g.globalCompositeOperation = "source-atop"; g.fillStyle = "rgba(38,22,58,.42)"; g.fillRect(-ANCHOR_X, -ANCHOR_Y, CELL_W, CELL_H);
       }
@@ -908,7 +371,7 @@ export function createAtlas(makeCanvas, sharp) {
   };
 }
 
-export const pictureNames = () => [...Object.keys(PICTURES), ...Object.keys(BIG)];
+export const pictureNames = () => [...Object.keys(PICTURES), ...Object.keys(BIG), ...Object.keys(KINDS), ...CASTS, ...Object.keys(MARKS)];
 
 // paintTesserae is the floor: small glass tiles laid along the map's own
 // diagonals, each a little lighter or darker than the next. It is grey, and

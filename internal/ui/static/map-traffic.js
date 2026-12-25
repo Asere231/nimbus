@@ -14,9 +14,12 @@ import { tableOf } from "./map-clouds.js";
 const DELIVERIES = new Set(["push", "notification", "delivery", "destination", "notify", "replication"]);
 
 export function courierFor(e, model) {
-  if (!e || e.kind !== "request") return null;
+  // That a function ran is no journey of its own: see raceFor.
+  if (!e || e.kind !== "request" || e.action === "invoke") return null;
   const table = tableOf(e.cloud);
-  const to = nearest(model, table.eventNames(e));
+  // Where a request was passed on to running code, the record says to whose.
+  const reached = e.resourceId ? model.byName(e.resourceId) : null;
+  const to = reached || nearest(model, table.eventNames(e));
   const sender = DELIVERIES.has(e.action) ? table.eventSender(e) : null;
   const from = sender ? model.byName(sender) : null;
   const failed = e.status >= 400;
@@ -29,6 +32,14 @@ export function courierFor(e, model) {
     failed,
     text: `${e.method || "call"} ${e.status || ""}`.trim(),
   };
+}
+
+// raceFor is the function that ran, when an event is the record of a run. Its
+// chariot goes round then and at no other time.
+export function raceFor(e, model) {
+  if (!e || e.kind !== "request" || !e.resourceId) return null;
+  const n = model.nodes.get(model.byName(e.resourceId));
+  return n && n.kind === "racecourse" ? n.key : null;
 }
 
 // nearest is the resource a path names, or the closest thing above it that

@@ -6,6 +6,9 @@ import { createAtlas, paintTesserae } from "./map-art.js";
 import { project, hash32 } from "./map-geo.js";
 import { BLOCK, STREET } from "./map-layout.js";
 import { tableOf } from "./map-clouds.js";
+import { formOf } from "./map-forms.js";
+import { SMOKES } from "./world-models.js";
+import { UP } from "./map-cast.js";
 import { tierOf } from "./types.js";
 import { lifeOf, crestAt, shipAt, gullAt, personAt, puffAt } from "./map-life.js";
 
@@ -14,8 +17,9 @@ const SLAB = 0xd8ccb0, JOINT = 0xa99a7c, QUAY = 0xcfc0a0, MOAT = 0x4a93a0, GRASS
 const DISTRICTS = [0xb7c79a, 0xc9b3d0, 0xa3c3d0, 0xe6c78a, 0xdab0a2];
 const INK = 0x2a0b2e, GOLD = 0xd9a521, PAPER = 0xfbf3dc;
 // The kinds that have a hearth, and where their smoke leaves them.
-const SMOKES = { house: [0.28, 0.4, 72], workshop: [0.72, 0.36, 64], refectory: [0.22, 0.44, 54], kiln: [0.34, 0.36, 46], baths: [0.5, 0.37, 40] };
-const MOST_SMOKES = 40;
+// Where a hearth's smoke leaves its picture: the model's place, on this plot.
+const smokeAt = (kind) => { const [x, z, y] = SMOKES[kind]; return [0.5 + x / 24, 0.5 + z / 24, y * UP]; };
+const MOST_SMOKES = 40, LAMP = 31 * UP; // the light of the lighthouse, over its plot
 
 const makeCanvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 
@@ -210,6 +214,7 @@ export async function createScene(host) {
       stand(m.kind, m.x, m.y, depth, { node: n });
       lamps.push(stand(m.kind + "Glow", m.x, m.y, depth + 0.01, { node: n, lamp: true }));
     }
+    if (n.mark && !n.absent) { const m = n.mark; tiles(quad(m.x - 0.15, m.y - 0.15, m.w + 0.3, m.h + 0.3), 0xeadfc4); stand(m.kind, m.x, m.y, m.x + m.y + (m.w + m.h) * 0.5, { node: n }); }
     gardens(n, stand, 0.5);
   }
 
@@ -220,6 +225,8 @@ export async function createScene(host) {
     for (const [fx, fy] of free) {
       const x = n.x + m + fx, y = n.y + m + fy, k = hash32(n.key + fx + "," + fy) / 2 ** 32;
       if (fountain && k < 0.5) { stand("fountain", x, y, x + y + 1); fountain = false; continue; }
+      // In a free quarter now and then a parish church, or a bath house.
+      if (n.kind !== "network" && !n.building && hash32(n.key + "p" + fx + "," + fy) % 14 === 0) { const c = hash32(fx + "c" + fy + n.key) % 5; stand(c === 4 ? "bathhouse" : "parish" + (c % 2), x, y, x + y + 1); continue; }
       if (k > some) { // a paved yard with a border of flowers
         const q = quad(x + 0.16, y + 0.16, 0.68, 0.68);
         ground.poly(q).stroke({ width: 5, color: 0x8a9a5b, alpha: 0.75 }); ground.poly(q).stroke({ width: 1.4, color: 0xc4754a, alpha: 0.8 });
@@ -299,12 +306,12 @@ export async function createScene(host) {
     const stored = n.r && !n.r.ghost && tierOf(n.r) === "state";
     if (state === "planned" || stored) dashed(ground, closed(quad(x + 0.04, y + 0.04, 0.92, 0.92)), 3, state === "planned" ? 0x2f6db5 : 0x6d5b4a, 9, 6);
     const own = { node: n, alpha: { planned: 0.5, deleting: 0.55 }[state] || (stored ? 0.88 : 1) };
-    const opts = { roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : 0, lit: state === "ok", off: state === "stopped", real: Boolean(n.r && n.r.backing === "real"), fire: /fired|alarm/i.test(n.status.text || "") };
+    const opts = { roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : formOf(n).v, lit: state === "ok", off: state === "stopped" };
     if (state === "deleting") stand("ruins", x, y, depth - 0.01, own);
     stand(n.kind, x, y, depth, { ...own, opts, tint: state === "failed" ? 0xe0b3a8 : undefined });
     if (state === "creating") stand("scaffold", x, y, depth + 0.01, own);
     if (state === "failed") stand("smoke", x, y, depth + 0.01, own);
-    if (state === "ok" && SMOKES[n.kind]) smokes.push({ n, key: n.key, at: SMOKES[n.kind] });
+    if (state === "ok" && SMOKES[n.kind]) smokes.push({ n, key: n.key, at: smokeAt(n.kind) });
     if (n.kind === "lighthouse" && state !== "stopped" && state !== "failed") beams.push(n);
   }
 
@@ -379,7 +386,7 @@ export async function createScene(host) {
     });
     for (const s of lamps) s.alpha = (dim && !dim(sprites.find((x) => x.sprite === s).node) ? 0.2 : 1) * (0.72 + 0.2 * Math.sin(t * 0.9) + 0.06 * Math.sin(t * 2.3));
     for (const x of sprites) if (x.flutter !== undefined) x.sprite.skew.y = Math.sin(t * 1.6 + x.flutter) * 0.035;
-    beams.forEach((n, i) => { const s = moving.beams[i], p = project(n.spot.x + 0.5, n.spot.y + 0.5), a = t * 0.5; s.position.set(p.x, p.y - 101); const c = Math.cos(a); s.scale.set(k * 1.5 * (Math.abs(c) * 0.85 + 0.15) * (c < 0 ? -1 : 1), k * (0.5 + 0.7 * (1 - Math.abs(c)))); s.alpha = dim && !dim(n) ? 0.1 : 0.4 + 0.45 * Math.max(0, Math.sin(a) * 0.5 + 0.5); });
+    beams.forEach((n, i) => { const s = moving.beams[i], p = project(n.spot.x + 0.5, n.spot.y + 0.5), a = t * 0.5; s.position.set(p.x, p.y - LAMP); const c = Math.cos(a); s.scale.set(k * 1.5 * (Math.abs(c) * 0.85 + 0.15) * (c < 0 ? -1 : 1), k * (0.5 + 0.7 * (1 - Math.abs(c)))); s.alpha = dim && !dim(n) ? 0.1 : 0.4 + 0.45 * Math.max(0, Math.sin(a) * 0.5 + 0.5); });
     let used = 0;
     if (near) for (const x of smokes) {
       if (used >= moving.puffs.length) break;

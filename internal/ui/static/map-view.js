@@ -15,7 +15,8 @@ import * as flatWays from "./map-ways.js";
 import * as round from "./world-layout.js";
 import * as roundWays from "./world-ways.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
-import { courierFor, gateOf } from "./map-traffic.js";
+import { courierFor, gateOf, raceFor } from "./map-traffic.js";
+import { lapAt, RACE_MS } from "./map-race.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { edgeStyle } from "./map-kinds.js";
 import { searchOf } from "./map-search.js";
@@ -58,6 +59,7 @@ let queued = false, flight = null, tour = null;
 let ways = null, drawn = "";     // the streets, and which ways are painted on them
 let clock = 0, tick = 0;         // the scenery's own time, which stops with it
 let couriers = [], pulses = [], ruins = [];
+const races = new Map(); // the functions that run, and since when
 let hover = null, onSelect = () => {}, onTally = () => {};
 let plan = new Map();
 const filter = { text: "", groups: new Set(), states: new Set() };
@@ -349,6 +351,10 @@ function frame(t) {
   if (moves()) { clock += Math.min(0.1, Math.max(0, (t - tick) / 1000)); }
   tick = t;
   const riding = couriers.map((c) => ride(c, t)).filter(Boolean);
+  for (const [k, since] of races) if (t - since >= RACE_MS || !model.nodes.has(k)) races.delete(k);
+  // With motion off the team stands on its track for as long.
+  const teams = [...races].map(([key, since]) => ({ key, ...(lapAt(still() ? 0 : Math.max(0, t - since)) || lapAt(0)) }));
+  if (scene.races) scene.races(teams);
   if (scene.riders) { scene.riders(riding); for (const r of riding) r.solid = true; }
   scene.alive(clock, cam);
   if (cam.eye) return drawWorld(t, riding, gliding || leaning);
@@ -364,7 +370,7 @@ function frame(t) {
     roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
     guarded: guardedSet(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
-    couriers: riding, sees: cam.land && cam.land.sees,
+    couriers: riding, teams, sees: cam.land && cam.land.sees,
   });
   after(gliding || leaning);
 }
@@ -403,7 +409,7 @@ function flying() {
 
 function after(moving) {
   drawMinimap();
-  if (flight || tour || moving || pulses.length || couriers.length || searching) invalidate();
+  if (flight || tour || moving || pulses.length || couriers.length || races.size || searching) invalidate();
   else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
 }
 
@@ -461,6 +467,9 @@ function guardedSet() {
 // becomes a rider.
 export function mapEvent(e) {
   if (!model || !onMap() || state.replay) return;
+  const ran = raceFor(e, model);
+  // A call while the team is out keeps it out: seven laps from now.
+  if (ran && !options.paused) { const r = races.get(ran), now = performance.now(); races.set(ran, r && now - r < RACE_MS ? now - ((now - r) % (RACE_MS / 7)) : now); invalidate(); }
   const c = courierFor(e, model);
   if (!c) return;
   calls.seen++;
@@ -916,6 +925,6 @@ export function exportMap() {
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({
   model,
-  tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, moving: Boolean(flight || couriers.length || pulses.length),
+  tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, races: races.size, moving: Boolean(flight || couriers.length || pulses.length || races.size),
   buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene,
 });

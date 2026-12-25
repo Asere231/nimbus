@@ -12,6 +12,7 @@
 import { placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { SOPHIA } from "./map-sophia.js";
+import { MARKS } from "./map-art.js";
 
 // Bare ground inside a boundary, on every side.
 const MARGIN = { city: 1, network: 1, district: 0.5, ward: 0.5, compound: 0.5 };
@@ -30,6 +31,7 @@ export function layoutMap(model) {
   const front = ["azure", "aws", "gcp"].map((c) => cities.find((n) => n.cloud === c && !n.outlying)).find(Boolean) || cities[0];
   // A landmark is for the city on the point, and stands for that city.
   if (front && front.r && tableOf(front.cloud).LANDMARK) front.landmark = { key: "landmark", kind: tableOf(front.cloud).LANDMARK, w: SOPHIA.w, h: SOPHIA.h };
+  for (const c of cities) { const t = tableOf(c.cloud).MARK; if (t && c.r && !c.outlying && !c.landmark) c.mark = { key: "mark", kind: t.kind, w: MARKS[t.kind].w, h: MARKS[t.kind].h }; }
   const left = [], right = [];
   for (const c of cities) {
     if (c === front) continue;
@@ -74,7 +76,7 @@ function measure(n) {
   const inside = n.children.filter((c) => !c.zone);
   const margin = n.margin = MARGIN[isCompound(n) ? "compound" : n.kind];
   const spare = [];
-  n.streets = !inside.some((c) => !c.building) && !n.landmark;
+  n.streets = !inside.some((c) => !c.building) && !n.landmark && !n.mark;
   if (n.streets) {
     const items = inside.slice();
     // A compound's owner stands in the middle of its parts.
@@ -90,6 +92,7 @@ function measure(n) {
     // At the back of the city, where it rises over the rest and hides none of it.
     const mark = n.landmark && { key: n.landmark.key, w: n.landmark.w + 1, h: n.landmark.h + 1, c: n.landmark, back: true };
     if (mark) items.push(mark);
+    if (n.mark) items.push({ key: n.mark.key, w: n.mark.w + 1, h: n.mark.h + 1, c: n.mark, back: true });
     pack(items, spare);
     for (const it of items) { it.c.px = it.px; it.c.py = it.py; }
     const far = (at, size) => Math.max(2, ...items.map(({ c }) => c[at] + c[size]));
@@ -164,6 +167,7 @@ function put(n, x, y) {
   if (n.seat) n.spot = { x: x + m + lot(n.seat.px), y: y + m + lot(n.seat.py) };
   else if (n.building) n.spot = { x, y };
   if (n.landmark) { n.landmark.x = x + m + n.landmark.px; n.landmark.y = y + m + n.landmark.py; }
+  if (n.mark) { n.mark.x = x + m + n.mark.px; n.mark.y = y + m + n.mark.py; }
   for (const c of n.children) {
     if (c.zone === "beyond") continue;
     if (c.zone === "shore") n.face === "x" ? put(c, x + n.w + c.stripY, y + c.stripX) : put(c, x + c.stripX, y + n.h + c.stripY);

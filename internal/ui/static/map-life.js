@@ -27,7 +27,7 @@ export function lifeOf(model) {
   }
   for (const [axis, size] of [["y", e.w], ["x", e.h]]) {
     for (let i = 0; i < 2; i++) {
-      ships.push({ axis, picture: i ? "dromon" : "ship", off: quay + 3.4 + i * 2.6, from: 2 + i * 2, to: -Math.min(40, size) - 2, takes: 90 + i * 45, beat: part(axis, i) * 2 });
+      ships.push({ axis, picture: i ? "galley" : "ship", off: quay + 3.4 + i * 2.6, from: 2 + i * 2, to: -Math.min(40, size) - 2, takes: 90 + i * 45, beat: part(axis, i) * 2 });
     }
   }
   for (let i = 0; i < 5; i++) {

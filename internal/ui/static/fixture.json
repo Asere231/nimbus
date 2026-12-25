@@ -1516,7 +1516,8 @@
           "state": "Stopped",
           "defaultHostName": "func-reports.azurewebsites.nimbus.localhost:4701",
           "virtualNetworkSubnetId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-nimbus-app/providers/Microsoft.Network/virtualNetworks/vnet-app/subnets/snet-apps"
-        }
+        },
+        "kind": "functionapp,linux"
       },
       "createdAt": "2026-10-28T15:05:22.610Z",
       "updatedAt": "2026-10-28T15:05:22.610Z"

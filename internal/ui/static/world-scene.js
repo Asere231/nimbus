@@ -495,7 +495,7 @@ void main() {
     const mk = (kind, n) => keepFixed(many(shape(kind, 0, 0, true), n));
     beam = null; for (const it of town.items) if (it.beam) beam = keepFixed(beamMesh(it));
     const ships = life.ships.length + 1;
-    moving = { ship: mk("ship", ships), dromon: mk("dromon", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), puff: mk("puff", MOST_SMOKES * PUFFS) };
+    moving = { ship: mk("ship", ships), galley: mk("galley", ships), boat: mk("boat", ships), gull: mk("gull", 5 * life.gulls.length + 1), folk: Object.fromEntries(FOLK.map((k) => [k, mk(k, life.people.filter((p) => p.picture === k).length + 1)])), rider: mk("rider", 48), quadriga: mk("quadriga", MOST_RACES), puff: mk("puff", MOST_SMOKES * PUFFS) };
     moving.puff.castShadow = moving.gull.castShadow = moving.puff.receiveShadow = false; moving.puff.material = mist; moving.puff.renderOrder = 5;
     smokes = town.smokes;
     setRings(); setColumns(); setLamps();
@@ -734,13 +734,14 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
 
   // ---- what moves ----
   const bare = [0, 1, 1, 0];
-  let riders = [];
+  let riders = [], races = [];
+  const MOST_RACES = 60;
   function alive(t, cam) {
     clock.value = t;
     if (!life || !cam) return;
     const e0 = cam.eye;
     if (beam) { beam.rotation.y = t * 0.35; beam.visible = !dim && Math.hypot(e0.x - beam.position.x, e0.z - beam.position.z) > 700; }
-    const e = cam.eye, count = { ship: 0, dromon: 0, boat: 0 };
+    const e = cam.eye, count = { ship: 0, galley: 0, boat: 0 };
     for (const s of life.ships) { const p = shipAt(s, t); place(moving[s.picture], count[s.picture]++, p.x * PLOT, SEA + p.bob, p.y * PLOT, p.dx, -p.dy, 1.9, bare); }
     for (const k of Object.keys(count)) { moving[k].count = count[k]; push(moving[k]); }
     let n = 0;
@@ -771,6 +772,14 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
       place(moving.rider, n++, X, Math.max(0, town.terrain.at(g.x, g.y)) + 0.5, Z, a.x / d, -a.y / d, riderSize(away), bare);
     }
     moving.rider.count = n; push(moving.rider);
+    n = 0;
+    if (races.length) for (const it of town.items) {
+      if (!it.main || it.kind !== "racecourse" || n >= MOST_RACES) continue;
+      const r = races.find((x) => x.key === it.node.key); if (!r) continue;
+      const k = it.scale, g = { x: r.x * k, z: r.z * k };
+      place(moving.quadriga, n++, it.x * PLOT + g.x * it.c + g.z * it.s, Math.max(0, town.terrain.at(it.x, it.y)) + it.up + 0.3, it.y * PLOT - g.x * it.s + g.z * it.c, r.dx * it.c + r.dz * it.s, r.dx * it.s - r.dz * it.c, 1.15 * k, bare);
+    }
+    moving.quadriga.count = n; push(moving.quadriga);
   }
 
   // ---- the picture ----
@@ -874,6 +883,8 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
   const api = {
     setModel, setArcs, setMark, look, night, alive, draw, canvas, portrait, world: true, onRestored: null,
     riders: (list) => { riders = list; },
+    // races are the functions that run now: [{ key, x, z, dx, dz }], in metres of their plots.
+    races: (list) => { races = list; },
     town: () => town,
     pick(cam, sx, sy) {
       const d = cam.ray(sx, sy); let best = null, near = Infinity;

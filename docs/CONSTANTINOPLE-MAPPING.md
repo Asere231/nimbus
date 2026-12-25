@@ -1,8 +1,10 @@
 # Constantinople: which building stands for which resource
 
-**A proposal of 2026-12-25. Nothing here is built. It waits for Bryan.** Once it is
-approved, each entry moves into [the catalogue](CONSTANTINOPLE-CATALOGUE.md) with its
-measures, colours and credited pictures, and the models are drawn in code.
+**Approved by Bryan on 2026-12-25 and built the same day**, with two changes: the landmarks
+of the two other cities had to have a known form, and parish churches had to look nothing like
+Hagia Sophia. What each building looks like is in [the catalogue](CONSTANTINOPLE-CATALOGUE.md).
+`test/ui/map-mapping.test.js` reads this document and checks that the code gives every type
+the building that is written here.
 
 ## In numbers
 
@@ -19,7 +21,7 @@ without one. 16 more Azure types have a building although Nimbus only stores wha
 it is sent; they are listed after Azure. Any other type gets the plain house.
 
 85 kinds of building in all: 35 stay as they are, 5 get another form, 45 are new.
-Today there are 44.
+Before there were 44.
 
 ## Rules
 
@@ -48,15 +50,20 @@ now. Azure function apps get it too: Nimbus tells them from web apps by the fiel
 
 ## What stands for a city
 
-| City | Now | Proposed |
+| City | Before | Now |
 |---|---|---|
 | Azure, the capital | Hagia Sophia | Hagia Sophia |
-| AWS, the trading port | nothing | **Ὡρεῖα Ἀλεξανδρίνα**, the great granary of the ninth region (N1). Its form is not known and would be invented |
-| Google Cloud, the city of scholars | nothing | **Καπιτώλιον**, where the university of 425 had its 31 chairs (U2). Its form is not known and would be invented |
+| AWS, the trading port | nothing | **Ὡρεῖον τῆς Τενέδου**, Justinian's granary on Tenedos, where the grain fleet unloaded. Procopius gives its length, breadth and "very great height" |
+| Google Cloud, the city of scholars | nothing | **Βασίλειος Στοά**, the great court with a stoa on each side where the schools, the library and the law courts were. Procopius describes it |
 
-Kept as scenery: the Great Palace, the forums, the great aqueduct, the great cistern, the
-harbours. Added to it: the Baths of Zeuxippus and parish churches, since neither stands
-for a resource any longer.
+First proposed were the Horrea Alexandrina and the Capitol. Their form is not known, and
+nothing is to be invented and shown as real. What is not known of the two that were built is
+written in the catalogue: the heights and the roofs of both, and the granary's front, which
+follows the one that still stands at Patara.
+
+Scenery: the Great Palace, the forums, the great aqueduct, the great cistern, the harbours,
+and since then parish churches and public baths, which stand for no resource any longer. The
+great Baths of Zeuxippus are left out, because their form is not known.
 
 ## What goes, and why
 
@@ -92,7 +99,7 @@ for a resource any longer.
 | `microsoft.compute/images` | Image | Εἰκονογραφεῖον, machine image or gallery | changes |
 | `microsoft.compute/proximityplacementgroups` | Proximity placement group | Κολληγιᾶτοι, availability or placement group | changes |
 | `microsoft.compute/snapshots` | Snapshot | Πιθεών, disk or snapshot | stays |
-| `microsoft.compute/sshpublickeys` | SSH public key | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.compute/sshpublickeys` | SSH public key | Σφραγίς, key pair or certificate | stays |
 | `microsoft.compute/virtualmachines` | Virtual machine | Οἰκία, virtual machine | stays |
 | `microsoft.compute/virtualmachines/extensions` | VM extension | Προσθήκη, VM extension | changes |
 | `microsoft.compute/virtualmachinescalesets` | Scale set | Συνοικία, node pool or scale set | stays |
@@ -109,7 +116,7 @@ for a resource any longer.
 | `microsoft.eventgrid/domains/topics/eventsubscriptions` | Event subscription | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/eventsubscriptions` | Event subscription | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces` | Event Grid namespace | Λογοθέσιον τοῦ δρόμου, messaging namespace or event domain | changes |
-| `microsoft.eventgrid/namespaces/cacertificates` | MQTT CA certificate | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.eventgrid/namespaces/cacertificates` | MQTT CA certificate | Σφραγίς, key pair or certificate | stays |
 | `microsoft.eventgrid/namespaces/clientgroups` | MQTT client group | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces/clients` | MQTT client | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces/permissionbindings` | MQTT permission binding | Χρυσόβουλλον, grant | stays |
@@ -124,9 +131,9 @@ for a resource any longer.
 | `microsoft.eventgrid/topics` | Event Grid topic | Δρόμος, topic | stays |
 | `microsoft.eventgrid/topics/eventsubscriptions` | Event subscription | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventhub/namespaces` | Event Hubs namespace | Ἀγωγός, event stream | stays |
-| `microsoft.eventhub/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.eventhub/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.eventhub/namespaces/eventhubs` | Event hub | Ἀγωγός, event stream | stays |
-| `microsoft.eventhub/namespaces/eventhubs/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.eventhub/namespaces/eventhubs/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.eventhub/namespaces/eventhubs/consumergroups` | Consumer group | Κρουνός, consumer group | changes |
 | `microsoft.eventhub/namespaces/networkrulesets` | Network rule set | Φρουρά, security group or rule | stays |
 | `microsoft.insights/actiongroups` | Action group | Βίγλα, action group | changes |
@@ -136,7 +143,7 @@ for a resource any longer.
 | `microsoft.insights/metricalerts` | Metric alert | Σκοπιά, alert or network watcher | stays |
 | `microsoft.keyvault/vaults` | Key vault | Σκευοφυλάκιον, key vault or key ring | changes |
 | `microsoft.logic/workflows` | Logic app | Μαγναύρα, logic app | changes |
-| `microsoft.managedidentity/userassignedidentities` | Managed identity | Χαραγή, role, managed identity or service account | stays |
+| `microsoft.managedidentity/userassignedidentities` | Managed identity | Χαραγή, role or service identity | stays |
 | `microsoft.management/managementgroups` | Management group | Παλάτιον, management group | stays |
 | `microsoft.network/applicationgateways` | Application gateway | Τετράπυλον, application gateway | changes |
 | `microsoft.network/applicationsecuritygroups` | Application security group | Φρουρά, security group or rule | stays |
@@ -166,39 +173,39 @@ for a resource any longer.
 | `microsoft.network/virtualnetworks/virtualnetworkpeerings` | VNet peering | Γέφυρα, peering or connection | stays |
 | `microsoft.operationalinsights/workspaces` | Log Analytics | Βιβλιοθήκη, logs and traces | stays |
 | `microsoft.relay/namespaces` | Relay namespace | Φρυκτός, relay | changes |
-| `microsoft.relay/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.relay/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.relay/namespaces/hybridconnections` | Hybrid connection | Φρυκτός, relay | changes |
-| `microsoft.relay/namespaces/hybridconnections/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.relay/namespaces/hybridconnections/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.relay/namespaces/networkrulesets` | Network rule set | Φρουρά, security group or rule | stays |
 | `microsoft.resources/deployments` | Template deployment | Μηχανικοί, template deployment | changes |
 | `microsoft.resources/resourcegroups` | Resource group | Γειτονία, quarter | land |
 | `microsoft.resources/subscriptions` | Subscription | Πόλις, city, with its landmark | land |
 | `microsoft.servicebus/namespaces` | Service Bus namespace | Λογοθέσιον τοῦ δρόμου, messaging namespace or event domain | changes |
-| `microsoft.servicebus/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.servicebus/namespaces/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.servicebus/namespaces/networkrulesets` | Network rule set | Φρουρά, security group or rule | stays |
 | `microsoft.servicebus/namespaces/queues` | Service Bus queue | Βαθμοί, queue | changes |
-| `microsoft.servicebus/namespaces/queues/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.servicebus/namespaces/queues/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.servicebus/namespaces/topics` | Service Bus topic | Δρόμος, topic | stays |
-| `microsoft.servicebus/namespaces/topics/authorizationrules` | Shared access policy | Σφραγίς, key pair, certificate or shared key | stays |
+| `microsoft.servicebus/namespaces/topics/authorizationrules` | Shared access policy | Σφραγίς, key pair or certificate | stays |
 | `microsoft.servicebus/namespaces/topics/subscriptions` | Service Bus subscription | Ἀλλαγή, subscription or client | changes |
 | `microsoft.servicebus/namespaces/topics/subscriptions/rules` | Service Bus subscription rule | Ἔπαρχος, policy or rule | changes |
 | `microsoft.sql/servers` | SQL server | Γενικόν, database server | changes |
 | `microsoft.sql/servers/databases` | SQL database | Κῶδιξ, database or table | changes |
 | `microsoft.sql/servers/firewallrules` | SQL firewall rule | Φρουρά, security group or rule | stays |
 | `microsoft.storage/storageaccounts` | Storage account | Ὡρεῖον, object storage | stays |
-| `microsoft.storage/storageaccounts/blobservices` | Blob service | Λογιστήριον, blob, queue, table or file service | changes |
+| `microsoft.storage/storageaccounts/blobservices` | Blob service | Λογιστήριον, settings of a storage service | changes |
 | `microsoft.storage/storageaccounts/blobservices/containers` | Blob container | Θόλος, blob container | changes |
-| `microsoft.storage/storageaccounts/fileservices` | File service | Λογιστήριον, blob, queue, table or file service | changes |
+| `microsoft.storage/storageaccounts/fileservices` | File service | Λογιστήριον, settings of a storage service | changes |
 | `microsoft.storage/storageaccounts/fileservices/shares` | File share | Κινστέρνα, file share | stays |
 | `microsoft.storage/storageaccounts/managementpolicies` | Storage lifecycle policy | Ἔπαρχος, policy or rule | changes |
-| `microsoft.storage/storageaccounts/queueservices` | Queue service | Λογιστήριον, blob, queue, table or file service | changes |
+| `microsoft.storage/storageaccounts/queueservices` | Queue service | Λογιστήριον, settings of a storage service | changes |
 | `microsoft.storage/storageaccounts/queueservices/queues` | Storage queue | Βαθμοί, queue | changes |
-| `microsoft.storage/storageaccounts/tableservices` | Table service | Λογιστήριον, blob, queue, table or file service | changes |
+| `microsoft.storage/storageaccounts/tableservices` | Table service | Λογιστήριον, settings of a storage service | changes |
 | `microsoft.storage/storageaccounts/tableservices/tables` | Storage table | Κῶδιξ, database or table | changes |
 | `microsoft.web/serverfarms` | App Service plan | Ἔμβολος, App Service plan | changes |
-| `microsoft.web/sites` | App Service | Ἐργαστήριον, web app, slot or static site | stays |
-| `microsoft.web/sites/slots` | Deployment slot | Ἐργαστήριον, web app, slot or static site | stays |
-| `microsoft.web/staticsites` | Static web app | Ἐργαστήριον, web app, slot or static site | stays |
+| `microsoft.web/sites` | App Service | Ἐργαστήριον, web app or static site | stays |
+| `microsoft.web/sites/slots` | Deployment slot | Ἐργαστήριον, web app or static site | stays |
+| `microsoft.web/staticsites` | Static web app | Ἐργαστήριον, web app or static site | stays |
 
 `microsoft.web/sites` with `functionapp` in its field `kind` is a racecourse and not a workshop.
 
@@ -232,7 +239,7 @@ for a resource any longer.
 | `aws::ec2::eip` | Elastic IP | Σκάλα, public address | changes |
 | `aws::ec2::instance` | EC2 instance | Οἰκία, virtual machine | stays |
 | `aws::ec2::internetgateway` | Internet gateway | Λιμήν, internet gateway | stays |
-| `aws::ec2::keypair` | Key pair | Σφραγίς, key pair, certificate or shared key | stays |
+| `aws::ec2::keypair` | Key pair | Σφραγίς, key pair or certificate | stays |
 | `aws::ec2::natgateway` | NAT gateway | Κομμέρκιον, NAT gateway | stays |
 | `aws::ec2::networkacl` | Network ACL | Φρουρά, security group or rule | stays |
 | `aws::ec2::route` | Route | Μιλιάριον, single route | changes |
@@ -248,7 +255,7 @@ for a resource any longer.
 | `aws::iam::instanceprofile` | Instance profile | Βεστιάριον, instance profile | changes |
 | `aws::iam::oidcprovider` | OIDC identity provider | Σκρίνιον τῶν βαρβάρων, outside identity provider | changes |
 | `aws::iam::policy` | IAM policy | Χρυσόβουλλον, grant | stays |
-| `aws::iam::role` | IAM role | Χαραγή, role, managed identity or service account | stays |
+| `aws::iam::role` | IAM role | Χαραγή, role or service identity | stays |
 | `aws::iam::user` | IAM user | Κλητορολόγιον, user | changes |
 | `aws::lambda::alias` | Function alias | Δῆμος, function alias | changes |
 | `aws::lambda::eventsourcemapping` | Event source mapping | Κάγκελλα, what starts a function (event source mapping) | changes |
@@ -275,7 +282,7 @@ for a resource any longer.
 | `compute.googleapis.com/subnetwork` | Subnetwork | Ῥεγεών, district | land |
 | `container.googleapis.com/cluster` | GKE cluster | Μονή, cluster | stays |
 | `container.googleapis.com/nodepool` | Node pool | Συνοικία, node pool or scale set | stays |
-| `iam.googleapis.com/serviceaccount` | Service account | Χαραγή, role, managed identity or service account | stays |
+| `iam.googleapis.com/serviceaccount` | Service account | Χαραγή, role or service identity | stays |
 | `iam.googleapis.com/workloadidentitypool` | Workload identity pool | Σκρίνιον τῶν βαρβάρων, outside identity provider | changes |
 | `iam.googleapis.com/workloadidentitypoolprovider` | Identity provider | Σκρίνιον τῶν βαρβάρων, outside identity provider | changes |
 | `pubsub.googleapis.com/snapshot` | Pub/Sub snapshot | Ὡρολόγιον, subscription snapshot | changes |
@@ -372,7 +379,7 @@ ruin. The entry says it only where a building adds something of its own.
 - **Form:** A watch house with buckets, hooks and ladders. Size: small.
 - **Basis:** read, N1, Z1
 
-**Ἐργαστήριον, web app, slot or static site** (`workshop`, kept)
+**Ἐργαστήριον, web app or static site** (`workshop`, kept)
 
 - **In history:** A shop open to the street under the porticoes of the Mese.
 - **Why:** It serves whoever comes to its door. A slot is a second shop, made ready behind.
@@ -509,7 +516,7 @@ ruin. The entry says it only where a building adds something of its own.
 - **Form:** One vault with its own door. The door stands open when it is public. Size: small.
 - **Basis:** inferred, N1
 
-**Λογιστήριον, blob, queue, table or file service** (`clerk`, new)
+**Λογιστήριον, settings of a storage service** (`clerk`, new)
 
 - **In history:** The clerk's desk of a store.
 - **Why:** It holds only the settings of one part of the account.
@@ -639,14 +646,14 @@ ruin. The entry says it only where a building adds something of its own.
 - **Form:** Great tongs on a block, inside the vault's yard. Size: small.
 - **Basis:** general
 
-**Σφραγίς, key pair, certificate or shared key** (`seal`, kept)
+**Σφραγίς, key pair or certificate** (`seal`, kept)
 
 - **In history:** The lead seal that proved who sent a letter.
 - **Why:** It proves who is speaking.
 - **Form:** As now. Size: small.
 - **Basis:** general
 
-**Χαραγή, role, managed identity or service account** (`mint`, kept)
+**Χαραγή, role or service identity** (`mint`, kept)
 
 - **In history:** The imperial mint: a coin is taken everywhere for the face on it.
 - **Why:** It gives out tokens that are taken for whose they are.
@@ -746,7 +753,7 @@ ruin. The entry says it only where a building adds something of its own.
 - **Form:** A wall spout with a basin. Size: small.
 - **Basis:** general, N2
 
-**Φρυκτός, relay** (`beacon`, new)
+**Φρυκτός, relay** (`signalfire`, new)
 
 - **In history:** The beacon line from Loulon to the capital, 720 km in about an hour.
 - **Why:** A relay passes a signal on and keeps nothing.
@@ -971,12 +978,3 @@ Read on 2026-12-25. Most are encyclopedia articles and not the scholarship behin
 Looked for and not found, so not used: the "House of Lamps", a silk market said to be lit
 at night on the Mese; the number of firemen; a register of names kept by the *magister
 census*.
-
-## What it costs
-
-- **50 models** to draw, and two city landmarks. The small ones are a few boxes and an arch.
-- **Frames:** more kinds are more draw calls. The rule stays: not under 60 frames a second
-  at 1,000 resources on this Mac while the camera moves.
-- **The 2D map** draws the same kinds, so each needs a drawing there too, or the two would
-  no longer say the same.
-

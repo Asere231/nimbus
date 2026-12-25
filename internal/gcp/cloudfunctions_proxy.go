@@ -52,6 +52,7 @@ func (s *Server) serveFunctionProxy(w http.ResponseWriter, r *http.Request) stri
 				"container may have exited -- `docker logs` on it will say which.", name))
 		return "function proxy: not running " + name
 	}
+	core.Reached(r, found[0].ID)
 	if note := s.answer(w, r, s.functionInstances(found[0], body), FunctionProxyPrefix+name); note != "" {
 		return "function proxy: " + note
 	}

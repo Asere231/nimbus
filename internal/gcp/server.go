@@ -516,6 +516,7 @@ func (s *Server) ProjectID() string { return s.cfg.ProjectID }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	r, reached := core.TrackReached(r)
 	note := s.route(rec, r)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
@@ -523,6 +524,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "gcp",
 		Method:     r.Method,
 		Path:       r.URL.Path,
+		ResourceID: *reached,
 		Status:     rec.status,
 		DurationMs: float64(time.Since(start).Microseconds()) / 1000,
 		Note:       note,

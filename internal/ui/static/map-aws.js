@@ -10,34 +10,55 @@ export const TITLE = "AWS";
 export const SEAT = { greek: "Εμπόριον", english: "the trading port" };
 export const BANNER = 0xc8641b;
 export const LANDMARK = "";
+// What stands for the account: where the grain fleet unloaded. It is no
+// resource, and not a building of Constantinople itself.
+export const MARK = { kind: "horreum", greek: "Ὡρεῖον τῆς Τενέδου", english: "Justinian's granary on Tenedos", says: "stands for this account" };
 export const ROOF = "#c4552d", GROUND = 0xead3ac, GLOW = 0xffb22e;
 
 export const KIND_OF = [
-  [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
+  [/^nimbus\.kubernetes\/pods$/, "cell"],
+  [/^nimbus\.kubernetes\/replicasets$/, "choir"],
   [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
   [/^nimbus\.kubernetes\/deployments$/, "refectory"],
-  [/^nimbus\.kubernetes\/services$/, "market"],
+  [/^nimbus\.kubernetes\/services$/, "porter"],
   [/^aws::eks::cluster$/, "monastery"],
-  [/^aws::eks::(nodegroup|fargateprofile)$/, "insula"],
+  [/^aws::eks::nodegroup$/, "insula"],
+  [/^aws::eks::fargateprofile$/, "metochion"],
+  [/^aws::eks::addon$/, "diakonia"],
   [/^aws::eks::accessentry$|^aws::iam::policy$/, "chrysobull"],
   [/^aws::ec2::instance$/, "house"],
   [/^aws::ec2::keypair$/, "seal"],
-  [/^aws::ec2::(internetgateway|eip)$/, "harbour"],
+  [/^aws::ec2::internetgateway$/, "harbour"],
+  [/^aws::ec2::eip$/, "skala"],
   [/^aws::ec2::natgateway$/, "customs"],
   [/^aws::ec2::(securitygroup|networkacl)$/, "guard"],
-  [/^aws::ec2::route/, "milion"],
-  [/^aws::lambda::function$/, "scriptorium"],
-  [/^aws::lambda::eventsourcemapping$/, "dovecote"],
-  [/^aws::(lambda|eks)::/, "cell"],
+  [/^aws::ec2::route$/, "milestone"],
+  [/^aws::ec2::routetable$/, "milion"],
+  [/^aws::lambda::function$/, "racecourse"],
+  [/^aws::lambda::eventsourcemapping$/, "gates"],
+  [/^aws::lambda::version$/, "victor"],
+  [/^aws::lambda::alias$/, "factions"],
+  [/^aws::lambda::layerversion$/, "stable"],
   [/^aws::s3::/, "granary"],
-  [/^aws::dynamodb::/, "church"],
-  [/^aws::sqs::/, "xenodocheion"],
+  [/^aws::dynamodb::/, "register"],
+  [/^aws::sqs::/, "steps"],
   [/^aws::logs::/, "library"],
+  [/^aws::iam::instanceprofile$/, "vestiarion"],
+  [/^aws::iam::user$/, "kletorologion"],
+  [/^aws::iam::oidcprovider$/, "barbaroi"],
   [/^aws::iam::/, "mint"],
 ];
 
 // See map-azure.js. AWS has words for the sizes of its machines; a function's
 // is its memory, and 1,769 MB of that are one core.
+// FORMS is what a field does to a building, see map-forms.js.
+export const FORMS = [
+  [/^aws::lambda::eventsourcemapping$/, (b) => (/^disabl/i.test(b.State || "") ? [1, "its gates shut: the mapping is off", "State"] : null)],
+  [/^aws::lambda::alias$/, (b) => {
+    const w = Object.values((b.RoutingConfig || {}).AdditionalVersionWeights || {}).filter((x) => x > 0)[0];
+    return w ? [Math.max(1, Math.min(9, Math.round(w * 10))), `two banners: ${Math.round(w * 100)}% of the calls go to the second version`, "RoutingConfig.AdditionalVersionWeights"] : null;
+  }],
+];
 export const COUNTS = [
   [/^nimbus\.kubernetes\/(deployments|replicasets)$/, "properties.replicas"],
   [/^aws::eks::nodegroup$/, "scalingConfig.desiredSize"],

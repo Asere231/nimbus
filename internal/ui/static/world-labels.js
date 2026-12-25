@@ -9,6 +9,7 @@
 // left out: a long pole across the picture would say less than it hides.
 
 import { middle } from "./map-labels.js";
+import { tableOf } from "./map-clouds.js";
 import { PLOT } from "./world-geo.js";
 import { outOf, within } from "./world-layout.js";
 import { roofOf } from "./world-models.js";
@@ -69,9 +70,12 @@ export function signsOf(model) {
   const out = [], c = model.empire.children.find((n) => n.landmark && !n.absent), add = (at, up, [greek, name], water = false, to = SIGNS_TO) => out.push({ at, up, greek, name, water, to });
   const any = c || model.empire.children.find((n) => !n.absent);
   if (any) add(outOf(any.frame, any.b * 0.75, any.a + 13), 0, ["Θάλασσα", "the sea, which is the internet"], true, 5200);
+  for (const n of model.empire.children) if (n.mark && !n.absent) for (const m of n.monuments) if (m.kind === n.mark.kind) { const t = tableOf(n.cloud).MARK; add(m.mid, m.kind === "horreum" ? 34 : 22, [t.greek, t.english]); }
   if (!c) return out;
   const up = { arena: 34, terraces: 62, constantine: 60, tauri: 60, cisterna: 14, augustaion: 74 }, seen = new Set();
   for (const m of c.monuments) { if (SIGNS[m.kind] && !seen.has(m.kind)) add(m.kind === "augustaion" ? outOf(m.frame, -2.6, 0) : m.mid, up[m.kind], SIGNS[m.kind]); seen.add(m.kind); }
+  // She has her own name, apart from the city's banner over her dome.
+  add(outOf(c.landmark.frame, 0, c.landmark.h / 2 + 0.5), 6, ["Ἁγία Σοφία", "Hagia Sophia"]);
   const pts = c.avenue.pts;
   add(pts[Math.floor(pts.length * 0.58)], 15, ["Μέση Οδός", "the Mese, the great avenue"]);
   if (c.aqueduct) add(c.aqueduct[Math.floor(c.aqueduct.length * 0.7)], 46, ["Αγωγός Ουάλεντος", "Aqueduct of Valens"]);

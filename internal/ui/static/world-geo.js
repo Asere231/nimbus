@@ -222,14 +222,14 @@ export function heightsOf(boxes, terrain) {
   // sees walks from the eye towards a point and asks whether a house is in
   // the way. It stops a plot short, and the house the point is in does not
   // count: nothing hides behind its own walls.
-  const sees = (eye, to, { short = 0.75, step = 6 } = {}) => {
+  const sees = (eye, to, { short = 0.75, step = 6, slack = 1 } = {}) => {
     const dx = to.x - eye.x, dy = to.y - eye.y, dz = to.z - eye.z, far = Math.hypot(dx, dz), n = Math.min(160, Math.ceil(far / step)), stop = 1 - (PLOT * short) / Math.max(far, 1), tx = to.x / PLOT, ty = to.z / PLOT;
     for (let i = 1; i < n; i++) {
       const k = i / n;
       if (k > stop) break;
       const x = (eye.x + dx * k) / PLOT, y = (eye.z + dz * k) / PLOT, h = eye.y + dy * k;
       if (h > tallest) { if (dy >= 0) break; continue; }
-      for (const b of near(x, y)) if (h < b.top - 1 && outside(b, x, y) < 0 && outside(b, tx, ty) >= 0) return false;
+      for (const b of near(x, y)) if (h < b.top - slack && outside(b, x, y) < 0 && outside(b, tx, ty) >= 0) return false;
     }
     return true;
   };
@@ -261,9 +261,10 @@ export function clearView(land, x, z, top, dist, yaw, tilts = [0, 0.14, 0.3, 0.5
     for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
       const a = yaw + turn + Math.PI / 4, h = Math.cos(p) * dist, eye = { x: x + Math.sin(a) * h, y: base + 3 + Math.min(3, dist * 0.02) + Math.sin(p) * dist, z: z + Math.cos(a) * h };
       if (land.floor(eye.x / PLOT, eye.z / PLOT) + EYE > eye.y) continue;
-      // Its next neighbour is asked about as well, hence the closer look.
+      // Its next neighbour is asked about as well, hence the closer look, and
+      // so is a wall whose top the eye would only just clear.
       let seen = 0;
-      for (const side of ACROSS) for (const k of UP) if (land.sees(eye, { x: x + Math.cos(a) * side, y: top * k, z: z - Math.sin(a) * side }, { short: 0.05, step: 1 })) seen++;
+      for (const side of ACROSS) for (const k of UP) if (land.sees(eye, { x: x + Math.cos(a) * side, y: top * k, z: z - Math.sin(a) * side }, { short: 0.05, step: 1, slack: -0.5 })) seen++;
       if (seen === ACROSS.length * UP.length) return { yaw: yaw + turn, tilt };
       if (seen > most) { most = seen; best = { yaw: yaw + turn, tilt }; }
     }

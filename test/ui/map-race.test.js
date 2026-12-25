@@ -1,0 +1,51 @@
+// A chariot goes round a function's course when the function ran, and not
+// otherwise.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lapAt, LAPS, RACE_MS } from "../../internal/ui/static/map-race.js";
+import { raceFor, courierFor } from "../../internal/ui/static/map-traffic.js";
+import { buildModel } from "../../internal/ui/static/map-model.js";
+import { modelOf } from "../../internal/ui/static/world-models.js";
+
+test("a race is seven laps, on the track, in one direction, without a jump", () => {
+  let turned = 0, last = null, far = 0;
+  for (let ms = 0; ms < RACE_MS; ms += 10) {
+    const p = lapAt(ms); assert.ok(p, "at " + ms);
+    // Inside the seats, outside the spine, and before the gates.
+    assert.ok(p.x > -7.8 && p.x < 6.5 && Math.abs(p.z) < 3.6, JSON.stringify(p)); assert.ok(Math.abs(p.z) > 0.9 || p.x < -5.9 || p.x > 2.9, "through the spine " + JSON.stringify(p));
+    assert.ok(Math.abs(Math.hypot(p.dx, p.dz) - 1) < 1e-6);
+    if (last) {
+      const d = Math.hypot(p.x - last.x, p.z - last.z); assert.ok(d < 0.8, "a jump of " + d); far += d;
+      if (d > 0.05) assert.ok((p.x - last.x) * p.dx + (p.z - last.z) * p.dz > 0, "it runs backwards");
+      let a = Math.atan2(p.z, p.x + 1.5) - Math.atan2(last.z, last.x + 1.5); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; turned += a;
+    }
+    last = p;
+  }
+  assert.equal(Math.round(Math.abs(turned) / (2 * Math.PI)), LAPS); assert.ok(far > 200);
+  assert.equal(lapAt(RACE_MS), null); assert.equal(lapAt(-1), null); assert.equal(lapAt(NaN), null);
+});
+
+const FN = "arn:aws:lambda:us-east-1:000000000000:function:hello", Q = "arn:aws:sqs:us-east-1:000000000000:q", ROOT = "arn:aws:iam::000000000000:root";
+const model = buildModel(new Map([{ cloud: "aws", id: ROOT, type: "AWS::Account", name: "000000000000" }, { cloud: "aws", id: FN, type: "AWS::Lambda::Function", name: "hello", parentId: ROOT }, { cloud: "aws", id: Q, type: "AWS::SQS::Queue", name: "q", parentId: ROOT }].map((r) => [r.id.toLowerCase(), r])));
+
+test("only the record of a run starts one", () => {
+  const ran = { kind: "request", action: "invoke", cloud: "aws", resourceId: FN, path: FN, status: 200 };
+  assert.equal(raceFor(ran, model), FN.toLowerCase());
+  assert.equal(courierFor(ran, model), null, "the run itself is no rider: the call that asked for it is");
+  assert.equal(raceFor({ ...ran, resourceId: Q }, model), null, "a queue has no race");
+  assert.equal(raceFor({ ...ran, resourceId: "" }, model), null); assert.equal(raceFor({ ...ran, resourceId: "gone" }, model), null);
+  assert.equal(raceFor({ kind: "resource", action: "update", cloud: "aws", resourceId: FN }, model), null, "a change to it is no run");
+  assert.equal(raceFor({ kind: "request", action: "call", cloud: "aws", method: "GET", path: "/2015-03-31/functions/hello" }, model), null, "a read of it is no run");
+});
+
+test("a request that was passed on to running code goes to that building, not to the gate", () => {
+  const e = { kind: "request", action: "call", cloud: "aws", method: "GET", path: "/api/x", status: 200 };
+  assert.equal(courierFor(e, model).to, null); assert.equal(courierFor({ ...e, resourceId: FN }, model).to, FN.toLowerCase());
+});
+
+test("the track is empty until then", () => {
+  const g = modelOf("racecourse", 0x7b93a4); let low = 0;
+  // Nothing stands where the team runs, between the sand and its driver's head.
+  for (let i = 0; i < g.position.length; i += 3) { const [x, y, z] = [g.position[i], g.position[i + 1], g.position[i + 2]]; if (y > 0.4 && y < 3 && x > -5 && x < 2 && Math.abs(z) > 1.7 && Math.abs(z) < 5) low++; }
+  assert.equal(low, 0);
+});

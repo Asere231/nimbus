@@ -11,30 +11,50 @@ export const TITLE = "Google Cloud";
 export const SEAT = { greek: "Πανδιδακτήριον", english: "the scholars' city" };
 export const BANNER = 0x2f7d5b;
 export const LANDMARK = "";
+// What stands for the project: the court where the city's teachers, its
+// library and its law courts were. It is no resource.
+export const MARK = { kind: "basilike", greek: "Βασίλειος Στοά", english: "the Basilike Stoa", says: "stands for this project" };
 export const ROOF = "#4f8f6d", GROUND = 0xdfdcb6, GLOW = 0x3fe08f;
 
 export const KIND_OF = [
-  [/^nimbus\.kubernetes\/(pods|replicasets)$/, "cell"],
+  [/^nimbus\.kubernetes\/pods$/, "cell"],
+  [/^nimbus\.kubernetes\/replicasets$/, "choir"],
   [/^nimbus\.kubernetes\/nodes$/, "dormitory"],
   [/^nimbus\.kubernetes\/deployments$/, "refectory"],
-  [/^nimbus\.kubernetes\/services$/, "market"],
+  [/^nimbus\.kubernetes\/services$/, "porter"],
   [/^container\.googleapis\.com\/cluster$/, "monastery"],
   [/^container\.googleapis\.com\/nodepool$/, "insula"],
   [/^compute\.googleapis\.com\/instance$/, "house"],
   [/^compute\.googleapis\.com\/firewall$/, "guard"],
-  [/^compute\.googleapis\.com\/(route|router)$/, "milion"],
-  [/^run\.googleapis\.com\/(revision|execution)$/, "cell"],
+  [/^compute\.googleapis\.com\/route$/, "milestone"],
+  [/^compute\.googleapis\.com\/router$/, "milion"],
+  [/^run\.googleapis\.com\/revision$/, "hull"],
+  [/^run\.googleapis\.com\/execution$/, "voyage"],
+  [/^run\.googleapis\.com\/job$/, "dromon"],
   [/^run\.googleapis\.com\//, "shipyard"],
-  [/^cloudfunctions\.googleapis\.com\//, "scriptorium"],
+  [/^cloudfunctions\.googleapis\.com\//, "racecourse"],
   [/^storage\.googleapis\.com\//, "granary"],
+  [/^cloudkms\.googleapis\.com\/cryptokey$/, "boulloterion"],
   [/^cloudkms\.googleapis\.com\//, "treasury"],
+  [/^iam\.googleapis\.com\/workloadidentitypool/, "barbaroi"],
   [/^iam\.googleapis\.com\//, "mint"],
-  [/^pubsub\.googleapis\.com\/subscription$/, "dovecote"],
-  [/^pubsub\.googleapis\.com\/snapshot$/, "pithos"],
+  [/^pubsub\.googleapis\.com\/subscription$/, "station"],
+  [/^pubsub\.googleapis\.com\/snapshot$/, "horologion"],
   [/^pubsub\.googleapis\.com\//, "dromos"],
 ];
 
 // See map-azure.js. Google writes a machine's cores at the end of its name.
+// FORMS is what a field does to a building, see map-forms.js.
+const last = (s) => String(s || "").split("/").pop();
+export const FORMS = [
+  [/^run\.googleapis\.com\/job$/, (b) => ((b.latestCreatedExecution || {}).completionStatus === "EXECUTION_RUNNING" ? [1, "its galley out: an execution runs", "latestCreatedExecution.completionStatus"] : null)],
+  [/^run\.googleapis\.com\/execution$/, (b) => (!b.completionTime ? null : b.failedCount > 0 ? [2, "wrecked: it failed", "failedCount"] : [1, "home, its sail down: it has ended", "completionTime"])],
+  // Only the service knows what each of its revisions carries.
+  [/^run\.googleapis\.com\/revision$/, (b, r, service) => {
+    const carries = (((service || {}).body || {}).trafficStatuses || []).filter((t) => t && last(t.revision) === last(r.name)).reduce((s, t) => s + (t.percent || 0), 0);
+    return carries > 0 ? [1, `under sail: it carries ${carries}% of the traffic`, "trafficStatuses of its service"] : null;
+  }],
+];
 export const COUNTS = [
   [/^nimbus\.kubernetes\/(deployments|replicasets)$/, "properties.replicas"],
   [/^container\.googleapis\.com\/nodepool$/, "initialNodeCount"],

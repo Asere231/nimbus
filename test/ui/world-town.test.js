@@ -10,6 +10,7 @@ import { tableOf } from "../../internal/ui/static/map-clouds.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { modelOf, roofOf, topOf } from "../../internal/ui/static/world-models.js";
 import { project } from "../../internal/ui/static/map-geo.js";
+import { KINDS } from "../../internal/ui/static/map-kinds.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
 import { PLOT, worldCamera, clearView, FLY_TILTS, hitBox } from "../../internal/ui/static/world-geo.js";
@@ -23,7 +24,7 @@ test("every resource that is a building stands once, and nothing else is a build
   assert.ok(want.length > 30);
   assert.deepEqual(t.plots.map((p) => p.node.key).sort(), want);
   assert.deepEqual([...new Set(t.items.filter((i) => i.main).map((i) => i.node.key))].sort(), want);
-  assert.ok(t.items.filter((i) => !i.node).every((i) => ["tree", "olive", "pine", "fountain", "bollard", "standard", "ship", "dromon"].includes(i.kind) || i.kind in SCENERY), "scenery only");
+  assert.ok(t.items.filter((i) => !i.node).every((i) => ["tree", "olive", "pine", "fountain", "bollard", "standard", "ship", "galley"].includes(i.kind) || i.kind in SCENERY), "scenery only");
 });
 
 test("the same resources in another order make the same world", () => {
@@ -108,7 +109,7 @@ test("harbours are cut into the city: no paving, house or cart lies on their wat
   const c = m.empire.children.find((n) => n.landmark); let wet = 0;
   assert.ok(c.basins.length > 0);
   for (const b of c.basins) for (const i of t.items) {
-    if (/^(ship|dromon|boat|bollard|crane|beacon|plinth)$/.test(i.kind) || i.node) continue;
+    if (/^(ship|galley|boat|bollard|crane|beacon|plinth)$/.test(i.kind) || i.node) continue;
     wet++; assert.ok(Math.hypot(i.x - b.x, i.y - b.y) > b.r - 0.35, i.kind + " in the harbour");
   }
   assert.ok(wet > 1000);
@@ -203,4 +204,15 @@ test("a column of light stands over what failed, starts or is stopped, and over 
   assert.equal(seen.size, 3);
   assert.equal(columnOf({ building: true, r: { ghost: true }, status: { state: "failed" } }), null);
   const all = Object.values(COLUMNS); assert.equal(new Set(all.map((c) => c.sign)).size, all.length, "each has a sign of its own, not only a colour"); assert.ok(COLUMNS.failed.px > COLUMNS.creating.px && COLUMNS.creating.px > COLUMNS.stopped.px);
+});
+
+test("whatever moves in the 3D world has a model, by the name it is asked for", () => {
+  const life = lifeOf(m), names = new Set([...life.ships, ...life.people].map((x) => x.picture)); assert.ok(names.size > 5);
+  const plain = modelOf("building", 0x888888).triangles, kinds = new Set(Object.keys(KINDS));
+  for (const k of names) { assert.notEqual(modelOf(k, 0x888888).triangles, plain, k); assert.ok(!kinds.has(k), k + " is the name of a resource's building"); }
+});
+
+test("scaffolding is as high to the camera as it is drawn", () => {
+  const up = t.items.filter((i) => i.kind === "scaffold"); assert.ok(up.length > 0);
+  for (const i of up) { const b = t.boxes.find((b) => b.node === i.node); assert.ok(b.top >= i.up + topOf("scaffold") * i.scale * i.tall - 0.01, `${i.node.name}: ${b.top}`); }
 });

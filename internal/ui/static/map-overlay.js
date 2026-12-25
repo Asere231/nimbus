@@ -173,6 +173,17 @@ export function createOverlay(canvas) {
     g.strokeStyle = INK; g.lineWidth = 6; g.stroke(); g.strokeStyle = color; g.lineWidth = 3.4; g.stroke(); g.globalAlpha = 1;
   }
 
+  // team is the chariot on a function's track while the function runs.
+  function team(cam, n, r) {
+    if (!n || !n.spot) return;
+    const w = project(n.spot.x + 0.5 + r.x / 24, n.spot.y + 0.5 + r.z / 24), p = cam.toScreen(w.x, w.y), k = Math.max(0.5, cam.scale), left = r.dx - r.dz < 0;
+    g.save(); g.translate(p.x, p.y); g.scale(left ? -k : k, k); g.lineJoin = "round"; g.strokeStyle = INK; g.lineWidth = 1;
+    for (const y of [-2, 0.5]) { g.fillStyle = y < 0 ? "#efe3c8" : "#6b4527"; g.beginPath(); g.moveTo(1, y - 5); g.lineTo(7, y - 5); g.lineTo(9, y - 9); g.lineTo(11, y - 7); g.lineTo(9, y - 3); g.lineTo(10, y); g.lineTo(8, y); g.lineTo(7, y - 2); g.lineTo(3, y - 2); g.lineTo(1, y); g.closePath(); g.fill(); g.stroke(); }
+    g.fillStyle = "#d9a521"; g.fillRect(-6, -6, 5, 4); g.strokeRect(-6, -6, 5, 4); g.beginPath(); g.arc(-4, -1.4, 2.3, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#8b1e3f"; g.fillRect(-5, -12, 3, 6); g.strokeRect(-5, -12, 3, 6); g.fillStyle = "#e2b88c"; g.beginPath(); g.arc(-3.5, -13.6, 1.8, 0, 7); g.fill(); g.stroke();
+    g.restore();
+  }
+
   // courier is a rider with a sealed letter. The words are the call itself.
   function courier(p, c) {
     const col = c.failed ? "#b3261e" : c.delivery ? "#2f7d5b" : c.read ? "#1f5c99" : "#5e1a5a";
@@ -217,6 +228,7 @@ export function createOverlay(canvas) {
       for (const r of o.ruins) { const n = r; const p = cam.toScreen(n.at.x, n.at.y); g.globalAlpha = 0.9; const t = `${n.name}, deleted`, w = measure(t, "edge") + 12; plate(p.x - w / 2, p.y + 6, w, 17, "#6d5b4a", PAPER, 3); write(t, p.x, p.y + 18, "edge", "#fff", "center"); g.globalAlpha = 1; }
       for (const p of o.pulses) ring(cam, p.node, p.k, p.color);
       for (const c of o.couriers) courier(cam.toScreen(c.x, c.y), c);
+      for (const r of o.teams || []) team(cam, model.nodes.get(r.key), r);
       return labels;
     },
   };

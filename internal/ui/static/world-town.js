@@ -10,10 +10,11 @@ import { hash32 } from "./map-geo.js";
 import { BLOCK, STREET, outOf } from "./world-layout.js";
 import { beside } from "./world-coast.js";
 import { tableOf } from "./map-clouds.js";
+import { formOf } from "./map-forms.js";
 import { tierOf } from "./types.js";
 import { buildTerrain, heightsOf, boxAt, PLOT, SEA } from "./world-geo.js";
 import { PAT, tone } from "./world-mesh.js";
-import { footOf, roofOf, rowOf, tallOf } from "./world-models.js";
+import { footOf, roofOf, rowOf, tallOf, topOf, SMOKES } from "./world-models.js";
 import { SOPHIA_SCALE } from "./world-sophia.js";
 
 const SLAB = 0xcdbf9f, JOINT = 0xa99a7c, QUAY = 0xc7b793, MOAT = 0x4a93a0, YARD = 0xd9c794, COURT = 0xcbb27c, MARBLE = 0xeadfc4, GOLD = 0xe0ad2f, PLAN = 0x2f6db5, DIRT = 0xb79a63;
@@ -23,9 +24,6 @@ const MOST_TREES = 6800;
 const LAYER = 0.07;                      // between one paving and the next
 const TILE = 0xa8623f;
 const WORLD = { x: 0, y: 0, a: 0, c: 1, s: 0 };
-
-// The kinds that have a hearth, and where their smoke leaves them, in metres.
-export const SMOKES = { house: [-4, -4, 9], workshop: [7, -6, 15], refectory: [-7, -3.4, 13], kiln: [-4, -2, 10.5], baths: [8.6, -7, 13], inn: [-6, -5, 11], mint: [-5.6, -5, 13] };
 
 export function buildTown(model, ruins = []) {
   const terrain = buildTerrain(model);
@@ -61,6 +59,9 @@ export function buildTown(model, ruins = []) {
   // square a little open place. Where each goes was settled with the layout.
   function house(F, x, y, h, up = 0) {
     const tall = 0.63 + ((h.k >>> 4) % 100) / 300, half = h.size / 2 - 0.03;
+    // Here and there a lot is a parish church's, or a bath house's.
+    const of = h.size > 0.94 && h.size <= 1.1 ? (h.k >>> 6) % 61 : -1, other = of === 7 || of === 23 ? "parish0" : of === 41 ? "parish1" : of === 53 ? "bathhouse" : "";
+    if (other) { stand(F, other, x, y, { turn: (h.k >>> 11) % 4, scale: 1, tall: 1, up }); solid(F, x - half, y - half, 2 * half, 2 * half, up + 10, null); return; }
     // A broad house is broad, and no higher than the rest of the city.
     const it = stand(F, "tenement", x, y, { v: h.k % 6, turn: (h.k >>> 11) % 4, scale: h.size, tall: h.size > 1.1 ? (tall || 1) / h.size : tall, up });
     solid(F, x - half, y - half, 2 * half, 2 * half, up + 21 * h.size * tall, null);
@@ -97,6 +98,7 @@ export function buildTown(model, ruins = []) {
       for (const b of n.basins || []) for (const m of b.moles || []) { band(m, -0.3, 0.3, QUAY, PAT.ashlar, 3, { skirt: 6 }); const e = m[m.length - 1]; if (!n.absent) stand({ ...WORLD, x: e.x, y: e.y }, "beacon", 0, 0, { up: 0.2, lit: 1 }); }
     }
     if (n.absent) return;
+    if (n.mark) monumentsOf(n, t);
     // Cranes, stalls and moored ships along the harbour front.
     if (n.quay) {
       along(n.quay, 4.6, (q, i) => {
@@ -104,7 +106,7 @@ export function buildTown(model, ruins = []) {
         const dry = (x, y) => { const p = outOf(q, x, y); return terrain.shore(p.x, p.y) < -0.45; };
         stand(q, "crane", 0, -0.3, { turn: 3, scale: 1.2 }); if (dry(1.5, -0.95)) stand(q, "stall", 1.5, -0.95, { v: i % 6, scale: 1.2 }); if (dry(2.6, -0.8)) stand(q, "cart", 2.6, -0.8, { v: i % 3 });
         for (const [x, y] of [[0.7, -0.5], [0.95, -0.55], [0.8, -0.72], [-0.7, -0.6], [-0.9, -0.48]]) if (dry(x, y)) stand(q, "goods", x, y, { v: (i * 3 + Math.round(x * 9)) & 3, turn: i % 4 });
-        if (!moored(q, 0.75)) stand(q, i % 4 === 2 ? "dromon" : "ship", 0.6, 0.55, { up: SEA, scale: 1.6 });
+        if (!moored(q, 0.75)) stand(q, i % 4 === 2 ? "galley" : "ship", 0.6, 0.55, { up: SEA, scale: 1.6 });
       }, 3);
       for (const b of n.basins || []) for (let i = 0; i < 4; i++) { const a = i * 1.6 + b.r, r = b.r * (0.2 + 0.4 * ((i * 0.37) % 1)); if (terrain.shore(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r) > 0.8) stand({ ...WORLD, x: b.x, y: b.y }, i % 2 ? "ship" : "boat", Math.cos(a) * r, Math.sin(a) * r, { up: SEA, scale: 1.5, turn: i }); }
     }
@@ -148,13 +150,19 @@ export function buildTown(model, ruins = []) {
   }
 
   // The capital's monuments. All of them are scenery.
-  const TOPS = { terraces: [[0, 0, 1, 0.42, 26], [0, 0.42, 1, 0.36, 15], [0, 0.78, 1, 0.22, 6]], arena: [[0, 0, 0.21, 1, 27], [0.79, 0, 0.21, 1, 27], [0.21, 0, 0.58, 0.09, 27], [0.21, 0.94, 0.58, 0.06, 15]], cisterna: [[0, 0, 1, 1, 5]], augustaion: [[0.62, 0.05, 0.14, 0.75, 24]] };
-  function quarterOf(n, t) {
+  const TOPS = { terraces: [[0, 0, 1, 0.42, 26], [0, 0.42, 1, 0.36, 15], [0, 0.78, 1, 0.22, 6]], arena: [[0, 0, 0.21, 1, 27], [0.79, 0, 0.21, 1, 27], [0.21, 0, 0.58, 0.09, 27], [0.21, 0.94, 0.58, 0.06, 15]], cisterna: [[0, 0, 1, 1, 5]], augustaion: [[0.62, 0.05, 0.14, 0.75, 24]], horreum: [[0.03, 0.1, 0.94, 0.72, 27]],
+    basilike: [[0, 0, 1, 0.17, 15], [0, 0.83, 1, 0.17, 15], [0, 0.17, 0.09, 0.66, 15], [0.91, 0.17, 0.09, 0.66, 15]] };
+  function monumentsOf(n, t) {
     for (const p of n.monuments) {
+      // A city's own landmark is the city, to whoever clicks on it.
+      const own = n.mark && p.kind === n.mark.kind ? n : null;
       if (p.kind !== "augustaion") pave(p.frame, -p.w / 2 + 0.04, -p.h / 2 + 0.04, p.w - 0.08, p.h - 0.08, YARD, PAT.ashlar, 2);
-      stand(p.frame, p.kind, 0, 0, { roof: tone(parseInt(String(t.ROOF).slice(1), 16) || 0, 0), monument: true });
-      for (const [x, y, w, h, top] of TOPS[p.kind] || []) solid(p.frame, (x - 0.5) * p.w, (y - 0.5) * p.h, w * p.w, h * p.h, top, null);
+      stand(p.frame, p.kind, 0, 0, { roof: tone(parseInt(String(t.ROOF).slice(1), 16) || 0, 0), monument: true, node: own });
+      for (const [x, y, w, h, top] of TOPS[p.kind] || []) solid(p.frame, (x - 0.5) * p.w, (y - 0.5) * p.h, w * p.w, h * p.h, top, own);
     }
+  }
+  function quarterOf(n, t) {
+    monumentsOf(n, t);
     // The aqueduct comes in over the hills, its water level all the way.
     along(n.aqueduct, 1, (q) => {
       const up = Math.max(0, terrain.at(q.x, q.y) * 0.8 - 3);
@@ -236,13 +244,14 @@ export function buildTown(model, ruins = []) {
     if (up) stand(F, "plinth", cx, cy, { ...own, grime: 0, foot: true });
     // One house, or as many as the resource is of.
     const { row: rows } = rowOf(n);
-    for (const h of rows) stand(F, n.kind, cx + h.x * M, cy + h.y * M, { ...own, up, scale: h.k, tall: tall / h.k, roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : 0, lit: state === "ok" ? 1 : state === "creating" ? 0.25 : 0, grime: state === "failed" ? 0.55 : state === "stopped" ? 0.4 : 0, main: true });
+    for (const h of rows) stand(F, n.kind, cx + h.x * M, cy + h.y * M, { ...own, up, scale: h.k, tall: tall / h.k, roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : formOf(n).v, lit: state === "ok" ? 1 : state === "creating" ? 0.25 : 0, grime: state === "failed" ? 0.55 : state === "stopped" ? 0.4 : 0, main: true });
     if (state === "deleting") stand(F, "ruins", cx, cy, { ...own, up });
     if (state === "creating") stand(F, "scaffold", cx, cy, { ...own, up, tall: tall * 1.25, alpha: 1 });
     const top = roofOf(n);
     if (state === "failed") smokes.push({ node: n, x: n.at.x, y: n.at.y, up: top * 0.8, dark: true });
     else if (state === "ok" && SMOKES[n.kind]) { const [a, b, h] = SMOKES[n.kind], { x: ox, y: oy, k } = rows[0], s = own.turn ? -k : k, q = outOf(F, cx + (ox + a * s) * M, cy + (oy + b * s) * M); smokes.push({ node: n, x: q.x, y: q.y, up: up + h * tall }); }
-    solid(F, x + 0.06, y + 0.06, 0.88, 0.88, top, n);
+    // Scaffolding and its crane stand in the way as much as walls do.
+    solid(F, x + 0.06, y + 0.06, 0.88, 0.88, state === "creating" ? Math.max(top, up + topOf("scaffold") * tall * 1.25) : top, n);
     const p0 = outOf(F, cx, cy), a0 = (own.turn * Math.PI) / 2 - F.a;
     plots.push({ node: n, X: p0.x * PLOT, Z: p0.y * PLOT, c: Math.cos(a0), s: Math.sin(a0), alpha: own.alpha, top });
   }

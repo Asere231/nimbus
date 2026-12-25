@@ -16,7 +16,7 @@ const part = (key, seed) => hash32(key, seed) / 2 ** 32;
 const pace = (t) => { const k = ((t % 2) + 2) % 2; return k < 1 ? k : 2 - k; };
 const MOST_CROWD = 1700;
 // Who walks about, the common ones more than once.
-export const FOLK = ["citizen0", "citizen1", "citizen2", "citizen3", "citizen4", "woman0", "woman1", "porter", "monk", "soldier", "donkey"];
+export const FOLK = ["citizen0", "citizen1", "citizen2", "citizen3", "citizen4", "woman0", "woman1", "bearer", "monk", "soldier", "donkey"];
 const CAST = [0, 1, 2, 3, 4, 5, 6, 0, 2, 3, 5, 6, 7, 7, 8, 9, 10];
 
 // `clear` says whether a place of the ground is open.
@@ -73,7 +73,7 @@ function shipsOf(model) {
     const close = () => {
       if (run.length > 6) {
         const path = curve(run, 1.5), many = Math.max(1, Math.round(path.length / (lane ? 34 : 26)));
-        for (let i = 0; i < many; i++) { const from = Math.floor((path.length * i) / many), piece = path.slice(from, Math.min(path.length, from + Math.ceil(path.length / many) + 8)); if (piece.length > 5) ships.push({ picture: (i + lane) % 4 === 3 ? "dromon" : (i + lane) % 3 === 1 ? "boat" : "ship", path: piece, takes: piece.length * (4 + lane + 2 * part("ship" + lane, i)), beat: part("ship" + lane, 50 + i) * 2 }); }
+        for (let i = 0; i < many; i++) { const from = Math.floor((path.length * i) / many), piece = path.slice(from, Math.min(path.length, from + Math.ceil(path.length / many) + 8)); if (piece.length > 5) ships.push({ picture: (i + lane) % 4 === 3 ? "galley" : (i + lane) % 3 === 1 ? "boat" : "ship", path: piece, takes: piece.length * (4 + lane + 2 * part("ship" + lane, i)), beat: part("ship" + lane, 50 + i) * 2 }); }
       }
       run = [];
     };

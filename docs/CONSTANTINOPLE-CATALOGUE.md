@@ -1,6 +1,8 @@
 # The catalogue of Constantinople
 
-What every thing on the map looks like, why, and which picture it was modelled on. The map is built to this document: `internal/ui/static/map-art.js` draws the buildings, `map-scene.js` the ground and the walls, `map-life.js` what moves.
+What every thing on the map looks like, why, and which picture it was modelled on. The buildings are drawn once, in `internal/ui/static/world-models.js` and `world-trades.js`: the 3D world shows them, and `map-cast.js` casts the same models for the map drawn from above, so the two cannot disagree. `map-art.js` draws what is no resource there, `map-scene.js` the ground and the walls, `map-life.js` what moves.
+
+Which building stands for which type, and the history behind it, was approved by Bryan on 2026-12-25: see [the mapping](CONSTANTINOPLE-MAPPING.md). The letters behind "In history" (H1, N2 and so on) are its list of sources. "Read" means that a source says it, "inferred" that it follows from one, "general" that it is general knowledge and "invented" that it is ours.
 
 `test/ui/map-catalogue.test.js` checks that every building the code can draw has an entry here, and that every resource type Nimbus names is listed under the building the code really gives it.
 
@@ -10,7 +12,8 @@ What every thing on the map looks like, why, and which picture it was modelled o
 - **Nothing misleads.** A type nobody mapped gets a plain house with its badge. Scenery (trees, ships, citizens, streets) has no label and no count, and the legend says it is scenery.
 - **Light** comes from the left. A left wall is its own colour, a right wall is 28% darker, a roof is lighter. Every shape has the same porphyry outline, `#2a0b2e`.
 - **Scale**: one plot is a diamond 128 by 64 pixels at zoom 1. A house is one plot wide and about 56 pixels high, and "as high as a house" below means that.
-- **Hagia Sophia is the only building of its size**, and stands for the capital itself.
+- **Hagia Sophia is the only building of its size**, and stands for the capital itself. Her model and her picture are used once. She is no resource and no scenery, and has her own name on the map. The parish churches are other models, a tenth of her size, without a name.
+- **What is not known of a landmark is left plain** and listed in its entry. It is not filled with an invention that looks like a fact.
 - **Roof colour is the city's**: lead blue for Azure, terracotta for AWS, green copper for GCP. Gold domes are gold everywhere.
 - **Licences.** The pictures were looked at as models only. None is copied into the repository, traced or embedded. All art is drawn in code. Each picture is listed at the end with its author and licence, so the credit is given even where it is not required.
 - **Where history has no answer**, the form is invented in the style of the period, and the entry says so.
@@ -202,7 +205,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 - **Materials and colours:** Orange banner `#c8641b`; ground a little redder `#ead3ac`.
 - **Roof:** AWS roofs are bright terracotta `#c4552d`.
 - **Doors and windows:** Gate towards the main street.
-- **Ornament:** Orange standards.
+- **Ornament:** Orange standards. Its landmark is the granary of Justinian on Tenedos, see [the 3D world](#the-3d-world).
 - **Scale:** By what it holds.
 - **Animation:** The standards sway a little.
 - **Status:** See Status.
@@ -218,7 +221,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 - **Materials and colours:** Green banner `#2f7d5b`; ground a little greener `#dfdcb6`.
 - **Roof:** GCP roofs are malachite green `#4f8f6d`, as copper turns.
 - **Doors and windows:** Gate towards the main street.
-- **Ornament:** Green standards.
+- **Ornament:** Green standards. Its landmark is the Basilike Stoa, see [the 3D world](#the-3d-world).
 - **Scale:** By what it holds.
 - **Animation:** The standards sway a little.
 - **Status:** See Status.
@@ -275,263 +278,673 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 ## Buildings: compute
 
+### Ιππόδρομος, function
+
+`racecourse`
+
+- **For:** `aws::lambda::function`, `cloudfunctions.googleapis.com/function`, `microsoft.web/sites` with `kind: functionapp`
+- **In history:** The Hippodrome. A race day had about 24 races of seven laps. Up to eight chariots started from the gates, and the track was empty between races. (read, H1, H2)
+- **Why:** A function waits, starts on a signal, runs to its end and stops. Many can run at once.
+- **Form:** A small track with a spine, starting gates at one end and a curved end. A chariot runs seven laps when a call to the function is recorded, never otherwise.
+- **Materials and colours:** Pale stone tiers `#e6d9ba` and marble `#f4ead6`, sand `#dcb870`, a rose obelisk, brick gates.
+- **Roof:** Tile over the starting gates and the emperor’s box, in the city’s colour. The track is open.
+- **Doors and windows:** Five gates at one end, dark inside.
+- **Ornament:** A spine with an obelisk and gilded turning posts, a box for the emperor, the track itself empty.
+- **Scale:** 24 by 20 m and 10 m high, on a plot of 24 m.
+- **Animation:** A chariot runs seven laps when Nimbus records a call to this function. Between calls nobody runs.
+- **Status:** As every building. Creating: scaffolding. Failed: a red column and smoke. Stopped: in shade.
+- **Zoom:** City: the curved end. District: gates and spine. Building: the team, while it runs.
+- **Modelled on:** [picture 400](#picture-400): teams of four at full run; [picture 63](#picture-63): the curved end and its substructure; [picture 76](#picture-76): the obelisk on the spine.
+
+### Κάγκελλα, what starts a function
+
+`gates`
+
+- **For:** `aws::lambda::eventsourcemapping`
+- **In history:** The carceres, the starting gates at the north end of the Hippodrome. (read, H1)
+- **Why:** A mapping holds the function back until records arrive, then lets it run.
+- **Form:** A row of arched gates. Open when enabled, shut when disabled.
+- **Materials and colours:** Marble piers, brick above, plank doors `#8a5a33`.
+- **Roof:** In the city’s roof colour, one long ridge.
+- **Doors and windows:** Five arches with two leaves each.
+- **Ornament:** A blue flag at one end and a green one at the other.
+- **Scale:** 23 by 13 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. Its doors stand open, and shut when the API says the mapping is disabled.
+- **Zoom:** District: the row of arches. Building: the open or shut leaves.
+- **Modelled on:** [picture 400](#picture-400): the teams that came out of them. No picture of the starting gates was found. Their row of arches is from the description (H1), their look is invented.
+
+### Μνημεῖον Πορφυρίου, published version
+
+`victor`
+
+- **For:** `aws::lambda::version`
+- **In history:** The statue bases of the charioteer Porphyrius on the spine of the track: seven are known and two survive. (read, H3)
+- **Why:** A version is a record of one state, cut in stone and never changed.
+- **Form:** A carved base with a bronze charioteer. The version number is on the plaque.
+- **Materials and colours:** Marble base, bronze `#8a6a3a` team, a gold wreath.
+- **Roof:** None.
+- **Doors and windows:** None. A carved field on two sides.
+- **Ornament:** Four bronze horses, the driver, his wreath held up.
+- **Scale:** 11 by 9 m and 13 m high, on a plot of 24 m.
+- **Animation:** None: a version never changes.
+- **Status:** As every building.
+- **Zoom:** District: the base. Building: horses and wreath.
+- **Modelled on:** [picture 401](#picture-401): the carved base of the charioteer, on all four sides; [picture 144](#picture-144): four bronze horses in step.
+
+### Δῆμος, function alias
+
+`factions`
+
+- **For:** `aws::lambda::alias`
+- **In history:** The Blues and the Greens, the racing factions. (read, H4)
+- **Why:** An alias is the banner behind which a version runs, and its weights share races between two: a blue and green deployment, literally.
+- **Form:** A viewing box with a blue and a green banner. Two weights make two banners of unlike length.
+- **Materials and colours:** Marble and stone seats, brick back wall, blue and green cloth with gold hems.
+- **Roof:** In the city’s roof colour, on three columns.
+- **Doors and windows:** Open to the front.
+- **Ornament:** A blue banner. Where a second version has a share of the calls, a green one beside it, as long as its share.
+- **Scale:** 20 by 13 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: the seats. Building: the banners and who sits under which.
+- **Modelled on:** [picture 76](#picture-76): the emperor’s box and the crowd in rows, on the obelisk’s base.
+
+### Στάβλος, function layer
+
+`stable`
+
+- **For:** `aws::lambda::layerversion`
+- **In history:** The stables and harness rooms that served the teams. (inferred, H1)
+- **Why:** A layer is gear kept once and used by many functions.
+- **Form:** A low range of stalls with harness on the wall.
+- **Materials and colours:** Brick range on trodden earth `#b08a5a`, a wooden rail.
+- **Roof:** In the city’s roof colour, one low ridge.
+- **Doors and windows:** Six stalls with dark arches.
+- **Ornament:** Harness and collars on the rail, hay, three horses.
+- **Scale:** 22 by 14 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: the stalls. Building: harness and hay.
+- **Modelled on:** [picture 50](#picture-50): a range of like stalls round a yard; [picture 54](#picture-54): a plain low house of cut stone. No picture of the Hippodrome’s stables exists. Invented.
+
+### Οἰκία, virtual machine
+
+`house`
+
+- **For:** `microsoft.compute/virtualmachines`, `aws::ec2::instance`, `compute.googleapis.com/instance`
+- **In history:** The domus, the city house. The Notitia counts them for each region. (read, N1)
+- **Why:** A whole household of its own: its own rooms, store and door.
+- **Form:** Two wings of two storeys round a small yard.
+- **Materials and colours:** Plaster, rose or honey, by the resource’s ID, on a stone yard wall.
+- **Roof:** In the city’s roof colour, on two wings and a porch.
+- **Doors and windows:** Arched windows on two floors, a porch on columns.
+- **Ornament:** A yard with a cypress and a well.
+- **Scale:** 20 by 18 m and 10 m high, on a plot of 24 m.
+- **Animation:** Smoke from the hearth while the API says it is running.
+- **Status:** As every building. A larger machine is a higher house: the inspector names the field.
+- **Zoom:** City: the plaque. District: wings and yard. Building: windows and well.
+- **Modelled on:** [picture 60](#picture-60): the pitched stone houses of Serjilla; [picture 54](#picture-54): two storeys and a yard wall; [picture 211](#picture-211): red tile roofs at Mystras.
+
+### Συνοικία, node pool or scale set
+
+`insula`
+
+- **For:** `microsoft.compute/virtualmachinescalesets`, `microsoft.containerservice/managedclusters/agentpools`, `aws::eks::nodegroup`, `container.googleapis.com/nodepool`
+- **In history:** The tenement: many like rooms under one owner. (general)
+- **Why:** Equal machines, added and removed together.
+- **Form:** A tenement of five storeys over shops.
+- **Materials and colours:** Brick `#b4573a` over a stone ground floor.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Shops with arches below, rows of windows on five floors.
+- **Ornament:** Wooden balconies and three awnings.
+- **Scale:** 20 by 20 m and 24 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. As many houses as the count says, up to nine. The number is on the plaque.
+- **Zoom:** City: its height. District: rows of windows. Building: balconies and awnings.
+- **Modelled on:** [picture 59](#picture-59): the Ara Coeli insula: shops below, storeys of rooms above; [picture 125](#picture-125): brick streets of Ostia.
+
+### Προσθήκη, VM extension
+
+`annex`
+
+- **For:** `microsoft.compute/virtualmachines/extensions`
+- **In history:** A lean-to built on a house. (invented)
+- **Why:** It has no life without its machine.
+- **Form:** A small lean-to with a tool bench.
+- **Materials and colours:** Honey plaster house, timber posts.
+- **Roof:** A hipped roof on the house and one slope of tiles over the lean-to, in the city’s colour.
+- **Doors and windows:** Two windows. The lean-to is open.
+- **Ornament:** A bench, a crate and a jar.
+- **Scale:** 17 by 13 m and 11 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: house and lean-to. Building: the bench.
+- **Modelled on:** [picture 59](#picture-59): later building leaned against an older house. Invented.
+
+### Κολληγιᾶτοι, availability or placement group
+
+`firewatch`
+
+- **For:** `microsoft.compute/availabilitysets`, `microsoft.compute/proximityplacementgroups`, `microsoft.compute/hostgroups`
+- **In history:** The collegiati, the firemen the Notitia lists for each region. Zeno's building law asked for twelve feet between houses. (read, N1, Z1)
+- **Why:** The group says how far apart machines stand, so that one fire does not take them all, or that they stand close.
+- **Form:** A watch house with buckets, hooks and ladders.
+- **Materials and colours:** Stone hall, rose brick tower.
+- **Roof:** In the city’s roof colour on both.
+- **Doors and windows:** One porphyry door.
+- **Ornament:** A ladder, hooks on poles, a row of buckets, a water trough, a bell in the tower.
+- **Scale:** 20 by 15 m and 16 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: hall and tower. Building: ladder and buckets.
+- **Modelled on:** [picture 402](#picture-402): the barracks of the fire watch at Ostia. The collegiati had no barracks that we know. The look is invented.
+
+### Ἐργαστήριον, web app or static site
+
+`workshop`
+
+- **For:** `microsoft.web/sites`, `microsoft.web/sites/slots`, `microsoft.web/staticsites`
+- **In history:** A shop open to the street under the porticoes of the Mese. (read, M1)
+- **Why:** It serves whoever comes to its door. A slot is a second shop, made ready behind.
+- **Form:** A brick workshop with two gables and a chimney, open to the street.
+- **Materials and colours:** Dark brick with pale bands.
+- **Roof:** Two gables side by side in the city’s roof colour, and a tall chimney.
+- **Doors and windows:** Three wide shop arches.
+- **Ornament:** Barrels and crates at the door.
+- **Scale:** 21 by 17 m and 15 m high, on a plot of 24 m.
+- **Animation:** Smoke from the chimney while running.
+- **Status:** As every building.
+- **Zoom:** City: chimney. District: arches. Building: barrels.
+- **Modelled on:** [picture 99](#picture-99): the row of vaulted shops in Trajan’s Market; [picture 154](#picture-154): a masonry counter open to the street; [picture 87](#picture-87): shops along the wall at Sardis.
+
+### Ἔμβολος, App Service plan
+
+`embolos`
+
+- **For:** `microsoft.web/serverfarms`
+- **In history:** A colonnaded portico whose shops paid rent. A law of 424 gives the rents of the shops in the portico of Zeuxippus to the upkeep of the baths. (read, C1)
+- **Why:** The plan is the building that is paid for. The apps are the shops in it.
+- **Form:** A two-storey portico with shop bays. A bay is open for every app that names the plan.
+- **Materials and colours:** Brick shops below, honey plaster above, marble columns with gold capitals.
+- **Roof:** In the city’s roof colour, one long roof.
+- **Doors and windows:** Five shops with counters, seven windows above.
+- **Ornament:** Two storeys of columns in front, five awnings, two passers-by.
+- **Scale:** 24 by 15 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. As many as the plan has instances.
+- **Zoom:** City: the double colonnade. District: awnings. Building: counters.
+- **Modelled on:** [picture 154](#picture-154): shops with wide doors and a counter; [picture 209](#picture-209): a long colonnade before them; [picture 99](#picture-99): shops on two floors.
+
+### Μαγναύρα, logic app
+
+`automaton`
+
+- **For:** `microsoft.logic/workflows`
+- **In history:** The throne of the Magnaura: lions that roared and birds that sang, moved by machinery, to awe visitors. (read, G1)
+- **Why:** A trigger sets off fixed steps in a fixed order.
+- **Form:** A throne hall with a golden tree and two lions. They move only for a recorded run.
+- **Materials and colours:** Brick, marble front, porphyry steps, gold throne.
+- **Roof:** A high ridge over the nave and lower roofs on the aisles, in the city’s colour.
+- **Doors and windows:** One great open arch, windows along the aisles.
+- **Ornament:** The throne, two gold lions and a gold tree with birds. It is left open in front so that they are seen.
+- **Scale:** 22 by 20 m and 16 m high, on a plot of 24 m.
+- **Animation:** None. What it runs is not recorded by Nimbus.
+- **Status:** As every building.
+- **Zoom:** City: the arch. District: throne. Building: lions and tree.
+- **Modelled on:** [picture 98](#picture-98): the brickwork of the Great Palace. No picture of the Magnaura exists. That it had three aisles, the throne, the lions and the tree are in the descriptions (G1); the open front is invented.
+
+### Λιμήν τοῦ Νεωρίου, Container Apps environment
+
+`basin`
+
+- **For:** `microsoft.app/managedenvironments`
+- **In history:** The Neorion, the first harbour of the new city, with its docks. (read, P1)
+- **Why:** The basin in which all the ships of one environment lie.
+- **Form:** A walled basin with ship sheds round it.
+- **Materials and colours:** Stone moles with marble tops, brick sheds, sea green water.
+- **Roof:** Four barrel roofs in the city’s colour.
+- **Doors and windows:** Four sheds open to the water, one entrance between two lights.
+- **Ornament:** Two ships and a flame on each mole.
+- **Scale:** 23 by 22 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: the four sheds. District: ships. Building: the lights.
+- **Modelled on:** [picture 34](#picture-34): the excavated harbour of Theodosius; [picture 200](#picture-200): sheds side by side, open to the water; [picture 102](#picture-102): harbours within walls on the old map. Its size and its lights are invented.
+
+### Νεώριον, container app or service
+
+`shipyard`
+
+- **For:** `microsoft.app/containerapps`, `microsoft.containerinstance/containergroups`, `run.googleapis.com/service`
+- **In history:** A ship shed with a hull on the slip. (read, P1)
+- **Why:** Goods travelled in jars, all alike: containers. The ship is the service that carries them.
+- **Form:** Two ship sheds side by side, a hull on the slip.
+- **Materials and colours:** Rose brick, timber, brown hull.
+- **Roof:** Two long barrel roofs in the city’s colour.
+- **Doors and windows:** Two tall open arches.
+- **Ornament:** A ship with a sail on the slip, crates: containers as cargo.
+- **Scale:** 20 by 23 m and 10 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. As many as the lowest number of replicas the API gives.
+- **Zoom:** City: twin vaults. District: hull. Building: crates.
+- **Modelled on:** [picture 200](#picture-200): the Venetian neoria at Chania: a row of long vaults open to the water; [picture 201](#picture-201): the same from across the harbour.
+
+### Δρόμων, container job
+
+`dromon`
+
+- **For:** `microsoft.app/jobs`, `microsoft.batch/batchaccounts`, `run.googleapis.com/job`
+- **In history:** The dromon, the oared warship that went out on an order and came home. (general)
+- **Why:** A job goes out, does its work and ends.
+- **Form:** A galley in an open slip, oars drawn in. It is out while an execution runs.
+- **Materials and colours:** Stone quays, timber posts, a porphyry red hull.
+- **Roof:** In the city’s roof colour, one long roof on posts.
+- **Doors and windows:** Open on every side.
+- **Ornament:** A long low galley with nine pairs of oars and a red cabin.
+- **Scale:** 23 by 13 m and 12 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. Out: the slip is empty while an execution runs, where the API says so.
+- **Zoom:** City: the long roof. District: the galley. Building: oars.
+- **Modelled on:** [picture 83](#picture-83): the dromon: a low hull and banked oars; [picture 201](#picture-201): the shed it lies in.
+
+### Πλοῦς, one execution of a job
+
+`voyage`
+
+- **For:** `run.googleapis.com/execution`
+- **In history:** One voyage. (general)
+- **Why:** It has a start, an end and an outcome.
+- **Form:** A small galley at a mooring: under oars, home, or wrecked.
+- **Materials and colours:** Timber hull, sail in the city’s colour, a stone quay.
+- **Roof:** None.
+- **Doors and windows:** None.
+- **Ornament:** Mooring ropes to two posts.
+- **Scale:** 15 by 10 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. Under sail while it runs, home with the sail down when it has ended, broken in two when it failed.
+- **Zoom:** District: hull and sail. Building: ropes.
+- **Modelled on:** [picture 15](#picture-15): small hulls and one sail.
+
+### Σκαρίον, revision
+
+`hull`
+
+- **For:** `run.googleapis.com/revision`
+- **In history:** A hull on the stocks. (general)
+- **Why:** Each is built once and kept. The newest one sails.
+- **Form:** A hull on a timber cradle, launched when it carries traffic.
+- **Materials and colours:** Fresh timber on the stocks, darker once afloat.
+- **Roof:** None.
+- **Doors and windows:** None.
+- **Ornament:** Ribs, props, planks in a pile. Afloat it has a sail in the city’s colour.
+- **Scale:** 18 by 10 m and 6 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. On the stocks until it carries traffic, then in the water under sail. The inspector says how much.
+- **Zoom:** District: ribs or sail. Building: props and planks.
+- **Modelled on:** [picture 34](#picture-34): a hull with its ribs, as excavated; [picture 201](#picture-201): the slip.
+
+### Μηχανικοί, template deployment
+
+`lodge`
+
+- **For:** `microsoft.resources/deployments`
+- **In history:** The builders' lodge of the mechanikoi, as Anthemios and Isidoros were called. (general)
+- **Why:** A deployment is a plan that has others built.
+- **Form:** An open lodge with a drawing floor, a crane and a model.
+- **Materials and colours:** Timber posts on earth, a plaster drawing floor, marble blocks.
+- **Roof:** In the city’s roof colour, on posts.
+- **Doors and windows:** Open.
+- **Ornament:** A plan drawn in blue on the floor, a crane with a block, a model of a domed hall on a table.
+- **Scale:** 22 by 17 m and 10 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. Failed: a red column and smoke.
+- **Zoom:** District: the crane. Building: plan and model.
+- **Modelled on:** [picture 403](#picture-403): masons at work, a scaffold and a hod; [picture 35](#picture-35): a crane with its block. Invented.
+
 ### Μονή, cluster
 
 `monastery`
 
 - **For:** `microsoft.containerservice/managedclusters`, `aws::eks::cluster`, `container.googleapis.com/cluster`
-- **Form:** A walled complex on its own ground: the great church stands in the middle, and nodes, deployments, pods and services stand round it as its cells, refectory and halls.
-- **Materials and colours:** Alternating stone `#eadfc4` and brick `#b4573a`, courtyard `#d6c08a`.
-- **Roof:** A central dome in the city’s roof colour on a tall drum, four smaller domes on the corners.
-- **Doors and windows:** A deep purple west door under an arch, tall narrow windows, eight windows in the drum.
-- **Ornament:** Courses of brick, a red line under the eaves, a gilded cross, a bell arch beside the door.
-- **Scale:** The largest building on one plot, one and a half times a house.
+- **In history:** The great monasteries, Stoudios and Pantokrator, lived by a written rule, the typikon. (read, T1, T2)
+- **Why:** A cluster keeps to a declared state. The control plane is its abbot.
+- **Form:** The great church of a monastery, on its own walled ground, with the nodes, deployments, pods and services of the cluster round it.
+- **Materials and colours:** Rose brick in courses, marble doorway.
+- **Roof:** Five domes on drums and four vaults in the city’s roof colour.
+- **Doors and windows:** A porch on columns, tall windows, a rounded apse.
+- **Ornament:** A gold cross on each dome.
+- **Scale:** 20 by 19 m and 27 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** Empire: its dome is visible. City: badge. District: the cloister wall and its cells. Building: brick bands and bell. System namespaces are an inner cloister that opens only with the toggle.
-- **Modelled on:** [picture 22](#picture-22): Hosios Loukas: two churches, cloisonné brickwork, octagonal drum; [picture 52](#picture-52): the courtyard ranges of the Great Lavra; [picture 49](#picture-49): a monastery as one walled block
-
-### Τράπεζα, deployment of pods
-
-`refectory`
-
-- **For:** `nimbus.kubernetes/deployments`
-- **Form:** A long hall with a rounded end, where the brothers eat together: one deployment feeds many pods.
-- **Materials and colours:** Plaster `#e8d2b0`, brick arches.
-- **Roof:** One long gable in the city’s tile and a half cone over the apse.
-- **Doors and windows:** A row of five arched windows and one door on the long side.
-- **Ornament:** A painted band of red under the eaves.
-- **Scale:** As long as a plot, lower than the church.
-- **Animation:** Smoke from the kitchen while running.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: gable and apse. Building: windows and painted band.
-- **Modelled on:** [picture 52](#picture-52): the long ranges round the court at the Great Lavra
+- **Status:** As every building.
+- **Zoom:** Empire: its dome. City: badge. District: the wall round its ground and what stands in it. Building: porch and crosses.
+- **Modelled on:** [picture 22](#picture-22): Hosios Loukas: two churches, cloisonné brickwork, octagonal drum; [picture 52](#picture-52): the courtyard ranges of the Great Lavra; [picture 49](#picture-49): a monastery as one walled block.
 
 ### Κοιτών, node
 
 `dormitory`
 
 - **For:** `nimbus.kubernetes/nodes`
-- **Form:** A two-storey range with an open gallery, where the brothers sleep: one node that carries pods.
-- **Materials and colours:** Stone below, plaster above, timber gallery `#8a5a33`.
-- **Roof:** A low gable in the city’s tile.
-- **Doors and windows:** Four doors below, four windows on the gallery.
-- **Ornament:** A small flag in the city’s colour.
-- **Scale:** As wide as a plot, as high as a house.
+- **In history:** The range where the monks slept. (general, T1)
+- **Why:** Pods live on it.
+- **Form:** A two-storey range with a timber gallery.
+- **Materials and colours:** Rose brick, a timber gallery.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Doors and windows in rows along the gallery.
+- **Ornament:** A small cross on the ridge.
+- **Scale:** 22 by 13 m and 17 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: gallery visible. Building: doors and posts.
-- **Modelled on:** [picture 52](#picture-52): galleries on timber posts above a stone ground floor
+- **Status:** As every building.
+- **Zoom:** District: the gallery. Building: doors and posts.
+- **Modelled on:** [picture 52](#picture-52): galleries on timber posts above a stone ground floor.
 
-### Συνοικία, node pool or scale set
+### Τράπεζα, deployment of pods
 
-`insula`
+`refectory`
 
-- **For:** `microsoft.containerservice/managedclusters/agentpools`, `microsoft.compute/virtualmachinescalesets`, `aws::eks::nodegroup`, `aws::eks::fargateprofile`, `container.googleapis.com/nodepool`
-- **Form:** A tenement of four storeys: many equal rooms, one owner.
-- **Materials and colours:** Brick `#c06a45` with pale string courses.
-- **Roof:** Flat behind a parapet, with a small tiled stair hut.
-- **Doors and windows:** Shops below, twelve equal windows above in three rows.
-- **Ornament:** Balconies on the second floor and a line of washing.
-- **Scale:** The tallest dwelling, twice as high as a house.
+- **For:** `nimbus.kubernetes/deployments`
+- **In history:** The hall where the whole community met. The Pantokrator rule fixed the number of monks at 80. (read, T2)
+- **Why:** A deployment fixes how many pods there are.
+- **Form:** A long vaulted hall with a rounded end.
+- **Materials and colours:** Rose brick.
+- **Roof:** One barrel roof in the city’s colour and a half dome over the round end.
+- **Doors and windows:** A row of arched windows on the long side.
+- **Ornament:** A kitchen chimney, a bench outside.
+- **Scale:** 24 by 15 m and 13 m high, on a plot of 24 m.
+- **Animation:** Smoke from the kitchen while running.
+- **Status:** As every building. The number on the plaque is how many pods are wanted.
+- **Zoom:** City: the long vault. District: windows. Building: bench.
+- **Modelled on:** [picture 52](#picture-52): the long ranges round the court at the Great Lavra.
+
+### Χορός, replica set
+
+`choir`
+
+- **For:** `nimbus.kubernetes/replicasets`
+- **In history:** A monastery sang with two choirs, right and left, taking turns. (general)
+- **Why:** The old and the new replica set take over from each other.
+- **Form:** A small chapel with one row of stalls.
+- **Materials and colours:** Rose brick on a stone floor, wooden stalls.
+- **Roof:** In the city’s roof colour, a ridge and a half dome over the apse.
+- **Doors and windows:** Three windows on the side.
+- **Ornament:** Five choir stalls in a row with a monk in each, a cross on the gable.
+- **Scale:** 15 by 12 m and 11 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and shutters closed and no washing. Deleted: ruins.
-- **Zoom:** City: height sets it apart. District: rows of windows. Building: balconies and washing; the size is a fact in the inspector.
-- **Modelled on:** [picture 59](#picture-59): the Ara Coeli insula: shops below, storeys of rooms above; [picture 125](#picture-125): brick streets of Ostia
+- **Status:** As every building.
+- **Zoom:** District: chapel and apse. Building: the five stalls.
+- **Modelled on:** [picture 49](#picture-49): a church within a monastery and its range; [picture 43](#picture-43): monks before a screen.
 
-### Κελλίον, pod, version or part
+### Κελλίον, pod
 
 `cell`
 
-- **For:** `nimbus.kubernetes/pods`, `microsoft.compute/virtualmachines/extensions`, `aws::eks::addon`, `aws::lambda::layerversion`, `aws::lambda::version`, `aws::lambda::alias`, `run.googleapis.com/execution`, `run.googleapis.com/revision`
-- **Form:** A monk’s cell: one round hut.
-- **Materials and colours:** Plastered stone `#eadfc4`.
-- **Roof:** A small shallow dome in the city’s roof colour.
+- **For:** `nimbus.kubernetes/pods`
+- **In history:** A monk's cell. (general, T1)
+- **Why:** One pod, one small dwelling, easily left and taken up.
+- **Form:** A round hut with a dome. Pods only.
+- **Materials and colours:** Plastered stone.
+- **Roof:** A small dome in the city’s roof colour.
 - **Doors and windows:** One dark door.
-- **Ornament:** A cross scratched over the door.
-- **Scale:** The smallest building, half a house.
+- **Ornament:** A cross on the dome, a bench at the door.
+- **Scale:** 13 by 14 m and 13 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: dome and badge. Building: door and cross.
-- **Modelled on:** [picture 138](#picture-138): a small dome on a low round drum; [picture 41](#picture-41): huts alone on the rock
+- **Status:** As every building.
+- **Zoom:** District: dome and badge. Building: door and bench.
+- **Modelled on:** [picture 138](#picture-138): a small dome on a low round drum; [picture 41](#picture-41): huts alone on the rock.
 
-### Οικία, virtual machine
+### Μετόχιον, Fargate profile
 
-`house`
+`metochion`
 
-- **For:** `microsoft.compute/virtualmachines`, `aws::ec2::instance`, `compute.googleapis.com/instance`
-- **Form:** A brick-and-stone house round a small yard with a stable at its side.
-- **Materials and colours:** Stone `#eadfc4` with two brick bands.
-- **Roof:** A pitched roof in the city’s tile, laid in ridges.
-- **Doors and windows:** A plank door, two shuttered windows, an upper gallery window.
-- **Ornament:** A vine over the door and a clay chimney. Three patterns, picked by ID, so a street is not one house repeated.
-- **Scale:** The measure for everything else: one plot, one storey and a loft.
-- **Animation:** Smoke rises from the chimney while the API says it is running.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and shutters closed and no smoke. Deleted: ruins.
-- **Zoom:** City: badge. District: roof and door. Building: shutters, vine, stable.
-- **Modelled on:** [picture 60](#picture-60): the pitched stone houses of Serjilla; [picture 54](#picture-54): two storeys and a yard wall; [picture 211](#picture-211): red tile roofs at Mystras
-
-### Ιππόδρομος, placement or availability group
-
-`hippodrome`
-
-- **For:** `microsoft.compute/availabilitysets`, `microsoft.compute/proximityplacementgroups`
-- **Form:** The arena in small: a long track, rounded at one end, with a spine down the middle.
-- **Materials and colours:** Marble seats `#eadfc4`, sand `#dcb870`.
-- **Roof:** None; it is open.
-- **Doors and windows:** Four starting gates at the straight end.
-- **Ornament:** An obelisk, a serpent column and a turning post on the spine.
-- **Scale:** Fills its plot, low except for the obelisk.
+- **For:** `aws::eks::fargateprofile`
+- **In history:** A monastery's dependency on somebody else's ground. (read, T3)
+- **Why:** Pods of the cluster that live on no node of its own.
+- **Form:** A small walled church house with the mother house's banner.
+- **Materials and colours:** Stone wall, rose brick chapel, plaster range.
+- **Roof:** One dome with a cross and a low ridge, in the city’s colour.
+- **Doors and windows:** One gate, two windows.
+- **Ornament:** A cypress, and the purple banner of the mother house.
+- **Scale:** 19 by 18 m and 13 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: the obelisk. District: track and seats.
-- **Modelled on:** [picture 47](#picture-47): the obelisk standing alone in the square; [picture 76](#picture-76): its sculpted marble base; [picture 71](#picture-71): the twisted bronze serpent column; [picture 63](#picture-63): the curved end, the Sphendone
+- **Status:** As every building.
+- **Zoom:** City: the walled square. District: chapel. Building: the banner.
+- **Modelled on:** [picture 107](#picture-107): a small church of brick and stone; [picture 41](#picture-41): a house of monks away from the city.
 
-### Εργαστήριον, web app or workflow
+### Διακονία, cluster add-on
 
-`workshop`
+`diakonia`
 
-- **For:** `microsoft.web/serverfarms`, `microsoft.web/sites`, `microsoft.web/sites/slots`, `microsoft.web/staticsites`, `microsoft.logic/workflows`
-- **Form:** A shop open to the street with a workroom behind.
-- **Materials and colours:** Honey plaster `#ddcba0`, green and white awning.
-- **Roof:** Flat, with one small dome and a brick flue.
-- **Doors and windows:** A wide shop arch, a counter window, one side window.
-- **Ornament:** Goods on the counter and a hanging sign.
-- **Scale:** As wide as a house, a little lower.
-- **Animation:** Smoke from the flue while running.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: awning. District: counter. Building: goods and sign.
-- **Modelled on:** [picture 99](#picture-99): the row of vaulted shops in Trajan’s Market; [picture 154](#picture-154): a masonry counter open to the street; [picture 87](#picture-87): shops along the wall at Sardis
-
-### Γραφείον, function
-
-`scriptorium`
-
-- **For:** `aws::lambda::function`, `cloudfunctions.googleapis.com/function`
-- **Form:** One small room with a scribe at a desk, seen through a wide arch.
-- **Materials and colours:** Marble front `#eadfc4`, purple back wall.
-- **Roof:** A short barrel vault in the city’s roof colour.
-- **Doors and windows:** One arch, wide enough to see in.
-- **Ornament:** A book cupboard, a lamp, a scroll on the desk.
-- **Scale:** Small: two thirds of a house.
-- **Animation:** None of its own. Its scribe is a picture; a recorded call sends a rider.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the room is dark and empty. Deleted: ruins.
-- **Zoom:** District: arch and lamp. Building: scribe, desk, cupboard.
-- **Modelled on:** [picture 13](#picture-13): Ezra writing before an open book cupboard; [picture 130](#picture-130): a scribe at a sloping desk
-
-### Νεώριον, container app or job
-
-`shipyard`
-
-- **For:** `microsoft.containerinstance/containergroups`, `microsoft.app/managedenvironments`, `microsoft.app/containerapps`, `microsoft.app/jobs`, `run.googleapis.com/service`, `run.googleapis.com/job`
-- **Form:** Two ship sheds side by side with their open ends to the front, a hull on one slip.
-- **Materials and colours:** Pale stone `#d9c9a4`, timber slip, brown hull.
-- **Roof:** Two long barrel roofs in the city’s tile.
-- **Doors and windows:** Two tall open arches.
-- **Ornament:** Crates on the quay: containers as cargo.
-- **Scale:** As wide as a plot, as high as a house.
-- **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and no hull on the slip. Deleted: ruins.
-- **Zoom:** City: twin vaults. District: hull. Building: crates and slip timbers.
-- **Modelled on:** [picture 200](#picture-200): the Venetian neoria at Chania: a row of long vaults open to the water; [picture 201](#picture-201): the same from across the harbour
+- **For:** `aws::eks::addon`
+- **In history:** The service offices of a monastery: bakery, infirmary, lamps. (general, T2)
+- **Why:** It serves the cluster and not the users.
+- **Form:** A bakehouse with an oven.
+- **Materials and colours:** Honey plaster hall, a brick oven.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Windows on the side, the glowing mouth of the oven.
+- **Ornament:** A table with seven loaves, a chimney.
+- **Scale:** 17 by 13 m and 8 m high, on a plot of 24 m.
+- **Animation:** Smoke from the oven while it is active.
+- **Status:** As every building.
+- **Zoom:** District: the oven. Building: loaves.
+- **Modelled on:** [picture 404](#picture-404): the arched mouth of a bakery oven; [picture 405](#picture-405): loaves in a pile, handed out over a table. Invented.
 
 ## Buildings: data
 
-### Ωρείον, object storage
+### Ὡρεῖον, object storage
 
 `granary`
 
-- **For:** `microsoft.storage/storageaccounts`, `microsoft.storage/storageaccounts/blobservices/containers`, `aws::s3::bucket`, `storage.googleapis.com/bucket`
-- **Form:** A long vaulted warehouse with buttresses.
-- **Materials and colours:** Brick `#b4573a` and stone bands, pale floor.
-- **Roof:** Two parallel gables in the city’s tile.
-- **Doors and windows:** A wide loading door with a pediment, high slit windows for air.
-- **Ornament:** Amphorae stacked at the side, sacks and a tally board by the door. A bucket anyone can read carries a red “Public” mark.
-- **Scale:** As wide as a plot, higher than a house.
+- **For:** `microsoft.storage/storageaccounts`, `aws::s3::bucket`, `storage.googleapis.com/bucket`
+- **In history:** The horrea, such as the Alexandrina in the ninth region. (read, N1)
+- **Why:** Goods of any kind in bulk, by the sack.
+- **Form:** Two long stores under two gables.
+- **Materials and colours:** Dark brick with pale bands.
+- **Roof:** Two gables side by side in the city’s roof colour.
+- **Doors and windows:** High slits for air between buttresses, loading doors.
+- **Ornament:** Sacks and a crate at the foot.
+- **Scale:** 21 by 21 m and 12 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: twin gables. District: door and amphorae. Building: sacks and tally board.
-- **Modelled on:** [picture 31](#picture-31): a rebuilt horreum: long, buttressed, few openings; [picture 36](#picture-36): the granary at Andriake; [picture 40](#picture-40): amphorae stacked in rows
+- **Status:** As every building.
+- **Zoom:** City: twin gables. District: buttresses. Building: sacks.
+- **Modelled on:** [picture 31](#picture-31): a rebuilt horreum: long, buttressed, few openings; [picture 36](#picture-36): the granary at Andriake; [picture 40](#picture-40): amphorae stacked in rows.
 
-### Πιθεών, disk, image or snapshot
+### Θόλος, blob container
 
-`pithos`
+`bay`
 
-- **For:** `microsoft.compute/disks`, `microsoft.compute/snapshots`, `microsoft.compute/images`, `microsoft.compute/galleries`, `pubsub.googleapis.com/snapshot`
-- **Form:** A yard of great storage jars sunk to the shoulder.
-- **Materials and colours:** Terracotta `#c4754a`, earth `#b08a5a`, low stone wall.
-- **Roof:** A small lean-to over the back row.
-- **Doors and windows:** A gap in the wall.
-- **Ornament:** Lids of stone, rope round the necks.
-- **Scale:** Low: a third of a house.
+- **For:** `microsoft.storage/storageaccounts/blobservices/containers`
+- **In history:** One vaulted bay of a granary. (inferred, N1)
+- **Why:** A container is a part of its account and has its own door: open to all, or shut.
+- **Form:** One vault with its own door. The door stands open when it is public.
+- **Materials and colours:** Brick `#b4573a`, a marble lintel.
+- **Roof:** One barrel roof in the city’s colour.
+- **Doors and windows:** One wide door of two leaves with a dark bar.
+- **Ornament:** Heaps of grain inside, seen when the door is open.
+- **Scale:** 14 by 15 m and 10 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and lids on the jars. Deleted: ruins.
-- **Zoom:** District: six jars. Building: lids and rope.
-- **Modelled on:** [picture 40](#picture-40): the jar shapes and their pale crust
+- **Status:** As every building. The door is open when the API says that anybody may read it, and barred otherwise.
+- **Zoom:** District: vault and door. Building: the grain.
+- **Modelled on:** [picture 31](#picture-31): one vaulted store beside the next; [picture 427](#picture-427): the doors of a granary, all alike.
 
-### Ναός, database or table
+### Λογιστήριον, settings of a storage service
 
-`church`
+`clerk`
 
-- **For:** `microsoft.storage/storageaccounts/tableservices/tables`, `microsoft.sql/servers`, `microsoft.sql/servers/databases`, `microsoft.documentdb/databaseaccounts`, `microsoft.dbforpostgresql/flexibleservers`, `microsoft.dbformysql/flexibleservers`, `aws::dynamodb::table`
-- **Form:** A cross-in-square church.
-- **Materials and colours:** Brick and stone in thin bands, marble door frame.
-- **Roof:** One dome in the city’s roof colour on an eight-sided drum, a gable on each arm.
-- **Doors and windows:** A west door, three windows in the apse.
-- **Ornament:** Gold light of an icon screen in the door when a local engine really runs. When none does, the nave is empty and dark and the label says “no engine”.
-- **Scale:** Higher than a house, lower than a monastery’s church.
+- **For:** `microsoft.storage/storageaccounts/blobservices`, `microsoft.storage/storageaccounts/fileservices`, `microsoft.storage/storageaccounts/queueservices`, `microsoft.storage/storageaccounts/tableservices`
+- **In history:** The clerk's desk of a store. (inferred)
+- **Why:** It holds only the settings of one part of the account.
+- **Form:** A desk under an awning.
+- **Materials and colours:** Four posts, a wooden desk.
+- **Roof:** An awning in the city’s colour with a gold edge.
+- **Doors and windows:** Open.
+- **Ornament:** A clerk, an ink jar, a rack with rolls.
+- **Scale:** 12 by 10 m and 6 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the doors are shut. Deleted: ruins.
-- **Zoom:** City: dome. District: apse. Building: bands and door light.
-- **Modelled on:** [picture 107](#picture-107): the Kapnikarea: small, tight, tiled gables round a drum; [picture 108](#picture-108): the all-brick Panagia Chalkeon; [picture 119](#picture-119): arcaded brick and several drums; [picture 43](#picture-43): the gold wall of an icon screen
+- **Status:** As every building.
+- **Zoom:** District: the awning. Building: desk and rolls.
+- **Modelled on:** [picture 13](#picture-13): a scribe, his table and his cupboard. Invented.
 
-### Λουτρόν, cache
+### Κῶδιξ, database or table
 
-`baths`
+`register`
+
+- **For:** `microsoft.sql/servers/databases`, `microsoft.storage/storageaccounts/tableservices/tables`, `aws::dynamodb::table`
+- **In history:** The tax registers of the empire. One, the Cadaster of Thebes, survives in part. (read, R1)
+- **Why:** Rows under a key.
+- **Form:** A hall with tall shelves of bound registers behind an arcade.
+- **Materials and colours:** Honey plaster, marble columns with gold capitals.
+- **Roof:** In the city’s roof colour, one ridge and a slope over the columns.
+- **Doors and windows:** Five tall arches, each filled with shelves.
+- **Ornament:** Four shelves of bound registers in each arch, a porphyry volume on a stand.
+- **Scale:** 21 by 17 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. A dashed plot, and no light, when no database runs behind it.
+- **Zoom:** City: the columned front. District: shelves. Building: the books.
+- **Modelled on:** [picture 13](#picture-13): bound books lying on the shelves of a cupboard; [picture 406](#picture-406): a tax register cut in marble. The hall is invented. The bound books are real.
+
+### Γενικόν, database server
+
+`genikon`
+
+- **For:** `microsoft.dbformysql/flexibleservers`, `microsoft.dbforpostgresql/flexibleservers`, `microsoft.sql/servers`
+- **In history:** The Genikon, the office of the general taxes. That the registers lay there is my inference. (inferred, R1)
+- **Why:** The server is the office. Its databases are the registers it keeps.
+- **Form:** A strong three-storey office round a court.
+- **Materials and colours:** Pale stone, a porphyry centre.
+- **Roof:** In the city’s roof colour, on three wings and the centre.
+- **Doors and windows:** One gilded door, windows on every floor.
+- **Ornament:** A great gold coin over the door, a cross, a table with three coins.
+- **Scale:** 23 by 21 m and 19 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. A dashed plot when no database runs behind it.
+- **Zoom:** City: the porphyry centre. District: the coin. Building: the table.
+- **Modelled on:** [picture 66](#picture-66): a hall of three storeys in banded stone and brick; [picture 8](#picture-8): the coin. Its form is not known. Invented.
+
+### Χαρτοφυλάκιον, document database
+
+`chartophylakion`
+
+- **For:** `microsoft.documentdb/databaseaccounts`
+- **In history:** The chartophylax kept the documents and records of the Great Church. (read, R2)
+- **Why:** Cosmos DB keeps documents, not only rows.
+- **Form:** A two-storey record house with chests of scrolls.
+- **Materials and colours:** Rose brick, a marble porch.
+- **Roof:** A hipped roof with a cross, in the city’s colour.
+- **Doors and windows:** Four windows above a porch of five columns.
+- **Ornament:** Four chests, each full of single rolled documents.
+- **Scale:** 20 by 17 m and 17 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. A dashed plot when no database runs behind it.
+- **Zoom:** City: the porch. District: chests. Building: rolls and locks.
+- **Modelled on:** [picture 13](#picture-13): books and rolls kept in a chest; [picture 82](#picture-82): clergy with their documents. It was in the patriarch’s palace, whose form is not known. Invented.
+
+### Νυμφαῖον, cache
+
+`nymphaeum`
 
 - **For:** `microsoft.cache/redis`
-- **Form:** A row of three halls joined together, each under its own dome.
-- **Materials and colours:** Rose plaster `#d9a58c`, brick, blue pool.
-- **Roof:** Three shallow domes pierced with glass eyes, in the city’s roof colour.
-- **Doors and windows:** One low door, no windows, because heat escapes through them.
-- **Ornament:** A pool in front and a furnace mouth at the side.
-- **Scale:** As wide as a plot, low.
-- **Animation:** Steam rises from the domes while running.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the pool is dry and there is no steam. Deleted: ruins.
-- **Zoom:** City: three domes. District: pool. Building: furnace.
-- **Modelled on:** [picture 80](#picture-80): the Byzantine bath in Thessaloniki: brick, one main dome, almost no windows; [picture 87](#picture-87): the bath-gymnasium at Sardis
+- **In history:** The four nymphaea of the Notitia: basins in the city, filled from the aqueduct. (read, N2)
+- **Why:** Water kept near at hand, so that nobody goes to the source.
+- **Form:** A half dome over a basin with running spouts. Dry when no engine runs.
+- **Materials and colours:** Marble, water `#4fa3a5`, a porphyry spout.
+- **Roof:** A half dome in the city’s colour.
+- **Doors and windows:** One great arch, open.
+- **Ornament:** Columns round the back wall, a broad basin.
+- **Scale:** 21 by 21 m and 16 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. The basin is dry and the spouts are still when nothing runs behind it.
+- **Zoom:** City: the arch. District: water. Building: the spouts.
+- **Modelled on:** [picture 407](#picture-407): columns before niches, and water into a long basin; [picture 408](#picture-408): the basin’s rim.
 
 ### Κινστέρνα, file share
 
 `cistern`
 
 - **For:** `microsoft.storage/storageaccounts/fileservices/shares`
-- **Form:** The ground cut open to show the water hall below: rows of columns standing in it.
-- **Materials and colours:** Marble columns `#eadfc4`, brick vaults, water `#2f8f9b`, warm lamp light.
-- **Roof:** Its roof is the pavement of a square; the front half is cut away.
-- **Doors and windows:** A stair going down.
-- **Ornament:** One column stands on an upturned head, as two do in the real one.
-- **Scale:** As wide as a plot, low above ground and deep below.
+- **In history:** The cisterns, from which many houses drew at the same time. (read, N2)
+- **Why:** Many machines use one share at once.
+- **Form:** The ground cut open to show a hall of columns that stands in water.
+- **Materials and colours:** Stone rim, marble columns, water `#4fa3a5`, a brick vault.
+- **Roof:** One barrel over the back row, in the city’s colour. The rest is cut open.
+- **Doors and windows:** Open.
+- **Ornament:** Rows of columns standing in the water.
+- **Scale:** 22 by 20 m and 11 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the floor is dry. Deleted: ruins.
-- **Zoom:** District: columns in water. Building: the head and the stair.
-- **Modelled on:** [picture 14](#picture-14): the Basilica Cistern: red light, columns doubled in the water; [picture 29](#picture-29): marble columns close together; [picture 30](#picture-30): tall brick vaults of Philoxenos
+- **Status:** As every building.
+- **Zoom:** District: columns in water.
+- **Modelled on:** [picture 14](#picture-14): the Basilica Cistern: red light, columns doubled in the water; [picture 29](#picture-29): marble columns close together; [picture 30](#picture-30): tall brick vaults of Philoxenos.
 
-### Κεραμείον, image registry
+### Πιθεών, disk or snapshot
+
+`pithos`
+
+- **For:** `microsoft.compute/disks`, `microsoft.compute/snapshots`
+- **In history:** A cellar of great jars, sunk in the floor of a house. (general)
+- **Why:** A disk belongs to a machine and keeps what is in it.
+- **Form:** A yard of great jars, sunk to the shoulder.
+- **Materials and colours:** Terracotta `#c0703f`, earth, a low stone wall.
+- **Roof:** None.
+- **Doors and windows:** A gap in the wall.
+- **Ornament:** Twelve great jars and a trough.
+- **Scale:** 19 by 19 m and 4 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. A snapshot is one large jar with a lid and a red seal.
+- **Zoom:** District: the jars. Building: the seal.
+- **Modelled on:** [picture 40](#picture-40): the jar shapes and their pale crust.
+
+### Εἰκονογραφεῖον, machine image or gallery
+
+`iconshop`
+
+- **For:** `microsoft.compute/galleries`, `microsoft.compute/images`
+- **In history:** The icon painter copied a fixed model. By Theodore of Stoudios' teaching the copy bears the likeness of its prototype. (read, I1)
+- **Why:** Many machines are made after one image.
+- **Form:** A painter's workshop with one model and its copies.
+- **Materials and colours:** Honey plaster, gold grounds, blue robes.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** A wide dark front, open.
+- **Ornament:** One larger panel on an easel and four smaller copies in a row, a painter, a pot of paint.
+- **Scale:** 21 by 16 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: model and copies. Building: painter.
+- **Modelled on:** [picture 409](#picture-409): the painter at his panel; [picture 410](#picture-410): panel, easel and pots. The shop is invented.
+
+### Ὡρολόγιον, subscription snapshot
+
+`horologion`
+
+- **For:** `pubsub.googleapis.com/snapshot`
+- **In history:** The clock house near the Augustaion. (read, O1)
+- **Why:** The snapshot holds one instant of a subscription's backlog.
+- **Form:** A front with a sundial and small doors. The hands stand at the snapshot's time.
+- **Materials and colours:** Marble.
+- **Roof:** In the city’s roof colour, one gable.
+- **Doors and windows:** Twelve small doors in two rows, one of them lit.
+- **Ornament:** A dial, and a gilded stand before the building.
+- **Scale:** 15 by 12 m and 14 m high, on a plot of 24 m.
+- **Animation:** None: a snapshot is one moment, so the hands do not move.
+- **Status:** As every building.
+- **Zoom:** District: the dial. Building: the twelve doors.
+- **Modelled on:** [picture 131](#picture-131): a building that is a clock. The Horologion by the Augustaion is described and not drawn. Its twelve doors are after the descriptions of ancient public clocks.
+
+### Κεραμεῖον, container registry
 
 `kiln`
 
 - **For:** `microsoft.containerregistry/registries`
-- **Form:** A potter’s yard: a domed kiln, a crane and stacked goods, each sealed the same way.
-- **Materials and colours:** Fired clay `#b4573a`, timber, straw.
-- **Roof:** The kiln’s own dome with a vent.
+- **In history:** A potter's yard: jars made alike and stamped. (general)
+- **Why:** It keeps the images that containers are made from.
+- **Form:** A domed kiln with its shed and its jars.
+- **Materials and colours:** Fired clay, brick shed.
+- **Roof:** The kiln’s own dome with a vent, and a gable in the city’s colour.
 - **Doors and windows:** A glowing stoke hole.
-- **Ornament:** Amphorae in a stack, a tread-wheel crane, crates with a lead seal.
-- **Scale:** The crane is higher than a house, the kiln lower.
+- **Ornament:** Jars of one shape in a row, a pile of wood.
+- **Scale:** 21 by 19 m and 11 m high, on a plot of 24 m.
 - **Animation:** A thread of smoke while running.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the stoke hole is cold. Deleted: ruins.
-- **Zoom:** City: crane. District: kiln and stack. Building: wheel and seals.
-- **Modelled on:** [picture 35](#picture-35): the man-driven wheel of the medieval crane; [picture 40](#picture-40): jars stacked neck between shoulders; [picture 37](#picture-37): the plain beehive shape of a kiln
+- **Status:** As every building.
+- **Zoom:** City: the clay dome. District: jars.
+- **Modelled on:** [picture 35](#picture-35): the man-driven wheel of the medieval crane; [picture 40](#picture-40): jars stacked neck between shoulders; [picture 37](#picture-37): the plain beehive shape of a kiln.
 
 ## Buildings: monitoring
 
@@ -539,439 +952,853 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 `library`
 
-- **For:** `microsoft.operationalinsights/workspaces`, `microsoft.insights/components`, `microsoft.insights/diagnosticsettings`, `aws::logs::loggroup`
-- **Form:** A hall of scrolls behind a columned front.
-- **Materials and colours:** Marble `#eadfc4`, purple and gold scroll ends.
-- **Roof:** A pitched roof in the city’s roof colour.
-- **Doors and windows:** Open between five columns.
-- **Ornament:** Shelves of scroll ends in the back wall, a statue niche on each side.
-- **Scale:** As wide as a plot, a little higher than a house.
+- **For:** `microsoft.insights/components`, `microsoft.operationalinsights/workspaces`, `microsoft.operationsmanagement/solutions`, `aws::logs::loggroup`
+- **In history:** The imperial library that Constantius II founded, with its copyists. (read, L1)
+- **Why:** Everything written down and kept to be read later.
+- **Form:** A hall with columns all round, on six steps.
+- **Materials and colours:** Marble on six steps.
+- **Roof:** In the city’s roof colour, a temple roof.
+- **Doors and windows:** Open between columns, a dark door behind.
+- **Ornament:** A colonnade all round.
+- **Scale:** 20 by 20 m and 16 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and shutters between the columns. Deleted: ruins.
-- **Zoom:** City: columns. District: shelves. Building: niches.
-- **Modelled on:** [picture 2](#picture-2): the Library of Celsus: paired columns, niches with statues; [picture 13](#picture-13): the cupboard with its books lying flat
+- **Status:** As every building.
+- **Zoom:** City: columns. District: steps and door.
+- **Modelled on:** [picture 2](#picture-2): the Library of Celsus: paired columns, niches with statues; [picture 13](#picture-13): the cupboard with its books lying flat.
 
-### Σκοπιά, alert, action or scaling rule
+### Νοτάριος, diagnostic setting
+
+`notary`
+
+- **For:** `microsoft.insights/diagnosticsettings`
+- **In history:** A notary. The Book of the Eparch opens with their guild. (read, E1)
+- **Why:** He writes down what happens in one place and sends it to the library.
+- **Form:** A booth with a scribe.
+- **Materials and colours:** Honey plaster, a purple awning.
+- **Roof:** A small hipped roof in the city’s colour.
+- **Doors and windows:** One wide window with a counter.
+- **Ornament:** The notary, a scroll with gold ends, a gilded sign.
+- **Scale:** 11 by 10 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: the awning. Building: the scroll.
+- **Modelled on:** [picture 13](#picture-13): the writer at his table.
+
+### Σκοπιά, alert or network watcher
 
 `watchtower`
 
-- **For:** `microsoft.network/networkwatchers`, `microsoft.insights/autoscalesettings`, `microsoft.insights/actiongroups`, `microsoft.insights/metricalerts`, `microsoft.alertsmanagement/alerts`
-- **Form:** A tall square tower with a fire basket on top.
-- **Materials and colours:** Rubble stone `#cdbd94` with brick corners.
-- **Roof:** None; an iron basket on a platform.
-- **Doors and windows:** One raised door with a ladder, slits above.
-- **Ornament:** A bell under the platform.
-- **Scale:** Twice a house, the tallest thin building.
-- **Animation:** None. The fire on top burns only when the API reports the alert as fired.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: height. District: basket and ladder.
-- **Modelled on:** [picture 81](#picture-81): the chain of beacons that ran to the capital; [picture 44](#picture-44): the plain round shaft of Galata with a gallery near the top; [picture 118](#picture-118): rubble and brick of the Thessaloniki walls
+- **For:** `microsoft.alertsmanagement/alerts`, `microsoft.insights/metricalerts`, `microsoft.network/networkwatchers`
+- **In history:** A lookout tower. (general, B1)
+- **Why:** It watches one thing and lights its fire. The fire burns only for an alert that has fired.
+- **Form:** A tall square tower with a fire basket.
+- **Materials and colours:** Stone with pale courses, a small brick guardhouse.
+- **Roof:** A canopy in the city’s colour on four posts.
+- **Doors and windows:** A door and slits.
+- **Ornament:** A brazier with logs under the canopy.
+- **Scale:** 16 by 12 m and 30 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. The fire burns only when the API reports the alert as fired.
+- **Zoom:** City: height. District: brazier.
+- **Modelled on:** [picture 81](#picture-81): the chain of beacons that ran to the capital; [picture 44](#picture-44): the plain round shaft of Galata with a gallery near the top; [picture 118](#picture-118): rubble and brick of the Thessaloniki walls.
+
+### Βίγλα, action group
+
+`vigla`
+
+- **For:** `microsoft.insights/actiongroups`
+- **In history:** The Vigla, the regiment of the Watch, which guarded the palace. (read, V1)
+- **Why:** An action group is who is woken.
+- **Form:** A guardroom with shields and a bell.
+- **Materials and colours:** Rose brick, a stone parapet.
+- **Roof:** Flat behind crenels, with a low roof in the city’s colour.
+- **Doors and windows:** One porphyry door, windows on two floors.
+- **Ornament:** Shields on poles in red and blue, a great bell on a frame, two guards.
+- **Scale:** 21 by 16 m and 11 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: crenels. District: shields. Building: the bell.
+- **Modelled on:** [picture 84](#picture-84): guards with shields; [picture 118](#picture-118): walls with crenels. Invented.
+
+### Ἀννώνα, autoscale setting
+
+`annona`
+
+- **For:** `microsoft.insights/autoscalesettings`
+- **In history:** The prefect of the grain supply, who measured what the city needed. (read, A1)
+- **Why:** It raises and lowers the number by the need.
+- **Form:** An office with a great balance.
+- **Materials and colours:** Honey plaster hall, a gold balance on a wooden post.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Windows on the side.
+- **Ornament:** Sacks of grain in one pan, a weight in the other.
+- **Scale:** 17 by 14 m and 9 m high, on a plot of 24 m.
+- **Animation:** None: Nimbus does not record a scaling decision as an event.
+- **Status:** As every building.
+- **Zoom:** District: the balance. Building: sacks and weight.
+- **Modelled on:** [picture 405](#picture-405): goods handed out in public. No picture of a Byzantine public balance was found. A common balance.
 
 ### Ξενών, backup or recovery
 
 `hospital`
 
-- **For:** Types the API accepts that have no badge of their own; see `map-azure.js`.
-- **Form:** Two wards joined by a loggia round a herb garden.
-- **Materials and colours:** White plaster `#f1e7d2`, green doors.
-- **Roof:** Two low gables in the city’s tile.
-- **Doors and windows:** A loggia of three arches.
-- **Ornament:** Herbs in beds, a gold disc with a red cross over the door.
-- **Scale:** As wide as a plot, one storey.
+- **For:** `microsoft.recoveryservices/vaults`, `microsoft.dataprotection/backupvaults`
+- **In history:** The hospital of the Pantokrator, with about fifty beds. (read, T2)
+- **Why:** What is hurt is brought back.
+- **Form:** Three ranges round a court with a small domed chapel.
+- **Materials and colours:** Honey plaster.
+- **Roof:** In the city’s roof colour, on three ranges round a court, and a small dome.
+- **Doors and windows:** Rows of arched windows, one gate.
+- **Ornament:** A cross on the dome, beds of herbs in the court.
+- **Scale:** 22 by 21 m and 12 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: garden. Building: beds and sign.
-- **Modelled on:** [picture 92](#picture-92): plant pages of the Vienna Dioscurides; [picture 68](#picture-68): the Pantokrator, whose hospital had fifty beds
+- **Status:** As every building.
+- **Zoom:** District: the court. Building: herbs.
+- **Modelled on:** [picture 92](#picture-92): plant pages of the Vienna Dioscurides; [picture 68](#picture-68): the Pantokrator, whose hospital had fifty beds.
 
 ## Buildings: identity and management
 
-### Θησαυροφυλάκιον, keys and secrets
+### Σκευοφυλάκιον, key vault or key ring
 
 `treasury`
 
-- **For:** `microsoft.keyvault/vaults`, `cloudkms.googleapis.com/keyring`, `cloudkms.googleapis.com/cryptokey`
-- **Form:** A round vault of porphyry.
-- **Materials and colours:** Porphyry `#5a1f3d` speckled pale, gold bands.
-- **Roof:** A gilded dome with a cross, always gold whatever the city.
-- **Doors and windows:** One gilded door with a keyhole, a barred window.
-- **Ornament:** A guard on each side of the door, a gold cornice.
-- **Scale:** A little higher than a house and heavier.
+- **For:** `microsoft.keyvault/vaults`, `cloudkms.googleapis.com/keyring`
+- **In history:** The skeuophylakion of Hagia Sophia, the round house beside the church that kept the holy vessels. It still stands. (read, S1)
+- **Why:** What is precious in one strong round house, given out only to those who may have it.
+- **Form:** The skeuophylakion of Hagia Sophia as it still stands: a round building of three storeys.
+- **Materials and colours:** Courses of stone and brick, a third storey of brick alone.
+- **Roof:** A low dome in the city’s roof colour, with a cross.
+- **Doors and windows:** A porch with one gilded door. Two rings of windows, most of them walled up.
+- **Ornament:** Marble string courses, a guard on each side.
+- **Scale:** 17 by 18 m and 21 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and a bar across the door. Deleted: ruins.
-- **Zoom:** Empire: the gold dome. District: door and guards. Building: keyhole and speckle.
-- **Modelled on:** [picture 7](#picture-7): the Rotunda in Thessaloniki: a thick plain drum under one roof; [picture 27](#picture-27): the colour of worked porphyry; [picture 133](#picture-133): its pale speckle; [picture 18](#picture-18): San Vitale’s many-sided walls
+- **Status:** As every building.
+- **Zoom:** City: the round body. District: banded walls. Building: door and guards.
+- **Modelled on:** [picture 411](#picture-411): the skeuophylakion itself: a round body of banded stone and brick, windows walled up; [picture 7](#picture-7): a thick round wall under one roof.
 
-### Χαραγή, identity
+### Βουλλωτήριον, encryption key
 
-`mint`
+`boulloterion`
 
-- **For:** `microsoft.managedidentity/userassignedidentities`, `aws::iam::role`, `aws::iam::user`, `aws::iam::instanceprofile`, `aws::iam::oidcprovider`, `iam.googleapis.com/serviceaccount`, `iam.googleapis.com/workloadidentitypool`, `iam.googleapis.com/workloadidentitypoolprovider`
-- **Form:** A strong square workshop where the emperor’s face is struck on gold.
-- **Materials and colours:** Dark stone `#8d7f6b`, purple door.
-- **Roof:** A flat roof with a brick flue.
-- **Doors and windows:** A barred window and a heavy door.
-- **Ornament:** A great gold coin with a crowned head stands over the door.
-- **Scale:** As high as a house without its loft.
+- **For:** `cloudkms.googleapis.com/cryptokey`
+- **In history:** The iron tongs that struck a lead seal. They stayed with their owner, and only the seals went out. (general)
+- **Why:** A key never leaves the vault. Only its signatures do.
+- **Form:** Great tongs on a block, inside the vault's yard.
+- **Materials and colours:** Iron `#3a2230`, a wooden block on stone, gold.
+- **Roof:** None.
+- **Doors and windows:** None.
+- **Ornament:** Two arms on one pin with the die between their jaws, two lead seals beside them.
+- **Scale:** 12 by 9 m and 8 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: the coin. District: flue and window. Building: crown and rim dots.
-- **Modelled on:** [picture 8](#picture-8): the frontal helmeted bust and beaded rim of the solidus; [picture 17](#picture-17): the cup-shaped hyperpyron
+- **Status:** As every building.
+- **Zoom:** District: the arms. Building: the lead seals.
+- **Modelled on:** [picture 413](#picture-413): the lead seal it struck. No free picture of the tool was found. Its form, two arms on a pin with a die in each jaw, is general knowledge.
 
-### Σφραγίς, key pair, certificate or shared key
+### Σφραγίς, key pair or certificate
 
 `seal`
 
-- **For:** `microsoft.compute/sshpublickeys`, `microsoft.servicebus/namespaces/authorizationrules`, `microsoft.servicebus/namespaces/queues/authorizationrules`, `microsoft.servicebus/namespaces/topics/authorizationrules`, `microsoft.relay/namespaces/authorizationrules`, `microsoft.relay/namespaces/hybridconnections/authorizationrules`, `microsoft.eventhub/namespaces/authorizationrules`, `microsoft.eventhub/namespaces/eventhubs/authorizationrules`, `microsoft.eventgrid/namespaces/cacertificates`, `aws::ec2::keypair`
-- **Form:** A lead seal as tall as a man, on a marble stand.
-- **Materials and colours:** Lead `#9aa3ab` or gold, marble stand.
+- **For:** `microsoft.compute/sshpublickeys`, `microsoft.eventgrid/namespaces/cacertificates`, `microsoft.eventhub/namespaces/authorizationrules`, `microsoft.eventhub/namespaces/eventhubs/authorizationrules`, `microsoft.relay/namespaces/authorizationrules`, `microsoft.relay/namespaces/hybridconnections/authorizationrules`, `microsoft.servicebus/namespaces/authorizationrules`, `microsoft.servicebus/namespaces/queues/authorizationrules`, `microsoft.servicebus/namespaces/topics/authorizationrules`, `aws::ec2::keypair`
+- **In history:** The lead seal that proved who sent a letter. (general)
+- **Why:** It proves who is speaking.
+- **Form:** A lead seal under a canopy.
+- **Materials and colours:** Marble, a lead disc.
+- **Roof:** A small canopy in the city’s colour on four columns.
+- **Doors and windows:** Open.
+- **Ornament:** A lead seal with a cross, on a porphyry stand.
+- **Scale:** 13 by 13 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: canopy and disc.
+- **Modelled on:** [picture 4](#picture-4): the hanging gold bull under an emperor’s charter; [picture 122](#picture-122): a disc seal with its border of letters.
+
+### Χαραγή, role or service identity
+
+`mint`
+
+- **For:** `microsoft.managedidentity/userassignedidentities`, `aws::iam::role`, `iam.googleapis.com/serviceaccount`
+- **In history:** The imperial mint: a coin is taken everywhere for the face on it. (general)
+- **Why:** It gives out tokens that are taken for whose they are.
+- **Form:** A strong square workshop with a great coin before it.
+- **Materials and colours:** Pale stone.
+- **Roof:** In the city’s roof colour, one gable, and a chimney.
+- **Doors and windows:** A porphyry door between two columns.
+- **Ornament:** A great gold coin with a cross stands before the door.
+- **Scale:** 18 by 19 m and 14 m high, on a plot of 24 m.
+- **Animation:** Smoke from the chimney while it is in use.
+- **Status:** As every building.
+- **Zoom:** City: the coin. District: chimney.
+- **Modelled on:** [picture 8](#picture-8): the frontal helmeted bust and beaded rim of the solidus; [picture 17](#picture-17): the cup-shaped hyperpyron.
+
+### Βεστιάριον, instance profile
+
+`vestiarion`
+
+- **For:** `aws::iam::instanceprofile`
+- **In history:** The Vestiarion, the imperial wardrobe office, later the treasury. That robes of office came from it is my inference. (inferred, V2)
+- **Why:** The profile is the robe of office that a machine puts on to act in a role.
+- **Form:** A wardrobe hall with robes on stands.
+- **Materials and colours:** Rose brick, purple, blue and red cloth, gold.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** A wide dark front, open.
+- **Ornament:** Three court robes on stands, each with a gold band down the front.
+- **Scale:** 17 by 14 m and 8 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: three robes. Building: hems and bands.
+- **Modelled on:** [picture 414](#picture-414): the jewelled loros down the front; [picture 415](#picture-415): court dress in ranks; [picture 84](#picture-84): purple cloak and gold. The hall is invented.
+
+### Κλητορολόγιον, user
+
+`kletorologion`
+
+- **For:** `aws::iam::user`
+- **In history:** The list of 899 that gives every office holder his rank. (read, K1)
+- **Why:** A user is one named person on the list.
+- **Form:** A lectern with a roll of names.
+- **Materials and colours:** Marble steps, a porphyry post, parchment `#f0e2c0`.
 - **Roof:** None.
 - **Doors and windows:** None.
-- **Ornament:** A cross with letters in its corners and a cord through the disc.
-- **Scale:** Half a house.
+- **Ornament:** A list of names between two gilded rollers, and the usher who reads it.
+- **Scale:** 11 by 11 m and 9 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: disc and cord. Building: cross and letters.
-- **Modelled on:** [picture 4](#picture-4): the hanging gold bull under an emperor’s charter; [picture 122](#picture-122): a disc seal with its border of letters
+- **Status:** As every building.
+- **Zoom:** District: the sheet. Building: the lines.
+- **Modelled on:** [picture 130](#picture-130): a scribe and his roll. The list was a treatise. That it stands on a post is invented.
 
-### Χρυσόβουλλον, policy or grant
+### Σκρίνιον τῶν βαρβάρων, outside identity provider
+
+`barbaroi`
+
+- **For:** `aws::iam::oidcprovider`, `iam.googleapis.com/workloadidentitypool`, `iam.googleapis.com/workloadidentitypoolprovider`
+- **In history:** The Bureau of Barbarians, which kept the records of dealings with foreigners. (read, F1)
+- **Why:** It vouches for people whom another power has already named.
+- **Form:** An office with foreign banners at the door.
+- **Materials and colours:** Pale stone, a marble porch.
+- **Roof:** In the city’s roof colour, a gable and a slope over the porch.
+- **Doors and windows:** Windows on two floors.
+- **Ornament:** Four foreign standards, envoys, a chest of gifts, a cross on the ridge.
+- **Scale:** 22 by 17 m and 14 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: standards. District: envoys.
+- **Modelled on:** [picture 415](#picture-415): guards and foreigners round the emperor; [picture 100](#picture-100): peoples of other dress. Its form is not known. Invented.
+
+### Χρυσόβουλλον, grant
 
 `chrysobull`
 
-- **For:** `microsoft.authorization/roleassignments`, `microsoft.servicebus/namespaces/topics/subscriptions/rules`, `microsoft.authorization/policydefinitions`, `microsoft.authorization/policyassignments`, `microsoft.eventgrid/namespaces/permissionbindings`, `microsoft.storage/storageaccounts/managementpolicies`, `aws::iam::policy`, `aws::eks::accessentry`
-- **Form:** An emperor’s charter, unrolled on a stand.
-- **Materials and colours:** Parchment `#f3e6c4`, purple ink, gold seal.
+- **For:** `microsoft.authorization/roleassignments`, `microsoft.eventgrid/namespaces/permissionbindings`, `aws::eks::accessentry`, `aws::iam::policy`
+- **In history:** A decree with the emperor's gold seal, which gave a right to somebody. (read, X1)
+- **Why:** Who may do what, and where.
+- **Form:** An emperor’s charter, unrolled between two posts. For grants only.
+- **Materials and colours:** Parchment, gold, marble.
 - **Roof:** None.
 - **Doors and windows:** None.
-- **Ornament:** Lines of writing, the emperor’s red signature, a gold seal on silk cords.
-- **Scale:** Two thirds of a house.
+- **Ornament:** Lines of writing between two posts, a gold seal.
+- **Scale:** 10 by 7 m and 12 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the sheet is rolled up. Deleted: ruins.
-- **Zoom:** District: sheet and seal. Building: signature and cords.
-- **Modelled on:** [picture 4](#picture-4): the charter of Alexios III: emperor and empress, tall narrow sheet, gold seals
+- **Status:** As every building.
+- **Zoom:** District: the sheet. Building: seal.
+- **Modelled on:** [picture 4](#picture-4): the charter of Alexios III: emperor and empress, tall narrow sheet, gold seals.
 
-### Παλάτιον, management
+### Ἔπαρχος, policy or rule
+
+`eparch`
+
+- **For:** `microsoft.authorization/policyassignments`, `microsoft.authorization/policydefinitions`, `microsoft.network/firewallpolicies`, `microsoft.servicebus/namespaces/topics/subscriptions/rules`, `microsoft.storage/storageaccounts/managementpolicies`
+- **In history:** The Eparch governed the city and its guilds by the Book of the Eparch. (read, E1, E2)
+- **Why:** A rule for everyone in a place, not a gift to one.
+- **Form:** The Praetorium: a court front with an open book.
+- **Materials and colours:** Honey plaster, marble columns with gold capitals, four steps.
+- **Roof:** In the city’s roof colour, a temple roof with a gold disc in the gable.
+- **Doors and windows:** Three tall doors.
+- **Ornament:** The Book of the Eparch, open on a stand before the door.
+- **Scale:** 22 by 18 m and 14 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: the front. District: the book.
+- **Modelled on:** [picture 416](#picture-416): a temple front on steps with one great door. The praetorium’s form is not known. A public hall of the period.
+
+### Ἅλυσις, management lock
+
+`chain`
+
+- **For:** `microsoft.authorization/locks`
+- **In history:** The great chain that closed the Golden Horn. (read, J1)
+- **Why:** While it hangs, nothing gets out or in: nothing can be deleted or changed.
+- **Form:** A chain between two short towers, at the place it locks.
+- **Materials and colours:** Stone towers, iron links, water.
+- **Roof:** None: crenels.
+- **Doors and windows:** Slits.
+- **Ornament:** A chain hanging from tower to tower, each link turned against the next, and a gilded lock.
+- **Scale:** 25 by 8 m and 13 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: chain. Building: lock.
+- **Modelled on:** [picture 417](#picture-417): the links of the chain itself; [picture 418](#picture-418): how large they are.
+
+### Παλάτιον, management group
 
 `palace`
 
-- **For:** `microsoft.resources/deployments`, `microsoft.management/managementgroups`
-- **Form:** Three terraces with a throne hall on top.
-- **Materials and colours:** White marble, porphyry columns, gold cornice.
-- **Roof:** A golden eight-sided dome over the throne room and tiled side wings.
-- **Doors and windows:** A bronze gate with two guards, eight windows in the drum.
-- **Ornament:** Purple banners with gold crosses, a gold cornice, a stair up the terraces.
-- **Scale:** The highest of the ordinary buildings after the monastery.
+- **For:** `microsoft.management/managementgroups`
+- **In history:** The Great Palace. (read, D1)
+- **Why:** It rules over whole cities.
+- **Form:** A throne hall between two wings, behind a colonnade.
+- **Materials and colours:** Honey plaster, porphyry, marble columns.
+- **Roof:** A gold dome on a drum, gables in the city’s colour.
+- **Doors and windows:** A colonnade of eight columns, windows on two floors.
+- **Ornament:** Two purple banners.
+- **Scale:** 23 by 20 m and 24 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and no guards at the gate. Deleted: ruins.
-- **Zoom:** City: gold dome. District: terraces and gate.
-- **Modelled on:** [picture 78](#picture-78): the terraces of the palace going down to the sea; [picture 66](#picture-66): the striped arcades of Tekfur Palace; [picture 56](#picture-56): the loggia over the sea wall at Boukoleon; [picture 18](#picture-18): an eight-sided domed hall
+- **Status:** As every building.
+- **Zoom:** City: gold dome. District: colonnade.
+- **Modelled on:** [picture 78](#picture-78): the terraces of the palace going down to the sea; [picture 66](#picture-66): the striped arcades of Tekfur Palace; [picture 56](#picture-56): the loggia over the sea wall at Boukoleon; [picture 18](#picture-18): an eight-sided domed hall.
 
 ## Buildings: messaging
 
-### Δρόμος, topic or event service
+### Λογοθέσιον τοῦ δρόμου, messaging namespace or event domain
+
+`logothesion`
+
+- **For:** `microsoft.eventgrid/domains`, `microsoft.eventgrid/namespaces`, `microsoft.servicebus/namespaces`
+- **In history:** The office of the logothete of the dromos, head of the imperial post. (read, D2)
+- **Why:** It holds many topics and queues and carries nothing itself.
+- **Form:** An office with a courtyard and post horses.
+- **Materials and colours:** Rose brick, a marble gate.
+- **Roof:** In the city’s roof colour, on three wings.
+- **Doors and windows:** One porphyry door, windows all round.
+- **Ornament:** A gold disc over the door, three horses, two couriers, a trough.
+- **Scale:** 23 by 20 m and 13 m high, on a plot of 24 m.
+- **Animation:** None. A rider leaves only for a recorded delivery.
+- **Status:** As every building.
+- **Zoom:** City: three wings. District: horses.
+- **Modelled on:** [picture 155](#picture-155): ranges round one court; [picture 57](#picture-57): the roads it had in its care. Its form is not known. Invented.
+
+### Δρόμος, topic
 
 `dromos`
 
-- **For:** `microsoft.servicebus/namespaces`, `microsoft.servicebus/namespaces/topics`, `microsoft.relay/namespaces`, `microsoft.relay/namespaces/hybridconnections`, `microsoft.eventgrid/topics`, `microsoft.eventgrid/domains`, `microsoft.eventgrid/domains/topics`, `microsoft.eventgrid/systemtopics`, `microsoft.eventgrid/namespaces`, `microsoft.eventgrid/namespaces/topicspaces`, `microsoft.eventgrid/namespaces/topics`, `microsoft.eventgrid/partnernamespaces`, `microsoft.eventgrid/partnerregistrations`, `pubsub.googleapis.com/topic`
-- **Form:** A station of the imperial post: a stable with three arches and a waiting horse.
-- **Materials and colours:** Honey stone, blue banner.
-- **Roof:** A long gable in the city’s tile.
-- **Doors and windows:** Three stable arches.
-- **Ornament:** A saddled horse, a rack of scroll tubes, a gold flag.
-- **Scale:** As wide as a plot, one storey.
-- **Animation:** The horse waits. A rider leaves only for a recorded event.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the stable is empty. Deleted: ruins.
-- **Zoom:** City: flag. District: horse. Building: scroll tubes.
-- **Modelled on:** [picture 57](#picture-57): the post road map with its stations; [picture 100](#picture-100): riders in the Madrid Skylitzes
+- **For:** `microsoft.eventgrid/domains/topics`, `microsoft.eventgrid/namespaces/topics`, `microsoft.eventgrid/namespaces/topicspaces`, `microsoft.eventgrid/systemtopics`, `microsoft.eventgrid/topics`, `microsoft.servicebus/namespaces/topics`, `pubsub.googleapis.com/topic`
+- **In history:** The imperial post. (read, D2, D3)
+- **Why:** A message handed in here goes out to every station that asked for it.
+- **Form:** A station of the imperial post.
+- **Materials and colours:** Rose brick, a stone porch.
+- **Roof:** In the city’s roof colour, on hall, porch and tower.
+- **Doors and windows:** Arches under the porch.
+- **Ornament:** Two horses at a rail, a trough, a tower.
+- **Scale:** 23 by 20 m and 18 m high, on a plot of 24 m.
+- **Animation:** A rider leaves only for a recorded event.
+- **Status:** As every building.
+- **Zoom:** City: tower. District: horses.
+- **Modelled on:** [picture 57](#picture-57): the post road map with its stations; [picture 100](#picture-100): riders in the Madrid Skylitzes.
 
-### Ξενοδοχείον, queue
+### Ἀλλαγή, subscription or client
 
-`xenodocheion`
+`station`
 
-- **For:** `microsoft.storage/storageaccounts/queueservices/queues`, `microsoft.servicebus/namespaces/queues`, `aws::sqs::queue`
-- **Form:** A hostel round a court: travellers wait in line for a bed, as messages wait in a queue.
-- **Materials and colours:** Pale stone, timber gallery.
-- **Roof:** Four low roofs round an open court, in the city’s tile.
-- **Doors and windows:** One tall gate and a gallery of arches inside.
-- **Ornament:** Benches with bundles along the wall. The number of messages is a fact in the inspector and is never drawn as people.
-- **Scale:** As wide as a plot, as high as a house.
-- **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the gate is dark and nobody waits. Deleted: ruins.
-- **Zoom:** City: the open court. District: gate and benches.
-- **Modelled on:** [picture 105](#picture-105): the vaulted hall of a pilgrims’ hostel; [picture 75](#picture-75): the pilgrim halls round Saint Simeon’s; [picture 157](#picture-157): a blank wall with one great gate; [picture 155](#picture-155): striped arches round an inner court
+- **For:** `microsoft.eventgrid/domains/eventsubscriptions`, `microsoft.eventgrid/domains/topics/eventsubscriptions`, `microsoft.eventgrid/eventsubscriptions`, `microsoft.eventgrid/namespaces/clientgroups`, `microsoft.eventgrid/namespaces/clients`, `microsoft.eventgrid/namespaces/topics/eventsubscriptions`, `microsoft.eventgrid/systemtopics/eventsubscriptions`, `microsoft.eventgrid/topics/eventsubscriptions`, `microsoft.servicebus/namespaces/topics/subscriptions`, `pubsub.googleapis.com/subscription`
+- **In history:** The change stations of the post, with fresh horses. (read, D3)
+- **Why:** Each receives the post of one road.
+- **Form:** A small stable with two stalls by the road.
+- **Materials and colours:** Brick on trodden earth.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Two stalls and a door.
+- **Ornament:** Two horses, hay, a feeding trough, a mile column.
+- **Scale:** 16 by 13 m and 8 m high, on a plot of 24 m.
+- **Animation:** None. A rider leaves only for a recorded delivery.
+- **Status:** As every building.
+- **Zoom:** District: stalls. Building: the column.
+- **Modelled on:** [picture 57](#picture-57): the stations on the road map; [picture 50](#picture-50): stalls for the animals. Invented.
 
-### Περιστερεών, subscription or client
+### Βαθμοί, queue
 
-`dovecote`
+`steps`
 
-- **For:** `microsoft.servicebus/namespaces/topics/subscriptions`, `microsoft.eventhub/namespaces/eventhubs/consumergroups`, `microsoft.eventgrid/topics/eventsubscriptions`, `microsoft.eventgrid/domains/eventsubscriptions`, `microsoft.eventgrid/domains/topics/eventsubscriptions`, `microsoft.eventgrid/systemtopics/eventsubscriptions`, `microsoft.eventgrid/eventsubscriptions`, `microsoft.eventgrid/namespaces/clients`, `microsoft.eventgrid/namespaces/clientgroups`, `microsoft.eventgrid/namespaces/topics/eventsubscriptions`, `aws::lambda::eventsourcemapping`, `pubsub.googleapis.com/subscription`
-- **Form:** A round pigeon tower: each hole belongs to one bird, as each subscription to one reader.
-- **Materials and colours:** White plaster, brick rings.
-- **Roof:** A small cone in the city’s tile.
-- **Doors and windows:** Rows of small round holes.
-- **Ornament:** Two pigeons on the ledge.
-- **Scale:** Slim, as high as a house.
-- **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the holes are stopped and the birds are gone. Deleted: ruins.
-- **Zoom:** District: holes. Building: pigeons.
-- **Modelled on:** [picture 58](#picture-58): a square dovecote with a lantern roof; [picture 48](#picture-48): niches in rows on a round wall
+- **For:** `microsoft.servicebus/namespaces/queues`, `microsoft.storage/storageaccounts/queueservices/queues`, `aws::sqs::queue`
+- **In history:** The bread steps. By law each loaf was given out on the steps, in public, to a person named on a bronze tablet there. A modern study counts 117 in the Notitia. (read, B2, B3)
+- **Why:** A line in order, and each message handed to one taker.
+- **Form:** A flight of steps with a counter and a bronze tablet. The number waiting is on the plaque when the API reports it.
+- **Materials and colours:** Marble and stone steps, brick hall, bronze tablet.
+- **Roof:** In the city’s roof colour, one ridge.
+- **Doors and windows:** Three arches over a counter.
+- **Ornament:** Nine loaves on the counter, seven people in line, the bronze tablet with the names.
+- **Scale:** 21 by 16 m and 13 m high, on a plot of 24 m.
+- **Animation:** None: the line does not grow or shrink. The map does not hold the number of messages.
+- **Status:** As every building.
+- **Zoom:** City: the steps. District: the line. Building: tablet and loaves.
+- **Modelled on:** [picture 405](#picture-405): bread handed down to people who stand in front. The hall behind them is invented. Steps, line and tablet are in the law (B2).
 
-### Αγωγός, event stream
+### Ἀγωγός, event stream
 
 `aqueduct`
 
 - **For:** `microsoft.eventhub/namespaces`, `microsoft.eventhub/namespaces/eventhubs`
-- **Form:** Two tiers of arches with water running along the top: a stream that does not stop.
-- **Materials and colours:** Limestone with moss, water `#4fa3a5`.
-- **Roof:** The open channel.
-- **Doors and windows:** Three arches below, five above.
-- **Ornament:** A small basin where the water falls.
-- **Scale:** Crosses its plot, higher than a house.
+- **In history:** The aqueduct of Valens. (read, N2)
+- **Why:** It flows on whether or not anybody drinks.
+- **Form:** Two tiers of arches with water along the top.
+- **Materials and colours:** Limestone, water.
+- **Roof:** The open channels.
+- **Doors and windows:** Three arches above three.
+- **Ornament:** A basin at its foot.
+- **Scale:** 24 by 10 m and 18 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the channel is dry. Deleted: ruins.
-- **Zoom:** City: arches. District: the water. Building: basin.
-- **Modelled on:** [picture 28](#picture-28): the two tiers of the Valens aqueduct; [picture 150](#picture-150): broken arches with the channel visible
+- **Status:** As every building. As many channels as the stream has partitions, six at most. The inspector gives the number.
+- **Zoom:** City: arches. District: channels.
+- **Modelled on:** [picture 28](#picture-28): the two tiers of the Valens aqueduct; [picture 150](#picture-150): broken arches with the channel visible.
+
+### Κρουνός, consumer group
+
+`outlet`
+
+- **For:** `microsoft.eventhub/namespaces/eventhubs/consumergroups`
+- **In history:** A public spout fed by the aqueduct. (general, N2)
+- **Why:** Each group draws the whole stream at its own pace.
+- **Form:** A wall spout with a basin.
+- **Materials and colours:** Stone wall, marble basin, a gilded spout.
+- **Roof:** A small ridge in the city’s colour.
+- **Doors and windows:** A niche.
+- **Ornament:** A lion’s head for a spout, a jar, somebody who draws water.
+- **Scale:** 13 by 10 m and 10 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: basin. Building: spout.
+- **Modelled on:** [picture 419](#picture-419): a carved head for a spout; [picture 420](#picture-420): a basin in the street.
+
+### Φρυκτός, relay
+
+`signalfire`
+
+- **For:** `microsoft.relay/namespaces`, `microsoft.relay/namespaces/hybridconnections`
+- **In history:** The beacon line from Loulon to the capital, 720 km in about an hour. (read, B1)
+- **Why:** A relay passes a signal on and keeps nothing.
+- **Form:** A beacon on a rock. It burns while the connection has a listener, if the API says so.
+- **Materials and colours:** Rock, a round stone tower.
+- **Roof:** None: a ring of crenels.
+- **Doors and windows:** None.
+- **Ornament:** An iron basket, a pile of wood, a watchman and his hut.
+- **Scale:** 19 by 20 m and 18 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building. The fire burns. It is out, with the logs laid, when the API says that nobody listens.
+- **Zoom:** City: rock and fire. District: hut.
+- **Modelled on:** [picture 81](#picture-81): the line of beacons to the capital; [picture 44](#picture-44): a round stone tower. The towers’ look is invented.
+
+### Ἔμβολος τῶν Βενετῶν, partner namespace or registration
+
+`latins`
+
+- **For:** `microsoft.eventgrid/partnernamespaces`, `microsoft.eventgrid/partnerregistrations`
+- **In history:** The Venetian quarter with its own shops, church and bakery, granted in 1082. (read, W1)
+- **Why:** An outside partner with a place of its own in the city.
+- **Form:** A small quay house with a lion banner.
+- **Materials and colours:** Terracotta plaster `#c4754a`, green water.
+- **Roof:** Red tiles, whatever the city: it is not built as the rest are.
+- **Doors and windows:** Three arches to the quay, two floors of windows.
+- **Ornament:** A bell tower with a pointed roof, a red flag with a gold lion, crates.
+- **Scale:** 23 by 20 m and 19 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: bell tower. District: quay. Building: flag.
+- **Modelled on:** [picture 421](#picture-421): two rows of round arches on the water; [picture 422](#picture-422): towers at the ends. Its houses are gone. Venice’s own of the thirteenth century was the model.
 
 ## Buildings: network
+
+### Πυλωρός, Kubernetes service
+
+`porter`
+
+- **For:** `nimbus.kubernetes/services`
+- **In history:** The gatekeeper of a monastery, who receives whoever comes and calls the right brother. (general, T1)
+- **Why:** A steady address before pods that change.
+- **Form:** A gate lodge with a bell. The bell moves only for a recorded event.
+- **Materials and colours:** Stone with brick courses.
+- **Roof:** In the city’s roof colour, on lodge and gate.
+- **Doors and windows:** One open arch and the porter’s door.
+- **Ornament:** A bell in its own small arch over the gate, the porter.
+- **Scale:** 17 by 13 m and 14 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: gate and bell. Building: porter.
+- **Modelled on:** Nothing in particular. Invented.
 
 ### Φρουρά, security group or rule
 
 `guard`
 
-- **For:** `microsoft.network/networksecuritygroups`, `microsoft.network/networksecuritygroups/securityrules`, `microsoft.network/applicationsecuritygroups`, `microsoft.sql/servers/firewallrules`, `microsoft.servicebus/namespaces/networkrulesets`, `microsoft.relay/namespaces/networkrulesets`, `microsoft.eventhub/namespaces/networkrulesets`, `aws::ec2::securitygroup`, `aws::ec2::networkacl`, `compute.googleapis.com/firewall`
-- **Form:** A guard post: one square tower with two guards.
-- **Materials and colours:** Brick and stone bands, red shields.
-- **Roof:** Flat, with crenels.
-- **Doors and windows:** A narrow door and two slits.
-- **Ornament:** A round red shield with a gold cross on the wall.
-- **Scale:** As high as a house and slimmer.
+- **For:** `microsoft.eventhub/namespaces/networkrulesets`, `microsoft.network/applicationsecuritygroups`, `microsoft.network/networksecuritygroups`, `microsoft.network/networksecuritygroups/securityrules`, `microsoft.relay/namespaces/networkrulesets`, `microsoft.servicebus/namespaces/networkrulesets`, `microsoft.sql/servers/firewallrules`, `aws::ec2::networkacl`, `aws::ec2::securitygroup`, `compute.googleapis.com/firewall`
+- **In history:** The guards at a gate. (read, V3)
+- **Why:** They let through or turn away, by a list.
+- **Form:** A guardhouse with a tower.
+- **Materials and colours:** Stone.
+- **Roof:** Flat with crenels.
+- **Doors and windows:** A porphyry door and slits.
+- **Ornament:** Four shields on poles, two guards.
+- **Scale:** 21 by 16 m and 17 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and no guards. Deleted: ruins.
-- **Zoom:** City: tower. District: shield and guards.
-- **Modelled on:** [picture 10](#picture-10): the square wall tower with its brick bands; [picture 143](#picture-143): cloak, spear and round shield
+- **Status:** As every building. A single rule is one guard with his hut.
+- **Zoom:** City: tower. District: shields.
+- **Modelled on:** [picture 10](#picture-10): the square wall tower with its brick bands; [picture 143](#picture-143): cloak, spear and round shield.
 
-### Φρούριον, firewall or lock
+### Φρούριον, firewall
 
 `fortress`
 
-- **For:** `microsoft.network/azurefirewalls`, `microsoft.network/firewallpolicies`, `microsoft.authorization/locks`
-- **Form:** A keep with four round towers and a chained gate.
-- **Materials and colours:** Grey stone `#a89f8c`.
-- **Roof:** Flat with crenels.
-- **Doors and windows:** One gate with a chain across it.
-- **Ornament:** Chains and a hanging lock.
-- **Scale:** Heavier than any house.
+- **For:** `microsoft.network/azurefirewalls`
+- **In history:** A fort. (general)
+- **Why:** All traffic is made to pass through it.
+- **Form:** A keep within four towers.
+- **Materials and colours:** Stone.
+- **Roof:** Flat with crenels, the keep with a roof in the city’s colour.
+- **Doors and windows:** One arch.
+- **Ornament:** Four corner towers round a keep.
+- **Scale:** 22 by 22 m and 24 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the gate is dark. Deleted: ruins.
-- **Zoom:** City: towers. District: chain and lock.
-- **Modelled on:** [picture 24](#picture-24): the tower ring of Yedikule; [picture 79](#picture-79): the row of vaulted cells in the Prison of Anemas; [picture 129](#picture-129): round towers close together at Anadoluhisarı
+- **Status:** As every building.
+- **Zoom:** City: towers.
+- **Modelled on:** [picture 24](#picture-24): the tower ring of Yedikule; [picture 79](#picture-79): the row of vaulted cells in the Prison of Anemas; [picture 129](#picture-129): round towers close together at Anadoluhisarı.
+
+### Χαλκῆ, bastion
+
+`chalke`
+
+- **For:** `microsoft.network/bastionhosts`
+- **In history:** The Chalke, the bronze entrance hall of the Great Palace. (read, Y1)
+- **Why:** The one guarded door to houses that have no door to the street.
+- **Form:** A domed gatehouse with bronze doors.
+- **Materials and colours:** Rose brick, marble arches, bronze doors.
+- **Roof:** A dome of bronze tiles, whatever the city, with a cross.
+- **Doors and windows:** Four great arches; the front one has two bronze leaves.
+- **Ornament:** A gold picture over the door, two shields, two guards.
+- **Scale:** 21 by 19 m and 25 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: bronze dome. District: doors. Building: the picture.
+- **Modelled on:** [picture 412](#picture-412): the picture of Christ of the gate’s kind; [picture 89](#picture-89): a palace gate with guards. It is gone. A dome with bronze tiles on four piers is in the descriptions (Y1).
 
 ### Πύλη, VPN or network gateway
 
 `gatehouse`
 
-- **For:** `microsoft.network/bastionhosts`, `microsoft.network/virtualnetworkgateways`
-- **Form:** A great gate between two towers, at the end of a road.
-- **Materials and colours:** White marble with gold trim.
-- **Roof:** Flat with crenels.
-- **Doors and windows:** A gilded arch with its two doors open, wide enough for a cart.
-- **Ornament:** A banner on each tower. The state is written on the road itself in the API’s own word.
-- **Scale:** As wide as a plot, higher than the walls.
+- **For:** `microsoft.network/virtualnetworkgateways`, `microsoft.network/vpngateways`
+- **In history:** A gate of the land walls. (general)
+- **Why:** A road from outside ends here.
+- **Form:** A gate between two square towers.
+- **Materials and colours:** Rose brick towers, marble arch.
+- **Roof:** In the city’s roof colour on two square towers.
+- **Doors and windows:** One arch.
+- **Ornament:** Two blue banners, a cross over the arch.
+- **Scale:** 24 by 23 m and 22 m high, on a plot of 24 m.
+- **Animation:** None. The state of a connection is written on the connection.
+- **Status:** As every building.
+- **Zoom:** City: twin towers. District: arch.
+- **Modelled on:** [picture 159](#picture-159): the restored gate at Belgradkapı; [picture 136](#picture-136): proportions of a Roman arch; [picture 24](#picture-24): the pylons of the Golden Gate.
+
+### Διαβατικά, private endpoint or private link
+
+`passage`
+
+- **For:** `microsoft.eventgrid/namespaces/privateendpointconnections`, `microsoft.network/privateendpoints`, `microsoft.network/privatelinkservices`
+- **In history:** The palace had covered passages. One led from the Daphne to the emperor's box in the Hippodrome. (read, D1)
+- **Why:** You reach a public building without setting foot in the street.
+- **Form:** A covered gallery on arches over the street, from the subnet to the service.
+- **Materials and colours:** Stone arches, a brick gallery.
+- **Roof:** In the city’s roof colour, one long ridge.
+- **Doors and windows:** Four arches for the street below, eight small windows, a door at each end.
+- **Ornament:** People pass under it.
+- **Scale:** 25 by 6 m and 13 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the doors are shut. Deleted: ruins.
-- **Zoom:** City: twin towers. District: arch and doors.
-- **Modelled on:** [picture 159](#picture-159): the restored gate at Belgradkapı; [picture 136](#picture-136): proportions of a Roman arch; [picture 24](#picture-24): the pylons of the Golden Gate
-
-### Παραπόρτιον, private endpoint
-
-`postern`
-
-- **For:** `microsoft.network/privateendpoints`, `microsoft.eventgrid/namespaces/privateendpointconnections`
-- **Form:** A small door in a piece of wall.
-- **Materials and colours:** Banded wall, marble frame, purple door.
-- **Roof:** Crenels.
-- **Doors and windows:** One low arched door.
-- **Ornament:** A lamp over it.
-- **Scale:** Low.
-- **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the door is bricked up. Deleted: ruins.
-- **Zoom:** District: door. Building: lamp and frame.
-- **Modelled on:** [picture 10](#picture-10): the small openings in the outer wall; [picture 118](#picture-118): patched rubble round a gate
+- **Status:** As every building.
+- **Zoom:** City: the gallery. District: arches.
+- **Modelled on:** [picture 56](#picture-56): a gallery high over a wall on the sea; [picture 28](#picture-28): arches with a street below.
 
 ### Κομμέρκιον, NAT gateway
 
 `customs`
 
 - **For:** `microsoft.network/natgateways`, `aws::ec2::natgateway`
-- **Form:** The customs house: every cart leaves by its one door.
-- **Materials and colours:** Stone and red awning.
-- **Roof:** Flat timber.
-- **Doors and windows:** One public door and a desk window.
-- **Ornament:** Scales on the roof, a cart with a bale, an inscription of tariffs.
-- **Scale:** As a workshop.
+- **In history:** The customs, where the kommerkiarios sat. (read, U1)
+- **Why:** Everything leaves by one door, under one seal.
+- **Form:** The customs house, with its one door.
+- **Materials and colours:** Stone, a porch on columns.
+- **Roof:** A hipped roof, a porch and a small dome in the city’s colour.
+- **Doors and windows:** One way through.
+- **Ornament:** Scales, jars and a crate at the door.
+- **Scale:** 21 by 20 m and 16 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: scales. District: cart and desk.
-- **Modelled on:** [picture 125](#picture-125): the offices of the shippers at Ostia; [picture 102](#picture-102): warehouses along the harbour wall
+- **Status:** As every building.
+- **Zoom:** City: dome. District: scales.
+- **Modelled on:** [picture 125](#picture-125): the offices of the shippers at Ostia; [picture 102](#picture-102): warehouses along the harbour wall.
 
-### Αγορά, load balancer or service
+### Ἀγορά, load balancer
 
 `market`
 
-- **For:** `microsoft.network/loadbalancers`, `nimbus.kubernetes/services`, `microsoft.network/applicationgateways`, `microsoft.apimanagement/service`
-- **Form:** A colonnaded square with a round pavilion and four stalls.
-- **Materials and colours:** Marble pavement, four awning colours.
-- **Roof:** A cone on the pavilion in the city’s tile.
+- **For:** `microsoft.network/loadbalancers`
+- **In history:** A market square: buyers spread over the stalls. (general)
+- **Why:** Requests spread over like servers.
+- **Form:** A round pavilion with six stalls. For plain load balancing only.
+- **Materials and colours:** Marble pavement, five colours of awning.
+- **Roof:** A round pavilion in the city’s colour.
 - **Doors and windows:** Open on every side.
-- **Ornament:** Fruit, cloth and scales on the stalls, a herald on a step.
-- **Scale:** As wide as a plot, low.
+- **Ornament:** Six stalls with goods.
+- **Scale:** 21 by 21 m and 10 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the tables are bare. Deleted: ruins.
-- **Zoom:** City: coloured awnings. District: goods.
-- **Modelled on:** [picture 117](#picture-117): the round pavilion and columns of the macellum; [picture 99](#picture-99): shops in tiers round a curve
+- **Status:** As every building.
+- **Zoom:** City: awnings. District: goods.
+- **Modelled on:** [picture 117](#picture-117): the round pavilion and columns of the macellum; [picture 99](#picture-99): shops in tiers round a curve.
 
-### Μίλιον, routes
+### Τετράπυλον, application gateway
+
+`tetrapylon`
+
+- **For:** `microsoft.network/applicationgateways`, `microsoft.network/frontdoors`, `microsoft.cdn/profiles`
+- **In history:** A four-way arch over a crossing. (read, Q1)
+- **Why:** Where you go depends on what you ask for: host and path.
+- **Form:** An arch with four ways, one road for each rule.
+- **Materials and colours:** Marble.
+- **Roof:** A pyramid in the city’s colour with a gilded ball.
+- **Doors and windows:** Four arches, one to each street.
+- **Ornament:** Four free columns with gold capitals, a gilded sign over each arch.
+- **Scale:** 23 by 23 m and 19 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: four arches. District: signs.
+- **Modelled on:** [picture 424](#picture-424): four groups of columns and a way through; [picture 423](#picture-423): seen from the corner; [picture 26](#picture-26): four arches under one roof. The one on the Mese is known only by name. Its roof is invented.
+
+### Ἐπὶ τῶν δεήσεων, API Management
+
+`petitions`
+
+- **For:** `microsoft.apimanagement/service`
+- **In history:** The master of petitions, who received every petition and answered it. (read, Q2)
+- **Why:** One desk before many offices. It checks who asks.
+- **Form:** A hall with one long counter.
+- **Materials and colours:** Rose brick, marble columns, a long wooden counter.
+- **Roof:** In the city’s roof colour, a high ridge and a slope over the counter.
+- **Doors and windows:** Windows above.
+- **Ornament:** Three clerks, six petitioners in line, a gilded notice.
+- **Scale:** 22 by 19 m and 13 m high, on a plot of 24 m.
+- **Animation:** None: the line does not count calls.
+- **Status:** As every building.
+- **Zoom:** City: the porch. District: counter. Building: the line.
+- **Modelled on:** [picture 82](#picture-82): an official’s bench and those who wait. The hall is invented.
+
+### Μίλιον, route table or router
 
 `milion`
 
-- **For:** `microsoft.network/routetables`, `microsoft.network/routetables/routes`, `aws::ec2::routetable`, `aws::ec2::route`, `compute.googleapis.com/route`, `compute.googleapis.com/router`
+- **For:** `microsoft.network/routetables`, `aws::ec2::routetable`, `compute.googleapis.com/router`
+- **In history:** The Milion, from which every road was measured. (read, M2)
+- **Why:** It says which way leads where.
 - **Form:** The domed arch from which every road was measured.
-- **Materials and colours:** Marble piers and gold cone.
-- **Roof:** A shallow dome in the city’s roof colour.
+- **Materials and colours:** Marble.
+- **Roof:** A dome in the city’s colour, with a cross.
 - **Doors and windows:** Four open arches.
-- **Ornament:** A gilded milestone inside and signposts at the corner.
-- **Scale:** As high as a house.
+- **Ornament:** Signposts at the corners.
+- **Scale:** 20 by 18 m and 18 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** City: dome. District: milestone and posts.
-- **Modelled on:** [picture 26](#picture-26): the drawn reconstruction: four piers, arches, one dome; [picture 6](#picture-6): a milestone set upright in a ring; [picture 131](#picture-131): a building that points to every quarter
+- **Status:** As every building.
+- **Zoom:** City: dome. District: signposts.
+- **Modelled on:** [picture 26](#picture-26): the drawn reconstruction: four piers, arches, one dome; [picture 6](#picture-6): a milestone set upright in a ring; [picture 131](#picture-131): a building that points to every quarter.
 
-### Φάρος, DNS or traffic manager
+### Μιλιάριον, single route
+
+`milestone`
+
+- **For:** `microsoft.network/routetables/routes`, `aws::ec2::route`, `compute.googleapis.com/route`
+- **In history:** A milestone. (read, M2)
+- **Why:** One road, one destination.
+- **Form:** A stone with the destination cut in it.
+- **Materials and colours:** Marble column on a paved strip.
+- **Roof:** A gilded cap.
+- **Doors and windows:** None.
+- **Ornament:** Four carved lines, a wooden signpost.
+- **Scale:** 24 by 6 m and 10 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** District: column. Building: lines.
+- **Modelled on:** [picture 38](#picture-38): the roads that such stones counted. No free picture of one from the Via Egnatia was found.
+
+### Νοτιτία, DNS zone
+
+`notitia`
+
+- **For:** `microsoft.network/dnszones`, `microsoft.network/privatednszones`, `microsoft.network/privatednszones/virtualnetworklinks`
+- **In history:** The Notitia, the list of every region, street and building of the city. (read, N1)
+- **Why:** It turns a name into a place.
+- **Form:** An office with a great wall list. A link to a network is a copy of the list.
+- **Materials and colours:** Marble list, honey plaster hall.
+- **Roof:** In the city’s roof colour, one ridge and a cap over the list.
+- **Doors and windows:** Four carved panels.
+- **Ornament:** In each panel eight lines: a name in porphyry and its place in gold. Two readers, a scroll on a table.
+- **Scale:** 22 by 16 m and 12 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** City: the pale front. District: panels. Building: lines.
+- **Modelled on:** [picture 406](#picture-406): names and places in rows, cut in marble; [picture 78](#picture-78): the places themselves. The list was a book. That it stands on a wall is invented.
+
+### Φάρος, Traffic Manager
 
 `lighthouse`
 
-- **For:** `microsoft.network/privatednszones`, `microsoft.network/privatednszones/virtualnetworklinks`, `microsoft.network/dnszones`, `microsoft.network/trafficmanagerprofiles`, `microsoft.network/trafficmanagerprofiles/azureendpoints`, `microsoft.network/trafficmanagerprofiles/externalendpoints`, `microsoft.network/trafficmanagerprofiles/nestedendpoints`
-- **Form:** A striped tower in three stages: it tells a ship the name of the shore.
-- **Materials and colours:** White and brick stripes.
-- **Roof:** A lantern with a flame.
-- **Doors and windows:** A door at the foot and a window on each stage.
-- **Ornament:** Boards with names at the foot.
-- **Scale:** Taller than everything but a scale set’s tenement.
+- **For:** `microsoft.network/trafficmanagerprofiles`, `microsoft.network/trafficmanagerprofiles/azureendpoints`, `microsoft.network/trafficmanagerprofiles/externalendpoints`, `microsoft.network/trafficmanagerprofiles/nestedendpoints`
+- **In history:** A lighthouse. (read, B1)
+- **Why:** It tells a ship which harbour to make for. An endpoint is one harbour light.
+- **Form:** A tower in stages. For the direction of traffic only.
+- **Materials and colours:** Stone with brick courses, a pale upper stage.
+- **Roof:** A gold lantern dome.
+- **Doors and windows:** A door and slits.
+- **Ornament:** Crenels round the middle stage.
+- **Scale:** 18 by 20 m and 39 m high, on a plot of 24 m.
 - **Animation:** The beam turns slowly. It is scenery and says nothing about queries.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and the lantern is dark. Deleted: ruins.
-- **Zoom:** Empire: the light. District: stages. Building: name boards.
-- **Modelled on:** [picture 16](#picture-16): the Tower of Hercules: square stages stepping in; [picture 121](#picture-121): the three stages of the Pharos; [picture 21](#picture-21): the Maiden’s Tower alone on the water
+- **Status:** As every building.
+- **Zoom:** Empire: the light. District: stages.
+- **Modelled on:** [picture 16](#picture-16): the Tower of Hercules: square stages stepping in; [picture 121](#picture-121): the three stages of the Pharos; [picture 21](#picture-21): the Maiden’s Tower alone on the water.
 
-### Αποβάθρα, network interface
+### Πρόθυρον, network interface
 
-`jetty`
+`porch`
 
 - **For:** `microsoft.network/networkinterfaces`
-- **Form:** A short timber landing with a mooring post.
-- **Materials and colours:** Timber `#8a5a33`, rope.
-- **Roof:** None.
-- **Doors and windows:** None.
-- **Ornament:** One crate and a coil of rope.
-- **Scale:** The lowest building.
+- **In history:** The porch of a house on the street. (general)
+- **Why:** A machine's own door to its network, with its address. It replaces the jetty, which stood far from any water.
+- **Form:** A house front with a porch on two columns.
+- **Materials and colours:** Marble steps and columns, honey plaster house.
+- **Roof:** A small gable in the city’s colour.
+- **Doors and windows:** One porphyry door.
+- **Ornament:** A gilded plate over the entrance, as a house has its address.
+- **Scale:** 14 by 16 m and 11 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** District: planks. Building: rope.
-- **Modelled on:** [picture 34](#picture-34): the Yenikapı shore, where the landing piles were dug up; [picture 36](#picture-36): the harbour edge at Andriake
+- **Status:** As every building.
+- **Zoom:** District: columns. Building: the plate.
+- **Modelled on:** [picture 416](#picture-416): columns, steps and a gable; [picture 54](#picture-54): a house front of cut stone.
 
 ### Γέφυρα, peering or connection
 
 `bridge`
 
-- **For:** `microsoft.network/virtualnetworks/virtualnetworkpeerings`
-- **Form:** A stone bridge of three arches with a toll gate in the middle.
-- **Materials and colours:** Pale stone, darker keystones.
+- **For:** `microsoft.network/virtualnetworks/virtualnetworkpeerings`, `microsoft.network/connections`
+- **In history:** A stone bridge. (general)
+- **Why:** Two places joined, each still its own.
+- **Form:** A stone bridge of three arches.
+- **Materials and colours:** Pale stone, water.
 - **Roof:** None.
 - **Doors and windows:** Three round arches.
-- **Ornament:** A cross in the middle. The inspector says that a peering joins two networks and does not go on to a third.
-- **Scale:** Crosses its plot, low.
-- **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and a barrier is down. Deleted: ruins.
-- **Zoom:** City: arches. District: toll gate.
-- **Modelled on:** [picture 77](#picture-77): the long level Sangarius bridge with its wide arches
+- **Ornament:** Four gilded posts and a small shrine in the middle.
+- **Scale:** 23 by 11 m and 13 m high, on a plot of 24 m.
+- **Animation:** None. The inspector says that a peering does not go on to a third network.
+- **Status:** As every building.
+- **Zoom:** City: arches.
+- **Modelled on:** [picture 77](#picture-77): the long level Sangarius bridge with its wide arches.
 
-### Λιμήν, public address or internet gateway
+### Σκάλα, public address
+
+`skala`
+
+- **For:** `microsoft.network/publicipaddresses`, `microsoft.network/publicipprefixes`, `aws::ec2::eip`
+- **In history:** The skalai, the landing stages of the Golden Horn. (read, P2)
+- **Why:** A numbered place where the outside can land.
+- **Form:** A stone landing stage on the sea with its own board.
+- **Materials and colours:** Stone with a marble top.
+- **Roof:** A small hipped roof in the city’s colour.
+- **Doors and windows:** One porphyry door.
+- **Ornament:** A column with a gilded board, as every landing stage had its own name; steps to the water, bollards, cargo.
+- **Scale:** 17 by 23 m and 10 m high, on a plot of 24 m.
+- **Animation:** None.
+- **Status:** As every building.
+- **Zoom:** Empire: along the shore. District: the column. Building: steps.
+- **Modelled on:** [picture 56](#picture-56): marble steps and a gate on the sea; [picture 117](#picture-117): columns by the water. The board is invented.
+
+### Λιμήν, internet gateway
 
 `harbour`
 
-- **For:** `microsoft.network/publicipaddresses`, `aws::ec2::internetgateway`, `aws::ec2::eip`
-- **Form:** A numbered mooring on the open sea.
-- **Materials and colours:** Quay stone, striped lantern tower, ship.
-- **Roof:** A small lantern.
-- **Doors and windows:** Steps to the water.
-- **Ornament:** A mooring stone; the address is on its label.
-- **Scale:** One plot on the quay.
+- **For:** `aws::ec2::internetgateway`
+- **In history:** A harbour in the sea walls. (read, P1)
+- **Why:** The one opening of a network to the sea, which is the internet.
+- **Form:** A quay with a store, a crane and a light: larger than a landing stage.
+- **Materials and colours:** Quay stone, brick store.
+- **Roof:** In the city’s roof colour on store and light.
+- **Doors and windows:** Two arches.
+- **Ornament:** A crane, a light tower, cargo.
+- **Scale:** 22 by 22 m and 12 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, and no ship at the quay. Deleted: ruins.
-- **Zoom:** Empire: masts along the shore. City: ship and stone. Building: steps.
-- **Modelled on:** [picture 102](#picture-102): harbours cut into the sea wall; [picture 207](#picture-207): traders at anchor; [picture 16](#picture-16): a light at the harbour mouth
+- **Status:** As every building.
+- **Zoom:** Empire: along the shore. City: light tower.
+- **Modelled on:** [picture 102](#picture-102): harbours cut into the sea wall; [picture 207](#picture-207): traders at anchor; [picture 16](#picture-16): a light at the harbour mouth.
 
-### Βασιλική Οδός, dedicated circuit
+### Ἐγνατία Ὁδός, dedicated circuit
 
 `causeway`
 
-- **For:** Types the API accepts that have no badge of their own; see `map-azure.js`.
-- **Form:** A raised imperial road on low arches with a milestone and an eagle.
-- **Materials and colours:** White slabs, gold rail.
-- **Roof:** None.
-- **Doors and windows:** Low arches below.
-- **Ornament:** A two-headed eagle on a column. The bandwidth, when the API gives it, is on the road.
-- **Scale:** Crosses its plot.
+- **For:** `microsoft.network/expressroutecircuits`
+- **In history:** The Via Egnatia, the paved road from the capital to the Adriatic. (read, M3)
+- **Why:** A road of your own, not over the open sea.
+- **Form:** A purple road through a gilded arch.
+- **Materials and colours:** White slabs, purple cloth, gold.
+- **Roof:** A gilded arch.
+- **Doors and windows:** One arch.
+- **Ornament:** Eight columns with gold balls along a purple road.
+- **Scale:** 24 by 10 m and 12 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
-- **Zoom:** Empire: gold road. District: eagle.
-- **Modelled on:** [picture 77](#picture-77): a road carried level on arches; [picture 25](#picture-25): a single column as a landmark; [picture 38](#picture-38): the straight roads of the empire
+- **Status:** As every building.
+- **Zoom:** Empire: gold. District: arch.
+- **Modelled on:** [picture 77](#picture-77): a road carried level on arches; [picture 25](#picture-25): a single column as a landmark; [picture 38](#picture-38): the straight roads of the empire.
 
-### Φόρος, transit hub
+### Φιλαδέλφειον, transit hub
 
 `forum`
 
-- **For:** Types the API accepts that have no badge of their own; see `map-azure.js`.
-- **Form:** A round forum with one great column: roads arrive and leave, and nobody lives there.
-- **Materials and colours:** Marble paving, porphyry drum column.
-- **Roof:** None.
-- **Doors and windows:** Open colonnade with four gaps for roads.
-- **Ornament:** A statue with a rayed crown on the column.
-- **Scale:** Fills its plot; the column is as high as the monastery.
+- **For:** `microsoft.network/virtualhubs`, `microsoft.network/virtualwans`
+- **In history:** The Philadelphion, where the Mese parted in two. (read, M4)
+- **Why:** Roads meet and part, and nobody lives there.
+- **Form:** A round forum with one great column.
+- **Materials and colours:** Marble paving, a porphyry column with gold bands.
+- **Roof:** A ring of roofs in the city’s colour.
+- **Doors and windows:** Four gaps for roads.
+- **Ornament:** A gilded statue on the column.
+- **Scale:** 23 by 23 m and 34 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
+- **Status:** As every building.
 - **Zoom:** Empire: the column. District: colonnade.
-- **Modelled on:** [picture 25](#picture-25): the Column of Constantine: porphyry drums, iron hoops; [picture 23](#picture-23): the Column of Marcian on its base; [picture 109](#picture-109): a rider on top of a column; [picture 112](#picture-112): one white column among trees
+- **Modelled on:** [picture 25](#picture-25): the Column of Constantine: porphyry drums, iron hoops; [picture 23](#picture-23): the Column of Marcian on its base; [picture 109](#picture-109): a rider on top of a column; [picture 112](#picture-112): one white column among trees.
 
 ### Σύμμαχος Πόλις, on-premises site
 
 `ally`
 
-- **For:** Types the API accepts that have no badge of their own; see `map-azure.js`.
-- **Form:** A small walled town of its own, far off, with its own banner.
-- **Materials and colours:** Grey stone `#c9bb97`, green banner.
-- **Roof:** Green and brown roofs that belong to no cloud.
-- **Doors and windows:** One gate towards the road.
-- **Ornament:** A tower with a dome.
-- **Scale:** One plot, everything in it small.
+- **For:** Any type that has no building of its own.
+- **In history:** A city that is not ours. (invented)
+- **Why:** A network that Nimbus does not hold.
+- **Form:** A small walled town of its own, far off.
+- **Materials and colours:** Stone walls.
+- **Roof:** In the city’s roof colour on four towers and a hall.
+- **Doors and windows:** One gate.
+- **Ornament:** A small dome with a cross inside the walls.
+- **Scale:** 24 by 24 m and 10 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** As its record says; an on-premises site is not run by Nimbus.
+- **Status:** As every building.
 - **Zoom:** Empire: a town on the hill. City: name.
-- **Modelled on:** [picture 104](#picture-104): the little walled towns on the Madaba map; [picture 137](#picture-137): a town shut behind its own wall at Monemvasia
+- **Modelled on:** [picture 104](#picture-104): the little walled towns on the Madaba map; [picture 137](#picture-137): a town shut behind its own wall at Monemvasia.
 
-### Πανδοχείον, outside service
+### Πανδοχεῖον, outside service
 
 `inn`
 
-- **For:** A host named by a resource here. Not a resource, so no badge and no count.
-- **Form:** A traveller’s inn outside the walls: a service that Nimbus does not hold.
-- **Materials and colours:** Rough stone, timber gate.
-- **Roof:** Flat walks round an open court.
-- **Doors and windows:** One tall gate.
-- **Ornament:** A camel at the gate and a board with the hostname.
-- **Scale:** One plot.
-- **Animation:** None.
-- **Status:** None. Nimbus knows nothing of its state and says so.
+- **For:** A service on this machine that is no resource of Nimbus.
+- **In history:** An inn on the road. (general)
+- **Why:** Somebody else's host, named by a resource here.
+- **Form:** A traveller’s inn outside the walls.
+- **Materials and colours:** Honey plaster, a porch on columns.
+- **Roof:** In the city’s roof colour, and a chimney.
+- **Doors and windows:** Windows on two floors.
+- **Ornament:** A lantern, a trough, a cart.
+- **Scale:** 19 by 19 m and 11 m high, on a plot of 24 m.
+- **Animation:** Smoke from the chimney.
+- **Status:** As every building.
 - **Zoom:** Empire: beyond the wall. City: the hostname.
-- **Modelled on:** [picture 50](#picture-50): a caravanserai alone in dry land; [picture 157](#picture-157): one great gate in a blank wall; [picture 203](#picture-203): the camel of the Great Palace floor
+- **Modelled on:** [picture 50](#picture-50): a caravanserai alone in dry land; [picture 157](#picture-157): one great gate in a blank wall; [picture 203](#picture-203): the camel of the Great Palace floor.
 
 ## Buildings: other
 
@@ -979,17 +1806,19 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 `building`
 
-- **For:** Any type nobody mapped. No type Nimbus names today needs it.
+- **For:** Any type that has no building of its own.
+- **In history:** - (-)
+- **Why:** It says only that something is here.
 - **Form:** A plain house with no trade shown. It says only that something is here.
-- **Materials and colours:** Honey plaster.
-- **Roof:** A small pyramid in the city’s tile.
-- **Doors and windows:** One door, one window.
+- **Materials and colours:** Pale stone.
+- **Roof:** In the city’s roof colour, one gable.
+- **Doors and windows:** One porphyry door, windows on two floors.
 - **Ornament:** None on purpose: a type nobody mapped is not given a costume. Its badge says what it is.
-- **Scale:** Two thirds of a house.
+- **Scale:** 16 by 14 m and 10 m high, on a plot of 24 m.
 - **Animation:** None.
-- **Status:** Creating: scaffolding and a crane. Failed: dark smoke and a red banner. Stopped: in shade, with no light. Deleted: ruins.
+- **Status:** As every building.
 - **Zoom:** District and building: badge.
-- **Modelled on:** [picture 60](#picture-60): the plainest houses of Serjilla
+- **Modelled on:** [picture 60](#picture-60): the plainest houses of Serjilla.
 
 ## The 3D world
 
@@ -1000,6 +1829,11 @@ The 3D world builds the same resources in the same forms, and adds the city they
 | What | In the code | The real one | Here | Form, and what is invented | Source |
 | --- | --- | --- | --- | --- | --- |
 | sophia in 3D | `sophia` | 81 by 73 m, dome 55 m high | 2.5 times that: about 140 m to the dome | The one building made larger than life against the rest, so that she is vast. At her real size she would be only twice as high as the houses. A ring of gold runs round the foot of the dome. | W1 |
+| Basilike Stoa, Βασίλειος Στοά | `basilike` | "a certain very large court, very long, and broad in proportion", with a colonnaded stoa on each of its four sides, on living rock; the cistern under it is about 138 by 65 m | 138 by 66 m, true size; walls 13 m, invented | **The landmark of the Google Cloud city**, and that project to whoever clicks on it. The city's schools, library and law courts were round this court. **Known:** the open court of rock, four stoas, about how large, the cistern below. **Not known:** height, the number and order of the columns, the roofs, the doors. Those are plain and ours. | W10, [picture 14](#picture-14), [picture 425](#picture-425), [picture 209](#picture-209) |
+| Granary of Justinian on Tenedos, Ὡρεῖον τῆς Τενέδου | `horreum` | "in breadth not less than ninety feet and in length two hundred and eighty feet, and rising to a very great height": about 85 by 27 m | 85 by 27 m, true size; 26 m to the ridge, invented | **The landmark of the AWS city**, and that account to whoever clicks on it. The grain ships of Alexandria unloaded there when the wind kept them from the capital. **It stood on the island of Tenedos and not in Constantinople**, and nothing is left. **Known:** length, breadth, "very great height". **Not known:** the front and the roof. The front is that of Hadrian's granary at Patara, 75 by 25 m, which still stands: eight stores side by side, a door to each, a small window above. | W11, [picture 426](#picture-426), [picture 427](#picture-427), [picture 36](#picture-36) |
+| Parish church with a dome | `parish0` | not looked up | 9 by 7 m and a small apse, 11 m to its cross | **Scenery.** Four columns, a cross of low vaults, one small dome, plain brick under tiles. No church in particular. | [picture 428](#picture-428), [picture 119](#picture-119) |
+| Parish church without a dome | `parish1` | Stoudios, the oldest basilica left, is far larger | 12 by 10 m, 10 m high | **Scenery.** A nave between two aisles and a round apse, after Stoudios in small. | [picture 429](#picture-429), [picture 75](#picture-75) |
+| Public baths | `bathhouse` | not looked up | 18 by 12 m | **Scenery.** Low vaulted rooms, glass eyes in the domes, a boiler's chimney, a cold pool. The great Baths of Zeuxippus have no model: their form is not known. | [picture 80](#picture-80), [picture 87](#picture-87) |
 | Theodosian walls | `wall`, `outer`, `tower`, `bastion`, `gate` | inner wall 12 m, its towers 15 to 20 m, outer wall 8.5 to 9 m, moat 20 m wide | 2.5 times: 29 m, 45 m, 13 m. The corner towers, 63 m with their flag, are invented | A network. The tall blind arches on the inner wall are invented, to make its height read. The gate is after the Golden Gate, whose size was not found, so its size is ours. | W2 |
 | Plain house | `tenement`, `mass`, `speck` | not found | 12 to 28 m, on streets of about 5 m | **Scenery.** Four wings round a yard, shops at the street, arched windows without light, dull brown-red tiles. The number of floors and the width of the streets rest on no source: they were chosen so that a street feels narrow. From far away it is drawn as two boxes, and from high over the empire as one. |  - |
 | Ring of light | - | - | 30 m across | Blue for Azure, amber for AWS, green for Google Cloud, red for what has failed, grey for what is stopped. It belongs to the resource. Invented. | - |
@@ -1034,14 +1868,16 @@ The 3D world builds the same resources in the same forms, and adds the city they
 - **W6.** World History Encyclopedia, [The Hippodrome of Constantinople](https://www.worldhistory.org/article/1158/the-hippodrome-of-constantinople/).
 - **W7.** Wikipedia, [Column of Constantine](https://en.wikipedia.org/wiki/Column_of_Constantine).
 - **W8.** Wikipedia, [Forum of Theodosius](https://en.wikipedia.org/wiki/Forum_of_Theodosius).
+- **W10.** Procopius, *Buildings* 1.11.12-13, [Dewing's translation](https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Procopius/Buildings/1C*.html); Wikipedia, [Basilica Cistern](https://en.wikipedia.org/wiki/Basilica_Cistern), for the size.
+- **W11.** Procopius, *Buildings* 5.1.7-16, [the same](https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Procopius/Buildings/5*.html); Wikipedia, [Patara](https://en.wikipedia.org/wiki/Patara_(Lycia)), for Hadrian's granary.
 - **W9.** Wikipedia, [Cistern of Aspar](https://en.wikipedia.org/wiki/Cistern_of_Aspar) and [Cistern of Aetius](https://en.wikipedia.org/wiki/Cistern_of_Aetius).
 
 ## Items in the brief that are drawn as part of something else
 
-- **Palace, terraces and Chrysotriklinos:** `palace`: management groups and template deployments.
+- **Palace, terraces and Chrysotriklinos:** `palace`: management groups.
 - **Inner cloister:** Pods and services of the system namespaces stand in the monastery only when "system namespaces" is on.
 - **Guards turning denied traffic away:** A refused call is recorded, so it is a red rider that stops at the gate. No other refusal is drawn, because Nimbus routes no packets and knows of none.
-- **Traffic splitting at a market:** Drawn as roads from the market to each backend its settings name. No amounts are shown, because none are known.
+- **Traffic splitting at a market:** Drawn as connections from the market to each backend its settings name. No amounts are shown, because none are known.
 - **Queue of carts and travellers:** Fixed scenery on the building. Counts are facts in the inspector.
 - **Council, Σύνοδος:** A replayed run: the emperor and six bishops, with the step written beside them. Modelled on [picture 82](#picture-82) and [picture 86](#picture-86), the emperor in the middle and the bishops in a half circle.
 - **Banners and flags:** A gold cross on the city colour. Modelled on [picture 85](#picture-85) and [picture 95](#picture-95).
@@ -1175,3 +2011,33 @@ All are on Wikimedia Commons, looked at on 2026-12-24. "Not read" means that Com
 - <a id="picture-354"></a>**354.** [Hagia Sophia Imperial Gate mosaic 2.jpg](https://commons.wikimedia.org/wiki/File:Hagia_Sophia_Imperial_Gate_mosaic_2.jpg). Hagia_Sophia_Imperial_Gate_mosaic.jpg: Photograph: Myrabella. Public domain.
 - <a id="picture-356"></a>**356.** [Hagia Sophia Segment.svg](https://commons.wikimedia.org/wiki/File:Hagia_Sophia_Segment.svg). Ogodej. CC BY-SA 3.0.
 - <a id="picture-364"></a>**364.** [Hram Svetog Save und Hagia Sophia Überlagerunng der Pläne leg P.Cikovac.jpg](https://commons.wikimedia.org/wiki/File:Hram_Svetog_Save_und_Hagia_Sophia_%C3%9Cberlagerunng_der_Pl%C3%A4ne_leg_P.Cikovac.jpg). P.Cikovac. CC BY-SA 4.0.
+- <a id="picture-400"></a>**400.** [The restored Circus Games Mosaic depicting a chariot race in quadrigas, 2nd century AD, from Lugdunum, Musée gallo-romain de Fourvière, Lyon (9191588535).jpg](https://commons.wikimedia.org/wiki/File:The_restored_Circus_Games_Mosaic_depicting_a_chariot_race_in_quadrigas,_2nd_century_AD,_from_Lugdunum,_Mus%C3%A9e_gallo-romain_de_Fourvi%C3%A8re,_Lyon_%289191588535%29.jpg). Carole Raddato from FRANKFURT, Germany. CC BY-SA 2.0.
+- <a id="picture-401"></a>**401.** [Das Denkmal des Porphyrios (AthMitt 1880 pl 16).jpg](https://commons.wikimedia.org/wiki/File:Das_Denkmal_des_Porphyrios_%28AthMitt_1880_pl_16%29.jpg). Guillaume Berggren (photographer). Public domain.
+- <a id="picture-402"></a>**402.** [Shrine Caserma dei Vigili Ostia Antica 2006-09-08.jpg](https://commons.wikimedia.org/wiki/File:Shrine_Caserma_dei_Vigili_Ostia_Antica_2006-09-08.jpg). Marie-Lan Nguyen (User:Jastrow). CC BY 2.5.
+- <a id="picture-403"></a>**403.** [Babel tower construction (Monreale).jpg](https://commons.wikimedia.org/wiki/File:Babel_tower_construction_%28Monreale%29.jpg). Sibeaster. Public domain.
+- <a id="picture-404"></a>**404.** [Pompeii, Panificio IX.1.3 IX.1.33 (48441194567).jpg](https://commons.wikimedia.org/wiki/File:Pompeii,_Panificio_IX.1.3_IX.1.33_%2848441194567%29.jpg). Gary Todd from Xinzheng, China. Public domain.
+- <a id="picture-405"></a>**405.** [Sale of bread fresco from Pompeii restored.jpg](https://commons.wikimedia.org/wiki/File:Sale_of_bread_fresco_from_Pompeii_restored.jpg). Public domain.
+- <a id="picture-406"></a>**406.** [Orange, cadastre B (Orange Mus).jpg](https://commons.wikimedia.org/wiki/File:Orange,_cadastre_B_%28Orange_Mus%29.jpg). Mark Landon. CC BY 4.0.
+- <a id="picture-407"></a>**407.** [Sagalassos Antonine Fountain in 2012 2715.jpg](https://commons.wikimedia.org/wiki/File:Sagalassos_Antonine_Fountain_in_2012_2715.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-408"></a>**408.** [Sagalassos Antonine Fountain in 2012 2684.jpg](https://commons.wikimedia.org/wiki/File:Sagalassos_Antonine_Fountain_in_2012_2684.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-409"></a>**409.** [Saint-Luke-Painting-the-Blessed-Virgin.jpg](https://commons.wikimedia.org/wiki/File:Saint-Luke-Painting-the-Blessed-Virgin.jpg). Michael Damaskinos. Public domain.
+- <a id="picture-410"></a>**410.** [El Greco - St Luke Painting the Virgin - Google Art Project.jpg](https://commons.wikimedia.org/wiki/File:El_Greco_-_St_Luke_Painting_the_Virgin_-_Google_Art_Project.jpg). El Greco. Public domain.
+- <a id="picture-411"></a>**411.** [Hagia Sophia Skeuphylakion in 2015 1458.jpg](https://commons.wikimedia.org/wiki/File:Hagia_Sophia_Skeuphylakion_in_2015_1458.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-412"></a>**412.** [Christ from the Church of the Dormition in Nicaea.jpg](https://commons.wikimedia.org/wiki/File:Christ_from_the_Church_of_the_Dormition_in_Nicaea.jpg). Public domain.
+- <a id="picture-413"></a>**413.** [Seal of Michael VII Doukas (Schlumberger, 1900).png](https://commons.wikimedia.org/wiki/File:Seal_of_Michael_VII_Doukas_%28Schlumberger,_1900%29.png). Original designs: unknown Byzantine-era artists; Sketches: Gustave Schlumberger . Public domain.
+- <a id="picture-414"></a>**414.** [Emperor Constantine IX.jpg](https://commons.wikimedia.org/wiki/File:Emperor_Constantine_IX.jpg). Unknown 11th-century Byzantine mosaicist; Deuterium 1. Public domain.
+- <a id="picture-415"></a>**415.** [Emperor Theophilos Chronicle of John Skylitzes.jpg](https://commons.wikimedia.org/wiki/File:Emperor_Theophilos_Chronicle_of_John_Skylitzes.jpg). John Skylitzes. Public domain.
+- <a id="picture-416"></a>**416.** [Croatia Pula Temple of Roma and Augustus 2014-10-11 11-30-05.jpg](https://commons.wikimedia.org/wiki/File:Croatia_Pula_Temple_of_Roma_and_Augustus_2014-10-11_11-30-05.jpg). Berthold Werner. CC BY-SA 3.0.
+- <a id="picture-417"></a>**417.** [Istanbul Military Museum Chain of Golden Horn in 2006 04 1844.jpg](https://commons.wikimedia.org/wiki/File:Istanbul_Military_Museum_Chain_of_Golden_Horn_in_2006_04_1844.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-418"></a>**418.** [Istanbul Military Museum Chain of Golden Horn in 2016 03 9265.jpg](https://commons.wikimedia.org/wiki/File:Istanbul_Military_Museum_Chain_of_Golden_Horn_in_2016_03_9265.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-419"></a>**419.** [Fountain in Pompeii 01.jpg](https://commons.wikimedia.org/wiki/File:Fountain_in_Pompeii_01.jpg). Bernard Gagnon. CC BY 4.0.
+- <a id="picture-420"></a>**420.** [Public fountain in a split street Pompeii Walk.jpg](https://commons.wikimedia.org/wiki/File:Public_fountain_in_a_split_street_Pompeii_Walk.jpg). Isaac Harjo of Prowalk Tours. CC BY-SA 4.0.
+- <a id="picture-421"></a>**421.** [Fondaco dei Turchi.jpg](https://commons.wikimedia.org/wiki/File:Fondaco_dei_Turchi.jpg). Didier Descouens. CC BY-SA 4.0.
+- <a id="picture-422"></a>**422.** [Fondaco dei Turchi e Museo di Storia naturale Venezia.jpg](https://commons.wikimedia.org/wiki/File:Fondaco_dei_Turchi_e_Museo_di_Storia_naturale_Venezia.jpg). This Photo was taken by Wolfgang Moroder.  . CC BY-SA 3.0.
+- <a id="picture-423"></a>**423.** [Aphrodisias - Tetrapylon 06.jpg](https://commons.wikimedia.org/wiki/File:Aphrodisias_-_Tetrapylon_06.jpg). Bernard Gagnon. CC BY-SA 3.0.
+- <a id="picture-424"></a>**424.** [Aphrodisias - Tetrapylon 08.jpg](https://commons.wikimedia.org/wiki/File:Aphrodisias_-_Tetrapylon_08.jpg). Bernard Gagnon. CC BY-SA 3.0.
+- <a id="picture-425"></a>**425.** [Cistern basilica plan.svg](https://commons.wikimedia.org/wiki/File:Cistern_basilica_plan.svg). Cistern_basilica_plan.png: Marsyas / *derivative work: Malyszkz (talk). CC BY 2.5.
+- <a id="picture-426"></a>**426.** [Patara - hadrian's granary - panoramio.jpg](https://commons.wikimedia.org/wiki/File:Patara_-_hadrian%27s_granary_-_panoramio.jpg). Angela Stefanoni. CC BY 3.0.
+- <a id="picture-427"></a>**427.** [Patara Hadrian's Granary 2013 4688.jpg](https://commons.wikimedia.org/wiki/File:Patara_Hadrian%27s_Granary_2013_4688.jpg). Dosseman. CC BY-SA 4.0.
+- <a id="picture-428"></a>**428.** [Myrelaion church nw.jpg](https://commons.wikimedia.org/wiki/File:Myrelaion_church_nw.jpg). Oykubalci. CC BY-SA 4.0.
+- <a id="picture-429"></a>**429.** [John W. Barker lecturing at the Monastery of Studios (Imrahor Mosque), Istanbul on May 24, 1993.jpg](https://commons.wikimedia.org/wiki/File:John_W._Barker_lecturing_at_the_Monastery_of_Studios_%28Imrahor_Mosque%29,_Istanbul_on_May_24,_1993.jpg). Zmigrod. CC BY-SA 4.0.

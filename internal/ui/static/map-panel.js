@@ -11,6 +11,7 @@ import { connectionsOf } from "./map-links.js";
 import { everyBuilding } from "./map-model.js";
 import { GLOW_WORDS } from "./world-glow.js";
 import { scaleOf } from "./map-scale.js";
+import { formOf } from "./map-forms.js";
 
 export const wordsFor = (n) => (n.building ? KINDS[n.kind] : PLACES[n.kind]) || KINDS.building;
 
@@ -116,9 +117,12 @@ export function drawConnections(model, links, n, { go, showAll }) {
   if (n.building) fact("State", n.status.text, n.status.field && "read from " + n.status.field);
   if (n.r) for (const [k, v, field] of tableOf(n.cloud).facts(n.r)) fact(k, v, "read from " + field);
   if (n.landmark) fact("Landmark", "Hagia Sophia stands for this subscription");
+  if (n.mark) { const { english, says } = tableOf(n.cloud).MARK; fact("Landmark", `${english[0].toUpperCase()}${english.slice(1)} ${says}`); }
   const s = n.r && n.building ? scaleOf(n.r) : {};
   if (s.count !== null && s.count !== undefined) fact("How many", [s.countWord, s.count].filter((v) => v !== undefined).join(" "), "read from " + s.countField);
   if (s.sizeWord) fact("Drawn as", s.sizeWord, "read from " + s.sizeField);
+  const form = n.building ? formOf(n) : {};
+  if (form.word) fact("Drawn", form.word, "read from " + form.field);
   if (n.children.length) fact("Holds", [`${n.count} resources, this one included`, ...troubles(n)].join(", "));
 
   if (model.replaying) make("p", "muted small", "The facts and connections are the ones on record now. A run does not keep what they were at each step.", out);

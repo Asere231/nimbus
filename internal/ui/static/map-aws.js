@@ -124,7 +124,8 @@ export const EDGE_KINDS = [
 export const isCatalogue = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:aws:/i.test(s) || /^arn:aws:iam::\d+:root$/i.test(s);
 
 // EC2 is addressed by a bare id and also writes its own ARN, which ends in it.
-export const isSelf = (s, r) => s.toLowerCase().endsWith("/" + String(r.id).toLowerCase());
+// The start of its own ARN is the family a version belongs to.
+export const isSelf = (s, r) => s.toLowerCase().endsWith("/" + String(r.id).toLowerCase()) || String(r.id).toLowerCase().startsWith(s.toLowerCase() + ":");
 
 export const looksLikeID = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:\d*:.+/i.test(s) ||
   /^(vpc|subnet|sg|igw|nat|rtb|i|eni)-[0-9a-f]{8,}$/i.test(s);
@@ -148,13 +149,17 @@ export function aliases(r) {
   const b = r.body || {};
   if (/^aws::logs::loggroup$/i.test(r.type) && b.logGroupName) return ["loggroup:" + b.logGroupName];
   if (/^aws::ec2::keypair$/i.test(r.type) && b.keyName) return ["keypair:" + b.keyName];
-  return [];
+  // A queue's URL is its account and its name, on whatever host was asked.
+  const q = /^aws::sqs::queue$/i.test(r.type) && String(r.id).match(/:(\d{12}):([^:]+)$/);
+  return q ? [`queueurl:${q[1]}/${q[2]}`] : [];
 }
 // named turns a bare name into the alias above, for the fields whose meaning
 // is documented. A name anywhere else is only a word.
 export function named(field, value) {
   if (/(^|\.)LoggingConfig\.LogGroup$/.test(field)) return "loggroup:" + value;
   if (field === "keyName") return "keypair:" + value;
+  const q = value.match(/^https?:\/\/[^/]+\/(\d{12})\/([\w.-]+)$/i);
+  if (q) return `queueurl:${q[1]}/${q[2]}`;
   return null;
 }
 
@@ -204,3 +209,6 @@ export function eventSender(e) {
   }
   return null;
 }
+
+// No service of this cloud is stored as a row of settings.
+export const officeOf = () => "";

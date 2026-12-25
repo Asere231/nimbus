@@ -117,7 +117,7 @@ export const EDGE_KINDS = [
 // Machine types, images and the like are Google's catalogue. A disk has no
 // record of its own here, and an operation or a region is not a resource.
 export const isCatalogue = (s) =>
-  /\/(machinetypes|disktypes|images|disks|zones|regions|operations|licenses|acceleratortypes)(\/|$)[^/]*$/i.test(s);
+  /\/(machinetypes|disktypes|images|disks|zones|regions|operations|licenses|acceleratortypes)(\/|$)[^/]*$/i.test(s) || /\/global\/gateways\/default-internet-gateway$/i.test(s);
 
 export const isSelf = (s, r) => short(s) === short(r.id);
 
@@ -129,6 +129,10 @@ export const aliases = (r) => {
   const b = r.body || {};
   if (b.email) out.push(b.email);
   for (const u of [b.uri, (b.serviceConfig || {}).uri]) if (typeof u === "string" && u) out.push(u);
+  // A Cloud Run service answers at a name of its own as well, and each of its
+  // tags before that name.
+  const run = /^run\.googleapis\.com\/service$/i.test(r.type) && String(b.uri).match(/^https?:\/\/[^/:]+(:\d+)?\/_nimbus\/run\/([^/]+)$/);
+  if (run) for (const t of ["", ...(Array.isArray(b.traffic) ? b.traffic : []).map((x) => x && x.tag).filter(Boolean).map((t) => t + "---")]) out.push(`${t}${run[2]}.run.nimbus.localhost${run[1] || ""}`);
   return out;
 };
 export function resolve(text, has) {
@@ -164,3 +168,6 @@ export const eventSender = (e) => {
   const m = e.action === "notify" && String(e.note || "").match(/^the notification of gs:\/\/(\S+) /);
   return m ? "gcp:b/" + m[1].toLowerCase() : null;
 };
+
+// No service of this cloud is stored as a row of settings.
+export const officeOf = () => "";

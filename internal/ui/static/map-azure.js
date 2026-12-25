@@ -204,6 +204,11 @@ export const isCatalogue = (s) => /\/providers\/microsoft\.authorization\/(roled
 // A resource writing down its own name is not naming another one.
 export const isSelf = () => false;
 
+// officeOf is the name of a storage account's blob, file, queue or table
+// service. Its own is "default" for all four. It keeps the service's settings,
+// and what the service holds stands in the account's yard beside it.
+export const officeOf = (r) => { const m = String(r.type).match(/\/(blob|queue|table|file)services$/i); return m ? m[1].toLowerCase() + " service" : ""; };
+
 export const looksLikeID = (s) => /^\/subscriptions\/[^/]+\/resourcegroups\/[^/]+\/providers\/[^/]+\/[^/]+\/[^/]+/i.test(s);
 
 // resolve finds the resource a string names. ARM names the parts of a
@@ -212,6 +217,7 @@ export const looksLikeID = (s) => /^\/subscriptions\/[^/]+\/resourcegroups\/[^/]
 export function resolve(text, has) {
   if (!/^\/(subscriptions|providers)\//i.test(text)) return null;
   let id = text.toLowerCase().replace(/\/+$/, "");
+  if (has(id)) return id; // at a subscription, or above it
   while (looksLikeID(id)) {
     if (has(id)) return id;
     id = id.split("/").slice(0, -2).join("/");
@@ -224,7 +230,9 @@ export function aliases(r) {
   const p = props(r);
   const out = [];
   for (const h of [p.defaultHostName, p.fqdn, p.loginServer, p.fullyQualifiedDomainName, p.hostName,
-    ((p.configuration || {}).ingress || {}).fqdn]) {
+    ((p.configuration || {}).ingress || {}).fqdn, p.gatewayUrl, p.gatewayRegionalUrl, p.portalUrl, p.developerPortalUrl, p.managementApiUrl, p.scmUrl,
+    p.vaultUri, p.documentEndpoint, p.serviceBusEndpoint, p.endpoint, (p.dnsConfig || {}).fqdn, (p.dnsSettings || {}).fqdn, p.privateFQDN,
+    ...Object.values(p.primaryEndpoints || {}), (p.topicsConfiguration || {}).hostname, (p.topicSpacesConfiguration || {}).hostname]) {
     if (typeof h === "string" && h) out.push(h);
   }
   return out;

@@ -151,7 +151,7 @@ export const ORDER = ["subscriptions", "resourcegroups", "virtualnetworks", "sub
 // are read with `az containerapp job execution list`. An API Management
 // service's portal settings and tenant access are three and one more, made
 // by the service and not by whoever created it.
-export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$|^microsoft\.apimanagement\/service\/(portalsettings|tenant)$/;
+export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$|^microsoft\.apimanagement\/service\/(portalsettings|tenant)$|^microsoft\.web\/sites(\/slots)?\/(config|basicpublishingcredentialspolicies)$/;
 
 // The type at the top of the tree, which the toolbar's toggle hides.
 export const ROOT_TYPE = "microsoft.resources/subscriptions";

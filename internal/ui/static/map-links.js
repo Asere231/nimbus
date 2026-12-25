@@ -61,6 +61,12 @@ export function buildLinks(model) {
     walk(r.body, (text, field) => {
       const other = model.find(r.cloud, text) || byAlias(model, table, field, text);
       if (!other) {
+        // An address of another resource, exact and whole, in a setting.
+        for (const at of model.addressesIn(text)) {
+          const parent = lower((resources.get(at) || {}).parentId);
+          if (at === key || parent === key || lower(r.parentId) === at || (model.nodes.get(key).reaches || []).some((x) => x.to === at)) continue;
+          add(key, at, "names the address of", field);
+        }
         if (table.looksLikeID(text) && !table.isCatalogue(text) && !table.isSelf(text, r)) miss(key, text, field);
         return;
       }

@@ -135,9 +135,10 @@ export function buildModel(resources, { present = null } = {}) {
   const buildings = new Map();
   for (const [key, r] of all) {
     if (land.has(key)) continue;
-    if (isPassthrough(r.type, r.cloud)) { unseen.push(r); continue; }
+    const office = tableOf(r.cloud).officeOf(r);
+    if (isPassthrough(r.type, r.cloud) && !office) { unseen.push(r); continue; }
     const kind = kindOf(r);
-    buildings.set(key, { key, kind, r, cloud: r.cloud, name: displayName(r), status: statusOf(r), building: true });
+    buildings.set(key, { key, kind, r, cloud: r.cloud, name: office || displayName(r), status: statusOf(r), building: true });
   }
 
   // A part of something -- a container in a storage account, a pod in a
@@ -178,7 +179,8 @@ export function buildModel(resources, { present = null } = {}) {
   };
   for (const node of buildings.values()) attach(node);
 
-  addInns(empire, nodes, add, resources, buildings, land, alias);
+  const book = addressBook(alias);
+  addInns(nodes, add, buildings, book);
 
   if (present) {
     for (const n of nodes.values()) {
@@ -209,7 +211,7 @@ export function buildModel(resources, { present = null } = {}) {
     Number(Boolean(a.outlying)) - Number(Boolean(b.outlying)) || (a.key < b.key ? -1 : 1));
   // byName is an exact name and nothing else, for matching an event's path.
   const byName = (id) => (resources.has(lower(id)) ? lower(id) : alias.get(lower(id)) || null);
-  return { empire, nodes, unseen: present ? unseen.filter((r) => present(lower(r.id))) : unseen, resources, find, byName };
+  return { empire, nodes, unseen: present ? unseen.filter((r) => present(lower(r.id))) : unseen, resources, find, byName, addressesIn: book.inText };
 }
 
 // hostOf is the host in a URL or a bare hostname. Only the host is ever kept:
@@ -220,23 +222,42 @@ export function hostOf(text) {
   return m ? m[1].toLowerCase() : "";
 }
 
-// An inn stands for a service outside, and is NOT a resource: it is there
-// because a resource names its host. It carries no count.
-function addInns(empire, nodes, add, resources, buildings, land, alias) {
-  // Several resources can share a host -- every Cloud Run service here does --
-  // so what is compared is the whole address, up to the end of a segment.
+// addressBook is who answers at an address: the whole of one, up to the end of
+// a segment, because several resources can share a host -- every Cloud Run
+// service here does.
+function addressBook(alias) {
   const bare = (s) => String(s).toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/\/+$/, "");
   const held = [...alias].filter(([name]) => hostOf(name)).map(([name, key]) => ({ at: bare(name), host: hostOf(name), key }))
     .sort((a, b) => b.at.length - a.at.length);
+  // A name of its own, with or without a port, is one resource's alone.
+  const own = new Map(), nameOf = (host) => host.replace(/:\d+$/, "");
+  for (const h of held) { const n = nameOf(h.host); if (n.includes(".")) own.set(n, own.has(n) && own.get(n) !== h.key ? null : h.key); }
+  const whole = (target) => { const text = bare(target); return held.find((h) => text === h.at || (text.startsWith(h.at) && /[/?#]/.test(text[h.at.length]))); };
+  // inText is every resource whose address stands in a text: alone, in a URL,
+  // or in a connection string.
+  const inText = (text) => {
+    if (!held.length || !/[./]/.test(text)) return [];
+    const out = new Set();
+    for (const part of String(text).split(/[\s;,='"()<>|]+/)) {
+      const token = part.replace(/^tcp:/i, ""), host = hostOf(token); if (!host) continue;
+      const key = (whole(token) || {}).key || own.get(nameOf(host)); if (key) out.add(key);
+    }
+    return [...out];
+  };
+  return { whole, inText, shares: (host) => held.some((h) => h.host === host) };
+}
+
+// An inn stands for a service outside, and is NOT a resource: it is there
+// because a resource names its host. It carries no count.
+function addInns(nodes, add, buildings, book) {
   for (const node of [...buildings.values()]) {
     for (const [target, field, words] of tableOf(node.cloud).outside(node.r)) {
       const host = hostOf(target);
       if (!host) continue;
-      const text = bare(target);
-      const found = held.find((h) => text === h.at || (text.startsWith(h.at) && /[/?#]/.test(text[h.at.length])));
+      const found = book.whole(target);
       // An address of this Nimbus that nothing here answers on is not a
       // service outside.
-      const ours = !found && held.some((h) => h.host === host);
+      const ours = !found && book.shares(host);
       (node.reaches = node.reaches || []).push({ to: found ? found.key : ours ? null : "inn:" + host, field, words, host });
       if (found || ours || nodes.has("inn:" + host)) continue;
       let city = node;

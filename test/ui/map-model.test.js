@@ -351,3 +351,44 @@ test("a network or a subnet that has failed counts too, and a plan or a replay d
   assert.equal(of({ ...net, ghost: true }), 0);
   assert.equal(of(net, { present: () => true }), 0);
 });
+
+test("a setting that holds another resource's exact address is a connection to it", () => {
+  const P = RG + "/providers/", ns = ".database.nimbus.localhost";
+  const site = (id, settings) => ({ ...az(P + "Microsoft.Web/sites/" + id, "Microsoft.Web/sites"), body: { properties: { defaultHostName: id + ".azurewebsites.nimbus.localhost:4701", hostNames: [id + ".azurewebsites.nimbus.localhost:4701"], siteConfig: { appSettings: settings.map(([name, value]) => ({ name, value })) } } } });
+  const list = [...base,
+    { ...az(P + "Microsoft.Sql/servers/db", "Microsoft.Sql/servers"), body: { properties: { fullyQualifiedDomainName: "db" + ns } } },
+    { ...az(P + "Microsoft.Sql/servers/db2", "Microsoft.Sql/servers"), body: { properties: { fullyQualifiedDomainName: "db2" + ns } } },
+    { ...az(P + "Microsoft.KeyVault/vaults/kv", "Microsoft.KeyVault/vaults"), body: { properties: { vaultUri: "https://kv.vault.nimbus.localhost:4701/" } } },
+    { ...az(P + "Microsoft.Storage/storageAccounts/st", "Microsoft.Storage/storageAccounts"), body: { properties: { primaryEndpoints: { blob: "https://st.blob.storage.nimbus.localhost:4701/", queue: "https://st.queue.storage.nimbus.localhost:4701/" } } } },
+    { ...az(P + "Microsoft.ApiManagement/service/api", "Microsoft.ApiManagement/service"), body: { properties: { gatewayUrl: "https://api.azure-api.nimbus.localhost" } } },
+    { ...az(P + "Microsoft.Network/trafficManagerProfiles/tm/externalEndpoints/e", "Microsoft.Network/trafficManagerProfiles/externalEndpoints"), body: { properties: { target: "api.azure-api.nimbus.localhost" } } },
+    site("plain", [["DB_HOST", "db" + ns]]), site("string", [["CS", `Server=tcp:db${ns},1433;Database=x;User=y`], ["KV", "@Microsoft.KeyVault(SecretUri=https://kv.vault.nimbus.localhost:4701/secrets/a/)"], ["IMG", "https://st.blob.storage.nimbus.localhost:4701/docs/a.png"]]),
+    site("words", [["NOTE", "mydb" + ns], ["B", "db.example.com"], ["C", "the db"], ["D", "xdb" + ns + "x"]])];
+  const model = buildModel(asMap(list)), links = buildLinks(model), of = (n) => links.edges.filter((e) => e.from.endsWith("/" + n) && !e.containment).map((e) => `${e.kind} ${model.nodes.get(e.to).name} ${e.fields}`).sort();
+  assert.deepEqual(of("plain"), ["names the address of db properties.siteConfig.appSettings[0].value"]);
+  assert.deepEqual(of("string"), ["names the address of db properties.siteConfig.appSettings[0].value", "names the address of kv properties.siteConfig.appSettings[1].value", "names the address of st properties.siteConfig.appSettings[2].value"]);
+  assert.deepEqual(of("words"), [], "part of an address is no address");
+  assert.deepEqual(of("e"), ["sends traffic to api properties.target"], "said once, in the word of its own field");
+  assert.ok(![...model.nodes.keys()].some((k) => k.startsWith("inn:")), "nothing here is outside");
+});
+
+test("a function's setting that holds a queue's URL is a connection to the queue", () => {
+  const arn = (s, n) => `arn:aws:${s}:us-east-1:000000000000:${n}`, root = { cloud: "aws", id: "arn:aws:iam::000000000000:root", type: "AWS::Account", name: "a", body: {} };
+  const q = { cloud: "aws", id: arn("sqs", "orders"), type: "AWS::SQS::Queue", name: "orders", parentId: root.id, body: { queueName: "orders", queueArn: arn("sqs", "orders") } };
+  const f = (env) => ({ cloud: "aws", id: arn("lambda", "function:f"), type: "AWS::Lambda::Function", name: "f", parentId: root.id, body: { Environment: { Variables: { Q: env } } } });
+  const to = (env) => buildLinks(buildModel(asMap([root, q, f(env)]))).edges.filter((e) => !e.containment).map((e) => e.to);
+  assert.deepEqual(to("http://localhost:4702/000000000000/orders"), [q.id.toLowerCase()]);
+  assert.deepEqual(to("http://localhost:4702/000000000000/orders2"), []); assert.deepEqual(to("orders"), []);
+});
+
+test("a policy at the subscription, and a run service by its own name, are found", () => {
+  const S = "/subscriptions/s", D = S + "/providers/Microsoft.Authorization/policyDefinitions/need-tag";
+  const m = buildModel(asMap([...base, { ...az(D, "Microsoft.Authorization/policyDefinitions") }, { ...az(RG + "/providers/Microsoft.Authorization/policyAssignments/a", "Microsoft.Authorization/policyAssignments"), body: { properties: { policyDefinitionId: D } } }]));
+  assert.ok(buildLinks(m).edges.some((e) => e.from.endsWith("/a") && e.to === D.toLowerCase()));
+  const g = (id, type, body, parentId = "projects/p") => ({ cloud: "gcp", id, type, name: id.split("/").pop(), parentId, body }), svc = "projects/p/locations/l/services/web";
+  const to = (url) => buildLinks(buildModel(asMap([g("projects/p", "cloudresourcemanager.googleapis.com/Project", {}, ""), g(svc, "run.googleapis.com/Service", { uri: "http://localhost:4703/_nimbus/run/web", traffic: [{ tag: "canary" }] }), g("projects/p/subscriptions/s", "pubsub.googleapis.com/Subscription", { pushConfig: { pushEndpoint: url } }),
+    g("projects/p/global/routes/r", "compute.googleapis.com/Route", { nextHopGateway: "http://localhost:4703/compute/v1/projects/p/global/gateways/default-internet-gateway" })])));
+  for (const h of ["web", "canary---web"]) assert.deepEqual(to(`http://${h}.run.nimbus.localhost:4703/push`).edges.filter((e) => e.kind === "delivers to").map((e) => e.to), [svc]);
+  assert.match(to("http://other.run.nimbus.localhost:4703/").edges.find((e) => e.kind === "delivers to").to, /^inn:/);
+  assert.equal((to("http://x.example/").missing.get("projects/p/global/routes/r") || []).length, 0, "the way to the internet is not a resource that is missing");
+});

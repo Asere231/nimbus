@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
 import { kindOf } from "../../internal/ui/static/map-clouds.js";
+import { buildModel } from "../../internal/ui/static/map-model.js";
+import { buildLinks } from "../../internal/ui/static/map-links.js";
 import { TYPES as azure } from "../../internal/ui/static/types-azure.js";
 import { TYPES as aws } from "../../internal/ui/static/types-aws.js";
 import { TYPES as gcp } from "../../internal/ui/static/types-gcp.js";
@@ -38,4 +40,20 @@ test("every kind is used by some type, or is no resource at all", () => {
 
 test("a church is never a resource, and Hagia Sophia is no kind at all", () => {
   for (const k of ["church", "basilica", "sophia", "baths"]) assert.equal(KINDS[k], undefined, k);
+});
+
+test("the services of a storage account are offices on the map, by their own names", () => {
+  const A = "/subscriptions/s/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/st", T = "Microsoft.Storage/storageAccounts";
+  const list = [{ id: A, type: T, name: "st" }, ...["blob", "queue", "table", "file"].map((s) => ({ id: `${A}/${s}Services/default`, type: `${T}/${s}Services`, name: "default", parentId: A })),
+    { id: `${A}/blobServices/default/containers/docs`, type: `${T}/blobServices/containers`, name: "docs", parentId: `${A}/blobServices/default` }];
+  const m = buildModel(new Map(list.map((r) => [r.id.toLowerCase(), { cloud: "azure", body: {}, ...r }])));
+  assert.equal(m.unseen.length, 0);
+  const yard = m.nodes.get(A.toLowerCase()).children;
+  assert.deepEqual(yard.filter((n) => n.kind === "clerk").map((n) => n.name).sort(), ["blob service", "file service", "queue service", "table service"]);
+  assert.ok(yard.some((n) => n.name === "docs"), "a container stands in the account's yard, not in the office's");
+});
+test("a layer's version does not say that its own layer is missing", () => {
+  const id = "arn:aws:lambda:us-east-1:000000000000:layer:common:1";
+  const m = buildModel(new Map([[id, { cloud: "aws", id, type: "AWS::Lambda::LayerVersion", name: "common:1", body: { LayerArn: id.slice(0, -2), Other: "arn:aws:lambda:us-east-1:000000000000:layer:comm" } }]]));
+  assert.deepEqual((buildLinks(m).missing.get(id) || []).map((x) => x.field), ["Other"]);
 });

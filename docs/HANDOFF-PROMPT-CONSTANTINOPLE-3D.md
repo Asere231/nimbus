@@ -103,6 +103,101 @@ Bryan tried the third round and named five things.
 - **The 2D map did not change**: a checksum of its layout, taken from the 2D
   branch, is a test.
 
+## The Mac check
+
+Run 2026-12-24 at commit 2ede406 on macOS 27 (M2), after Bryan approved the
+pictures. **No code was changed.** The check passed, with the faults below. It
+ran in the main checkout `~/nimbus`, which was switched from `main` to this
+branch.
+
+How each browser was driven, because it limits what the results say:
+
+- **Chrome 159**: scripted, in a real window on the real GPU.
+- **Safari's engine** (WebKit): scripted in a small window app. Safari itself
+  refuses scripts while "Allow remote automation" is off, and that setting is
+  Bryan's. The page was also looked at in the real Safari window, view only.
+- **Trackpad and phone**: made-up events and a 390x844 touch window. No real
+  fingers and no real phone.
+
+### Passed
+
+| Check | Result |
+|---|---|
+| Build, `gofmt`, `go vet`, `go test ./...`, 270 UI tests; `-race` on core, ui, k3s | all pass |
+| Opening flight | runs, ends at the first view, not repeated on reload; Skip, Fly in, a key, a click and the wheel work |
+| Four live Terraform stacks (30 resources added, all three clouds) | applied, next plan empty |
+| Counts | API 31, world 31, top bar 31 |
+| Three cities | stay through views, tabs, search, replay and an accepted Reset, also after a reload |
+| Closing a replay | both X buttons, Escape and T go back to live |
+| Panels and H | every key works, H hides all and brings them back |
+| Live change | a new DynamoDB table had its house after 106 ms, with a rider; gone after the delete |
+| Pause, reduced motion | 0 pixels change; no flight with reduced motion |
+| Map and Classic | work in both engines |
+| Phone | no sideways scrolling; pan, pinch and twist work; the four panel buttons tested open and close |
+| Connections and rings | ribbons pass over the roofs; the rings tell resources from scenery |
+| Errors, requests off the machine | none |
+| Accessibility scan (axe) | nothing on the first page or with panels open, one finding on the breadcrumb (below) |
+
+### Frames
+
+1440x820 at 2x pixels, turning all the time. With 64 resources, at 60 Hz:
+
+| | Empire | City | Street |
+|---|---|---|---|
+| Chrome, fps | 60 | 58 | 60 |
+| WebKit, fps | 60 | 60 | 60 |
+
+Chrome with no frame limit, median / slowest 5%, in ms:
+
+| Resources | Empire | City | Street |
+|---|---|---|---|
+| 64 | 12.6 / 30.9 | 16.3 / 34.4 | 14.5 / 32.3 |
+| 1,000 | 15 / 36.7 | 17.1 / 34.7 | 16.1 / 35.1 |
+| 1,000 at 1x pixels | 1.6 / 19.3 | 6 / 11.4 | 5.5 / 11 |
+| 5,000 | 22.4 / 92.5 | 18.9 / 41.1 | 13 / 33.5 |
+| 10,000 | 18.5 / 95.6 | 22.7 / 54.2 | 15 / 42.8 |
+
+Building the world took 1.3 s at 1,000, 4.3 s at 5,000 and 8.6 s at 10,000.
+
+### Faults found and improvements, ranked
+
+None is built. Each waits for Bryan's yes.
+
+| # | What | Cost | Risk |
+|---|---|---|---|
+| 1 | **Trackpad.** Safari's pinch does nothing to the world (there is no `gesturechange` handler). Chrome's pinch to 2x zooms 1.25x. Two fingers sideways do nothing. All in the wheel handler of `map-view.js` | small | low; a mouse wheel must feel as it does now |
+| 2 | **"Legend" is printed over the status** in the top bar at window widths of about 1260 to 1300 in Chrome and up to 1324 in Safari. 1280 is a common laptop width | small, CSS | low |
+| 3 | **Flying to a building can leave another in front of it.** From `id-nimbus-app` to `func-reports`, the dome of `kv-nimbus-app` covers it and takes the click. `clearView` in `world-geo.js` | medium | medium; it moves the camera for every flight |
+| 4 | **Reset leaves containers running.** It empties the store and stops nothing: the Cloud Run container was still up with no resource behind it, until Nimbus stopped. `main` does the same | medium, server | medium; every engine is concerned |
+| 5 | **Screen reader and keyboard.** The cloud tabs do not say which is chosen, breadcrumb buttons are 20 px high (axe asks for 24), 27 tab stops come before the map | small | low |
+| 6 | **Fewer pixels while the camera moves**, sharp again when it stops. Pixels are the cost on a Retina screen, see 1,000 at 1x | small | medium; a visible change of sharpness |
+| 7 | **Connection banners name no ends.** Several say only "joins" and crowd the first view. Name the target, or show them only near or when selected | medium | low |
+| 8 | **Search leaves networks out**: "vnet" says 0 of 16 match though a network has that name | small | low |
+| 9 | **Fit cuts off the near end of the capital**: 1 of 49 buildings, `pip-web`, is outside | small | low |
+| 10 | **Phone**: Activity, Inspector and Legend are past the edge with nothing to say so; 20 buttons are under 44 px high | small | low |
+| 11 | **Reset's name** reads like a camera reset and it deletes everything (it does ask first). "Delete all" would say so | tiny | none |
+| 12 | **The page freezes while a very large world is built**, about 9 s at 10,000. Build in slices or in a worker | large | medium |
+
+### Not checked
+
+- VoiceOver by ear.
+- Real fingers on the trackpad, and a real phone.
+- Clicking in the real Safari window.
+
+### Skills on the Mac
+
+In `~/nimbus`, project scope, left out of git through `.git/info/exclude`:
+
+| Skill | Source |
+|---|---|
+| the seven `threejs-*` skills named below | `cloudai-x/threejs-skills` |
+| `pixijs`, `pixijs-3d`, `pixijs-sound` | `pixijs/pixijs-skills`, the PixiJS project's own. The names match Windows; the Windows source was never written down |
+| `frontend-design`, `code-review`, `security-guidance` | plugins from `claude-plugins-official` |
+
+Missing: **the nine isometric skills.** Their source is known
+(`0xheycat/isometric-game-skills`), but it holds 21 and nothing says which nine
+Windows has. `diagnosing-bugs` was not installed, as asked.
+
 ## How it is made
 
 Everything that says something true comes from the 2D map's modules: the
@@ -265,7 +360,8 @@ Project skills in main's folder, ignored by git through `.git/info/exclude`:
 
 ## Next
 
-1. Bryan looks at the pictures and chooses.
-2. If 3D: a Mac check (Safari and Chrome, a trackpad, a real phone), then the
-   merge question. Decide then whether the 2D map stays as the fallback.
-3. If 2D: merge `constantinople` after its own Mac check, delete this branch.
+1. Bryan judges the Mac result, tries the trackpad and a phone, and says which
+   improvements to build.
+2. Build those on this branch and measure again.
+3. Only after his yes: the merge. Decide then whether the 2D map stays as the
+   fallback.

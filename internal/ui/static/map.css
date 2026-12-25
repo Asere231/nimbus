@@ -181,7 +181,8 @@ body:not(.mode-world) .world-only { display: none !important; }
 .mode-world.open-side #map-filters, .mode-world.open-legend #map-filters { width: min(620px, calc(100vw - 706px)); }
 @media (max-width: 1130px) { .mode-world .timeline { left: calc(50% + 107px); width: calc(100% - 244px); } }
 @media (max-width: 1300px) { .mode-world .timeline { bottom: 86px; } }
-.mode-world.open-replay .timeline:not([hidden]), .mode-world .timeline.replaying { display: block; }
+.mode-world.open-replay .timeline:not([hidden]) { display: block; }
+.mode-world #tl-close, .mode-world #council-close { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; flex: none; }
 .mode-world .timeline:not(.replaying) .tl-call { display: none; }
 .mode-world:has(#timeline[hidden]) #map-replay { display: none; }
 @media (max-width: 1240px) { .mode-world #counts, .mode-world .sep { display: none; } .mode-world .canvas-toolbar { right: 180px; } }

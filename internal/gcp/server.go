@@ -330,6 +330,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.pushers = map[string]chan struct{}{}
 	s.pushCtx, s.pushStop = context.WithCancel(context.Background())
 	s.ensureProject()
+	s.store.OnReset(s.ensureProject)
 	s.objects.notify = s.notifyObject
 	return s
 }

@@ -316,6 +316,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.events.load(func(target string) bool { return store.Exists(s.lambdaARN(lambdaName(target))) })
 	s.events.release()
 	s.ensureAccount()
+	s.store.OnReset(s.ensureAccount)
 	return s
 }
 

@@ -61,6 +61,7 @@ type Store struct {
 	bus       *Bus
 	file      string // empty = memory only
 	saveMu    sync.Mutex
+	onReset   []func()
 }
 
 // NewStore creates a store. If dataDir is not empty, state is loaded from and
@@ -368,13 +369,22 @@ func (s *Store) Children(parentID string) []*Resource {
 // drain that ran out of time, say -- and holds the store but not the bus.
 func (s *Store) Publish(e Event) { s.bus.Publish(e) }
 
-// Reset deletes everything (used by `POST /_nimbus/reset` and tests).
+// OnReset registers what puts back a cloud's root -- the subscription, the
+// account, the project -- after a reset. They exist from the start, and a
+// client that lists subscriptions and finds none goes wrong (see
+// ensureSubscription in internal/azure). Call it while the server is made.
+func (s *Store) OnReset(f func()) { s.onReset = append(s.onReset, f) }
+
+// Reset deletes everything but what a fresh server has.
 func (s *Store) Reset() {
 	s.mu.Lock()
 	s.resources = map[string]*Resource{}
 	s.mu.Unlock()
 	s.bus.Publish(Event{Kind: "reset", Action: "reset"})
 	s.save()
+	for _, f := range s.onReset {
+		f()
+	}
 }
 
 func (s *Store) load() error {

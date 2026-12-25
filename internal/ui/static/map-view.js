@@ -854,6 +854,7 @@ export function exportMap() {
 
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({
+  model,
   tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, moving: Boolean(flight || couriers.length || pulses.length),
   buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene,
 });

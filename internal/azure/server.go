@@ -446,6 +446,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// and the docs name. Terraform never notices, because it is always
 	// configured with an explicit subscription_id.
 	s.ensureSubscription(DefaultSubscriptionID)
+	s.store.OnReset(func() { s.ensureSubscription(DefaultSubscriptionID) })
 	return s
 }
 

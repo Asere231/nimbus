@@ -7,7 +7,10 @@ import { $, switchTab } from "./dom.js";
 import { state } from "./state.js";
 
 const world = () => state.mode === "world";
-const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+// Where the keyboard is: in a field that takes letters, in the replay's own
+// controls, or neither.
+const where = () => { const e = document.activeElement; return e.closest && e.closest("#timeline") ? "timeline" : /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? "typing" : null; };
+const typing = () => { const e = document.activeElement; return /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && !/^(range|checkbox)$/.test(e.type); };
 // What there is, the key that opens it and the class the page then has.
 export const PANELS = {
   places: { key: "o", name: "Places" }, filters: { key: "v", name: "Filters" }, activity: { key: "a", name: "Activity" }, inspect: { key: "i", name: "Inspector" },
@@ -28,6 +31,15 @@ export function toggled(open, name, on, size) {
   return next;
 }
 
+// Closing the bar ends the replay and goes back to live. That another panel
+// needed the room does not: the replay goes on, and its button opens it again.
+export const endsReplay = (name, on) => name === "replay" && !on;
+// escapes says whether Escape closes the replay.
+export const escapes = (open, at, replaying = false) => (open.replay || replaying) && at !== "typing";
+let leave = () => {};
+export function whenReplayCloses(fn) { leave = fn; }
+export function closeReplay() { setPanel("replay", false); leave(); }
+
 let shown = false, open = { ...FIRST }, changed = () => {}, auto = false, was = null;
 const phone = () => window.innerWidth < 700, sizeNow = () => (phone() ? "phone" : window.innerWidth < 1300 ? "narrow" : "wide");
 
@@ -42,9 +54,12 @@ export function initPanels(onChange) {
     b.addEventListener("click", () => setPanel(b.dataset.panel, !open[b.dataset.panel]));
   }
   $("#side-close").addEventListener("click", () => { setPanel("activity", false); setPanel("inspect", false); $("#map-overlay").focus(); });
+  $("#tl-close").addEventListener("click", closeReplay);
+  $("#council-close").addEventListener("click", closeReplay);
   $("#map-legend-close").addEventListener("click", () => { if (world()) setPanel("legend", false); });
   for (const t of document.querySelectorAll(".tab")) t.addEventListener("click", () => { if (world()) setPanel(t.dataset.tab, true); });
   document.addEventListener("keydown", (ev) => {
+    if (world() && ev.key === "Escape" && escapes(open, where(), Boolean(state.replay))) { closeReplay(); ev.preventDefault(); ev.stopPropagation(); return; }
     if (!world() || typing() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const k = ev.key.toLowerCase(), name = Object.keys(PANELS).find((n) => PANELS[n].key === k);
     if (name && !(name === "replay" && $("#timeline").hidden)) setPanel(name, !open[name]);
@@ -59,6 +74,7 @@ export function setPanel(name, on, byItself = false) {
   open = toggled(open, name, on, sizeNow());
   auto = byItself && on;
   keep();
+  if (endsReplay(name, on)) leave();
   apply();
 }
 
@@ -75,6 +91,8 @@ export function followSelection(key) {
 const HOMES = [["#system-toggle", "#world-more"], ["#export-png", "#world-more"], ["#map-traffic", "#world-traffic"]], places = new Map();
 export function apply() {
   const on = world(), c = document.body.classList;
+  // A replay begun on another page brings its bar along.
+  if (on && !shown && state.replay && !open.replay) open = toggled(open, "replay", true, sizeNow());
   // A few things have another place on this page, and go back when it closes.
   for (const [what, to] of HOMES) {
     const e = $(what);

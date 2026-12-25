@@ -50,6 +50,22 @@ export function stateAt(events, count, live = new Map(), baseline = []) {
   return out;
 }
 
+// startOf is what existed when a run began: the server's own list, and what
+// the live store knows to be older than the run. The server reads its list off
+// the last thousand events, and on one that has been in use for a while the
+// older creations have gone out of that record.
+//
+// A cloud's root -- the subscription, the account, the project -- was there
+// before anything a run could do, also when the run is the one the server
+// started in and its record holds the root's creation. Only a delete or a reset
+// in the run itself takes it away.
+export function startOf(run, live, isRoot = () => false) {
+  const out = (run.baseline || []).slice(), known = new Set(out.map((r) => String(r.id || "").toLowerCase())), start = new Date(run.start).getTime();
+  const add = (r, key) => { if (key && !known.has(key)) { known.add(key); out.push(r); } };
+  for (const [key, r] of live) if (isRoot(r.type, r.cloud) || new Date(r.createdAt).getTime() < start) add(r, key);
+  return out;
+}
+
 // groundOf is everything a run ever held, for a view that lays the ground out
 // once and then builds on it. goneAt is what had been deleted by a step.
 export function groundOf(events, live, baseline) {

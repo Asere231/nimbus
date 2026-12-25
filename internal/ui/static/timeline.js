@@ -4,7 +4,9 @@ import { $ } from "./dom.js";
 import { state } from "./state.js";
 import { getRuns, getRun } from "./api.js";
 import { render } from "./render.js";
-import { steps, stateAt, groundOf, goneAt, callFor, summarise } from "./replay.js";
+import { isRoot } from "./types.js";
+import { whenReplayCloses } from "./world-panels.js";
+import { steps, stateAt, startOf, groundOf, goneAt, callFor, summarise } from "./replay.js";
 import { shortPath } from "./feed.js";
 
 const PLAY_MS = 450; // one step per beat, slow enough to follow
@@ -44,7 +46,7 @@ async function load(id) {
   if (!id) return live();
   const run = await getRun(id);
   if (!run) return live();
-  current = run;
+  current = { ...run, baseline: startOf(run, state.all, isRoot) };
   state.selected = null;
   stepList = steps(run.events);
   $("#tl-scrub").max = String(stepList.length);
@@ -128,6 +130,8 @@ export function initTimeline() {
   $("#tl-play").addEventListener("click", play);
   $("#tl-live").addEventListener("click", live);
   $("#tl-scrub").addEventListener("input", (ev) => { pause(); show(Number(ev.target.value)); });
+  // The 3D page can close the bar, and with it the replay.
+  whenReplayCloses(() => { if (current) live(); });
   refreshRuns();
 }
 

@@ -56,7 +56,7 @@ export function buildWays(model) {
     if (n.kind !== "city" && n.streets) {
       // Between the blocks is street; on them, houses and gardens.
       const m = n.margin, step = BLOCK + STREET;
-      for (let i = 0; i < n.side; i += BLOCK) for (let j = 0; j < n.side; j += BLOCK) fill(cost, f, n.x + m + (i / BLOCK) * step, n.y + m + (j / BLOCK) * step, Math.min(BLOCK, n.side - i), Math.min(BLOCK, n.side - j), OPEN + 6);
+      for (let i = 0; i < n.side; i += BLOCK) for (let j = 0; j < n.deep; j += BLOCK) fill(cost, f, n.x + m + (i / BLOCK) * step, n.y + m + (j / BLOCK) * step, Math.min(BLOCK, n.side - i), Math.min(BLOCK, n.deep - j), OPEN + 6);
     }
     if (n.kind !== "city") for (const h of n.fabric || []) fill(cost, f, n.x + (n.margin || 0) + h.x, n.y + (n.margin || 0) + h.y, 1, 1, BUILT);
     if (n.kind === "city") {

@@ -6,16 +6,20 @@
 const low = (s) => String(s).toLowerCase();
 
 // approvedFrom reads docs/CONSTANTINOPLE-MAPPING.md: type -> "Βαθμοί, queue".
+// What stands in brackets after a name says which type is meant, for a reader.
 export function approvedFrom(text) {
   const out = new Map();
-  for (const [, type, cells] of text.replace(/\r/g, "").matchAll(/^\| `([^`]+)` \| (.*) \|$/gm)) { const c = cells.split(" | ").find((x) => /^[\u0370-\u03ff\u1f00-\u1fff]/.test(x)); if (c) out.set(type, c); }
+  for (const [, type, cells] of text.replace(/\r/g, "").matchAll(/^\| `([^`]+)` \| (.*) \|$/gm)) { const c = cells.split(" | ").find((x) => /^[\u0370-\u03ff\u1f00-\u1fff]/.test(x)); if (c) out.set(type, c.replace(/ \([^()]*\)$/, "")); }
   return out;
 }
 
 // leaves is every text in a body, with the way to it and the IDs of the objects
-// it lies in.
+// it lies in. AWS keeps whole documents as text, and those are opened.
 export function leaves(v, path = [], within = []) {
-  if (typeof v === "string") return [{ text: v, path: path.join("."), within }];
+  if (typeof v === "string") {
+    if (/^\s*[{[]/.test(v)) try { return leaves(JSON.parse(v), path, within); } catch { /* it only looks like one */ }
+    return [{ text: v, path: path.join("."), within }];
+  }
   if (!v || typeof v !== "object") return [];
   const own = !Array.isArray(v) && typeof v.id === "string" ? [...within, low(v.id)] : within;
   return Object.entries(v).flatMap(([k, x]) => [...(k.includes("/") ? [{ text: k, path: path.join("."), within: own }] : []), ...leaves(x, [...path, k], own)]);
@@ -101,8 +105,10 @@ const SHORT = { nodeName: "node", ownerReferences: "ownerName" };
 // says in words what is wrong. `seen` is what check.mjs read from the page.
 export function judge(r, seen, { approved, names, byId }) {
   const wrong = [], want = buildingOf(r, approved);
+  // Some exist only so that an API has something to address, such as a site's
+  // settings. They are counted and stand nowhere, and nobody approved a building.
+  if (seen.unseen) return want ? [`"${want}" was approved, and it stands nowhere`] : [];
   if (!want) wrong.push(`the mapping has no building for ${r.type}`);
-  if (seen.unseen) return wrong; // counted, and rightly nowhere: see check.mjs
   if (!seen.found) return [...wrong, `the search for "${seen.asked}" does not reach it`];
   // Land has a word more in one place or the other: a quarter, no subnet.
   const said = seen.land ? low(seen.building).split(",")[0] === low(want || "").split(",")[0] : low(seen.building) === low(want || "");
@@ -113,7 +119,7 @@ export function judge(r, seen, { approved, names, byId }) {
     const other = byId.get(c.to);
     if (!other && !c.outside) wrong.push(`a connection to ${c.to}, which the server does not have`);
     if (!c.field || c.field === "from ") wrong.push(`the connection to ${c.to} names no field`);
-    else for (const f of c.field.replace(/^.*?from /, "").split("; ")) { const key = /^[\w.[\]-]+$/.test(f) && f.split(/[.[\]]+/).filter((k) => k && !/^\d+$/.test(k)).pop(); if (key && ![r, other].some((x) => x && new RegExp(`"(${esc(key)}|${SHORT[key] || esc(key)})"`, "i").test(JSON.stringify(x)))) wrong.push(`the connection to ${c.to} is read from ${f}, which neither has`); }
+    else for (const f of c.field.replace(/^.*?from /, "").split("; ")) { const key = /^[\w.[\]-]+$/.test(f) && f.split(/[.[\]]+/).filter((k) => k && !/^\d+$/.test(k)).pop(); if (key && ![r, other].some((x) => x && new RegExp(`"(${esc(key)}|${SHORT[key] || esc(key)})"`, "i").test(JSON.stringify(x).replace(/\\"/g, '"')))) wrong.push(`the connection to ${c.to} is read from ${f}, which neither has`); }
   }
   const has = new Set(seen.connections.map((c) => c.to));
   for (const [id, path] of names.get(r.id) || []) if (!has.has(low(id)) && !seen.partly) wrong.push(`${path} names ${id}, and no connection says so`);

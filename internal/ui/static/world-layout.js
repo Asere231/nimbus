@@ -104,8 +104,9 @@ function measure(n) {
     const items = n.children.slice();
     // A compound's owner stands in the middle of its parts.
     if (isCompound(n)) { n.seat = { key: n.key, w: 1, h: 1, centre: true }; items.push(n.seat); }
-    n.side = inOrder(items, spare) || placeSquares(items, n.building ? 1 : 2, { free: spare });
-    n.w = n.h = Math.ceil(lot(n.side - 1) + 1 + 2 * margin);
+    const o = inOrder(items, spare);
+    n.side = o ? o.side : placeSquares(items, n.building ? 1 : 2, { free: spare }); n.deep = o ? o.deep : n.side; // plots across, and from the front to the back
+    n.w = Math.ceil(lot(n.side - 1) + 1 + 2 * margin); n.h = Math.ceil(lot(n.deep - 1) + 1 + 2 * margin);
     n.free = spare.map(([x, y]) => [lot(x), lot(y)]);
   } else {
     // Land in land: each piece has a road on its two front sides.
@@ -133,42 +134,77 @@ export const bandOf = (n) => BAND[groupOf(n.kind)] ?? 3;
 // counted from the front and the other two from the back, so that the rows
 // nobody needs lie in the middle: a band can grow into them and nobody moves.
 // Where in its rows a building stands comes from its ID, as everywhere. It
-// answers 0 where all are of one band and there is no order to keep.
+// answers null where all are of one band and there is no order to keep.
 const FULL = 0.85;                      // of a band's rows, before it takes another
 const SIDES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 17, 20];
+const sideAt = (i) => SIDES[i] || Math.ceil(SIDES[SIDES.length - 1] * 1.2 ** (i - SIDES.length + 1));
 function inOrder(items, spare) {
   const bands = BANDS.map(() => []), seat = items.find((it) => it.centre);
   for (const it of items) if (it !== seat) bands[bandOf(it)].push(it);
-  if (bands.filter((b) => b.length).length < 2) return 0;
+  if (bands.filter((b) => b.length).length < 2) return null;
   for (const b of bands) b.sort((p, q) => q.w * q.h - p.w * p.h || hash32(p.key) - hash32(q.key) || (p.key < q.key ? -1 : 1));
-  for (let i = 0; ; i++) {
-    const side = SIDES[i] || Math.ceil(SIDES[SIDES.length - 1] * 1.2 ** (i - SIDES.length + 1)), taken = placeBands(bands, side, seat);
-    if (!taken) continue;
-    for (let k = 0; k < side * side; k++) if (!taken[k]) spare.push([k % side, Math.floor(k / side)]);
-    return side;
+  // It is as wide as it is deep. Where yards stand among the houses it may be
+  // less or more so, if that leaves less of it empty. A yard itself is square,
+  // for its owner stands in the middle.
+  const square = Boolean(seat) || items.every((it) => it.w * it.h === 1);
+  let best = null;
+  for (let i = 0; !best || sideAt(i) * sideAt(i) * 0.6 < best.side * best.deep; i++) {
+    const side = sideAt(i);
+    for (let j = 0; sideAt(j) <= side * 1.7; j++) {
+      const deep = sideAt(j);
+      if (deep < side * 0.6 || (square && deep !== side) || (best && side * deep >= best.side * best.deep)) continue;
+      const taken = placeBands(bands, side, deep, seat);
+      if (taken) { best = { side, deep, taken, at: items.map((it) => [it.px, it.py]) }; break; }
+    }
   }
+  items.forEach((it, i) => { [it.px, it.py] = best.at[i]; });
+  best.taken.forEach((t, k) => { if (!t) spare.push([k % best.side, Math.floor(k / best.side)]); });
+  return best;
 }
-function placeBands(bands, side, seat) {
-  const taken = new Uint8Array(side * side), middle = seat ? (side - 1) >> 1 : -1;
+function placeBands(bands, side, deep, seat) {
+  const taken = new Uint8Array(side * deep), middle = seat ? (side - 1) >> 1 : -1;
   // A yard's owner stands in the middle, and its row belongs to nobody else.
-  if (seat) { seat.px = seat.py = middle; taken[middle * side + middle] = 1; }
+  const clear = () => { taken.fill(0); if (seat) { seat.px = seat.py = middle; taken[middle * side + middle] = 1; } };
   const rows = bands.map((b) => (b.length ? Math.max(b[0].h, Math.ceil(b.reduce((v, it) => v + it.w * it.h, 0) / (side < 4 ? side : side * FULL))) : 0));
+  // Yards of several sizes leave gaps between them. A band that has no room for
+  // one of its own takes another row, as long as there is one.
+  while (rows.reduce((a, b) => a + b, 0) <= deep - Number(Boolean(seat)) && bands.every((b) => !b.length || b[0].w <= side)) {
+    clear();
+    const stuck = placeRows(bands, rows, side, deep, middle, taken);
+    if (stuck < 0) return taken;
+    rows[stuck]++;
+  }
+  return null;
+}
+// placeRows puts every band into its rows. It answers which band had no room,
+// or -1.
+function placeRows(bands, rows, side, deep, middle, taken) {
   // `line` is the rows from the front to the back. Each band has its own from the
   // side where it stays on, so that a new one is the last of them.
-  const line = Array.from({ length: side }, (_, y) => side - 1 - y).filter((y) => y !== middle), n = line.length;
-  if (rows.reduce((a, b) => a + b, 0) > n) return null;
+  const line = Array.from({ length: deep }, (_, y) => deep - 1 - y).filter((y) => y !== middle), n = line.length;
   const own = [line.slice(0, rows[0]), line.slice(rows[0], rows[0] + rows[1]), line.slice(n - rows[3] - rows[2], n - rows[3]).reverse(), line.slice(n - rows[3]).reverse()];
-  for (const [k, list] of bands.entries()) for (const it of list) {
-    const free = (x, y) => { if (x + it.w > side) return false; for (let v = y; v < y + it.h; v++) { if (!own[k].includes(v)) return false; for (let u = x; u < x + it.w; u++) if (taken[v * side + u]) return false; } return true; };
-    // Every plot of the band draws a lot for it, and it takes the best that is
-    // free. So a new row or column takes a few from the others, and the rest
-    // stay where they are.
-    let best = -1;
-    for (const [i, y] of own[k].entries()) for (let x = 0; x < side; x++) { if (taken[y * side + x]) continue; const lot = hash32(it.key, 1000 * (i + 1) + x); if (lot > best && free(x, y)) { best = lot; it.px = x; it.py = y; } }
-    if (best < 0) return null;
-    for (let v = it.py; v < it.py + it.h; v++) taken.fill(1, v * side + it.px, v * side + it.px + it.w);
+  for (const [k, list] of bands.entries()) {
+    const mine = new Uint8Array(deep); for (const y of own[k]) mine[y] = 1;
+    const full = (x, y) => x < 0 || x >= side || y < 0 || y >= deep || !mine[y] || taken[y * side + x] === 1;
+    for (const it of list) {
+      const free = (x, y) => { if (x + it.w > side) return false; for (let v = y; v < y + it.h; v++) for (let u = x; u < x + it.w; u++) if (full(u, v)) return false; return true; };
+      // A yard goes where it leaves the fewest gaps: against the edge and the
+      // yards that stand already.
+      const touch = (x, y) => { if (it.w * it.h === 1) return 0; let t = 0; for (let v = y; v < y + it.h; v++) t += Number(full(x - 1, v)) + Number(full(x + it.w, v)); for (let u = x; u < x + it.w; u++) t += Number(full(u, y - 1)) + Number(full(u, y + it.h)); return t; };
+      // Every plot of the band draws a lot for it, and it takes the best that is
+      // free. So a new row or column takes a few from the others, and the rest
+      // stay where they are.
+      let best = -1, most = -1;
+      for (const [i, y] of own[k].entries()) for (let x = 0; x < side; x++) {
+        if (taken[y * side + x] || !free(x, y)) continue;
+        const t = touch(x, y), lot = hash32(it.key, 1000 * (i + 1) + x);
+        if (t > most || (t === most && lot > best)) { most = t; best = lot; it.px = x; it.py = y; }
+      }
+      if (best < 0) return k;
+      for (let v = it.py; v < it.py + it.h; v++) taken.fill(1, v * side + it.px, v * side + it.px + it.w);
+    }
   }
-  return taken;
+  return -1;
 }
 
 // build settles what stands on the ground nobody has: plain houses, wall to
@@ -192,7 +228,7 @@ function mend(n) {
   if (!n.streets || n.absent || (n.r && n.r.ghost)) return;
   const m = n.margin, had = [...n.fabric.map((f) => [f.x, f.y, 1, 1]), ...n.squares.map(([x, y]) => [x, y, 1, 1]), ...n.children.map((c) => [c.x - n.x - m, c.y - n.y - m, c.w, c.h])];
   if (n.seat) had.push([n.spot.x - n.x - m, n.spot.y - n.y - m, 1, 1]);
-  for (let i = 0; i < n.side; i++) for (let j = 0; j < n.side; j++) {
+  for (let i = 0; i < n.side; i++) for (let j = 0; j < n.deep; j++) {
     const x = lot(i), y = lot(j);
     if (had.some(([a, b, w, h]) => a < x + 0.99 && x < a + w - 0.01 && b < y + 0.99 && y < b + h - 0.01)) continue;
     n.fabric.push({ x, y, dx: 0, dy: 0, size: 1.2, k: (hash32(n.key + ":mend" + x + "," + y) >>> 8) | 1 });
@@ -289,7 +325,7 @@ function tryCity(n, r, pieces, singles) {
   const cells = new Map(), cellOf = (x, y) => Math.floor(x / 4) * 4096 + Math.floor(y / 4);
   for (const t of taken) for (let i = Math.floor((t.x - t.r - 1) / 4); i <= Math.floor((t.x + t.r + 1) / 4); i++) for (let j = Math.floor((t.y - t.r - 1) / 4); j <= Math.floor((t.y + t.r + 1) / 4); j++) { const k = i * 4096 + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
   const free = (x, y, room) => !(cells.get(cellOf(x, y)) || []).some((t) => apart(t, x, y) < room) && !wet(x, y, room + 0.7) && !byRoad(x, y);
-  const lots = parishes({ a: a + FIELDS + 2, b: b + FIELDS + 2, seed, streetAt }).filter((s) => { s.gap = gapAt(s.x, s.y); return s.gap < FIELDS && free(s.x, s.y, 0.62); });
+  const lots = parishes({ a: a + FIELDS + 2, b: b + FIELDS + 2, seed, streetAt }).filter((s) => { s.gap = gapAt(s.x, s.y); return s.gap < FIELDS && free(s.x, s.y, 0.66); });
   const town = lots.filter((s) => s.gap < -0.15), rooms = town.filter((s) => s.gap < -1.4);
   if (rooms.length * 0.72 < singles.length) return false;
   // A building with no land of its own takes the plot of a plain house: the

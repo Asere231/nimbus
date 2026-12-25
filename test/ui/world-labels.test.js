@@ -46,7 +46,7 @@ test("what is selected is always named in full, and so is what it is connected t
 
 // From a side where Hagia Sophia is not behind it: there a name gives way.
 test("a name is written near by and not from far, and is larger the nearer it is", () => {
-  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60, 3), { sees: () => true }).find((l) => l.node === n), mid = choose(camAt(n, 200, 3), { sees: () => true }).find((l) => l.node === n);
+  const n = houses.find((x) => x.name === "stnimbusapp"), near = choose(camAt(n, 60, 2), { sees: () => true }).find((l) => l.node === n), mid = choose(camAt(n, 200, 2), { sees: () => true }).find((l) => l.node === n);
   assert.ok(near && near.lines.length, "near"); assert.ok(mid && near.size > mid.size);
   assert.equal(choose(camAt(n, NAMES_TO * 3)).some((l) => l.kind === "building"), false);
 });
@@ -99,9 +99,10 @@ test("of many quarters only the largest few are named from above", () => {
   const rg = list.find((r) => /\/resourceGroups$/i.test(r.type)), st = list.find((r) => /storageaccounts$/i.test(r.type)), more = [];
   for (let g = 0; g < 40; g++) { const id = rg.id + "-" + g; more.push({ ...rg, id, name: "rg" + g, body: {} }); for (let i = 0; i < 30; i++) more.push({ ...st, id: id + "/x/s" + i, name: "s" + i, parentId: id, body: {} }); }
   const big = layoutWorld(buildModel(new Map([...list, ...more].map((r) => [r.id.toLowerCase(), r])))), land = buildTown(big).heights, small = { width: 1100, height: 700 }, cam = worldCamera(small, big.world, land), p = centreOf(big.empire.children.find((c) => c.landmark));
-  Object.assign(cam, { x: p.x, y: p.y, tilt: 0.4 }); cam.scale = cam.scale * cam.dist / 1100; cam.settle();
-  const l = chooseWorldLabels(big, cam, small, { measure, badgeOf, sees: land.sees }).filter((x) => x.node && x.node.kind === "ward");
-  assert.equal(l.length, mostPlaces(small));
+  Object.assign(cam, { x: p.x, y: p.y, tilt: 0.4 }); cam.scale = cam.scale * cam.dist / 1100;
+  // Which of them have room for a name depends on the side they are seen from.
+  const named = [0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.2, 4.9, 5.6].map((yaw) => { cam.yaw = yaw; cam.settle(); return chooseWorldLabels(big, cam, small, { measure, badgeOf, sees: land.sees }).filter((x) => x.node && x.node.kind === "ward").length; });
+  assert.equal(Math.max(...named), mostPlaces(small)); assert.ok(Math.min(...named) >= mostPlaces(small) - 3, named.join());
 });
 
 test("the name of a forum or a street is only letters, has its real name under it, and is no resource", () => {

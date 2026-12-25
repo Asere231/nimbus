@@ -38,6 +38,17 @@ async function counts(list) {
   return { wrong, unseen: new Set(world.unseen) };
 }
 
+// nameOn is where the name of a piece of land is. Down among its houses their
+// names come first, so whoever looks for it goes up until it is there.
+async function nameOn(key) {
+  for (let i = 0; i < 6; i++) {
+    const at = await p.evaluate((key) => window.nimbusMap().labels.filter((x) => x.key === key).map((l) => ({ x: l.x + l.w / 2, y: l.y + l.h * 0.4 })), key);
+    if (at.length) return at;
+    await p.evaluate(() => document.querySelector("#map-out").click()); await still(); await frame();
+  }
+  return [];
+}
+
 // look finds one by its name, reads what is said of it, lets go of it and
 // clicks on the building itself.
 async function look(r) {
@@ -61,7 +72,7 @@ async function look(r) {
   await p.evaluate(() => { const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input")); document.querySelector("#map-overlay").focus(); });
   await p.key("Escape"); await frame();
   if (await chosen()) { seen.clicked = "itself still, for Escape did not let go of it"; return seen; }
-  const spots = seen.land ? await p.evaluate((key) => window.nimbusMap().labels.filter((x) => x.key === key).map((l) => ({ x: l.x + l.w / 2, y: l.y + l.h * 0.4 })), low(r.id)) : null;
+  const spots = seen.land ? await nameOn(low(r.id)) : null;
   for (const s of spots || await p.evaluate((key) => {
     // Not where the name plate of another lies over it: nobody would click there.
     const m = window.nimbusMap(), free = (p) => !m.labels.some((l) => l.key && l.key !== key && p.x >= l.x && p.x <= l.x + l.w && p.y >= l.y && p.y <= l.y + l.h);

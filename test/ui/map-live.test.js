@@ -30,6 +30,7 @@ test("what holds what is no name, and what a copy of a child names is the child'
   const net = `${RG}/providers/N/virtualNetworks/net`, sub = `${net}/subnets/a`, nsg = `${RG}/providers/N/nsg/g`;
   assert.deepEqual(pairs([res(net, "n", { subnets: [{ id: sub, nsg: { id: nsg } }] }), res(sub, "s", { nsg: { id: nsg }, net }), res(nsg, "g")]), ["a > g"]);
   assert.deepEqual(leaves({ a: [{ id: "I", b: "x" }] }).map((l) => [l.path, l.text, l.within.join()]), [["a.0.id", "I", "i"], ["a.0.b", "x", "i"]]);
+  assert.deepEqual(leaves({ p: '{"dead":"arn:x"}', q: "{no" }).map((l) => [l.path, l.text]), [["p.dead", "arn:x"], ["q", "{no"]]);
 });
 
 test("a label is the resource's name, whole or cut in the middle", () => {
@@ -46,5 +47,6 @@ test("each thing that can be wrong is said, and only that", () => {
   for (const [o, says] of [[{ found: false }, /does not reach it/], [{ building: "Ἀποθήκη, storage" }, /was approved/], [{ label: null }, /no label/], [{ label: "order" }, /its label is/], [{ clicked: dead.id }, /a click on it/], [{ clicked: null }, /opens nothing/], [{ connections: [] }, /no connection says so/],
     [{ connections: [...good.connections, { to: "arn:gone", field: "from dead" }] }, /does not have/], [{ connections: [{ to: dead.id, field: "from " }] }, /names no field/], [{ connections: [{ to: dead.id, field: "from body.nosuch" }] }, /which neither has/]]) { const w = wrong(o); assert.equal(w.length, 1, JSON.stringify(o)); assert.match(w[0], says); }
   assert.equal(judge(res("x", "Made.Up/type"), { ...good, clicked: "x", label: "x", connections: [] }, { ...ctx, names: new Map() }).length, 1, "a type nobody approved a building for");
+  const none = { unseen: true, connections: [] }; assert.deepEqual(judge(res("x", "Microsoft.Web/sites/config"), none, ctx), []); assert.match(judge(q, none, ctx)[0], /stands nowhere/);
   assert.equal(approved.size, 198); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "functionapp,linux" }), approved), /function/); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "app" }), approved), /web app/);
 });

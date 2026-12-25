@@ -71,3 +71,13 @@ test("one more of any kind moves its own quarter only now and then", () => {
     assert.ok(all < 0.25, `${type}: ${(all * 100).toFixed(0)}% of its quarter moves for each new one`);
   }
 });
+
+test("a quarter with yards of many sizes is not mostly empty", () => {
+  // Found by the live test: one large yard with no room in its band made the
+  // whole quarter grow, to nine times the land it had needed.
+  for (let seed = 1; seed < 6; seed++) {
+    const yards = Array.from({ length: 24 }, (_, i) => { const y = thing("rg-z", i % 3 ? "Microsoft.ServiceBus/namespaces" : "Microsoft.Web/sites", "y" + seed + "-" + i), kind = i % 3 ? "/queues" : "/slots"; return [y, ...Array.from({ length: (i * seed * 7) % 11 }, (_, q) => ({ ...y, id: `${y.id}${kind}/k${q}`, name: `k${i}-${q}`, type: y.type + kind, parentId: y.id }))]; }).flat();
+    const w = wards(of([...list, ...mixed("rg-z", 45), ...yards])).find((n) => n.name === "rg-z"), used = w.children.reduce((a, c) => a + c.w * c.h, 0);
+    assert.ok(w.w * w.h < used * 5, `${w.w} by ${w.h} plots for ${used}`);
+  }
+});

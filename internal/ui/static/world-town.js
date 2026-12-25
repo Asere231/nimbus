@@ -239,8 +239,8 @@ export function buildTown(model, ruins = []) {
     const ghost = Boolean(n.r && n.r.ghost), district = n.kind === "district", m = n.margin, step = BLOCK + STREET, L = deep ? 3 : 2;
     const color = district ? DISTRICTS[hash32(n.key) % DISTRICTS.length] : YARD;
     pave(F, n.x + 0.04, n.y + 0.04, n.w - 0.08, n.h - 0.08, SLAB, PAT.ashlar, L);
-    if (n.streets) for (let i = 0; i < n.side; i += BLOCK) for (let j = 0; j < n.side; j += BLOCK) {
-      const x = n.x + m + (i / BLOCK) * step, y = n.y + m + (j / BLOCK) * step, w = Math.min(BLOCK, n.side - i), h = Math.min(BLOCK, n.side - j);
+    if (n.streets) for (let i = 0; i < n.side; i += BLOCK) for (let j = 0; j < n.deep; j += BLOCK) {
+      const x = n.x + m + (i / BLOCK) * step, y = n.y + m + (j / BLOCK) * step, w = Math.min(BLOCK, n.side - i), h = Math.min(BLOCK, n.deep - j);
       pave(F, x, y, w, h, color, PAT.plain, L + 1); frame(F, x, y, w, h, 0.6, JOINT, L + 2);
     }
     if (ghost) dashes(F, n.x + 0.06, n.y + 0.06, n.w - 0.12, n.h - 0.12, PLAN, L + 3);

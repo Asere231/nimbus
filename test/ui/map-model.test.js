@@ -454,3 +454,11 @@ test("an address adds no second line beside an ID, and a function's source is in
   const list = [g("projects/p", "cloudresourcemanager.googleapis.com/Project", {}, ""), g("http://localhost:4703/storage/v1/b/src", "storage.googleapis.com/Bucket", { name: "src" }), g("projects/p/locations/l/functions/f", "cloudfunctions.googleapis.com/Function", { labels: { x: "src" }, buildConfig: { source: { storageSource: { bucket: "src", object: "f.zip" } } } })];
   assert.deepEqual(buildLinks(buildModel(asMap(list))).edges.filter((e) => !e.containment).map((e) => [e.to, ...e.fields]), [["http://localhost:4703/storage/v1/b/src", "buildConfig.source.storageSource.bucket"]]);
 });
+
+test("a document kept as text is read too, such as the policy that names a dead letter queue", () => {
+  const q = (name, attributes) => ({ cloud: "aws", id: "arn:aws:sqs:us-east-1:000000000000:" + name, name, type: "AWS::SQS::Queue", parentId: "arn:aws:iam::000000000000:root", body: { queueName: name, attributes } });
+  const list = [{ cloud: "aws", id: "arn:aws:iam::000000000000:root", name: "000000000000", type: "AWS::Account", body: {} }, q("jobs", { RedrivePolicy: JSON.stringify({ deadLetterTargetArn: "arn:aws:sqs:us-east-1:000000000000:jobs-dead", maxReceiveCount: "3" }) }), q("jobs-dead", {}), q("odd", { RedrivePolicy: "{not json", Policy: "[" })];
+  const { edges } = buildLinks(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));
+  const e = edges.filter((x) => !x.containment);
+  assert.deepEqual(e.map((x) => [x.from.split(":").pop(), x.kind, x.to.split(":").pop(), x.fields[0]]), [["jobs", "dead letters to", "jobs-dead", "attributes.RedrivePolicy.deadLetterTargetArn"]]);
+});

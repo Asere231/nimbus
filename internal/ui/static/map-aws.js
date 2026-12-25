@@ -111,6 +111,7 @@ export const EDGE_KINDS = [
   [/attachmentSet/i, "opens"],
   [/subnet|vpc/i, "network"],
   [/eventSourceArn/i, "reads from"],
+  [/deadLetterTargetArn/i, "dead letters to"],
   [/functionArn/i, "calls"],
   [/logGroup/i, "logs to"],
   [/role/i, "identity"],

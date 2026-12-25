@@ -156,9 +156,15 @@ function kindOfEdge(table, field, text) {
 }
 
 // walk calls back with every string in a body and the path to it, except
-// inside what `skip` turns down.
+// inside what `skip` turns down. AWS keeps whole documents as text, such as the
+// RedrivePolicy that names a queue's dead letter queue: those are opened.
+const opened = (s) => { if (!/^\s*[{[]/.test(s) || s.length > 65536) return null; try { return JSON.parse(s); } catch { return null; } };
 export function walk(value, fn, skip = () => false, path = "", depth = 0) {
-  if (typeof value === "string") { if (value && value.length < 2000) fn(value, path); return; }
+  if (typeof value === "string") {
+    const inside = depth > 14 ? null : opened(value);
+    if (inside) walk(inside, fn, skip, path, depth + 1); else if (value && value.length < 2000) fn(value, path);
+    return;
+  }
   if (!value || typeof value !== "object" || depth > 14) return;
   if (Array.isArray(value)) value.forEach((v, i) => walk(v, fn, skip, `${path}[${i}]`, depth + 1));
   else if (!skip(value)) for (const k of Object.keys(value)) walk(value[k], fn, skip, path ? `${path}.${k}` : k, depth + 1);

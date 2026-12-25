@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lapAt, startOf, LAPS, RACE_MS } from "../../internal/ui/static/map-race.js";
-import { raceFor, courierFor } from "../../internal/ui/static/map-traffic.js";
+import { raceFor, courierFor, wayOf } from "../../internal/ui/static/map-traffic.js";
 import { buildModel } from "../../internal/ui/static/map-model.js";
 import { modelOf } from "../../internal/ui/static/world-models.js";
 
@@ -42,6 +42,16 @@ test("only the record of a run starts one", () => {
 test("a request that was passed on to running code goes to that building, not to the gate", () => {
   const e = { kind: "request", action: "call", cloud: "aws", method: "GET", path: "/api/x", status: 200 };
   assert.equal(courierFor(e, model).to, null); assert.equal(courierFor({ ...e, resourceId: FN }, model).to, FN.toLowerCase());
+});
+
+test("a call goes on from the function that made it, and only where the record names one", () => {
+  const e = { kind: "request", action: "call", cloud: "aws", method: "POST", path: "/", status: 200, resourceId: Q }, by = courierFor({ ...e, callerId: FN }, model);
+  assert.deepEqual([by.from, by.to, by.caller, by.delivery], [FN.toLowerCase(), Q.toLowerCase(), FN.toLowerCase(), false]);
+  assert.deepEqual(wayOf(by), [FN.toLowerCase(), Q.toLowerCase()]);
+  assert.deepEqual(wayOf(courierFor({ ...e, resourceId: "", callerId: FN }, model)), [FN.toLowerCase(), "gate"], "what it called is not known: it leaves by the gate, and does not come in by it");
+  // With no caller on record it comes from outside, whatever else is known.
+  for (const x of [e, { ...e, callerId: "" }, { ...e, callerId: "arn:aws:lambda:us-east-1:0:function:gone" }]) { const c = courierFor(x, model); assert.deepEqual([c.from, c.caller, wayOf(c)[0]], [null, null, "sea"]); }
+  assert.equal(raceFor({ ...e, callerId: FN }, model), null, "that it called something is no run of its own");
 });
 
 test("the track is empty until then", () => {

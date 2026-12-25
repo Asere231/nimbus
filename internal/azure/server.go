@@ -611,7 +611,8 @@ func withPort(suffix, publicURL string) string {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
-	r, reached := core.TrackReached(r)
+	r, trace := core.TrackReached(r)
+	core.CalledBy(r, s.callerResource(r))
 	note := s.route(rec, r)
 	durationMs := float64(time.Since(start).Microseconds()) / 1000
 	// The activity log, when a diagnostic setting asks for one. Here
@@ -629,7 +630,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "azure",
 		Method:     r.Method,
 		Path:       r.URL.Path,
-		ResourceID: *reached,
+		ResourceID: trace.Resource,
+		CallerID:   trace.Caller,
 		Status:     rec.status,
 		DurationMs: durationMs,
 		Note:       note,

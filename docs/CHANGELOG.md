@@ -13,6 +13,12 @@
   connection that is not up, always stands by itself.
 - **Changed**: the cloud buttons follow the camera in 3D and on the map: the city before
   you is the one lit, and the one Classic opens with.
+- **Added**: a rider goes on from a function to what it called. The record names the
+  caller (`callerId`) where the credential was given to that one resource: a Lambda, an
+  EC2 instance, an Azure VM with an identity of its own, a Compute Engine instance, a
+  Cloud Run service or a Cloud Function. For every other call it names nobody.
+- **Added**: the record of a DynamoDB, SQS or CloudWatch Logs call names the table, the
+  queue or the log group. Those calls all post to `/`.
 
 ### Buildings for what a resource does, tested live (2026-12-25)
 

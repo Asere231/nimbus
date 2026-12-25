@@ -15,7 +15,8 @@ import * as flatWays from "./map-ways.js";
 import * as round from "./world-layout.js";
 import * as roundWays from "./world-ways.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
-import { courierFor, gateOf, raceFor } from "./map-traffic.js";
+import { middle } from "./map-labels.js";
+import { courierFor, gateOf, raceFor, wayOf } from "./map-traffic.js";
 import { lapAt, startOf as raceStart, RACE_MS } from "./map-race.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { edgeStyle } from "./map-kinds.js";
@@ -64,7 +65,7 @@ const races = new Map(); // the functions that run, and since when
 let hover = null, onSelect = () => {}, onTally = () => {}, onCity = () => {};
 let plan = new Map();
 const filter = { text: "", groups: new Set(), states: new Set() };
-const calls = { seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
+const calls = { own: 0, seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
 // `arcs` is what `lines` is on the 2D map: all connections, which the 3D world
 // shows from the start, since they fly over the roofs.
 const options = { paused: false, reads: false, lines: false, arcs: true, night: false };
@@ -489,6 +490,7 @@ export function mapEvent(e) {
   const c = courierFor(e, model);
   if (!c) return;
   calls.seen++;
+  if (c.caller) calls.own++;
   if (c.delivery) calls.deliveries++; else if (c.to) calls.placed++; else calls.gate++;
   showTraffic();
   if (options.paused || (c.read && !options.reads && !c.failed)) return;
@@ -496,10 +498,12 @@ export function mapEvent(e) {
   const to = c.to ? model.nodes.get(c.to) : null;
   if (!gate && !to) return;
   // The same call to the same place a moment later rides with the first.
-  const twin = couriers.find((x) => x.toKey === c.to && x.fromKey === c.from && x.text === c.text && performance.now() - x.t0 < 400);
+  const twin = couriers.find((x) => x.toKey === c.to && x.fromKey === c.from && x.call === c.text && performance.now() - x.t0 < 400);
   if (twin) { twin.times++; return; }
   if (couriers.length >= MOST_COURIERS) { calls.skipped++; showTraffic(); return; }
-  couriers.push({ ...c, toKey: c.to, fromKey: c.from, city: gate && gate.key, times: 1, t0: performance.now(), ms: 1300 });
+  const call = c.text;
+  if (c.caller) c.text = `${middle(model.nodes.get(c.caller).name, 24, (s) => s.length)}: ${c.text}`;
+  couriers.push({ ...c, call, toKey: c.to, fromKey: c.from, city: gate && gate.key, times: 1, t0: performance.now(), ms: 1300 });
   invalidate();
 }
 
@@ -508,9 +512,11 @@ function ride(c, t) {
   if (!gate && !to) return null;
   if (c.on !== ways) {
     // A caller comes from the sea to the city's gate and goes on by the
-    // streets; a delivery goes from its sender to its receiver.
+    // streets; a delivery goes from its sender to its receiver, and the call of
+    // a function from the function to what it called.
     let points = null;
-    if (from && to) points = ways.wayFor(from.key, to.key);
+    const [start, end] = wayOf({ from: from && from.key, to: to && to.key }), last = end === "gate" ? gate && gate.key : end;
+    if (start !== "sea") points = last && last !== start ? ways.wayFor(start, last) : null;
     else if (gate && gate.gate) {
       // In 3D the horse is seen to be one, so it starts on the quay.
       const g = gate.gate, out = cam.eye ? 0.35 : 3, sea = { x: g.x + g.dx * out, y: g.y + g.dy * out };
@@ -529,6 +535,7 @@ function showTraffic() {
   $("#map-traffic").textContent = !calls.seen
     ? "No API calls while this map has been showing. Nimbus routes no packets, so there is no network traffic data."
     : `${n(calls.seen, "event", "events")} while this map has been showing: ${n(calls.placed, "call", "calls")} to a resource, ${calls.gate} naming none, ${n(calls.deliveries, "delivery", "deliveries")}` +
+      (calls.own ? `, ${calls.own} of the calls made by a resource here` : "") +
       (calls.skipped ? `, ${calls.skipped} too many to draw` : "") + ". No network traffic data.";
 }
 

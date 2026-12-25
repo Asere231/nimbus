@@ -91,6 +91,26 @@ func (s *Server) vmMetadata(id string) http.Handler {
 	})
 }
 
+// callerResource is the virtual machine that a request's token was given to, or
+// "". The token names the resource its identity belongs to in xms_mirid, as on
+// Azure. A user-assigned identity is a resource of its own that many machines
+// may use, so its token proves no caller. See core.CalledBy.
+func (s *Server) callerResource(r *http.Request) string {
+	claims := bearerClaims(r.Header.Get("Authorization"))
+	id := str(claims["xms_mirid"])
+	if id == "" {
+		return ""
+	}
+	res, err := s.store.Get(id)
+	var body struct {
+		Identity struct{ PrincipalID string }
+	}
+	if err != nil || json.Unmarshal(res.Body, &body) != nil || body.Identity.PrincipalID == "" || !eq(body.Identity.PrincipalID, str(claims["oid"])) {
+		return ""
+	}
+	return res.ID
+}
+
 // chooseVMIdentity picks the identity a token request is for. A selector
 // -- client_id, object_id or msi_res_id, the parameters msal sends -- must
 // name one the VM has. Without one, the system-assigned identity is used,

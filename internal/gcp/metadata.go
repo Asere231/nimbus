@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Asere231/nimbus/internal/engines/vm"
 )
@@ -53,7 +54,7 @@ func (s *Server) instanceMetadata(link string) http.Handler {
 			return
 		}
 
-		serveMetadata(w, r, s.metadataDocument(body), s.instanceAccount(body))
+		serveMetadata(w, r, s.metadataDocument(body), s.instanceAccount(link, body))
 	})
 }
 
@@ -204,8 +205,16 @@ type metadataAccount struct {
 // accountNamed is an account whose metadata server may mint for it: where one
 // is reachable from is the credential.
 func (s *Server) accountNamed(email string, scopes []string) *metadataAccount {
+	return s.accountOf("", email, scopes)
+}
+
+// accountOf is the same for a metadata server that one resource alone reaches,
+// so that a token from it says who is calling.
+func (s *Server) accountOf(caller, email string, scopes []string) *metadataAccount {
 	return &metadataAccount{email: email, scopes: scopes,
-		token: func() (string, *apiError) { return s.mintAccessToken(email, strings.Join(scopes, " ")), nil },
+		token: func() (string, *apiError) {
+			return s.mintToken(mintedToken{Member: "serviceAccount:" + email, Scope: strings.Join(scopes, " "), Expires: time.Now().Add(tokenLifetime), Caller: caller}), nil
+		},
 		identity: func(audience string) (string, *apiError) {
 			if token := s.mintIDToken(email, audience); token != "" {
 				return token, nil
@@ -214,12 +223,12 @@ func (s *Server) accountNamed(email string, scopes []string) *metadataAccount {
 		}}
 }
 
-func (s *Server) instanceAccount(body map[string]any) *metadataAccount {
+func (s *Server) instanceAccount(link string, body map[string]any) *metadataAccount {
 	email, scopes, ok := instanceServiceAccount(body)
 	if !ok {
 		return nil
 	}
-	return s.accountNamed(email, scopes)
+	return s.accountOf(link, email, scopes)
 }
 
 // serve answers everything under instance/service-accounts/.

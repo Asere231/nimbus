@@ -13,22 +13,25 @@ const ActionInvoke = "invoke"
 // Event is something that happened in the emulator. The visualizer streams
 // these to the browser over Server-Sent Events.
 type Event struct {
-	Seq          int64     `json:"seq"`
-	Time         time.Time `json:"time"`
-	Kind         string    `json:"kind"`   // "resource", "request", "reset", "run"
-	Action       string    `json:"action"` // create, update, delete, read, call, reset, start, end
-	Cloud        string    `json:"cloud,omitempty"`
-	ResourceID   string    `json:"resourceId,omitempty"`
-	ResourceType string    `json:"resourceType,omitempty"`
-	Name         string    `json:"name,omitempty"`
-	ParentID     string    `json:"parentId,omitempty"`
-	Method       string    `json:"method,omitempty"`
-	Path         string    `json:"path,omitempty"`
-	Status       int       `json:"status,omitempty"`
-	DurationMs   float64   `json:"durationMs,omitempty"`
-	Note         string    `json:"note,omitempty"`   // e.g. "unimplemented action: listKeys"
-	Run          *RunMark  `json:"run,omitempty"`    // kind "run" only
-	System       bool      `json:"system,omitempty"` // about a Resource whose System is set
+	Seq        int64     `json:"seq"`
+	Time       time.Time `json:"time"`
+	Kind       string    `json:"kind"`   // "resource", "request", "reset", "run"
+	Action     string    `json:"action"` // create, update, delete, read, call, reset, start, end
+	Cloud      string    `json:"cloud,omitempty"`
+	ResourceID string    `json:"resourceId,omitempty"`
+	// CallerID is the resource whose code made the call, only where the
+	// credential it sent was given to that one resource. See CalledBy.
+	CallerID     string   `json:"callerId,omitempty"`
+	ResourceType string   `json:"resourceType,omitempty"`
+	Name         string   `json:"name,omitempty"`
+	ParentID     string   `json:"parentId,omitempty"`
+	Method       string   `json:"method,omitempty"`
+	Path         string   `json:"path,omitempty"`
+	Status       int      `json:"status,omitempty"`
+	DurationMs   float64  `json:"durationMs,omitempty"`
+	Note         string   `json:"note,omitempty"`   // e.g. "unimplemented action: listKeys"
+	Run          *RunMark `json:"run,omitempty"`    // kind "run" only
+	System       bool     `json:"system,omitempty"` // about a Resource whose System is set
 }
 
 // WithoutSystem leaves out what happened to a cluster's own machinery.

@@ -266,6 +266,10 @@ func (s *Server) serveLogs(w http.ResponseWriter, r *http.Request) string {
 		req = map[string]any{}
 	}
 
+	if name := str(req["logGroupName"]); name != "" {
+		s.reached(r, s.logGroupARN(name))
+	}
+
 	var aerr *apiError
 	switch action {
 	case "CreateLogGroup":

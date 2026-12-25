@@ -601,6 +601,8 @@ func (s *Server) AccountID() string { return s.cfg.AccountID }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	r, trace := core.TrackReached(r)
+	core.CalledBy(r, s.callerResource(r))
 	note := s.route(rec, r)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
@@ -608,6 +610,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "aws",
 		Method:     r.Method,
 		Path:       r.URL.Path,
+		ResourceID: trace.Resource,
+		CallerID:   trace.Caller,
 		Status:     rec.status,
 		DurationMs: float64(time.Since(start).Microseconds()) / 1000,
 		Note:       note,

@@ -47,6 +47,14 @@ export function addToFeed(e, animate, onSelect) {
     const ok = e.status < 400;
     what.innerHTML = `<span class="${ok ? "code-ok" : "code-err"}">${e.status}</span> <span class="path"></span>`;
     what.querySelector(".path").textContent = shortPath(e.path);
+    // The resource whose code made the call, where its credential says so.
+    if (e.callerId) {
+      const by = document.createElement("button");
+      by.type = "button";
+      by.className = "by"; by.textContent = "from " + String(e.callerId).split(/[/:]/).pop();
+      by.title = e.callerId; by.onclick = () => onSelect(e.callerId.toLowerCase());
+      what.insertBefore(by, what.querySelector(".path"));
+    }
     // "denied:" is an authorization refusal, and it carries the only
     // explanation there is -- the principal, the action and the rule that
     // decided. A denial nobody can see is worse than no enforcement,

@@ -166,6 +166,7 @@ func (s *Server) sqsAction(r *http.Request, action string, req map[string]any) (
 	if aerr != nil {
 		return nil, aerr
 	}
+	s.reached(r, q.QueueArn)
 	switch action {
 	case "GetQueueUrl":
 		return map[string]any{"QueueUrl": s.queueURL(r, q.QueueName)}, nil

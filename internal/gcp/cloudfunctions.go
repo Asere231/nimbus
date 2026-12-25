@@ -485,7 +485,7 @@ func (s *Server) functionSpec(id, name string, body map[string]any) *run.Service
 	cfg := mapOf(body["serviceConfig"])
 	cpu, _ := quantity(orDefault(cfg["availableCpu"], "1"))
 	memory, _ := quantity(orDefault(cfg["availableMemory"], "256M"))
-	meta, alias := s.metadataEnv(str(cfg["serviceAccountEmail"]), regionOf(id))
+	meta, alias := s.metadataEnv(str(cfg["serviceAccountEmail"]), regionOf(id), id)
 	return &run.Service{
 		ResourceID: id, Name: name, Image: functionImageTag(name, id), ContainerPort: functionPort, HostAliases: []string{alias},
 		Env: withMetadata(functionEnv(body, name), meta), CPUs: cpu, Memory: int64(memory),

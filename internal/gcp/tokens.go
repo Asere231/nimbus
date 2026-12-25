@@ -42,6 +42,7 @@ type mintedToken struct {
 	Member  string // the policy member this token speaks for
 	Scope   string
 	Expires time.Time
+	Caller  string // the one resource it was given to, or "" where several may hold it
 }
 
 type tokenRegistry struct {

@@ -642,7 +642,8 @@ func (s *Server) instanceSpec(id, service, revision string, tmpl map[string]any)
 	// A container is told about itself through these. K_REVISION is the only
 	// honest way to see which side of a split served a request: Cloud Run
 	// sends no header that says so.
-	meta, alias := s.metadataEnv(str(tmpl["serviceAccount"]), regionOf(id))
+	owner, _, _ := strings.Cut(id, "/revisions/")
+	meta, alias := s.metadataEnv(str(tmpl["serviceAccount"]), regionOf(id), owner)
 	svc.HostAliases = []string{alias}
 	svc.Env = withMetadata(svc.Env, meta)
 	svc.Env["K_SERVICE"], svc.Env["K_REVISION"], svc.Env["K_CONFIGURATION"] = service, revision, service

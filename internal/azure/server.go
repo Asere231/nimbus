@@ -447,7 +447,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// configured with an explicit subscription_id.
 	s.ensureSubscription(DefaultSubscriptionID)
 	s.store.BeforeReset(s.stopForReset)
-	s.store.OnReset(func() { s.ensureSubscription(DefaultSubscriptionID) })
+	s.store.OnReset(func(gone []*core.Resource) {
+		s.emptyForReset(gone)
+		s.ensureSubscription(DefaultSubscriptionID)
+	})
 	return s
 }
 

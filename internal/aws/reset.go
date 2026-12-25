@@ -51,3 +51,28 @@ func (s *Server) stopForReset() {
 	}
 	wg.Wait()
 }
+
+// emptyForReset drops what is kept beside records that are gone: objects,
+// items, messages, events and log lines. A function's code and layers went
+// with its delete.
+//
+// Each store is told the names there are at that moment: clearing a full one
+// takes a while, and what is made meanwhile keeps its data.
+func (s *Server) emptyForReset() {
+	names := func(typ string) map[string]bool {
+		out := map[string]bool{}
+		for _, r := range s.store.List(func(r *core.Resource) bool { return r.Cloud == "aws" && r.Type == typ }) {
+			out[r.Name] = true
+		}
+		return out
+	}
+	s.objects.keepOnly(names(typeBucket))
+	s.uploads.keepOnly(names(typeBucket))
+	s.access.keepOnly(names(typeBucket))
+	s.items.keepOnly(names(typeDynamoTable))
+	s.streams.keepOnly(names(typeDynamoTable))
+	s.logs.keepOnly(names(typeLogGroup))
+	queues := names(typeQueue)
+	s.queues.keepOnly(func(name string) bool { return queues[name] })
+	s.events.keepOnly(func(target string) bool { return s.store.Exists(s.lambdaARN(lambdaName(target))) })
+}

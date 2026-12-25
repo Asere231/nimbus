@@ -418,3 +418,25 @@ func TestAClusterMadeAgainIsToldAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// It hands out credentials, so a web page may not reach it by a name of its own.
+func TestAPodsMetadataServerRefusesAReboundName(t *testing.T) {
+	p := newPodIdentities()
+	port, err := p.port("k", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "secret") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.servers["k"].Close()
+	for host, want := range map[string]int{"evil.example": 403, "metadata.google.internal": 200, "169.254.169.254": 200} {
+		r, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/", port), nil)
+		r.Host = host
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("%s: %d", host, res.StatusCode)
+		}
+	}
+}

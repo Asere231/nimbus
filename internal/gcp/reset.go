@@ -33,3 +33,22 @@ func (s *Server) stopForReset() {
 	}
 	wg.Wait()
 }
+
+// emptyForReset drops what is kept beside records that are gone: objects and
+// messages. A function's code went with its delete. Each store is told the
+// names there are at that moment, so what is made meanwhile keeps its data.
+func (s *Server) emptyForReset() {
+	buckets := map[string]bool{}
+	for _, r := range s.store.List(func(r *core.Resource) bool { return r.Type == TypeBucket }) {
+		buckets[r.Name] = true
+	}
+	s.objects.keepOnly(buckets)
+
+	messages := map[string]bool{}
+	for _, r := range s.store.List(func(r *core.Resource) bool {
+		return r.Type == TypeSubscription || r.Type == TypeTopic || r.Type == TypeSnapshot
+	}) {
+		messages[r.ID] = true
+	}
+	s.messages.keepOnly(messages)
+}

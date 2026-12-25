@@ -1,6 +1,8 @@
 package core
 
 import (
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,12 +17,12 @@ func TestAResetPutsBackWhatAFreshServerHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := func() {
+	root := func([]*Resource) {
 		if !s.Exists("root") {
 			s.Put(&Resource{Cloud: "aws", ID: "root", Type: "AWS::Account", Name: "root"})
 		}
 	}
-	root()
+	root(nil)
 	s.OnReset(root)
 	s.Put(&Resource{Cloud: "aws", ID: "thing", Type: "T", Name: "thing"})
 	s.Reset()
@@ -48,6 +50,15 @@ func newResetStore(t *testing.T) (*Store, *Bus) {
 func TestAResetStopsWhatRunsBeforeTheRecordsGo(t *testing.T) {
 	s, _ := newResetStore(t)
 	s.Put(&Resource{Cloud: "aws", ID: "thing", Type: "T"})
+	for _, i := range []string{"d", "a", "e", "b", "c"} {
+		s.Put(&Resource{Cloud: "aws", ID: "/group/" + i, Type: "T"})
+	}
+	s.Put(&Resource{Cloud: "aws", ID: "/group", Type: "T"})
+	s.OnReset(func(gone []*Resource) {
+		if !slices.IsSortedFunc(gone, func(a, b *Resource) int { return strings.Compare(a.ID, b.ID) }) || len(gone) != 7 {
+			t.Error("the records that went are not told in order, a parent first")
+		}
+	})
 	var stopped atomic.Int32
 	for range 3 {
 		s.BeforeReset(func() {
@@ -79,7 +90,16 @@ func TestAResetKeepsWhatWasMadeWhileItRan(t *testing.T) {
 		_, _ = s.Delete("replaced")
 		s.Put(&Resource{Cloud: "aws", ID: "replaced", Type: "T"})
 	})
+	var gone []string
+	s.OnReset(func(list []*Resource) {
+		for _, r := range list {
+			gone = append(gone, r.ID)
+		}
+	})
 	s.Reset()
+	if len(gone) != 1 || gone[0] != "changed" {
+		t.Errorf("told that %v went, and only one did", gone)
+	}
 	if s.Exists("changed") {
 		t.Error("a resource that was there and only changed was kept")
 	}

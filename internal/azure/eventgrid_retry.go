@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -134,6 +135,14 @@ func (q *egRetryQueue) drop(p *egPending) {
 		q.items = append(q.items[:i], q.items[i+1:]...)
 		q.saveLocked()
 	}
+}
+
+// keepOnly drops the events of subscriptions live does not know.
+func (q *egRetryQueue) keepOnly(live func(sub string) bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.items = slices.DeleteFunc(q.items, func(p *egPending) bool { return !live(p.Sub) })
+	q.saveLocked()
 }
 
 func (q *egRetryQueue) indexLocked(p *egPending) int {

@@ -23,6 +23,11 @@
   the next start.
 - **Fixed**: Reset left containers running with no resource behind them. It now
   stops them first, in all three clouds.
+- **Fixed**: Reset left what was stored. A bucket, table, queue, vault or account made
+  again under the same name is now empty, in all three clouds.
+- **Added**: Nimbus answers only to names nobody else can register, so a web page
+  cannot reach it under a name of its own. `--allow-host` adds a name, such as a
+  Tailscale one. **Changed**: any other name now gets 403.
 - **Fixed**: another web page open in the browser could reset Nimbus, or change
   its plan and runs. The visualizer now refuses writes from other sites.
 - **Fixed**: flying to a building could end with another one in front of it.

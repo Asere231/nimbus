@@ -161,7 +161,7 @@ Building the world took 1.3 s at 1,000, 4.3 s at 5,000 and 8.6 s at 10,000.
 
 ### Faults found and improvements, ranked
 
-None is built. Each waits for Bryan's yes.
+Numbers 1 to 5 are built. The rest is ranked again further down, with new ones.
 
 | # | What | Cost | Risk |
 |---|---|---|---|
@@ -235,13 +235,71 @@ really zoomed about 1.12x, not 1.25x.
 POST to `localhost:4700/api/reset`, which now also stops containers. Every write
 to the visualizer from another site is refused with 403 (`sameSiteWrites`,
 `internal/ui/server.go`); tried in Chrome from another page (403) and with the
-Reset button (200). `main` has the same opening. Not covered: a page that points
-its own hostname at 127.0.0.1 (DNS rebinding), which would need a list of allowed
-host names.
+Reset button (200). `main` has the same opening. A page that points its own
+hostname here (DNS rebinding) got past that; the next section closes it.
 
-**Found and left:** what is stored survives a Reset. A bucket made again under
-the same name still holds its old files. `main` does the same. It was measured
-for S3; the other stores were not tried.
+## The last two fixes, and what could come next
+
+2026-12-24 on the Mac. **`main` needs both fixes** and gets them with the merge.
+
+**1. Only names nobody else can register are answered** (`core.OnlyHosts`), on
+every port and for reads too: `localhost` and what is under it, IP addresses,
+`.local` names, `--host`, the two names containers use, and what `--allow-host`
+lists. The rest get 403 and a line that names the flag. `docs/CLI.md` has the
+phone and the Tailscale case. The metadata listeners of instances and pods are
+behind it as well.
+
+| Asked as | Answer |
+|---|---|
+| `evil.example`, pointed at 127.0.0.1, in real Chrome: page and `fetch` | 403, 403 |
+| the same on the AWS, GCP and Azure (TLS) ports | 403 |
+| `192.168.1.70`, this Mac's address, as a phone would | 200 |
+| this Mac's `.local` name | 200 |
+| `my-mac.tail1234.ts.net` with `--allow-host` | 200 |
+
+**2. Reset empties what is stored**, in all three clouds: objects, uploads, items,
+stream records, messages, log lines, blobs, files, queues, tables, secrets, soft-deleted
+vaults and registry images. Files that an earlier Reset left behind go too. Containers
+stop and the three cities stay. Proven with `--persist` and 16 resources filled
+through `aws`, `az`, `docker` and curl: after Reset the same names were applied
+again and every one was empty, also after a restart, and the plan was clean. What
+is made while a Reset runs keeps its data.
+
+Checks: all Go tests, 283 UI tests, `-race` on the packages touched. Every line of
+both fixes was broken on purpose and a test failed, except the order of the two stores in
+GCP's reset, which has no test. Reviewed twice. One fault found
+and fixed with a test: Reset asked for the names once, so a table made while a large
+bucket was being cleared lost its items.
+
+**Found and left:** after an ordinary delete, a Log Analytics workspace made again
+under the same name still has its old rows. `logStore.forget` was written for that
+and nothing calls it. Real Azure recovers a workspace within 14 days, from memory
+and not checked, so the delete was not changed.
+
+### Improvements, ranked again
+
+**None is built.** Each waits for Bryan. "Mock" means that it was drawn by changing
+the page's files in the browser only. Frames are Chrome at 1440 x 820 on the 2x
+screen, without a frame limit: empire 43, city 59, street 65 before.
+
+| # | What | Why | Cost | Risk | Frames |
+|---|---|---|---|---|---|
+| 1 | **Quiet connections, with both ends named.** Faint until something is chosen; then "vgw-hub, VPN: Connected, to lgw-office". Was 7. Mock | The ribbons and seven "joins" cover the city in the first view and say little | small | low | none expected |
+| 2 | **Fewer pixels while the camera moves**, sharp when it stops. Was 6 | Pixels are the whole cost | small | medium: the change may be seen | 114, 140, 155 at 1.25x; at 1,000 resources 73 to 127 in the city |
+| 3 | **A column of light over what failed, starts or is stopped**, with a sign beside the colour for the colour-blind. Mock | From above, one red ring among forty blue ones is easy to miss | small | low | measured, none |
+| 4 | **State on the banners of cities and quarters**: "47, 1 failed" | A problem is seen without looking for it | small | low | none expected |
+| 5 | **A calm picture round what is chosen.** Neighbours become a low outline and not a dotted veil | The veil lies in front of the chosen building and looks like a drawing fault | medium | medium | none or a little better |
+| 6 | **Search finds networks and other places.** Was 8 | "vnet" finds 0 of 16 | small | low | none |
+| 7 | **Scale you can see**: three replicas or nodes are three wings, a large size a taller building. Only from fields the resource has | Now one node and ten look alike | medium | medium: no number may be invented | none expected |
+| 8 | **The view from above**: Fit holds the whole capital (was 9), less empty sky, and the land no longer ends in a torn edge in the haze | It is the first thing one sees after the flight | medium | low | none expected |
+| 9 | **Phone**: all panels within reach, buttons of 44 px. Was 10 | Three panels cannot be found | small | low | none |
+| 10 | **"Reset" becomes "Delete all".** Was 11 | It now deletes files too, and reads like a camera reset | tiny | none | none |
+| 11 | **Night**, as a button. Mock | What runs has lit windows, so it stands out by itself; the best looking of the mocks | medium: the sea and the clouds need work | low | measured, none |
+| 12 | **People close up**: they turn the way they walk, and move their legs | The street view is where the figures look simplest | medium | low | a little |
+| 13 | **No freeze while a very large world is built.** Was 12 | 9 s at 10,000 | large | medium | none |
+
+Tried and not proposed: paler scenery. It washed the city out and the resources did
+not stand out more.
 
 ## How it is made
 
@@ -405,8 +463,6 @@ Project skills in main's folder, ignored by git through `.git/info/exclude`:
 
 ## Next
 
-1. Bryan tries the trackpad and a phone and judges the result.
-2. If he says yes: the merge. Decide then whether the 2D map stays as the
-   fallback.
-3. After that, from the list: numbers 6 and 7, the five smaller ones, and
-   whether a Reset should also empty what is stored.
+1. Bryan picks from "Improvements, ranked again", and tries the trackpad and a phone.
+2. If he says yes to the branch: the merge. Decide then whether the 2D map stays as
+   the fallback.

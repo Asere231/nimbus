@@ -144,7 +144,7 @@ func (l *lockedLog) String() string {
 // waits for /api/info to answer into info. The process is left running for the
 // test and stopped at cleanup. ports is by flag name. busy reports that it
 // exited because one of its ports was taken.
-func startServer(t *testing.T, bin, work, clouds string, info any) (ports map[string]int, busy bool, err error) {
+func startServer(t *testing.T, bin, work, clouds string, info any, more ...string) (ports map[string]int, busy bool, err error) {
 	t.Helper()
 	ports = map[string]int{}
 	args := []string{"start", "--home", "home3", "--persist", "--clouds", clouds}
@@ -152,6 +152,7 @@ func startServer(t *testing.T, bin, work, clouds string, info any) (ports map[st
 		ports[name] = freePort(t)
 		args = append(args, "--"+name, fmt.Sprint(ports[name]))
 	}
+	args = append(args, more...)
 	ui := ports["ui-port"]
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = work

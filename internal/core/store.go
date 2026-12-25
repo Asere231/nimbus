@@ -61,7 +61,7 @@ type Store struct {
 	bus       *Bus
 	file      string // empty = memory only
 	saveMu    sync.Mutex
-	onReset   []func()
+	onReset   []func(gone []*Resource)
 	atReset   []func()
 	resetMu   sync.Mutex
 }
@@ -371,11 +371,16 @@ func (s *Store) Children(parentID string) []*Resource {
 // drain that ran out of time, say -- and holds the store but not the bus.
 func (s *Store) Publish(e Event) { s.bus.Publish(e) }
 
-// OnReset registers what puts back a cloud's root -- the subscription, the
-// account, the project -- after a reset. They exist from the start, and a
+// OnReset registers what one cloud does once the records are gone: it empties
+// what it keeps beside them -- files, items, messages, secrets, log lines --
+// and puts back its root, the subscription, the account or the project. A
 // client that lists subscriptions and finds none goes wrong (see
-// ensureSubscription in internal/azure). Call it while the server is made.
-func (s *Store) OnReset(f func()) { s.onReset = append(s.onReset, f) }
+// ensureSubscription in internal/azure). gone is every record dropped, a
+// parent before its children. Call it while the server is made.
+//
+// Until 2026-12-24 nothing beside the store was emptied: a bucket made again
+// after a reset still held its old files.
+func (s *Store) OnReset(f func(gone []*Resource)) { s.onReset = append(s.onReset, f) }
 
 // BeforeReset registers what stops the containers behind one cloud's resources
 // and deletes their records. Every cloud's runs at once and Reset waits for
@@ -408,20 +413,22 @@ func (s *Store) Reset() {
 	wg.Wait()
 
 	s.mu.Lock()
-	var kept []*Resource
+	var kept, gone []*Resource
 	for k, r := range s.resources {
 		// A resource deleted and made again is a new one under an old name.
 		if at, there := then[k]; there && at.Equal(r.CreatedAt) {
 			delete(s.resources, k)
+			gone = append(gone, r)
 		} else {
 			kept = append(kept, r)
 		}
 	}
 	s.mu.Unlock()
+	sort.Slice(gone, func(i, j int) bool { return gone[i].ID < gone[j].ID })
 	s.bus.Publish(Event{Kind: "reset", Action: "reset"})
 	s.save()
 	for _, f := range s.onReset {
-		f()
+		f(gone)
 	}
 	// Whoever listens has just forgotten everything, these included.
 	sort.Slice(kept, func(i, j int) bool { return kept[i].ID < kept[j].ID })

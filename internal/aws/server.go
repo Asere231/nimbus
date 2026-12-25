@@ -317,7 +317,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.events.release()
 	s.ensureAccount()
 	s.store.BeforeReset(s.stopForReset)
-	s.store.OnReset(s.ensureAccount)
+	s.store.OnReset(func([]*core.Resource) {
+		s.emptyForReset()
+		s.ensureAccount()
+	})
 	return s
 }
 

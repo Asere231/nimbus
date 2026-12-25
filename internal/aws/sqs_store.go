@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,6 +215,21 @@ func (m *messageStore) drop(queue string) {
 	if m.dir != "" {
 		_ = os.Remove(m.file(queue))
 	}
+}
+
+// keepOnly forgets every queue that live does not know, and its file.
+func (m *messageStore) keepOnly(live func(queue string) bool) {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	m.mu.Lock()
+	files := map[string]bool{}
+	maps.DeleteFunc(m.dirty, func(name string, _ bool) bool { return !live(name) })
+	maps.DeleteFunc(m.queues, func(name string, _ []*sqsMessage) bool {
+		files[filepath.Base(m.file(name))] = live(name)
+		return !live(name)
+	})
+	m.mu.Unlock()
+	datadir.KeepOnly(m.dir, files)
 }
 
 // waitFor is closed at the next send to any queue.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -163,6 +164,20 @@ func (l *logStore) forget(customerID string) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}
+}
+
+// keepOnly removes the rows of every workspace but these.
+func (l *logStore) keepOnly(customerIDs map[string]bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	files := map[string]bool{}
+	for id := range customerIDs {
+		if file, ok := workspaceFileName(id); ok {
+			files[file] = true
+		}
+	}
+	maps.DeleteFunc(l.lines, func(id string, _ []logLine) bool { return !customerIDs[id] })
+	datadir.KeepOnly(l.dir, files)
 }
 
 // --- on disk ---------------------------------------------------------------

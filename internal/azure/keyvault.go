@@ -116,6 +116,12 @@ func (d *deletedVaults) remove(location, name string) bool {
 	return ok
 }
 
+func (d *deletedVaults) clear() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	clear(d.m)
+}
+
 func (d *deletedVaults) all() []*deletedVault {
 	d.mu.Lock()
 	defer d.mu.Unlock()

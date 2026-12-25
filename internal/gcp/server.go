@@ -331,7 +331,10 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.pushCtx, s.pushStop = context.WithCancel(context.Background())
 	s.ensureProject()
 	s.store.BeforeReset(s.stopForReset)
-	s.store.OnReset(s.ensureProject)
+	s.store.OnReset(func([]*core.Resource) {
+		s.emptyForReset()
+		s.ensureProject()
+	})
 	s.objects.notify = s.notifyObject
 	return s
 }

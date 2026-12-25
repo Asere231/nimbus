@@ -3,6 +3,7 @@ package aws
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/datadir"
 	"github.com/Asere231/nimbus/internal/fsname"
 )
 
@@ -398,6 +400,18 @@ func (s *objectStore) dropVersion(bucket, key, versionID string) (objectInfo, bo
 		return o.info, true
 	}
 	return objectInfo{}, false
+}
+
+// keepOnly removes every bucket's objects but those of these.
+func (s *objectStore) keepOnly(buckets map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files := map[string]bool{}
+	for name := range buckets {
+		files[fsname.Encode(name)] = true
+	}
+	maps.DeleteFunc(s.mem, func(name string, _ map[string][]storedObject) bool { return !buckets[name] })
+	datadir.KeepOnly(s.dir, files)
 }
 
 // deleteBucket removes every object in a bucket.

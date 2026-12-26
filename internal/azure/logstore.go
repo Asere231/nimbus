@@ -110,11 +110,20 @@ func (l *logStore) Persist(dir string) error {
 	return nil
 }
 
+// append adds rows to a workspace. A customerId is kept in lower case here, since
+// ARM and those who write to a workspace spell it as they like.
 func (l *logStore) append(customerID string, lines ...logLine) {
-	if customerID == "" || len(lines) == 0 || l.live != nil && !l.live(customerID) {
+	customerID = strings.ToLower(customerID)
+	if customerID == "" || len(lines) == 0 {
 		return
 	}
 	l.mu.Lock()
+	// Asked under the lock that forget takes: asked before it, a workspace
+	// deleted for good in between got its last rows back.
+	if l.live != nil && !l.live(customerID) {
+		l.mu.Unlock()
+		return
+	}
 	kept := append(l.lines[customerID], lines...)
 	if len(kept) > maxWorkspaceLines {
 		kept = kept[len(kept)-maxWorkspaceLines:]
@@ -148,7 +157,7 @@ func (l *logStore) append(customerID string, lines ...logLine) {
 func (l *logStore) all(customerID string) []logLine {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	src := l.lines[customerID]
+	src := l.lines[strings.ToLower(customerID)]
 	out := make([]logLine, len(src))
 	copy(out, src)
 	return out
@@ -158,7 +167,7 @@ func (l *logStore) all(customerID string) []logLine {
 func (l *logStore) count(customerID string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.lines[customerID])
+	return len(l.lines[strings.ToLower(customerID)])
 }
 
 // forget drops a workspace's rows, when the workspace is deleted.
@@ -170,7 +179,7 @@ func (l *logStore) forget(customerID string) {
 	l.disk.Lock()
 	defer l.disk.Unlock()
 	l.mu.Lock()
-	delete(l.lines, customerID)
+	delete(l.lines, strings.ToLower(customerID))
 	dir := l.dir
 	l.mu.Unlock()
 
@@ -199,13 +208,14 @@ func (l *logStore) keepOnly(customerIDs map[string]bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.deleted = nil
-	files := map[string]bool{}
+	files, live := map[string]bool{}, map[string]bool{}
 	for id := range customerIDs {
+		live[strings.ToLower(id)] = true
 		if file, ok := workspaceFileName(id); ok {
 			files[file] = true
 		}
 	}
-	maps.DeleteFunc(l.lines, func(id string, _ []logLine) bool { return !customerIDs[id] })
+	maps.DeleteFunc(l.lines, func(id string, _ []logLine) bool { return !live[id] })
 	datadir.KeepOnly(l.dir, files)
 }
 

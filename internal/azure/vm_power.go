@@ -107,13 +107,18 @@ func (s *Server) setPower(id, word string) {
 // vmPowerAction answers the four verbs, and says whether it was one.
 func (s *Server) vmPowerAction(w http.ResponseWriter, t target) bool {
 	verb, ok := powerVerbs[strings.ToLower(t.Action)]
-	if !ok || !strings.HasPrefix(strings.ToLower(t.Type), strings.ToLower(typeVirtualMachine)+"/") {
+	if !ok || !eq(t.Type, typeVirtualMachine+"/"+t.Action) {
 		return false
 	}
+	r, err := s.store.Get(t.ID)
+	if err != nil {
+		return false
+	}
+	// The casing it was made with, which is what the engine knows it by. ARM
+	// takes any, and with the caller's the machine read "deallocated" while
+	// its container ran.
+	t.ID, t.Name = r.ID, r.Name
 	body := s.storedVM(t.ID)
-	if body == nil {
-		return false
-	}
 	if aerr := s.refuseWhileDeleting(t); aerr != nil {
 		writeError(w, aerr.Status, aerr.Code, "%s", aerr.Message)
 		return true

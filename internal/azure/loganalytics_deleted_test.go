@@ -140,3 +140,49 @@ func TestRowsOfNoWorkspaceAreForgottenAtStart(t *testing.T) {
 		t.Error("they are still there")
 	}
 }
+
+// What writes to a workspace names it in any casing.
+func TestRowsWrittenUnderAnotherCasingAreForgottenToo(t *testing.T) {
+	s := lawServer(t, nil, "")
+	id, _ := putLaw(t, s, map[string]any{"location": "eastus"})
+	s.logs.append(strings.ToUpper(id), logLine{Message: "old"})
+	if messages(s, id) != "old" {
+		t.Errorf("the workspace holds %q", messages(s, id))
+	}
+	request(t, s, "DELETE", lawPath+"?api-version=2025-07-01&force=true", nil)
+	putLaw(t, s, map[string]any{"location": "eastus"})
+	if messages(s, id)+messages(s, strings.ToUpper(id)) != "" {
+		t.Error("its rows are still there")
+	}
+}
+
+// A row on its way in as the workspace is deleted for good must not land after
+// its rows were forgotten.
+func TestARowOnItsWayDoesNotOutliveTheWorkspace(t *testing.T) {
+	l := newLogStore()
+	alive, asked := true, make(chan bool)
+	l.live = func(string) bool {
+		was := alive
+		asked <- true
+		<-asked
+		return was
+	}
+	done := make(chan bool)
+	go func() { l.append("w", logLine{Message: "late"}); done <- true }()
+	<-asked
+	forgotten := make(chan bool)
+	go func() { l.forget("w"); forgotten <- true }()
+	select {
+	case <-forgotten:
+	case <-time.After(50 * time.Millisecond):
+	}
+	asked <- true
+	<-done
+	select {
+	case <-forgotten:
+	case <-time.After(50 * time.Millisecond):
+	}
+	if n := len(l.all("w")); n != 0 {
+		t.Errorf("%d rows outlived it", n)
+	}
+}

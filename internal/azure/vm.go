@@ -127,10 +127,18 @@ func registerVMHooks(s *Server) {
 // fillVM sets what the server owns, and prunes what azurerm must not read
 // back.
 func (s *Server) fillVM(t target, body, existing map[string]any) {
-	// What Nimbus knows of the machine and no client sends. A PUT is the whole
-	// body, so without this it forgot the container and the power state.
+	// What Nimbus knows of the machine: its container, its power, its SSH
+	// address. A PUT is the whole body, so without this it forgot them, and
+	// what a client sends of them is not taken: az sends back what it read,
+	// and anybody could have named another machine's container.
+	mine := func(k string) bool { return strings.HasPrefix(strings.ToLower(k), "nimbus") }
+	for k := range body {
+		if mine(k) {
+			delete(body, k)
+		}
+	}
 	for k, v := range existing {
-		if _, sent := body[k]; !sent && strings.HasPrefix(k, "nimbus") {
+		if mine(k) {
 			body[k] = v
 		}
 	}

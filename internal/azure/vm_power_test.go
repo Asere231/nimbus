@@ -260,6 +260,36 @@ func TestARestartFinishesAPowerVerb(t *testing.T) {
 }
 
 // Azure hands custom data to the first boot only. EC2 and GCE differ.
+// ARM resolves an id in any casing, and so must a verb.
+func TestAVerbFindsTheMachineInAnyCasing(t *testing.T) {
+	srv, s, f := vmTestServer(t)
+	id, _ := putVM(t, srv, s, "")
+	up := strings.Replace(strings.ToUpper(id), "/SUBSCRIPTIONS/", "/subscriptions/", 1)
+	s.testVerb(t, up, "deallocate")
+	if running, _, _ := vmContainers(f); running != 0 || powerOf(t, s, id) != "deallocated" {
+		t.Errorf("%d containers run and it reads %s", running, powerOf(t, s, id))
+	}
+}
+
+// az sends back what it read, and anybody can send more.
+func TestAClientCannotSayWhatNimbusKnows(t *testing.T) {
+	srv, s, _ := vmTestServer(t)
+	id, _ := putVM(t, srv, s, "")
+	was := s.storedVM(id)
+	sent := deepCopy(was)
+	sent["nimbusContainer"], sent["NimbusPower"], sent["nimbusSSHUser"] = "another", "deallocated", "$(x)"
+	if code, out := doPath(t, s, "PUT", id+"?api-version=2024-11-01", sent); code >= 300 {
+		t.Fatalf("PUT = %d %v", code, out)
+	}
+	s.waitForProvisions()
+	now := s.storedVM(id)
+	for _, k := range []string{"nimbusContainer", "nimbusPower", "NimbusPower", "nimbusSSHUser"} {
+		if now[k] != was[k] {
+			t.Errorf("%s = %v, was %v", k, now[k], was[k])
+		}
+	}
+}
+
 // azurerm takes a tag away by a PATCH that carries the others.
 func TestAPatchOfTheTagsReplacesThem(t *testing.T) {
 	s := lawServer(t, nil, "")

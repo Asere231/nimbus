@@ -398,3 +398,24 @@ func TestATagMakesTheDefaultACLAResource(t *testing.T) {
 		t.Errorf("found by its tag: %+v", got)
 	}
 }
+
+// Both ways of naming one thing are asked about. The handler reads one of
+// them, and a policy for the other let it through.
+func TestAResourceNamedTwiceIsAskedAboutTwice(t *testing.T) {
+	s := newTestServer(t)
+	for _, c := range []string{"DeleteNetworkAcl&NetworkAclId", "ReplaceRoute&RouteTableId", "DeleteVpc&VpcId", "TerminateInstances&InstanceId"} {
+		p, _ := url.ParseQuery("Action=" + c + ".1=mine&" + strings.SplitN(c, "&", 2)[1] + "=theirs")
+		first, rest := s.ec2Resources(params{Values: p}, p.Get("Action"))
+		if all := strings.Join(append(rest, first), " "); !strings.Contains(all, "/mine") || !strings.Contains(all, "/theirs") {
+			t.Errorf("%s asks about %s", c, all)
+		}
+	}
+}
+
+func TestTheDefaultACLHasNoTagsUntilItIsGivenSome(t *testing.T) {
+	s := newTestServer(t)
+	id := defaultNACLID(makeVPC(t, s, "10.0.0.0/16", "main"))
+	if tags, there := s.resourceTags(s.ec2ARN("network-acl", id)); !there || len(tags) != 0 {
+		t.Errorf("tags %v, there %v: the request's own tags would be taken for it", tags, there)
+	}
+}

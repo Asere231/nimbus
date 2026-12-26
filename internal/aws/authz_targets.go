@@ -167,11 +167,12 @@ func (s *Server) ec2Resources(p params, action string) (string, []string) {
 		return "*", nil
 	}
 
+	// Both forms count when a request carries both. The handler reads only one
+	// of them, and until 2026-12-26 this read the other: `NetworkAclId.1` was
+	// what was asked about, and `NetworkAclId` what was deleted.
 	ids := p.list(spec.param, "")
-	if len(ids) == 0 {
-		if one := p.str(spec.param); one != "" {
-			ids = []string{one}
-		}
+	if one := p.str(spec.param); one != "" && !contains(ids, one) {
+		ids = append(ids, one)
 	}
 	if len(ids) == 0 {
 		// Named nothing. Widen rather than refuse: a malformed request is

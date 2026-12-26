@@ -143,6 +143,10 @@ func (s *Server) resourceTags(resource string) (tags []iamTag, stored bool) {
 			}
 			id = k.KeyPairID
 		}
+		// A VPC's default network ACL is there, untagged, before it is stored.
+		if kind == "network-acl" && !s.store.Exists(id) && s.findNACL(id) != nil {
+			return nil, true
+		}
 	case "dynamodb":
 		// An index and a stream have the table's.
 		if parts := strings.Split(rest, "/"); len(parts) > 2 {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The 3D map on Windows (2026-12-26)
+
+- **Fixed**: the back of the avenue's covered walk showed a line of dots on an AMD Radeon.
+  Its floor and its wall ended on one plane, and the graphics card chose between them.
+
 ### People walk (2026-12-25)
 
 - **Changed**: people in the 3D streets have legs that swing, arms that swing the other way,

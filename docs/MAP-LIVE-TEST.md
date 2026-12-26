@@ -75,6 +75,30 @@ error in the console. A replay of 73 steps through the page's own controls took 
 milliseconds a step. A deallocated VM stands in shade and says so, and a route whose NAT
 gateway is gone reads "blackhole, for 0.0.0.0/0" in its table's inspector.
 
+### The run on Windows (2026-12-26)
+
+Windows 11, Chrome 159, a screen of 1920 by 1080 at 150%. A server with five Terraform stacks
+(30 resources, 31 with a queue added later), the example set of 64, and a server with 1,033 resources made with
+plain API calls. In 3D and on the 2D map 94 resources were checked in each, nothing wrong.
+
+| Frames a second at 1,033 resources | empire | city | street |
+|---|---|---|---|
+| Radeon (built in), day / night | 75 / 73 | 77 / 75 | 93 / 89 |
+| RTX 3060, day / night | 144 / 144 | 109 / 109 | 142 / 133 |
+
+Measured in a window of 1280 by 632 at 1.5 pixels to a point, with the screen's own limit on.
+Opening took 4.0 s (Radeon) and 5.3 s (RTX) in a browser that had never seen the page, and
+2.2 and 2.6 s after that.
+
+- **Chrome takes the Radeon by itself**, although the page asks for the fast card. To choose:
+  `--force_high_performance_gpu` or `--force_low_power_gpu`.
+- **`speed.mjs` is too hard on the Radeon.** It lifts the screen's limit and draws four pixels
+  to a point: 42 to 85 frames there, and over the whole empire single frames of 0.4 s, because
+  an upload waits for a graphics card that is never idle. With the limit on, none took
+  longer than 24 ms.
+- Found and fixed: the back of the avenue's covered walk showed a line of dots on the Radeon.
+  Two faces lay on one plane.
+
 ## What was found and fixed
 
 | Expected | What happened | Now |

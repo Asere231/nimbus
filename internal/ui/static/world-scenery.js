@@ -33,7 +33,8 @@ function stoa(m, long, r, { deep = 5, back = true, n = Math.round(long / 4) } = 
   if (back) m.box(0, 0, -deep / 2 + 0.3, long, 9.4, 0.6, rose, P);
   if (m.fine) for (let i = 0; i < n; i++) { m.col(-long / 2 + (long * (i + 0.5)) / n, 0, deep / 2 - 0.6, 5.6, 0.42); m.col(-long / 2 + (long * (i + 0.5)) / n, 5.9, deep / 2 - 0.6, 3.4, 0.3); }
   else m.box(0, 0, deep / 2 - 0.7, long, 5.4, 0.12, tone(marble, -0.38), 0);
-  m.box(0, 5.5, 0, long, 0.5, deep, marble); m.box(0, 9.2, 0, long, 0.4, deep + 0.4, marble);
+  // The floor stands out a little behind, or it and the back wall share a plane.
+  m.box(0, 5.5, -0.06, long, 0.5, deep + 0.12, marble); m.box(0, 9.2, 0, long, 0.4, deep + 0.4, marble);
   m.quad([-long / 2, 9.6, deep / 2 + 0.5], [long / 2, 9.6, deep / 2 + 0.5], [long / 2, 11.2, -deep / 2], [-long / 2, 11.2, -deep / 2], [0, 0.95, 0.3], r, T);
   if (back) m.row(0, 0, -deep / 2 + 0.62, 0, Math.round(long / 5), 5, 3, 4.4, dark, 0);
 }

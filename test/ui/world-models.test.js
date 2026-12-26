@@ -55,3 +55,21 @@ test("walls are as high as eight floors, towers half as high again, and the two 
   assert.ok(topOf("bastion") > 55 && topOf("tower") > 42 && topOf("gate") > topOf("wall"));
   assert.ok(topOf("outer") < topOf("wall") * 0.75);
 });
+
+test("the back wall of a covered walk and its floor beam do not share one plane", () => {
+  // Two faces on one plane leave it to the graphics card which is seen. An AMD
+  // Radeon on Windows drew the beam as a line of dots (2026-12-26).
+  for (const fine of [true, false]) {
+    const g = modelOf("stoa", LEAD, 0, fine), faces = [];
+    for (let i = 0; i < g.normal.length / 3; i += 6) {
+      if (g.normal[3 * i + 2] > -0.99) continue;
+      const at = (k) => Array.from({ length: 6 }, (_, j) => g.position[3 * (i + j) + k]), x = at(0), y = at(1);
+      faces.push({ z: g.position[3 * i + 2], x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) });
+    }
+    assert.ok(faces.length > 2, "nothing looks backwards, so nothing was checked");
+    for (const [i, a] of faces.entries()) for (const b of faces.slice(i + 1)) {
+      const over = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.01 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.01;
+      assert.ok(!over || Math.abs(a.z - b.z) >= 0.1, `two faces lie on one another at z ${a.z}, ${fine ? "near" : "far"}`);
+    }
+  }
+});

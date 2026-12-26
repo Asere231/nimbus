@@ -493,6 +493,7 @@ test("a route is the road from its table, and says when it leads nowhere", () =>
   assert.equal(road("blackhole")[0].state, "blackhole");
   const lost = buildLinks(awsNet([table("blackhole")]));
   assert.equal(lost.missing.get("rtb-0cccccccc")[0].text, "igw-0dddddddd", "one whose target is gone still names it");
+  assert.equal(lost.missing.get("rtb-0cccccccc")[0].says, "blackhole, for 0.0.0.0/0, for ::/0", "and says what became of it");
 });
 
 test("an address, a NAT gateway and a network ACL are joined to what they are on, once", () => {

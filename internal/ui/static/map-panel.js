@@ -172,6 +172,7 @@ export function drawConnections(model, links, n, { go, showAll }) {
     const p = make("div", "map-missing", undefined, out);
     make("span", "", "Names something Nimbus does not hold: ", p);
     make("code", "", m.text, p);
+    if (m.says) make("span", "", ` (${m.says})`, p);
     make("span", "map-field", "from " + m.field, p);
   }
   if (!total && !c.missing.length) make("p", "muted small", "No field of this resource names another one here, and none names it.", out);

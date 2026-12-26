@@ -3,8 +3,9 @@
 Made on 2026-12-25 on Bryan's Mac, on the branch `constantinople-3d`, with real servers and
 real containers. Every row was looked at in the 3D world the moment the resource existed.
 
-**194 of the 199 rows pass. The other 5 cannot be tried**, because Nimbus refuses to create
-them, so no client can put them on the map. No type was left out.
+**197 of the 197 rows that can be made pass.** In the first run 5 could not be created. Since
+2026-12-26 three of them can, an AWS route turned out to be no resource (it has no id, and is
+the road from its table), and an Event Grid private endpoint connection is refused by name.
 
 ## How each one was checked
 
@@ -66,6 +67,14 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 | A chosen quarter or network could lose its name to what it holds, and on the 2D map a chosen namespace had none from far off | What is chosen is always named |
 | On a phone the third city had no name from above | It has |
 
+### The run after the last suggestions (2026-12-25, night)
+
+A server with a VPC made by Terraform, two Azure VMs, one of them deallocated, a topic, a
+bucket and a network. 24 resources in 3D and on the 2D map, 51 clicks, nothing wrong, no
+error in the console. A replay of 73 steps through the page's own controls took 62 to 69
+milliseconds a step. A deallocated VM stands in shade and says so, and a route whose NAT
+gateway is gone reads "blackhole, for 0.0.0.0/0" in its table's inspector.
+
 ## What was found and fixed
 
 | Expected | What happened | Now |
@@ -110,7 +119,7 @@ counts when it opens the right one. All its clicks and gestures are simulated.
   wrong on the page.
 - Trackpad, a real phone and the night are for Bryan to judge.
 
-## Azure: 139 pass, 1 cannot be made
+## Azure: 139 pass
 
 | Type | Building | Tried with | State shown | Connections, all from a field | Result |
 |---|---|---|---|---|---|
@@ -151,7 +160,6 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 | `microsoft.eventgrid/namespaces/clientgroups` | Ἀλλαγή | sensors ×4 | Succeeded | none, and none is claimed | pass |
 | `microsoft.eventgrid/namespaces/clients` | Ἀλλαγή | sensor1 ×2 | Succeeded | none, and none is claimed | pass |
 | `microsoft.eventgrid/namespaces/permissionbindings` | Χρυσόβουλλον | pb1 ×2 | Succeeded | none, and none is claimed | pass |
-| `microsoft.eventgrid/namespaces/privateendpointconnections` | | | | | cannot be made: refused: Nimbus has no private endpoints there |
 | `microsoft.eventgrid/namespaces/topics` | Δρόμος | nt1 ×2 | Succeeded | none, and none is claimed | pass |
 | `microsoft.eventgrid/namespaces/topics/eventsubscriptions` | Ἀλλαγή | es-n ×2 | Succeeded | none, and none is claimed | pass |
 | `microsoft.eventgrid/namespaces/topicspaces` | Δρόμος | ts1 ×2 | Succeeded | none, and none is claimed | pass |
@@ -255,19 +263,18 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 | `microsoft.dataprotection/backupvaults` | Ξενών | bv-a ×2 | Succeeded | none, and none is claimed | pass |
 | `microsoft.web/sites` with `kind: functionapp` | Ιππόδρομος | func-novabank-us-a-lab ×5 | Succeeded | → runs ← asp-novabank-us-a-lab; → names the address of psql-reporting-novabank-us-a-lab; → names the address of egt-novabank-us-a-lab; → names the address of redis-novabank-us-a-lab | pass |
 
-## AWS: 27 pass, 4 cannot be made
+## AWS: 30 pass
 
 | Type | Building | Tried with | State shown | Connections, all from a field | Result |
 |---|---|---|---|---|---|
 | `aws::account` | Πόλις | 000000000000 ×7 | land | none, and none is claimed | pass |
 | `aws::dynamodb::table` | Κῶδιξ | orders ×5 | ACTIVE | none, and none is claimed | pass |
-| `aws::ec2::eip` | | | | | cannot be made: AllocateAddress |
+| `aws::ec2::eip` | see the mapping | nat-ip ×2 | in use, then free | → public address of the NAT gateway or the instance it is on | pass, 2026-12-25 |
 | `aws::ec2::instance` | Οἰκία | web1 ×5 | running | → guarded by sg-…; → identity app; → key pair lab; → network subnet-…; → network shop | pass |
 | `aws::ec2::internetgateway` | Λιμήν | igw-… ×5 | no status reported | → network shop; ← routes to rtb-… | pass |
 | `aws::ec2::keypair` | Σφραγίς | lab ×5 | no status reported | ← key pair web1 | pass |
-| `aws::ec2::natgateway` | | | | | cannot be made: CreateNatGateway |
-| `aws::ec2::networkacl` | | | | | cannot be made: CreateNetworkAcl |
-| `aws::ec2::route` | | | | | cannot be made: a route is kept inside its route table |
+| `aws::ec2::natgateway` | see the mapping | nat-… ×3 | available | → network subnet; ← public address; ← routes to, for 0.0.0.0/0 | pass, 2026-12-25 |
+| `aws::ec2::networkacl` | see the mapping | priv-acl and the default one ×4 | no status reported | → filters the subnet; → network | pass, 2026-12-25 |
 | `aws::ec2::routetable` | Μίλιον | rtb-… ×5 | no status reported | → network shop; → routes to igw-…; → network subnet-… | pass |
 | `aws::ec2::securitygroup` | Φρουρά | sg-… ×5 | no status reported | → network shop; ← guarded by hello; ← guarded by hello:1; ← guarded by web1 | pass |
 | `aws::ec2::subnet` | Ῥεγεών | subnet-… ×10 | land | → network shop; ← network hello; ← network hello:1; ← network web1; ← network rtb-… | pass |

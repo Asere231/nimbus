@@ -123,7 +123,7 @@ so there is nothing to trust on your machine.
 | Service | What works |
 |---|---|
 | STS | `GetCallerIdentity`, `AssumeRole` |
-| EC2 | VPCs, subnets, internet and NAT gateways, route tables and routes, security groups and rules, tags, availability zones, account attributes, with the describe filters the provider sends |
+| EC2 | VPCs, subnets, internet and NAT gateways, Elastic IPs, network ACLs, route tables and routes, security groups and rules, tags, availability zones, account attributes, with the describe filters the provider sends |
 | S3 | Buckets path-style with their whole sub-configuration matrix (versioning, tagging, policy, encryption, public access block, ownership, …) and objects with real bytes on disk. Large files work both ways: multipart upload above the CLI's 8 MB threshold, with the `-N` part-count ETag, and ranged GETs so a parallel download reassembles correctly. CORS, websites, event notifications, access logs, Object Lock, replication and ACLs decide |
 | IAM | Roles, users, managed and inline policies, attachments, instance profiles — and **enforced**, with `--enforce-iam`: a request the caller's policies do not allow is refused with a legible `AccessDenied`. Identity-based policies, wildcards, explicit deny, a stated subset of conditions |
 | EKS | Clusters and node groups as **real Kubernetes** (k3s in Docker). `aws eks update-kubeconfig` then `kubectl get nodes` works, through the same token authentication webhook real EKS uses. Node labels and taints, four add-ons and Fargate profiles are real too |

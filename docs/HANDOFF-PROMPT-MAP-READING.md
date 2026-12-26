@@ -41,13 +41,13 @@ moves 60 to 70%, about as before.
   user-assigned identity, an account key and a person prove no single resource, so nobody is
   named.
 - The number of waiting messages is asked for soon after a call and every 2.5 s otherwise.
-- An Azure VM cannot be switched off: Nimbus answers `deallocate` and does nothing.
 - All clicks and gestures were simulated. A real trackpad, a real phone and how the night
   looks are for Bryan to judge.
 
 ## What could come next, best first
 
-Nothing here is built. Bryan picks.
+1, 2, 3 and 5 were built on 2026-12-25, and 6 was looked for and not found: see
+[the handoff after it](HANDOFF-PROMPT-MAP-LAST-SUGGESTIONS.md). 4 and 7 were kept back by Bryan.
 
 | # | What | Why | Cost | Risk |
 |---|---|---|---|---|

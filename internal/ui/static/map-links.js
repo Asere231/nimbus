@@ -37,9 +37,11 @@ export function buildLinks(model) {
     joined.add(from + "\n" + to);
     return e;
   };
-  const miss = (key, text, field) => {
+  const miss = (key, text, field, says = {}) => {
     const list = missing.get(key) || [];
-    if (!list.some((m) => m.text === text)) list.push({ text, field });
+    let m = list.find((m) => m.text === text);
+    if (!m) list.push(m = { text, field });
+    if (says.note) m.says = [m.says || says.state, says.note].filter(Boolean).join(", ");
     missing.set(key, list);
   };
 
@@ -70,7 +72,7 @@ export function buildLinks(model) {
           if (at === key || parent === key || lower(r.parentId) === at) continue;
           addressed.push([key, at, field]);
         }
-        if (table.looksLikeID(text) && !table.isCatalogue(text) && !table.isSelf(text, r)) miss(key, text, field);
+        if (table.looksLikeID(text) && !table.isCatalogue(text) && !table.isSelf(text, r)) miss(key, text, field, says);
         return;
       }
       if (other === key) return;

@@ -34,6 +34,8 @@ const (
 	typeRouteTbl = "AWS::EC2::RouteTable"
 	typeSG       = "AWS::EC2::SecurityGroup"
 	typeNAT      = "AWS::EC2::NatGateway"
+	typeEIP      = "AWS::EC2::EIP"
+	typeNACL     = "AWS::EC2::NetworkAcl"
 )
 
 func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
@@ -43,6 +45,10 @@ func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
 		return "bad ec2 request"
 	}
 	action := p.str("Action")
+	if changesNetwork(action) {
+		s.netMu.Lock()
+		defer s.netMu.Unlock()
+	}
 
 	var aerr *apiError
 	switch action {
@@ -93,6 +99,8 @@ func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.disassociateRouteTable(w, p)
 	case "CreateRoute":
 		aerr = s.createRoute(w, p)
+	case "ReplaceRoute":
+		aerr = s.replaceRoute(w, p)
 	case "DeleteRoute":
 		aerr = s.deleteRoute(w, p)
 
@@ -112,13 +120,41 @@ func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
 	case "RevokeSecurityGroupEgress":
 		aerr = s.authorizeSG(w, p, "egress", false)
 
-	// --- NAT gateways (recorded, nothing runs)
+	// --- NAT gateways and Elastic IP addresses (recorded, nothing runs)
 	case "CreateNatGateway":
 		aerr = s.createNAT(w, p)
 	case "DescribeNatGateways":
 		aerr = s.describeNATs(w, p)
 	case "DeleteNatGateway":
-		aerr = s.deleteEntity(w, p, "NatGatewayId", typeNAT, "DeleteNatGatewayResponse")
+		aerr = s.deleteNAT(w, p)
+	case "AllocateAddress":
+		aerr = s.allocateAddress(w, p)
+	case "DescribeAddresses":
+		aerr = s.describeAddresses(w, p)
+	case "DescribeAddressesAttribute":
+		aerr = s.describeAddressesAttribute(w, p)
+	case "AssociateAddress":
+		aerr = s.associateAddress(w, p)
+	case "DisassociateAddress":
+		aerr = s.disassociateAddress(w, p)
+	case "ReleaseAddress":
+		aerr = s.releaseAddress(w, p)
+
+	// --- network ACLs (recorded: no packet is filtered)
+	case "CreateNetworkAcl":
+		aerr = s.createNACL(w, p)
+	case "DescribeNetworkAcls":
+		aerr = s.describeNACLs(w, p)
+	case "DeleteNetworkAcl":
+		aerr = s.deleteNACL(w, p)
+	case "CreateNetworkAclEntry":
+		aerr = s.putNACLEntry(w, p, false)
+	case "ReplaceNetworkAclEntry":
+		aerr = s.putNACLEntry(w, p, true)
+	case "DeleteNetworkAclEntry":
+		aerr = s.deleteNACLEntry(w, p)
+	case "ReplaceNetworkAclAssociation":
+		aerr = s.replaceNACLAssociation(w, p)
 
 	// --- tags and account-level reads
 	case "CreateTags":
@@ -127,8 +163,6 @@ func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
 		aerr = s.createTags(w, p, false)
 	case "DescribeTags":
 		aerr = s.describeTags(w, p)
-	case "DescribeNetworkAcls":
-		aerr = s.describeNetworkAcls(w, p)
 	case "DescribeNetworkInterfaces":
 		aerr = s.describeNetworkInterfaces(w, p)
 	case "DescribeAvailabilityZones":
@@ -434,6 +468,7 @@ func (s *Server) deleteEntity(w http.ResponseWriter, p params, idParam, typ, ele
 	if _, err := s.store.Delete(id); err != nil {
 		return notFound(typ, id)
 	}
+	s.tidyNetwork()
 	writeEmpty(w, element)
 	return nil
 }
@@ -452,6 +487,8 @@ func notFound(typ, id string) *apiError {
 		typeNAT:      "NatGatewayNotFound",
 		typeInstance: "InvalidInstanceID.NotFound",
 		typeKeyPair:  "InvalidKeyPair.NotFound",
+		typeEIP:      "InvalidAllocationID.NotFound",
+		typeNACL:     "InvalidNetworkAclID.NotFound",
 	}[typ]
 	if code == "" {
 		code = "InvalidParameterValue"

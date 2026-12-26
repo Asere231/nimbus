@@ -26,7 +26,7 @@ test("every type stands as the building that was approved for it", () => {
     // What runs in a cluster is the same in all three clouds.
     if (type.startsWith("nimbus.")) for (const cloud of ["aws", "gcp"]) assert.equal(KINDS[kindOf({ cloud, type })].greek, k.greek, cloud + " " + type);
   }
-  assert.equal(looked, 188);
+  assert.equal(looked, 186);
 });
 
 test("no type Nimbus names was left out of the mapping", () => {

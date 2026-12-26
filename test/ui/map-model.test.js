@@ -473,3 +473,36 @@ test("an Azure machine that is switched off is drawn stopped, in the words of it
   }
   assert.equal(statusOf(vm("deallocated")).text, "deallocated");
 });
+
+const ec2 = (id, type, body, parentId = "vpc-0aaaaaaaa") => ({ cloud: "aws", id, type: "AWS::EC2::" + type, name: id, parentId, backing: "modelled", body });
+const awsNet = (more) => buildModel(asMap([
+  { cloud: "aws", id: "arn:aws:iam::000000000000:root", type: "AWS::Account", name: "a", parentId: "", body: {} },
+  ec2("vpc-0aaaaaaaa", "VPC", { vpcId: "vpc-0aaaaaaaa", cidrBlock: "10.0.0.0/16" }, "arn:aws:iam::000000000000:root"),
+  ec2("subnet-0bbbbbbbb", "Subnet", { vpcId: "vpc-0aaaaaaaa", subnetId: "subnet-0bbbbbbbb" }), ...more]));
+
+// A route has no id in AWS, so it is not a building: it is the road from its
+// table to where it leads, with the range it is for.
+test("a route is the road from its table, and says when it leads nowhere", () => {
+  const table = (state) => ec2("rtb-0cccccccc", "RouteTable", { vpcId: "vpc-0aaaaaaaa", routeTableId: "rtb-0cccccccc", associationSet: [], routeSet: [
+    { destinationCidrBlock: "10.0.0.0/16", gatewayId: "local", state: "active" },
+    { destinationCidrBlock: "0.0.0.0/0", gatewayId: "igw-0dddddddd", state },
+    { destinationIpv6CidrBlock: "::/0", gatewayId: "igw-0dddddddd", state }] });
+  const gate = ec2("igw-0dddddddd", "InternetGateway", { internetGatewayId: "igw-0dddddddd", attachmentSet: [] });
+  const road = (state) => buildLinks(awsNet([table(state), gate])).edges.filter((e) => e.kind === "routes to");
+  assert.deepEqual(road("active").map((e) => [e.to, e.note, e.state]), [["igw-0dddddddd", "for 0.0.0.0/0, for ::/0", undefined]]);
+  assert.equal(road("blackhole")[0].state, "blackhole");
+  const lost = buildLinks(awsNet([table("blackhole")]));
+  assert.equal(lost.missing.get("rtb-0cccccccc")[0].text, "igw-0dddddddd", "one whose target is gone still names it");
+});
+
+test("an address, a NAT gateway and a network ACL are joined to what they are on, once", () => {
+  const links = buildLinks(awsNet([
+    ec2("eipalloc-0eeeeeeee", "EIP", { allocationId: "eipalloc-0eeeeeeee", publicIp: "198.51.100.1", natGatewayId: "nat-0ffffffff", networkInterfaceId: "eni-011111111" }, "arn:aws:iam::000000000000:root"),
+    ec2("nat-0ffffffff", "NatGateway", { natGatewayId: "nat-0ffffffff", subnetId: "subnet-0bbbbbbbb", state: "available", natGatewayAddressSet: [{ allocationId: "eipalloc-0eeeeeeee", networkInterfaceId: "eni-011111111" }] }, "subnet-0bbbbbbbb"),
+    ec2("acl-022222222", "NetworkAcl", { networkAclId: "acl-022222222", vpcId: "vpc-0aaaaaaaa", entrySet: [], associationSet: [{ networkAclId: "acl-022222222", subnetId: "subnet-0bbbbbbbb" }] }),
+  ]));
+  const of = (key) => (links.byKey.get(key) || []).map((e) => `${e.from} ${e.kind} ${e.to}`);
+  assert.deepEqual(of("eipalloc-0eeeeeeee").filter((t) => !/part of/.test(t)), ["nat-0ffffffff public address eipalloc-0eeeeeeee"]);
+  assert.ok(of("acl-022222222").includes("acl-022222222 filters subnet-0bbbbbbbb"));
+  assert.equal(links.missing.size, 0, "an interface Nimbus does not hold is not a loss");
+});

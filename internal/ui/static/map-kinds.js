@@ -133,7 +133,7 @@ const EDGE_STYLES = [
   [/^(VPN)$/, { color: "#6b3d1e", dash: [14, 5], wide: 4 }],
   [/^(dedicated circuit)$/, { color: "#d9a521", dash: [], wide: 6 }],
   [/^(peering|joins)$/, { color: "#8a7750", dash: [], wide: 5 }],
-  [/guarded/, { color: "#a83222", dash: [2, 5], wide: 2.4 }],
+  [/guarded|filters/, { color: "#a83222", dash: [2, 5], wide: 2.4 }],
   [/network|public address|private link|opens|joins/, { color: "#1f5c99", dash: [], wide: 2.2 }],
   [/route|traffic/, { color: "#1f5c99", dash: [10, 5], wide: 2.2 }],
   [/identity|policy|may act|granted|grants|key pair/, { color: "#7a2473", dash: [3, 4], wide: 2.2 }],

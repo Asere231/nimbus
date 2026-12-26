@@ -45,7 +45,7 @@ export const KIND_OF = [
   [/^microsoft\.network\/(virtualhubs|virtualwans)/, "forum"],
   [/^microsoft\.network\/bastionhosts/, "chalke"],
   [/^microsoft\.network\/(virtualnetworkgateways|vpngateways)/, "gatehouse"],
-  [/^microsoft\.network\/private(endpoints|linkservices)|\/privateendpointconnections$/, "passage"],
+  [/^microsoft\.network\/private(endpoints|linkservices)$/, "passage"],
   [/^microsoft\.network\/natgateways$/, "customs"],
   [/^microsoft\.network\/loadbalancers/, "market"],
   [/^microsoft\.network\/(applicationgateways|frontdoors)|^microsoft\.cdn\//, "tetrapylon"],
@@ -184,6 +184,7 @@ export function statusOf(r) {
 }
 
 // The words for a connection, by the last named field of its path.
+export const linkSays = () => ({});
 export const EDGE_KINDS = [
   [/networkSecurityGroup/i, "guarded by"],
   [/routeTable/i, "routes from"],

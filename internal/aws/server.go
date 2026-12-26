@@ -205,6 +205,10 @@ type Server struct {
 	// reported success, which is the lost update at engine level.
 	vms  *vm.Engine
 	vmMu sync.Mutex
+
+	// netMu is held by whatever changes a part of a VPC (ec2_network.go).
+	// vmMu may be held when it is taken, never the other way round.
+	netMu sync.Mutex
 	// verbs numbers each instance's stop, start, reboot and terminate as
 	// they are asked for, so that their background work, which may run in
 	// any order, carries out only the newest. See ec2_verbs.go.

@@ -220,6 +220,7 @@ func sortedTags(m map[string]string) []iamTag {
 var ec2TaggedOnCreate = map[string][]string{
 	"CreateVpc": {"vpc"}, "CreateSubnet": {"subnet"}, "CreateInternetGateway": {"internet-gateway"},
 	"CreateRouteTable": {"route-table"}, "CreateSecurityGroup": {"security-group"},
+	"AllocateAddress": {"elastic-ip"}, "CreateNetworkAcl": {"network-acl"},
 	"CreateNatGateway": {"natgateway"}, "ImportKeyPair": {"key-pair"},
 	"RunInstances": {"instance", "volume", "network-interface"},
 }

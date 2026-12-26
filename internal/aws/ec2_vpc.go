@@ -267,6 +267,7 @@ func (s *Server) createSubnet(w http.ResponseWriter, p params) *apiError {
 	if err := s.save(n, typeSubnet, nameOf(n), vpcID); err != nil {
 		return errorf(500, "InternalError", "storing the subnet: %v", err)
 	}
+	s.tidyNetwork()
 	writeXML(w, 200, createSubnetResponse{Xmlns: namespaceFor("ec2"), RequestID: requestID(), Subnet: *n})
 	return nil
 }

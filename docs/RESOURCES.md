@@ -76,7 +76,6 @@ at each.
 | `microsoft.eventgrid/namespaces/clients` | hook |
 | `microsoft.eventgrid/namespaces/permissionbindings` | hook |
 | `microsoft.eventgrid/namespaces` | hook |
-| `microsoft.eventgrid/namespaces/privateendpointconnections` | hook |
 | `microsoft.eventgrid/namespaces/topics` | hook |
 | `microsoft.eventgrid/namespaces/topics/eventsubscriptions` | hook |
 | `microsoft.eventgrid/namespaces/topicspaces` | hook |
@@ -212,7 +211,6 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::EC2::KeyPair` | hook |
 | `AWS::EC2::NatGateway` | hook |
 | `AWS::EC2::NetworkAcl` | hook |
-| `AWS::EC2::Route` | hook |
 | `AWS::EC2::RouteTable` | hook |
 | `AWS::EC2::SecurityGroup` | hook |
 | `AWS::EC2::Subnet` | hook |

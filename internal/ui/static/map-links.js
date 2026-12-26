@@ -60,6 +60,8 @@ export function buildLinks(model) {
     }
 
     walk(r.body, (text, field) => {
+      const says = table.linkSays(r, field);
+      if (!says) return;
       const other = model.find(r.cloud, text) || byAlias(model, table, field, text);
       if (!other) {
         // An address of another resource, exact and whole, in a setting.
@@ -79,7 +81,11 @@ export function buildLinks(model) {
         add(key, other, "joins", field);
         return;
       }
-      add(key, other, kindOfEdge(table, field, text), field);
+      const e = add(key, other, says.kind || kindOfEdge(table, field, text), field);
+      if (!e || !says.note) return;
+      const notes = e.note ? e.note.split(", ") : [];
+      if (!notes.includes(says.note)) e.note = [...notes, says.note].join(", ");
+      if (says.state) e.state = says.state;
     }, (part) => {
       // A parent often carries whole copies of its children: a network its
       // subnets. What the copy names, the child names -- not the parent.

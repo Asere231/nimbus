@@ -104,6 +104,7 @@ export function statusOf(r) {
   return out.filter(([, v]) => typeof v === "string");
 }
 
+export const linkSays = () => ({});
 export const EDGE_KINDS = [
   [/bindings/i, "granted to"],
   [/subnetwork|network/i, "network"],

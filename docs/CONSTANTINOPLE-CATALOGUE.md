@@ -1498,7 +1498,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 `passage`
 
-- **For:** `microsoft.eventgrid/namespaces/privateendpointconnections`, `microsoft.network/privateendpoints`, `microsoft.network/privatelinkservices`
+- **For:** `microsoft.network/privateendpoints`, `microsoft.network/privatelinkservices`
 - **In history:** The palace had covered passages. One led from the Daphne to the emperor's box in the Hippodrome. (read, D1)
 - **Why:** You reach a public building without setting foot in the street.
 - **Form:** A covered gallery on arches over the street, from the subnet to the service.
@@ -1606,7 +1606,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 `milestone`
 
-- **For:** `microsoft.network/routetables/routes`, `aws::ec2::route`, `compute.googleapis.com/route`
+- **For:** `microsoft.network/routetables/routes`, `compute.googleapis.com/route`
 - **In history:** A milestone. (read, M2)
 - **Why:** One road, one destination.
 - **Form:** A stone with the destination cut in it.

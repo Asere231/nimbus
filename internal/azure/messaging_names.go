@@ -137,7 +137,18 @@ var refusedMessagingChildren = map[string]string{
 	typeRelay + "/privateEndpointConnections":      "Nimbus has no private endpoints",
 	typeRelay + "/disasterRecoveryConfigs":         "Nimbus has one region, so nothing could fail over",
 	typeEventHubs + "/schemagroups":                "Nimbus has no schema registry",
+
+	// On Azure a private endpoint makes the connection and this approves or
+	// rejects it, which decides whose traffic reaches the topic
+	// (configure-private-endpoints, read 2026-12-26). Until then a topic, a
+	// domain and a partner namespace stored one, and it decided nothing.
+	typeEventGridTopic + "/privateEndpointConnections":                 noPrivateTraffic,
+	"Microsoft.EventGrid/domains/privateEndpointConnections":           noPrivateTraffic,
+	"Microsoft.EventGrid/partnerNamespaces/privateEndpointConnections": noPrivateTraffic,
+	typeEventGridNamespace + "/privateEndpointConnections":             noPrivateTraffic,
 }
+
+const noPrivateTraffic = "Nimbus carries no private network traffic, so there is no private endpoint to approve or to keep out"
 
 func registerRefusedMessagingChildren(s *Server) {
 	for typ, why := range refusedMessagingChildren {

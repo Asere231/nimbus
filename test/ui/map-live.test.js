@@ -48,5 +48,5 @@ test("each thing that can be wrong is said, and only that", () => {
     [{ connections: [...good.connections, { to: "arn:gone", field: "from dead" }] }, /does not have/], [{ connections: [{ to: dead.id, field: "from " }] }, /names no field/], [{ connections: [{ to: dead.id, field: "from body.nosuch" }] }, /which neither has/]]) { const w = wrong(o); assert.equal(w.length, 1, JSON.stringify(o)); assert.match(w[0], says); }
   assert.equal(judge(res("x", "Made.Up/type"), { ...good, clicked: "x", label: "x", connections: [] }, { ...ctx, names: new Map() }).length, 1, "a type nobody approved a building for");
   const none = { unseen: true, connections: [] }; assert.deepEqual(judge(res("x", "Microsoft.Web/sites/config"), none, ctx), []); assert.match(judge(q, none, ctx)[0], /stands nowhere/);
-  assert.equal(approved.size, 198); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "functionapp,linux" }), approved), /function/); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "app" }), approved), /web app/);
+  assert.equal(approved.size, 196); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "functionapp,linux" }), approved), /function/); assert.match(buildingOf(res("x", "Microsoft.Web/sites", { kind: "app" }), approved), /web app/);
 });

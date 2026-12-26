@@ -33,7 +33,7 @@ env:
   GO_MIN_VERSION: "1.24"
   # Every Terraform example, applied/planned/destroyed by the terraform job.
   # Add new ones here.
-  EXAMPLES: "azure-basic azure-storage aws-basic gcp-basic"
+  EXAMPLES: "azure-basic azure-storage aws-basic aws-network gcp-basic"
 
 jobs:
   test:

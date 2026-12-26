@@ -131,7 +131,7 @@ func (s *Server) fillVM(t target, body, existing map[string]any) {
 	// address. A PUT is the whole body, so without this it forgot them, and
 	// what a client sends of them is not taken: az sends back what it read,
 	// and anybody could have named another machine's container.
-	mine := func(k string) bool { return strings.HasPrefix(strings.ToLower(k), "nimbus") }
+	mine := func(k string) bool { return strings.HasPrefix(strings.ToUpper(k), "NIMBUS") } // upper: Go reads "nimbuſ" as "nimbus" too
 	for k := range body {
 		if mine(k) {
 			delete(body, k)

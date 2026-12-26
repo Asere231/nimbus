@@ -33,7 +33,6 @@ export const KIND_OF = [
   [/^aws::ec2::eip$/, "skala"],
   [/^aws::ec2::natgateway$/, "customs"],
   [/^aws::ec2::(securitygroup|networkacl)$/, "guard"],
-  [/^aws::ec2::route$/, "milestone"],
   [/^aws::ec2::routetable$/, "milion"],
   [/^aws::lambda::function$/, "racecourse"],
   [/^aws::lambda::eventsourcemapping$/, "gates"],
@@ -105,6 +104,24 @@ export function statusOf(r) {
   ].filter(([, v]) => typeof v === "string");
 }
 
+// linkSays is what one field of a body adds to the connection it makes: which
+// way a route leads, and that its target is gone. A route is no resource in
+// AWS, it has no id, so it is drawn as the road from its table. False: another
+// field of the two says the same already.
+export function linkSays(r, field) {
+  const b = r.body || {}, type = String(r.type || "").toLowerCase();
+  const at = field.match(/^routeSet\[(\d+)\]\./);
+  if (at && type === "aws::ec2::routetable") {
+    const to = first(b.routeSet)[at[1]] || {};
+    const state = to.state && to.state !== "active" ? to.state : "";
+    return { note: "for " + (to.destinationCidrBlock || to.destinationIpv6CidrBlock), ...(state && { state }) };
+  }
+  if (type === "aws::ec2::networkacl" && field.startsWith("associationSet")) return { kind: "filters" };
+  if (type === "aws::ec2::eip" && field === "natGatewayId") return false;
+  if (field.endsWith("networkInterfaceId") && /^aws::ec2::(eip|natgateway)$/.test(type)) return false;
+  return {};
+}
+
 export const EDGE_KINDS = [
   [/groupSet|securityGroup/i, "guarded by"],
   [/routeSet/i, "routes to"],
@@ -119,6 +136,8 @@ export const EDGE_KINDS = [
   [/polic/i, "policy"],
   [/iamInstanceProfile/i, "identity"],
   [/keyName/, "key pair"],
+  [/allocationId/, "public address"],
+  [/^instanceId$/, "public address of"],
   [/queue|topic|destination|deadLetter/i, "delivers to"],
 ];
 
@@ -130,7 +149,7 @@ export const isCatalogue = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:aws:/i.test(s)
 export const isSelf = (s, r) => s.toLowerCase().endsWith("/" + String(r.id).toLowerCase()) || String(r.id).toLowerCase().startsWith(s.toLowerCase() + ":");
 
 export const looksLikeID = (s) => /^arn:aws:[a-z0-9-]+:[a-z0-9-]*:\d*:.+/i.test(s) ||
-  /^(vpc|subnet|sg|igw|nat|rtb|i|eni)-[0-9a-f]{8,}$/i.test(s);
+  /^(vpc|subnet|sg|igw|nat|rtb|i|eni|acl|eipalloc)-[0-9a-f]{8,}$/i.test(s);
 
 // An ARN may name a part of a resource: a table's stream, a function's alias.
 // The part is tried first and then the thing it belongs to.
@@ -168,13 +187,25 @@ export function named(field, value) {
 export const outside = () => [];
 export const roadOf = () => null;
 
+const PROTOCOLS = { "-1": "all traffic", 1: "ICMP", 6: "TCP", 17: "UDP", 58: "ICMPv6" };
 export function facts(r) {
   const b = r.body || {}, out = [];
   const add = (k, v, f) => { if (v !== undefined && v !== null && v !== "") out.push([k, String(v), f]); };
   add("Address range", b.cidrBlock, "cidrBlock");
   add("Zone", b.availabilityZone || (b.placement || {}).availabilityZone, "availabilityZone");
   add("Type", b.instanceType, "instanceType");
+  add("Public address", b.publicIp, "publicIp");
   add("Private address", b.privateIpAddress, "privateIpAddress");
+  for (const a of first(b.natGatewayAddressSet)) {
+    add("Public address", a.publicIp, "natGatewayAddressSet");
+    add("Private address", a.privateIp, "natGatewayAddressSet");
+  }
+  add("Why it failed", b.failureMessage, "failureMessage");
+  for (const e of first(b.entrySet)) {
+    const ports = e.portRange ? ` ports ${e.portRange.from} to ${e.portRange.to}` : "";
+    add(`Rule ${e.ruleNumber === 32767 ? "*" : e.ruleNumber} ${e.egress ? "out" : "in"}`,
+      `${e.ruleAction} ${PROTOCOLS[e.protocol] || "protocol " + e.protocol}${ports}, ${e.cidrBlock || e.ipv6CidrBlock}`, "entrySet");
+  }
   add("Runtime", b.Runtime, "Runtime");
   add("Memory", b.MemorySize && b.MemorySize + " MB", "MemorySize");
   add("Versioning", b.versioning, "versioning");

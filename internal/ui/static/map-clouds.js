@@ -10,7 +10,7 @@ const EMPTY = {
   TERRAFORM: "", TITLE: "", SHORT: "", SEAT: { greek: "", english: "" }, BANNER: 0x7a6a4a, ROOF: "#8a7750", GROUND: 0xe0d2a8, GLOW: 0xe8d6a0, LANDMARK: "", MARK: null, officeOf: () => "", KIND_OF: [], FORMS: [], EDGE_KINDS: [], kindFrom: () => null,
   placeOf: () => null, followPlace: () => [], statusOf: () => [], looksLikeID: () => false,
   isCatalogue: () => false, isSelf: () => false, resolve: () => null, aliases: () => [], outside: () => [], roadOf: () => null, facts: () => [],
-  eventNames: () => [], eventSender: () => null,
+  eventNames: () => [], eventSender: () => null, linkSays: () => ({}),
 };
 
 // The order the cities stand in along the shore, the capital in the middle.

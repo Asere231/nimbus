@@ -120,7 +120,6 @@ great Baths of Zeuxippus are left out, because their form is not known.
 | `microsoft.eventgrid/namespaces/clientgroups` | MQTT client group | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces/clients` | MQTT client | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces/permissionbindings` | MQTT permission binding | Χρυσόβουλλον, grant | stays |
-| `microsoft.eventgrid/namespaces/privateendpointconnections` | Private endpoint connection | Διαβατικά, private endpoint or private link | changes |
 | `microsoft.eventgrid/namespaces/topics` | Namespace topic | Δρόμος, topic | stays |
 | `microsoft.eventgrid/namespaces/topics/eventsubscriptions` | Event subscription | Ἀλλαγή, subscription or client | changes |
 | `microsoft.eventgrid/namespaces/topicspaces` | MQTT topic space | Δρόμος, topic | stays |
@@ -242,7 +241,6 @@ great Baths of Zeuxippus are left out, because their form is not known.
 | `aws::ec2::keypair` | Key pair | Σφραγίς, key pair or certificate | stays |
 | `aws::ec2::natgateway` | NAT gateway | Κομμέρκιον, NAT gateway | stays |
 | `aws::ec2::networkacl` | Network ACL | Φρουρά, security group or rule | stays |
-| `aws::ec2::route` | Route | Μιλιάριον, single route | changes |
 | `aws::ec2::routetable` | Route table | Μίλιον, route table or router | stays |
 | `aws::ec2::securitygroup` | Security group | Φρουρά, security group or rule | stays |
 | `aws::ec2::subnet` | Subnet | Ῥεγεών, district | land |

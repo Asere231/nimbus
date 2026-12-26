@@ -125,10 +125,13 @@ type instance struct {
 	Monitoring   struct {
 		State string `xml:"state" json:"state"`
 	} `xml:"monitoring" json:"monitoring"`
-	SubnetID  string     `xml:"subnetId" json:"subnetId"`
-	VpcID     string     `xml:"vpcId" json:"vpcId"`
-	PrivateIP string     `xml:"privateIpAddress" json:"privateIpAddress"`
-	Groups    []groupRef `xml:"groupSet>item" json:"groupSet"`
+	SubnetID  string `xml:"subnetId" json:"subnetId"`
+	VpcID     string `xml:"vpcId" json:"vpcId"`
+	PrivateIP string `xml:"privateIpAddress" json:"privateIpAddress"`
+	// PublicIP is the Elastic IP address associated with it, read from that
+	// address when the instance is described and not kept here.
+	PublicIP string     `xml:"ipAddress,omitempty" json:"-"`
+	Groups   []groupRef `xml:"groupSet>item" json:"groupSet"`
 
 	Architecture       string `xml:"architecture" json:"architecture"`
 	RootDeviceType     string `xml:"rootDeviceType" json:"rootDeviceType"`
@@ -202,6 +205,8 @@ func (i *instance) field(name string) ([]string, bool) {
 		return []string{i.VpcID}, true
 	case "private-ip-address":
 		return []string{i.PrivateIP}, true
+	case "ip-address":
+		return []string{i.PublicIP}, true
 	case "key-name":
 		return []string{i.KeyName}, true
 	case "availability-zone", "placement-availability-zone":
@@ -476,9 +481,12 @@ func (s *Server) describeInstances(w http.ResponseWriter, p params) *apiError {
 	// because DescribeInstances answers at that level and not at the
 	// instance level.
 	var order []string
-	byReservation := map[string][]instance{}
+	byReservation, public := map[string][]instance{}, map[string]string{}
+	for _, e := range list[elasticIP](s, typeEIP) {
+		public[e.InstanceID] = e.PublicIP
+	}
 	for _, i := range list[instance](s, typeInstance) {
-		i := i
+		i.PublicIP = public[i.InstanceID]
 		if len(wanted) > 0 && !contains(wanted, i.InstanceID) {
 			continue
 		}
@@ -874,5 +882,8 @@ var terminatedRetention = 2 * time.Minute
 // record's removal.
 func (s *Server) retireInstance(id string) {
 	s.setInstanceState(id, stateTerminated)
+	s.netMu.Lock()
+	s.tidyNetwork()
+	s.netMu.Unlock()
 	time.AfterFunc(terminatedRetention, func() { _, _ = s.store.Delete(id) })
 }

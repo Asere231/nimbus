@@ -294,7 +294,7 @@ func TestRouteTableStartsWithTheLocalRoute(t *testing.T) {
 		t.Fatalf("routes = %+v, want the local route", got.Routes)
 	}
 
-	mustEC2(t, s, "Action=CreateRoute&RouteTableId="+got.ID+"&DestinationCidrBlock=0.0.0.0/0&GatewayId=igw-01234")
+	mustEC2(t, s, "Action=CreateRoute&RouteTableId="+got.ID+"&DestinationCidrBlock=0.0.0.0/0&GatewayId="+attachedGateway(t, s, vpcID))
 	code, body := ec2(t, s, "Action=CreateRoute&RouteTableId="+got.ID+"&DestinationCidrBlock=0.0.0.0/0&GatewayId=igw-01234")
 	if code != 400 || !strings.Contains(string(body), "RouteAlreadyExists") {
 		t.Errorf("a duplicate route = %d:\n%s", code, body)
@@ -451,7 +451,8 @@ func TestNatGatewayIsAvailableImmediately(t *testing.T) {
 		ID    string `xml:"natGateway>natGatewayId"`
 		State string `xml:"natGateway>state"`
 	}
-	_ = xml.Unmarshal(mustEC2(t, s, "Action=CreateNatGateway&SubnetId="+sn.ID), &got)
+	attachedGateway(t, s, vpcID)
+	_ = xml.Unmarshal(mustEC2(t, s, "Action=CreateNatGateway&SubnetId="+sn.ID+"&AllocationId="+allocate(t, s)), &got)
 	// Nothing is really started, so a client polling for readiness would
 	// otherwise wait forever.
 	if got.State != "available" {

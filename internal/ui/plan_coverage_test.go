@@ -30,6 +30,8 @@ var unmappedOnPurpose = map[string]string{
 	"aws_iam_role_policy":                               "an inline policy, stored on the role",
 	"aws_iam_role_policy_attachment":                    "an attachment, stored on the role",
 	"aws_route_table_association":                       "an association, stored on the route table",
+	"aws_route":                                         "a line in its route table; a route has no id in AWS",
+	"aws_network_acl_rule":                              "a rule, stored on the network ACL",
 	"aws_s3_bucket_policy":                              "a bucket's ?policy sub-resource",
 	"aws_s3_bucket_public_access_block":                 "a bucket's ?publicAccessBlock sub-resource",
 	"aws_s3_bucket_versioning":                          "a bucket's ?versioning sub-resource",

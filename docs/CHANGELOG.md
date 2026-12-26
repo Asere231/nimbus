@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Four AWS network types, and one refused (2026-12-26)
+
+- **Added**: Elastic IP addresses (`aws_eip`), network ACLs (`aws_network_acl` and its
+  rules) and the rest of a route (`ReplaceRoute`, IPv6 ranges, an instance as target). A NAT
+  gateway needed an address, so Terraform could not make one before. They are recorded and no
+  packet moves, but what depends on what is enforced: an address in use cannot be released, a
+  NAT gateway in a VPC with no internet gateway reads `failed` with the reason, and a subnet
+  always has exactly one network ACL. New example: `examples/terraform/aws-network`.
+- **Added**: a route whose target is gone stays and reads `blackhole`, in the API and as a
+  broken road on the map. A route has no id in AWS, so it is a road there and not a building.
+- **Fixed**: a route and an association sent at once for one route table could lose each other.
+- **Changed**: a route to something that is not there is refused, as on AWS.
+- **Changed**: a private endpoint connection is refused on every Event Grid parent. A topic,
+  a domain and a partner namespace stored one that decided nothing.
+
 ### A deleted Log Analytics workspace (2026-12-26)
 
 - **Fixed**: nothing forgot a workspace's rows, so one deleted for good and created again

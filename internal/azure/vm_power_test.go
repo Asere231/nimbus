@@ -277,13 +277,13 @@ func TestAClientCannotSayWhatNimbusKnows(t *testing.T) {
 	id, _ := putVM(t, srv, s, "")
 	was := s.storedVM(id)
 	sent := deepCopy(was)
-	sent["nimbusContainer"], sent["NimbusPower"], sent["nimbusSSHUser"] = "another", "deallocated", "$(x)"
+	sent["nimbusContainer"], sent["NimbusPower"], sent["nimbuſSSHUser"] = "another", "deallocated", "$(x)"
 	if code, out := doPath(t, s, "PUT", id+"?api-version=2024-11-01", sent); code >= 300 {
 		t.Fatalf("PUT = %d %v", code, out)
 	}
 	s.waitForProvisions()
 	now := s.storedVM(id)
-	for _, k := range []string{"nimbusContainer", "nimbusPower", "NimbusPower", "nimbusSSHUser"} {
+	for _, k := range []string{"nimbusContainer", "nimbusPower", "NimbusPower", "nimbusSSHUser", "nimbuſSSHUser"} {
 		if now[k] != was[k] {
 			t.Errorf("%s = %v, was %v", k, now[k], was[k])
 		}

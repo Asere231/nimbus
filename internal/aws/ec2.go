@@ -227,15 +227,12 @@ type entity interface {
 	field(name string) ([]string, bool)
 }
 
-// misspeltID is an id in another casing than its own. AWS's ids have one, and
-// the store has none: a resource would be found, and acted on, that no policy
+// misspeltID is an id in another casing than its own, or with a slash after it.
+// AWS's ids have one spelling, and the store looks past both: a resource would be found, and acted on, that no policy
 // was asked about by its name.
 func (s *Server) misspeltID(p params) string {
 	for _, values := range p.Values {
 		for _, v := range values {
-			if v == strings.ToLower(v) || len(v) > 64 {
-				continue // every EC2 id is in lower case
-			}
 			if res, err := s.store.Get(v); err == nil && strings.HasPrefix(res.Type, "AWS::EC2::") && res.ID != v {
 				return v
 			}

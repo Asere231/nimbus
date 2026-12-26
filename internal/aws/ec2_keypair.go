@@ -175,11 +175,12 @@ func (s *Server) deleteKeyPair(w http.ResponseWriter, p params) *apiError {
 	return nil
 }
 
-// keyPairNamed is the pair a request is about: the one of that name, and
-// otherwise the one of that id. Authorization asks the same question.
+// keyPairNamed is the pair a request is about: the one of that name, or of that
+// id when it gives no name. Authorization asks the same question, so a name
+// never falls back on the id: the pair could go between the two.
 func (s *Server) keyPairNamed(name, id string) *keyPair {
-	if k := keyPairByName(s, name); k != nil || id == "" {
-		return k
+	if name != "" || id == "" {
+		return keyPairByName(s, name)
 	}
 	k, err := load(s, id, &keyPair{})
 	if err != nil {

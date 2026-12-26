@@ -430,7 +430,7 @@ func TestAKeyPairIsAskedAboutByWhatIsDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ query, want string }{
-		{"Action=DeleteKeyPair&KeyName=mine&KeyPairId=key-theirs", "key-pair/theirs"},
+		{"Action=DeleteKeyPair&KeyName=mine&KeyPairId=key-theirs", "key-pair/mine"},
 		{"Action=DeleteKeyPair&KeyPairId=key-theirs", "key-pair/theirs"},
 		{"Action=CreateTags&ResourceId.1=key-theirs&Tag.1.Key=team&Tag.1.Value=a", "key-pair/theirs"},
 	} {
@@ -438,6 +438,17 @@ func TestAKeyPairIsAskedAboutByWhatIsDeleted(t *testing.T) {
 		if got, _ := s.ec2Resources(params{Values: p}, p.Get("Action")); !strings.HasSuffix(got, c.want) {
 			t.Errorf("%s asks about %s", c.query, got)
 		}
+	}
+}
+
+func TestAKeyPairsNameDoesNotFallBackOnTheID(t *testing.T) {
+	s := newTestServer(t)
+	if err := s.save(&keyPair{KeyPairID: "key-theirs", KeyName: "theirs"}, typeKeyPair, "theirs", s.accountARN()); err != nil {
+		t.Fatal(err)
+	}
+	mustEC2(t, s, "Action=DeleteKeyPair&KeyName=mine&KeyPairId=key-theirs")
+	if keyPairByName(s, "theirs") == nil {
+		t.Error("a request that named another pair deleted this one")
 	}
 }
 
@@ -450,5 +461,7 @@ func TestTagsAreForEC2ResourcesByTheirOwnID(t *testing.T) {
 			t.Errorf("tagging %s: %d", id, status)
 		}
 	}
-	refusedEC2(t, s, "Action=DeleteVpc&VpcId="+strings.ToUpper(vpc), "InvalidParameterValue")
+	for _, id := range []string{strings.ToUpper(vpc), vpc + "/", strings.ToUpper(vpc) + strings.Repeat("/", 80)} {
+		refusedEC2(t, s, "Action=DeleteVpc&VpcId="+id, "InvalidParameterValue")
+	}
 }

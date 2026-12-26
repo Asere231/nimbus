@@ -26,6 +26,11 @@ const typeLogAnalyticsWorkspace = "Microsoft.OperationalInsights/workspaces"
 func registerLogAnalyticsHooks(s *Server) {
 	s.registerHook(typeLogAnalyticsWorkspace, Hook{
 		BeforePut: func(s *Server, t target, body, existing map[string]any) *armError {
+			if existing == nil {
+				if aerr := s.recoverWorkspace(t, body); aerr != nil {
+					return aerr
+				}
+			}
 			props := body["properties"].(map[string]any)
 
 			// customerId is the workspace's data-plane identity and never
@@ -57,6 +62,7 @@ func registerLogAnalyticsHooks(s *Server) {
 			setDefault(props, "publicNetworkAccessForQuery", "Enabled")
 			return nil
 		},
+		AfterDelete: func(s *Server, t target, body map[string]any) { s.afterWorkspaceDelete(t, body) },
 	})
 }
 

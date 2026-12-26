@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A deleted Log Analytics workspace (2026-12-26)
+
+- **Fixed**: nothing forgot a workspace's rows, so one deleted for good and created again
+  answered with the old ones. A delete with `force=true` forgets them now. az sends it for
+  `--force`, Terraform with the feature `permanently_delete_on_destroy = true`.
+- **Added**: a delete without it is Azure's soft delete. For 14 days the workspace is among
+  the `deletedWorkspaces`, and creating it again in the same group and region, or
+  `az monitor log-analytics workspace recover`, brings back its settings and its rows.
+  So does a plain `terraform destroy` and `apply`, which is what Azure does too.
+
 ### An Azure VM is switched off and on (2026-12-26)
 
 - **Added**: `deallocate`, `powerOff`, `start` and `restart` of an Azure VM stop and start its

@@ -260,6 +260,20 @@ func TestARestartFinishesAPowerVerb(t *testing.T) {
 }
 
 // Azure hands custom data to the first boot only. EC2 and GCE differ.
+// azurerm takes a tag away by a PATCH that carries the others.
+func TestAPatchOfTheTagsReplacesThem(t *testing.T) {
+	s := lawServer(t, nil, "")
+	putLaw(t, s, map[string]any{"location": "eastus", "tags": map[string]any{"a": "1", "b": "2"}})
+	_, got := doPath(t, s, "PATCH", lawPath+"?api-version=2025-07-01", map[string]any{"tags": map[string]any{"b": "2"}})
+	if tags := objAt(got, "tags"); len(tags) != 1 || tags["b"] != "2" {
+		t.Errorf("tags = %v", tags)
+	}
+	_, got = doPath(t, s, "PATCH", lawPath+"?api-version=2025-07-01", map[string]any{"properties": map[string]any{"retentionInDays": 60}})
+	if tags := objAt(got, "tags"); len(tags) != 1 {
+		t.Errorf("a PATCH that says nothing of the tags left %v", tags)
+	}
+}
+
 func TestCustomDataRunsAtTheFirstBootOnly(t *testing.T) {
 	srv, az, f := vmTestServer(t)
 	id, _ := putVM(t, srv, az, "echo first-boot")

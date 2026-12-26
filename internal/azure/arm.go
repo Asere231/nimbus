@@ -264,7 +264,7 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return s.revisionVerb(w, t, verb)
 	}
 
-	if s.serveInstanceView(w, r, t) {
+	if s.serveInstanceView(w, r, t) || s.listDeletedWorkspaces(w, r, t) {
 		return ""
 	}
 
@@ -480,6 +480,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 			w.WriteHeader(204) // ARM: deleting something absent is a no-op
 			return "already absent"
 		}
+		s.forceDeleted(r, t)
 		if h := s.hookFor(t.Type); h.DeleteStatus != 0 {
 			if h.DeleteReturnsBody && len(deleted) > 0 {
 				writeRaw(w, h.DeleteStatus, deleted[len(deleted)-1].Body)

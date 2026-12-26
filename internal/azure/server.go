@@ -361,6 +361,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}, s.docker)
 	s.jobs = batch.New(batch.Config{NamePrefix: "nimbus-job", Wanted: s.executionWanted, Owned: s.store.Exists}, s.docker)
 	s.logs = newLogStore()
+	s.logs.live = func(id string) bool { return s.workspaceCustomerIDs()[strings.ToLower(id)] != "" }
 	// The challenge a Key Vault client gets points at our own login endpoint,
 	// and asks for a token for a resource the vault's host ends with -- see
 	// keyVaultAudience for why that has to carry our port.
@@ -400,6 +401,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		if err := s.logs.Persist(filepath.Join(cfg.DataDir, "loganalytics")); err != nil {
 			log.Printf("nimbus: log analytics persistence disabled: %v", err)
 		}
+		s.forgetStrayRows()
 		if err := s.systemLog.Persist(filepath.Join(cfg.DataDir, "containerapp-events")); err != nil {
 			log.Printf("nimbus: container app system log persistence disabled: %v", err)
 		}

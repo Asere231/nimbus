@@ -84,6 +84,13 @@ type logStore struct {
 	mu    sync.Mutex
 	lines map[string][]logLine
 	dir   string // empty = memory only, which is the default
+
+	deleted map[string]deletedWorkspace // by ARM id; loganalytics_deleted.go
+	// live says whether a workspace is there to be written to. What logs to
+	// one -- an app's environment, a cluster's add-on -- goes on naming it
+	// after it is deleted. Nil accepts everything.
+	live func(customerID string) bool
+	disk sync.Mutex // held while a file is written or removed, before mu
 }
 
 func newLogStore() *logStore { return &logStore{lines: map[string][]logLine{}} }
@@ -104,7 +111,7 @@ func (l *logStore) Persist(dir string) error {
 }
 
 func (l *logStore) append(customerID string, lines ...logLine) {
-	if customerID == "" || len(lines) == 0 {
+	if customerID == "" || len(lines) == 0 || l.live != nil && !l.live(customerID) {
 		return
 	}
 	l.mu.Lock()
@@ -113,15 +120,21 @@ func (l *logStore) append(customerID string, lines ...logLine) {
 		kept = kept[len(kept)-maxWorkspaceLines:]
 	}
 	l.lines[customerID] = kept
-	// Snapshot and directory are taken under the lock; the write happens
-	// outside it, so a slow disk cannot stall the ingestion goroutine
-	// that holds this lock every three seconds.
-	snapshot := make([]logLine, len(kept))
-	copy(snapshot, kept)
 	dir := l.dir
 	l.mu.Unlock()
-
-	if dir != "" {
+	if dir == "" {
+		return
+	}
+	// The write happens outside mu, so a slow disk cannot stall whoever
+	// reads. What is written is taken once the disk is ours: rows forgotten
+	// meanwhile must not be written back.
+	l.disk.Lock()
+	defer l.disk.Unlock()
+	l.mu.Lock()
+	rows, still := l.lines[customerID]
+	snapshot := append([]logLine(nil), rows...)
+	l.mu.Unlock()
+	if still {
 		writeWorkspaceLines(dir, customerID, snapshot)
 	}
 }
@@ -154,6 +167,8 @@ func (l *logStore) count(customerID string) int {
 // by an apply -- would otherwise surface the previous workspace's lines,
 // which is worse than losing them.
 func (l *logStore) forget(customerID string) {
+	l.disk.Lock()
+	defer l.disk.Unlock()
 	l.mu.Lock()
 	delete(l.lines, customerID)
 	dir := l.dir
@@ -166,10 +181,24 @@ func (l *logStore) forget(customerID string) {
 	}
 }
 
-// keepOnly removes the rows of every workspace but these.
-func (l *logStore) keepOnly(customerIDs map[string]bool) {
+// workspaces are the customerIds there are rows for.
+func (l *logStore) workspaces() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	var out []string
+	for id := range l.lines {
+		out = append(out, id)
+	}
+	return out
+}
+
+// keepOnly removes the rows of every workspace but these.
+func (l *logStore) keepOnly(customerIDs map[string]bool) {
+	l.disk.Lock()
+	defer l.disk.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deleted = nil
 	files := map[string]bool{}
 	for id := range customerIDs {
 		if file, ok := workspaceFileName(id); ok {
@@ -241,6 +270,9 @@ func (l *logStore) load() {
 	ignored := 0
 	loaded := map[string][]logLine{}
 	for _, e := range entries {
+		if e.Name() == deletedFile {
+			continue
+		}
 		if e.IsDir() || !strings.HasSuffix(e.Name(), workspaceFileSuffix) {
 			// A .tmp left by a process killed mid-write is expected
 			// rather than stray, so it is removed quietly instead of
@@ -276,6 +308,7 @@ func (l *logStore) load() {
 	for id, lines := range loaded {
 		l.lines[id] = lines
 	}
+	l.loadDeleted()
 }
 
 // --- ingestion -------------------------------------------------------------

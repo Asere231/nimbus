@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Views that can be taken out (2026-12-26)
+
+- **Changed**: 3D and the 2D map no longer use each other's files, and neither does what they
+  share. Either can be deleted, or both, and Classic and the server stay as they are.
+  `docs/VIEWS.md` lists the files for each case and `test/views/remove.mjs` does it in a copy.
+  Nothing looks different. Files were renamed: `flat-` is the 2D map's, `world-` the 3D
+  view's, `art-` the buildings and `map-` what both share.
+- **Changed**: the 2D map asks for the strong graphics card, as 3D did. Chrome on Windows
+  ignores it, and `docs/TROUBLESHOOTING.md` says which Windows setting it does follow.
+
 ### The 3D map on Windows (2026-12-26)
 
 - **Fixed**: the back of the avenue's covered walk showed a line of dots on an AMD Radeon.

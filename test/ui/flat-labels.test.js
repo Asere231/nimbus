@@ -4,10 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildModel, tally, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap, boundsOf, domeOf } from "../../internal/ui/static/map-layout.js";
+import { layoutMap, boundsOf, domeOf } from "../../internal/ui/static/flat-layout.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
 import { camera, project, unproject } from "../../internal/ui/static/map-geo.js";
-import { chooseLabels, middle, NAME_FROM } from "../../internal/ui/static/map-labels.js";
+import { chooseLabels, NAME_FROM } from "../../internal/ui/static/flat-labels.js";
+import { middle } from "../../internal/ui/static/map-words.js";
 import { groundOf, goneAt, stateAt } from "../../internal/ui/static/replay.js";
 
 const SUB = "/subscriptions/s", RG = SUB + "/resourceGroups/rg", NET = RG + "/providers/Microsoft.Network/";

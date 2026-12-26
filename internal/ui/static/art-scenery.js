@@ -4,7 +4,7 @@
 // count, and the legend says so. docs/CONSTANTINOPLE-CATALOGUE.md says what
 // each is modelled on.
 
-import { COL, PAT, tone } from "./world-mesh.js";
+import { COL, PAT, tone } from "./art-mesh.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, red, blue, green, cream, cypress, leaf, trunk, rope, soil } = COL;
 const { ashlar: A, brick: B, gold: G, window: W, water: SEA, tile: T, plaster: P, facade: F } = PAT;

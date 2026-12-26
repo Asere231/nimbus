@@ -3,15 +3,15 @@
 // It draws only when it is told to: nothing here keeps a clock of its own.
 
 import { maskOf } from "./map-hand.js";
-import { createAtlas, paintTesserae } from "./map-art.js";
+import { createAtlas, paintTesserae } from "./flat-art.js";
 import { project, hash32 } from "./map-geo.js";
-import { BLOCK, STREET } from "./map-layout.js";
+import { BLOCK, STREET } from "./flat-layout.js";
 import { tableOf } from "./map-clouds.js";
 import { formOf } from "./map-forms.js";
-import { SMOKES } from "./world-models.js";
-import { UP } from "./map-cast.js";
+import { SMOKES } from "./art-models.js";
+import { UP } from "./flat-cast.js";
 import { tierOf } from "./types.js";
-import { lifeOf, crestAt, shipAt, gullAt, personAt, puffAt } from "./map-life.js";
+import { lifeOf, crestAt, shipAt, gullAt, personAt, puffAt } from "./flat-life.js";
 
 const LAND = 0xdcb964, DEEP = 0x1b5877, OPEN = 0x2a7f93, SHALLOW = 0x4fa3a5, FOAM = 0xe9f4ee, SAND = 0xe8d3a0;
 const SLAB = 0xd8ccb0, JOINT = 0xa99a7c, QUAY = 0xcfc0a0, MOAT = 0x4a93a0, GRASS = 0xa9b266, YARD = 0xe3d3a6, COURT = 0xd6c08a;
@@ -30,7 +30,7 @@ export async function createScene(host) {
   const PIXI = await import("./vendor/pixi.min.js");
   const app = new PIXI.Application();
   await app.init({
-    preference: "webgl", autoStart: false, sharedTicker: false, antialias: true, background: DEEP,
+    preference: "webgl", powerPreference: "high-performance", autoStart: false, sharedTicker: false, antialias: true, background: DEEP,
     resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true,
     width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight),
   });

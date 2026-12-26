@@ -15,9 +15,6 @@ import { TYPES as azureTypes } from "../../internal/ui/static/types-azure.js";
 import { TYPES as awsTypes } from "../../internal/ui/static/types-aws.js";
 import { TYPES as gcpTypes } from "../../internal/ui/static/types-gcp.js";
 
-import { layoutMap, fallen } from "../../internal/ui/static/map-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
-import { layoutWorld, fallen as fallenThere } from "../../internal/ui/static/world-layout.js";
 import { groundOf } from "../../internal/ui/static/replay.js";
 const fixture = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
 const asMap = (list) => new Map(list.map((r) => [r.id.toLowerCase(), r]));
@@ -267,7 +264,7 @@ test("every cloud's map table has the same shape", () => {
 
 test("the map reaches for nothing on the network", () => {
   const dir = new URL("../../internal/ui/static/", import.meta.url);
-  const files = [...readdirSync(dir).filter((f) => /\.(js|css|html)$/.test(f)), "vendor/pixi.min.js"];
+  const files = [...readdirSync(dir).filter((f) => /\.(js|css|html)$/.test(f)), ...readdirSync(new URL("vendor/", dir)).filter((f) => f.endsWith(".js")).map((f) => "vendor/" + f)];
   assert.ok(files.some((f) => f.startsWith("map-")));
   for (const f of files) {
     const src = readFileSync(new URL(f, dir), "utf8");
@@ -339,45 +336,6 @@ test("a Kubernetes service's kind is not a state", () => {
     const of = (type) => statusOf({ cloud, type: "Nimbus.Kubernetes/" + type, body: { status: "ClusterIP", properties: { status: "ClusterIP" } } });
     assert.equal(of("services").state, "none", cloud);
     assert.equal(of("pods").text, "ClusterIP", cloud);
-  }
-});
-
-test("ruins are left by a delete and not by hiding", () => {
-  const pod = (n) => az(RG + "/kubernetes/pods/x/" + n, "Nimbus.Kubernetes/pods");
-  const old = layoutMap(buildModel(asMap([...base, pod("a"), pod("b")]))), now = layoutMap(buildModel(asMap(base)));
-  assert.equal(fallen(old, now, new Set()).length, 0);
-  assert.deepEqual(fallen(old, now, new Set([pod("a").id.toLowerCase()])).map((r) => r.name), ["a"]);
-});
-
-test("a ruin stands as near to where the building was as there is room", () => {
-  const rows = Array.from({ length: 9 }, (_, i) => az(RG + "/providers/Microsoft.Cache/redis/r" + i, "Microsoft.Cache/redis")), key = (r) => r.id.toLowerCase();
-  for (let gone = 0; gone < 9; gone++) for (const more of [[], [1, 2, 4], [3, 5, 7]]) {
-    const all = [gone, ...more.map((k) => (gone + k) % 9)];
-    const old = layoutMap(buildModel(asMap([...base, ...rows]))), now = layoutMap(buildModel(asMap([...base, ...rows.filter((_, i) => !all.includes(i))]))), was = old.nodes.get(key(rows[gone])), p = now.nodes.get(was.parent.key);
-    const here = (c) => ({ x: c.spot.x + p.x - was.parent.x, y: c.spot.y + p.y - was.parent.y }), from = here(was), far = (q) => Math.hypot(q.x - from.x, q.y - from.y);
-    const free = was.parent.children.filter((c) => c.spot).map(here).filter((q) => !p.children.some((c) => q.x + 0.5 >= c.x && q.x + 0.5 < c.x + c.w && q.y + 0.5 >= c.y && q.y + 0.5 < c.y + c.h));
-    const [r] = fallen(old, now, new Set(all.map((i) => key(rows[i])))); assert.equal(far(r.spot), Math.min(...free.map(far)), String(all));
-  }
-});
-
-test("no plain house stands on a ruin, and the city does not change otherwise", () => {
-  const rows = Array.from({ length: 12 }, (_, i) => az(RG + "/providers/Microsoft.Cache/redis/r" + i, "Microsoft.Cache/redis")), gone = rows.slice(2, 7);
-  const old = layoutWorld(buildModel(asMap([...base, ...rows]))), now = layoutWorld(buildModel(asMap([...base, ...rows.filter((r) => !gone.includes(r))])));
-  const left = fallenThere(old, now, new Set(gone.map((r) => r.id.toLowerCase()))), houses = (town) => town.items.filter((i) => /^(tenement|parish\d|bathhouse)$/.test(i.kind)).map((i) => [i.x, i.y]);
-  // One more, put where a house is.
-  const plain = houses(buildTown(now)), [x, y] = plain[40]; left.push({ name: "x", world: { x, y }, turn: 0 });
-  const after = houses(buildTown(now, left)); assert.ok(after.length < plain.length && after.length > plain.length - 12, plain.length + " " + after.length);
-  for (const h of after) for (const r of left) assert.ok(Math.hypot(h[0] - r.world.x, h[1] - r.world.y) > 0.8, "a house on a ruin");
-});
-
-test("every deleted building leaves a ruin, on a plot that is empty now, in both views", () => {
-  const pods = ["a", "b", "c", "d", "e", "f", "g"].map((n) => az(RG + "/providers/Microsoft.Cache/redis/" + n, "Microsoft.Cache/redis")), key = (r) => r.id.toLowerCase();
-  for (const [lay, fell, at] of [[layoutMap, fallen, (n) => [n.spot.x, n.spot.y]], [layoutWorld, fallenThere, (n) => [n.at.x, n.at.y]]]) for (const gone of [[0], [3], [6], [0, 1, 2], [1, 3, 5], [0, 1, 2, 3, 4, 5], [6, 5, 4, 3, 2]]) {
-    const old = lay(buildModel(asMap([...base, ...pods]))), now = lay(buildModel(asMap([...base, ...pods.filter((_, i) => !gone.includes(i))])));
-    const left = fell(old, now, new Set(gone.map((i) => key(pods[i])))), where = left.map((r) => (r.spot ? [r.spot.x, r.spot.y] : [r.world.x, r.world.y]));
-    assert.deepEqual(left.map((r) => r.name), gone.map((i) => pods[i].name), String(gone));
-    const stands = [...now.nodes.values()].filter((n) => n.building).map(at);
-    where.forEach((a, i) => { for (const b of [...stands, ...where.slice(0, i)]) assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.85, "a ruin on something: " + a + " and " + b); });
   }
 });
 

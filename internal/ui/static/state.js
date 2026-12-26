@@ -3,7 +3,7 @@
 
 export const state = {
   cloud: "azure",
-  mode: "world",        // "world" (3D), "map" (2D) or "classic"
+  mode: "classic",      // or the id of a view in views.js
   view: "topology", // which canvas view is showing: see render.js
   resources: new Map(), // the current cloud's: lowercased id -> resource
   all: new Map(),       // every cloud's, which is what the map shows
@@ -24,6 +24,6 @@ export const state = {
   queues: new Map(),    // lowercased id -> { ready, held, dead }: messages in each queue now
 };
 
-// The 3D world and the 2D map are two pictures of one thing, and share their
-// panels, their choices and their rules.
+// Whether a view of views.js is open. They are pictures of one thing, and share
+// their panels, their choices and their rules.
 export const onMap = () => state.mode !== "classic";

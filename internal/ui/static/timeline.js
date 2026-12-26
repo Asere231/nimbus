@@ -5,7 +5,6 @@ import { state } from "./state.js";
 import { getRuns, getRun } from "./api.js";
 import { render } from "./render.js";
 import { isRoot } from "./types.js";
-import { whenReplayCloses } from "./world-panels.js";
 import { steps, stateAt, startOf, groundOf, goneAt, callFor, summarise } from "./replay.js";
 import { shortPath } from "./feed.js";
 
@@ -80,6 +79,9 @@ function show(n) {
   render();
 }
 
+// endReplay is for a view that can close the bar, and with it the replay.
+export function endReplay() { if (current) live(); }
+
 function live() {
   pause();
   current = null;
@@ -130,8 +132,6 @@ export function initTimeline() {
   $("#tl-play").addEventListener("click", play);
   $("#tl-live").addEventListener("click", live);
   $("#tl-scrub").addEventListener("input", (ev) => { pause(); show(Number(ev.target.value)); });
-  // The 3D page can close the bar, and with it the replay.
-  whenReplayCloses(() => { if (current) live(); });
   refreshRuns();
 }
 

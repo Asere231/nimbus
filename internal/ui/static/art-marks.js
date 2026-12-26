@@ -2,7 +2,7 @@
 // map-marks.js. What is not known is left plain: a wall without ornament, a
 // roof of tiles.
 
-import { COL, PAT, tone } from "./world-mesh.js";
+import { COL, PAT, tone } from "./art-mesh.js";
 
 const { rose, stone, marble, wood, dark, gold, water } = COL, { brick: B, ashlar: A, water: SEA, gold: G, tile: T } = PAT, ROCK = 0xc4b48c, TILE = 0xa8623f;
 

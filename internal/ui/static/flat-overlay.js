@@ -3,11 +3,11 @@
 // text is as sharp as the page's own at any zoom.
 
 import { project } from "./map-geo.js";
-import { centreOf } from "./map-layout.js";
+import { centreOf } from "./flat-layout.js";
 import { greekOf, noEngine, STATE_MARKS, STATE_COLORS } from "./map-kinds.js";
 import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
-import { chooseLabels } from "./map-labels.js";
+import { chooseLabels } from "./flat-labels.js";
 import { waitingWords } from "./map-queue.js";
 import { MARKS } from "./plan.js";
 

@@ -1,5 +1,5 @@
 // Where everything in the 3D world stands. Pure, and the 3D world's own: the
-// 2D map is laid out by map-layout.js, which knows nothing of this one. Both
+// 2D map is laid out by flat-layout.js, which knows nothing of this one. Both
 // start from the same model, so they never disagree on what there is.
 //
 // Lengths are in plots of 24 metres. The capital's middle is at 0,0 and its
@@ -12,12 +12,11 @@
 // thing asks for places its own ID gives, so that one more of them moves as
 // little as it can.
 
-import { emptied } from "./map-layout.js";
-import { hash32, placeSquares, project } from "./map-geo.js";
+import { emptied, hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { groupOf } from "./map-kinds.js";
 import { buildCoast, curve } from "./world-coast.js";
-import { MARK_SIZE } from "./world-marks.js";
+import { MARK_SIZE } from "./art-marks.js";
 
 // Inside a quarter every house has a street round it, 14 metres wide, so that a
 // resource and its name have room. The plain houses there are larger for it,
@@ -645,7 +644,7 @@ function frameOf(cities, pad) {
 }
 
 // fallen is where ruins go after a rebuild: one for each building that was
-// DELETED. One that is only not being shown leaves nothing. See map-layout.js
+// DELETED. One that is only not being shown leaves nothing. See flat-layout.js
 // for where it stands when the neighbours have closed up.
 export function fallen(old, model, deleted) {
   const out = [];

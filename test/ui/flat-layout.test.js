@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { project, unproject, placeSquares, hash32, camera } from "../../internal/ui/static/map-geo.js";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutMap } from "../../internal/ui/static/map-layout.js";
+import { layoutMap } from "../../internal/ui/static/flat-layout.js";
 
 const SUB = "/subscriptions/s";
 const res = (id, type, name, parentId, body = {}) =>

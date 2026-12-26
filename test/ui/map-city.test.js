@@ -1,22 +1,9 @@
 // The cloud buttons follow the camera: the city before the viewer is the one lit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { cityBefore } from "../../internal/ui/static/map-geo.js";
-import { buildModel } from "../../internal/ui/static/map-model.js";
-import * as flat from "../../internal/ui/static/map-layout.js";
-import * as round from "../../internal/ui/static/world-layout.js";
 
-const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const boxes = [["azure", { x: 0, y: 0, w: 1000, h: 800 }], ["aws", { x: 3000, y: 0, w: 400, h: 400 }]];
-
-test("over a city it is that city, in 3D and on the map", () => {
-  for (const [name, layout, boundsOf] of [["3D", round.layoutWorld, round.boundsOf], ["map", flat.layoutMap, flat.boundsOf]]) {
-    const m = layout(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r])))), all = m.empire.children.map((c) => [c.cloud, boundsOf(c)]);
-    assert.equal(all.length, 3);
-    for (const [cloud, b] of all) for (const was of ["azure", "aws", "gcp", null]) assert.equal(cityBefore(all, b.x + b.w / 2, b.y + b.h / 2, was), cloud, `${name}: over ${cloud}, from ${was}`);
-  }
-});
 
 test("between two the nearer edge counts, so nobody inside a large city is told of the small one beside it", () => {
   assert.equal(cityBefore(boxes, 1400, 400), "azure"); assert.equal(cityBefore(boxes, 2700, 200), "aws");

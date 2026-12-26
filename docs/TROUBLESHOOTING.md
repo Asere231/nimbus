@@ -284,6 +284,24 @@ the same on glibc and musl. Python, Node and Go use `getaddrinfo` and
 reach it normally. **Probe with a real client rather than curl**, or ask
 curl for the address explicitly with `--resolve`.
 
+## The page
+
+### The 3D view is slow on a Windows laptop with two graphics cards
+
+Chrome on Windows draws every page with the power-saving card, whatever the page asks for.
+Nimbus does ask for the strong one, in 3D and in 2D, and on Windows Chrome ignores it.
+Windows has the setting:
+
+1. Open **Settings > System > Display > Graphics**.
+2. Find **Google Chrome** in the list, or add `C:\Program Files\Google\Chrome\Application\chrome.exe`.
+3. Open its **Options**, choose **High performance**, and save.
+4. Close every Chrome window and open Chrome again.
+
+`chrome://gpu` then names the strong card at `GL_RENDERER`. It uses more battery, and it is for
+all of Chrome. Measured on a Radeon and RTX 3060 laptop with 1,033 resources, 1920 by 950 at
+100% scaling: 45 to 75 frames a second on the Radeon and 122 to 145 on the RTX. The Radeon is
+enough for a map that moves smoothly, so this is a choice and not a repair.
+
 ## Docker
 
 ### `docker is not available`

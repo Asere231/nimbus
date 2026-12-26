@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { lapAt, startOf, LAPS, RACE_MS } from "../../internal/ui/static/map-race.js";
 import { raceFor, courierFor, wayOf } from "../../internal/ui/static/map-traffic.js";
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { modelOf } from "../../internal/ui/static/world-models.js";
+import { modelOf } from "../../internal/ui/static/art-models.js";
 
 test("a race is seven laps, on the track, in one direction, without a jump", () => {
   let turned = 0, last = null, far = 0;

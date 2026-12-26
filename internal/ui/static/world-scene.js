@@ -1,6 +1,6 @@
 // The 3D world, drawn by Three.js: land, sea, sky, light and everything that
 // stands. What stands where is world-town.js; what a building looks like is
-// world-models.js. It draws only when it is told to.
+// art-models.js. It draws only when it is told to.
 //
 // Ten thousand buildings are drawn as copies of a few models: one call to the
 // graphics card for each model, near or far. Which copies are in view, and
@@ -10,13 +10,13 @@ import { project, unproject } from "./map-geo.js";
 import { peopleOf, TALL } from "./map-queue.js";
 import { lifeOf, shipAt, gullAt, personAt, FOLK } from "./world-life.js";
 import { buildTown, doorsOf } from "./world-town.js";
-import { modelOf, blockOf } from "./world-models.js";
-import { linear, JOINT, PAT, tone } from "./world-mesh.js";
+import { modelOf, blockOf } from "./art-models.js";
+import { linear, JOINT, PAT, tone } from "./art-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { thin } from "./world-arcs.js";
 import { thick } from "./world-bundles.js";
 import { outOf } from "./world-layout.js";
-import { glowOf, columnOf, columnHeight } from "./world-glow.js";
+import { glowOf, columnOf, columnHeight } from "./map-glow.js";
 import { paintTheotokos, APSE } from "./world-icon.js";
 
 const MOST_RACES = 60, LINERS = ["citizen0", "citizen1", "citizen2", "citizen3", "citizen4", "outcast"], IN_LINE = 160;

@@ -7,7 +7,7 @@ import { layoutWorld, into } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { worldCamera, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
 import { firstView, flightOver, along } from "../../internal/ui/static/world-flight.js";
-import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
+import { SOPHIA_SCALE } from "../../internal/ui/static/art-sophia.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const worldOf = (rs) => { const model = layoutWorld(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])))); return { model, town: buildTown(model) }; };

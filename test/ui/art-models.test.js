@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
-import { MODELS, modelOf, topOf } from "../../internal/ui/static/world-models.js";
-import { PAT } from "../../internal/ui/static/world-mesh.js";
+import { MODELS, modelOf, topOf } from "../../internal/ui/static/art-models.js";
+import { PAT } from "../../internal/ui/static/art-mesh.js";
 
 const LEAD = 0x7b93a4;
 

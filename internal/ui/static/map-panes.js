@@ -6,7 +6,7 @@
 import { $, switchTab } from "./dom.js";
 import { state } from "./state.js";
 
-const world = () => state.mode === "world";
+let world = () => false; // whether the view fills the window: the view says so
 // Where the keyboard is: in a field that takes letters, in the replay's own
 // controls, or neither.
 const where = () => { const e = document.activeElement; return e.closest && e.closest("#timeline") ? "timeline" : /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? "typing" : null; };
@@ -43,7 +43,8 @@ export function closeReplay() { setPanel("replay", false); leave(); }
 let shown = false, open = { ...FIRST }, changed = () => {}, auto = false, was = null;
 const phone = () => window.innerWidth < 700, sizeNow = () => (phone() ? "phone" : window.innerWidth < 1300 ? "narrow" : "wide");
 
-export function initPanels(onChange) {
+export function initPanels(isFull, onChange) {
+  world = isFull;
   changed = onChange;
   try { open = { ...FIRST, ...JSON.parse(localStorage.getItem("nimbus.panels") || "{}") }; } catch (_) { /* no storage */ }
   // What is about one resource is not opened again for none.
@@ -92,7 +93,7 @@ export function followSelection(key) {
   if (key) setPanel("inspect", true, !open.inspect); else if (auto) setPanel("inspect", false);
 }
 
-const HOMES = [["#system-toggle", "#world-more"], ["#export-png", "#world-more"], ["#map-traffic", "#world-traffic"]], places = new Map();
+const HOMES = [["#system-toggle", "#pane-more"], ["#export-png", "#pane-more"], ["#map-traffic", "#pane-traffic"]], places = new Map();
 export function apply() {
   const on = world(), c = document.body.classList;
   // A replay begun on another page brings its bar along.

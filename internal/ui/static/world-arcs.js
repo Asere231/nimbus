@@ -6,8 +6,8 @@
 import { hash32 } from "./map-geo.js";
 import { edgeStyle } from "./map-kinds.js";
 import { PLOT } from "./world-geo.js";
-import { SOPHIA_SCALE } from "./world-sophia.js";
-import { roofOf } from "./world-models.js";
+import { SOPHIA_SCALE } from "./art-sophia.js";
+import { roofOf } from "./art-models.js";
 
 export const CLEAR = 9;       // metres a ribbon keeps over a roof
 const OVER_LAND = 36;          // over the houses and walls of a quarter

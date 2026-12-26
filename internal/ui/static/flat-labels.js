@@ -8,7 +8,8 @@
 // that is selected has its whole name, over a neighbour's if it must be.
 
 import { project, unproject } from "./map-geo.js";
-import { boundsOf, domeOf } from "./map-layout.js";
+import { boundsOf, domeOf } from "./flat-layout.js";
+import { middle } from "./map-words.js";
 
 export const NAME_FROM = 0.6;    // the scale at which buildings get names
 export const BADGE_FROM = 0.3;   // and type badges alone
@@ -157,21 +158,3 @@ export function chooseLabels(model, cam, view, { measure, badgeOf = () => "", ma
   }
   return out;
 }
-
-// middle shortens a name in its middle, because the end is usually what tells
-// two names apart: web-prod-eu-01 and web-prod-eu-02.
-export function middle(text, max, measure) {
-  const s = String(text);
-  if (measure(s, "name") <= max) return s;
-  let lo = 1, hi = s.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (measure(cut(s, mid), "name") <= max) lo = mid; else hi = mid - 1;
-  }
-  return cut(s, lo);
-}
-const cut = (s, n) => {
-  if (n >= s.length) return s;
-  const tail = Math.floor(n * 0.45);
-  return s.slice(0, n - tail) + "…" + (tail ? s.slice(-tail) : "");
-};

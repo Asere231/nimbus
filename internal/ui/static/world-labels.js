@@ -9,12 +9,12 @@
 // left out: a long pole across the picture would say less than it hides.
 
 import { underName } from "./map-kinds.js";
-import { middle } from "./map-labels.js";
+import { middle } from "./map-words.js";
 import { tableOf } from "./map-clouds.js";
 import { PLOT } from "./world-geo.js";
 import { outOf, within } from "./world-layout.js";
-import { roofOf } from "./world-models.js";
-import { SOPHIA_SCALE } from "./world-sophia.js";
+import { roofOf } from "./art-models.js";
+import { SOPHIA_SCALE } from "./art-sophia.js";
 import { CHIP_H, closeTo, groundOf, openFrom, spotFor } from "./world-chip.js";
 
 export const NAMES_TO = 300;                   // metres

@@ -5,8 +5,8 @@
 // Pure but for the canvas it is given: a small z-buffer in plain JavaScript,
 // used once for each picture and then kept in the atlas.
 
-import { modelOf } from "./world-models.js";
-import { PAT } from "./world-mesh.js";
+import { modelOf } from "./art-models.js";
+import { PAT } from "./art-mesh.js";
 
 // How many pixels a metre is: along the ground a plot of 24 metres is a
 // diamond of 128 by 64, and upwards a little more than that angle asks for,

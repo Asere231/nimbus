@@ -8,8 +8,7 @@ import { readFileSync } from "node:fs";
 
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
 import { kindOf } from "../../internal/ui/static/map-clouds.js";
-import { SCENERY } from "../../internal/ui/static/world-scenery.js";
-import { pictureNames } from "../../internal/ui/static/map-art.js";
+import { SCENERY } from "../../internal/ui/static/art-scenery.js";
 import { isRoot, isPassthrough, groupType, networkShape } from "../../internal/ui/static/types.js";
 import { TYPES as azure } from "../../internal/ui/static/types-azure.js";
 import { TYPES as aws } from "../../internal/ui/static/types-aws.js";
@@ -26,11 +25,6 @@ test("every building the map can draw has a whole entry", () => {
     for (const h of HEADS) assert.match(e, new RegExp(`^- \\*\\*${h}:\\*\\* \\S`, "m"), `${kind} says nothing of its ${h}`);
     if (KINDS[kind]) assert.ok(e.startsWith(KINDS[kind].greek + ", " + KINDS[kind].english), kind + " goes by another name");
   }
-});
-
-test("every kind has a picture of its own", () => {
-  const drawn = new Set(pictureNames());
-  for (const kind of Object.keys(KINDS)) assert.ok(drawn.has(kind), kind + " would be drawn as a plain building");
 });
 
 test("every type is listed under the building it gets", () => {

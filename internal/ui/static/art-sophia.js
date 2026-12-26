@@ -1,5 +1,5 @@
 // Hagia Sophia, in metres: the landmark of the capital. It stands for the
-// subscription and for no other resource. The 2D picture in map-sophia.js and
+// subscription and for no other resource. The 2D picture in flat-sophia.js and
 // its page in docs/CONSTANTINOPLE-CATALOGUE.md say what each part is taken
 // from; this is the same church, built so that it can be walked round.
 //
@@ -8,7 +8,7 @@
 // church of the Christian empire: crosses, the Mother of God in the apse, and
 // nothing of what was added after 1453.
 
-import { COL, PAT, tone } from "./world-mesh.js";
+import { COL, PAT, tone } from "./art-mesh.js";
 
 const { rose, stone, marble, verd, porphyry, gold, lit } = COL, { brick: B, ashlar: A, gold: G } = PAT;
 

@@ -9,10 +9,10 @@
 // other cities stand along the two shores behind it, and what lies outside
 // all of them -- an office, an inn -- is in the country between.
 
-import { placeSquares, project } from "./map-geo.js";
+import { emptied, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
-import { SOPHIA } from "./map-sophia.js";
-import { MARKS } from "./map-art.js";
+import { SOPHIA } from "./flat-sophia.js";
+import { MARKS } from "./flat-art.js";
 
 // Bare ground inside a boundary, on every side.
 const MARGIN = { city: 1, network: 1, district: 0.5, ward: 0.5, compound: 0.5 };
@@ -212,13 +212,6 @@ export function fallen(old, model, deleted) {
     out.push({ name: n.name, spot, at: centreOf({ spot }) });
   }
   return out;
-}
-
-// emptied is the plot of n, or the nearest of its old neighbours', that nothing
-// stands on any more. `moved` is where an old plot lies today.
-export function emptied(n, old, moved, taken) {
-  const from = moved(n), far = (p) => Math.hypot(p.x - from.x, p.y - from.y);
-  return [from, ...old.filter((c) => c !== n).map(moved).sort((a, b) => far(a) - far(b))].find((p) => !taken(p)) || null;
 }
 
 // centreOf is where a line to a node ends: the foot of the building, or the

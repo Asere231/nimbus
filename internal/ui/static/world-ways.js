@@ -1,5 +1,5 @@
 // The way from one place to another in the 3D world. Pure, and its own: the
-// 2D map has straight streets and map-ways.js to walk them.
+// 2D map has straight streets and flat-ways.js to walk them.
 //
 // A connection is drawn as somebody would walk it: out of the house, along
 // the streets, through the gates in the walls, and in the country by the

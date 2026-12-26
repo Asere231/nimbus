@@ -7,7 +7,7 @@ import { buildLinks } from "../../internal/ui/static/map-links.js";
 import { layoutWorld } from "../../internal/ui/static/world-layout.js";
 import { buildTown } from "../../internal/ui/static/world-town.js";
 import { PLOT } from "../../internal/ui/static/world-geo.js";
-import { roofOf } from "../../internal/ui/static/world-models.js";
+import { roofOf } from "../../internal/ui/static/art-models.js";
 import { shows, thin, arcsOf, arcOf, pointAt, strengthOf, CLEAR, FAINT, QUIET, saidOf } from "../../internal/ui/static/world-arcs.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;

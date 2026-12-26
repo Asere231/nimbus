@@ -3,8 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { peopleOf, spotOf, asideOf, treadAt, waitingWords, waitingFact, waitingFrom, sameNumbers, LINE, ASIDE } from "../../internal/ui/static/map-queue.js";
 import { counter, SOON, AGAIN } from "../../internal/ui/static/map-waiting.js";
-import { modelOf } from "../../internal/ui/static/world-models.js";
-import { FOLK } from "../../internal/ui/static/world-life.js";
+import { modelOf } from "../../internal/ui/static/art-models.js";
 
 test("one person is one message, as far as there is room, and the number is always said", () => {
   for (const n of [0, 1, 2, 6, 7, 8, 19, 20, LINE]) assert.equal(peopleOf({ ready: n, held: 0, dead: 0 }).length, n, n + " messages");
@@ -30,7 +29,7 @@ test("they stand on the steps and before them, each on a spot of its own, and on
   const g = modelOf("steps", 0x7b93a4), top = (x, z) => { let up = 0; const p = g.position, ix = g.index; const tri = ix ? ix.length : p.length / 3; for (let t = 0; t < tri; t += 3) { const v = [0, 1, 2].map((k) => { const j = (ix ? ix[t + k] : t + k) * 3; return [p[j], p[j + 1], p[j + 2]]; }); const [a, b, c] = v, d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]); if (Math.abs(d) < 1e-6) continue; const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d, w = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d, q = 1 - u - w; if (u < 0 || w < 0 || q < 0) continue; const y = u * a[1] + w * b[1] + q * c[1]; if (y < 5.2) up = Math.max(up, y); } return up; };
   for (let i = 0; i < LINE; i++) { const s = spotOf(i); assert.ok(Math.abs(top(s.x, s.z) - s.y) < 0.25, `${i} has his feet at ${s.y}, and the stone is at ${top(s.x, s.z)}`); }
   assert.ok(treadAt(-3) > treadAt(3) && treadAt(9) === 0);
-  for (const p of peopleOf({ ready: LINE, held: 0, dead: ASIDE })) if (p.who !== "outcast") assert.ok(FOLK.includes(p.who)); else assert.ok(modelOf("outcast", 0).position.length > 0);
+  for (const p of peopleOf({ ready: LINE, held: 0, dead: ASIDE })) assert.ok(modelOf(p.who, 0).position.length > 0, p.who + " has no figure");
 });
 
 const world = () => {

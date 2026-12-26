@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -291,11 +292,18 @@ func TestEveryModuleImportResolves(t *testing.T) {
 	}
 	walk(entry[1])
 
-	if !seen["vendor/pixi.min.js"] {
-		t.Error("the walk never reached PixiJS, which the map imports when it opens")
-	}
-	if !seen["vendor/three.min.js"] {
-		t.Error("the walk never reached Three.js, which the 3D view imports when it opens")
+	// Every module that is there is used by one that is. A view that is taken
+	// out (docs/VIEWS.md) takes its files and its library with it.
+	for _, pattern := range []string{"static/*.js", "static/vendor/*.js"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if name := strings.TrimPrefix(filepath.ToSlash(f), "static/"); !seen[name] {
+				t.Errorf("the walk never reached %s: nothing imports it", name)
+			}
+		}
 	}
 	if len(seen) < 5 {
 		t.Errorf("walked only %d modules (%v); the app should be split into more than that", len(seen), seen)

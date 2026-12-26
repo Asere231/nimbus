@@ -5,13 +5,13 @@
 // One description gives two meshes. The near one has windows, columns and
 // crosses; the far one leaves those out and rounds things with fewer sides.
 
-import { mesh, COL, LIMB, PAT, tone } from "./world-mesh.js";
-import { sophia } from "./world-sophia.js";
-import { SCENERY } from "./world-scenery.js";
+import { mesh, COL, LIMB, PAT, tone } from "./art-mesh.js";
+import { sophia } from "./art-sophia.js";
+import { SCENERY } from "./art-scenery.js";
 import { hash32 } from "./map-geo.js";
 import { scaleOf, standing } from "./map-scale.js";
-import { trades } from "./world-trades.js";
-import { MARK_MODELS } from "./world-marks.js";
+import { trades } from "./art-trades.js";
+import { MARK_MODELS } from "./art-marks.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, purple, red, blue, green, cream, leaf, cypress, olive, trunk, skin, rope } = COL;
 const { brick: B, ashlar: A, window: W, water: SEA, gold: G, plaster: P, tile: T } = PAT;

@@ -4,7 +4,7 @@
 
 import { project } from "./map-geo.js";
 import { fitTo, pitchAt, PLOT } from "./world-geo.js";
-import { SOPHIA_SCALE } from "./world-sophia.js";
+import { SOPHIA_SCALE } from "./art-sophia.js";
 import { outOf } from "./world-layout.js";
 
 export const FLIGHT_MS = 19000;

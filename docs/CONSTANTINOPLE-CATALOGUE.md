@@ -1,6 +1,6 @@
 # The catalogue of Constantinople
 
-What every thing on the map looks like, why, and which picture it was modelled on. The buildings are drawn once, in `internal/ui/static/world-models.js` and `world-trades.js`: the 3D world shows them, and `map-cast.js` casts the same models for the map drawn from above, so the two cannot disagree. `map-art.js` draws what is no resource there, `map-scene.js` the ground and the walls, `map-life.js` what moves.
+What every thing on the map looks like, why, and which picture it was modelled on. The buildings are drawn once, in `internal/ui/static/art-models.js` and `art-trades.js`: the 3D world shows them, and `flat-cast.js` casts the same models for the map drawn from above, so the two cannot disagree. `flat-art.js` draws what is no resource there, `flat-scene.js` the ground and the walls, `flat-life.js` what moves.
 
 Which building stands for which type, and the history behind it, was approved by Bryan on 2026-12-25: see [the mapping](CONSTANTINOPLE-MAPPING.md). The letters behind "In history" (H1, N2 and so on) are its list of sources. "Read" means that a source says it, "inferred" that it follows from one, "general" that it is general knowledge and "invented" that it is ours.
 
@@ -1824,7 +1824,7 @@ Accepted-only resources, which Nimbus stores without running anything, stand on 
 
 The 3D world builds the same resources in the same forms, and adds the city they stand in. **Everything marked scenery stands for nothing**: it has no name and no badge, cannot be selected and is not counted, and the legend says so. A resource is told from it by a ring of light round its foot, its stone foot, its cloud's roof, its lit windows and its name.
 
-`internal/ui/static/world-models.js` draws the resources, `world-scenery.js` the scenery, `world-sophia.js` the church. All of it is drawn in code from these measures. No model or picture was copied.
+`internal/ui/static/art-models.js` draws the resources, `art-scenery.js` the scenery, `art-sophia.js` the church. All of it is drawn in code from these measures. No model or picture was copied.
 
 | What | In the code | The real one | Here | Form, and what is invented | Source |
 | --- | --- | --- | --- | --- | --- |

@@ -5,9 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { layoutMap } from "../../internal/ui/static/map-layout.js";
-import { buildWays, lane, trace } from "../../internal/ui/static/map-ways.js";
-import { lifeOf, personAt, shipAt, crestAt, puffAt, MOST_PEOPLE } from "../../internal/ui/static/map-life.js";
+import { layoutMap } from "../../internal/ui/static/flat-layout.js";
+import { buildWays, lane } from "../../internal/ui/static/flat-ways.js";
+import { trace } from "../../internal/ui/static/map-geo.js";
+import { lifeOf, personAt, shipAt, crestAt, puffAt, MOST_PEOPLE } from "../../internal/ui/static/flat-life.js";
 
 const SUB = "/subscriptions/s", RG = SUB + "/resourceGroups/rg", NET = RG + "/providers/Microsoft.Network/";
 const res = (id, type, body = {}, parentId = RG) => ({ cloud: "azure", id, type, name: id.split("/").pop(), parentId, backing: "state", body });

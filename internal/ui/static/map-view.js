@@ -8,35 +8,21 @@ import { $ } from "./dom.js";
 import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
-import { camera, cityBefore, hash32, project, unproject } from "./map-geo.js";
+import { cityBefore, hash32, project, trace, unproject } from "./map-geo.js";
 import { buildModel, stepModel, tally } from "./map-model.js";
-import * as flat from "./map-layout.js";
-import * as flatWays from "./map-ways.js";
-import * as round from "./world-layout.js";
-import * as roundWays from "./world-ways.js";
+import { middle } from "./map-words.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
-import { middle } from "./map-labels.js";
 import { courierFor, gateOf, raceFor, wayOf } from "./map-traffic.js";
 import { lapAt, startOf as raceStart, RACE_MS } from "./map-race.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
 import { edgeStyle } from "./map-kinds.js";
 import { searchOf } from "./map-search.js";
-import { createScene } from "./map-scene.js";
-import { createWorldScene } from "./world-scene.js";
-import { worldCamera, clearView, BEFORE, FLY_TILTS, PLOT } from "./world-geo.js";
-import { frontOf } from "./world-town.js";
-import { firstView, fitView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
-import { roofOf } from "./world-models.js";
-import { arcsOf, strengthOf, shows } from "./world-arcs.js";
-import { bundled, farOff } from "./world-bundles.js";
-import { createOverlay } from "./map-overlay.js";
-import { createWorldOverlay } from "./world-overlay.js";
-import { initPanels, apply as applyPanels, followSelection, covered } from "./world-panels.js";
+import { roofOf } from "./art-models.js";
+import { initPanels, apply as applyPanels, followSelection, covered, whenReplayCloses } from "./map-panes.js";
 import { drawPlaces, drawConnections, drawHover, drawFilters, drawLegend, inWords, news } from "./map-panel.js";
 import { getQueues } from "./api.js";
 import { counter, SOON } from "./map-waiting.js";
 import { wheelMove, pinches } from "./map-hand.js";
-import { sharpener } from "./world-sharp.js";
 
 const lower = (s) => String(s || "").toLowerCase();
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -46,15 +32,10 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 const MOST_COURIERS = 40;
 const RUINS_MS = 15000;
 
-// There are two pictures of the empire, the 3D world and the 2D map. Each has
-// a scene, a camera, a layout and streets of its own; everything else in this
-// file is for both. `kit` is what is the picture's own and pure.
-const FLAT = { layout: flat.layoutMap, ...pick(flat), ways: flatWays.buildWays, lane: flatWays.lane, within: (n, x, y) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h };
-const ROUND = { layout: round.layoutWorld, ...pick(round), ways: roundWays.buildWays, lane: roundWays.lane, within: round.within };
-function pick({ boundsOf, centreOf, fallen }) { return { boundsOf, centreOf, fallen }; }
-const pictures = { world: { make: createWorldScene, kit: ROUND, write: createWorldOverlay }, map: { make: createScene, kit: FLAT, write: createOverlay } };
-const { trace } = flatWays;
-let kit = FLAT;
+// The pictures of the empire are plugged in (views.js). Each has a scene, a
+// camera, a layout and streets of its own; everything else in this file is for
+// all of them, and it names none. `kit` is what is the picture's own and pure.
+let pictures = {}, kit = null;
 const centreOf = (n) => kit.centreOf(n), boundsOf = (n) => kit.boundsOf(n), within = (n, x, y) => kit.within(n, x, y);
 let scene = null, overlay = null, cam = null;
 let model = null, links = null, built = {}, buildCost = 0, rebuildTimer = null;
@@ -80,11 +61,16 @@ export function initMap(handlers) {
   onTally = handlers.onTally || onTally;
   onCity = handlers.onCity || onCity;
   try { Object.assign(options, JSON.parse(localStorage.getItem("nimbus.map") || "{}")); } catch (_) { /* no storage */ }
+  for (const v of handlers.views) pictures[v.id] = { ...v.picture, label: v.label };
+  kit = handlers.views[0].picture.kit;
   wire();
-  initPanels(() => { if (!$("#map-legend").hidden && model) legend(); invalidate(); });
+  whenReplayCloses(handlers.onReplayClose);
+  initPanels(full, () => { if (!$("#map-legend").hidden && model) legend(); invalidate(); });
 }
 
-const showLinesButton = () => $("#map-lines").setAttribute("aria-pressed", String(state.mode === "world" ? options.arcs : options.lines));
+// full says whether the picture fills the window, with the panels lying over it.
+const full = () => onMap() && Boolean(pictures[state.mode].full);
+const showLinesButton = () => $("#map-lines").setAttribute("aria-pressed", String(options[pictures[state.mode].links]));
 const remember = () => { try { localStorage.setItem("nimbus.map", JSON.stringify(options)); } catch (_) { /* no storage */ } };
 const still = () => calm.matches || options.paused;
 
@@ -108,7 +94,7 @@ function start(p) {
 function choose() {
   const p = pictures[state.mode];
   $("#map-failed").hidden = !p.failed;
-  if (p.failed) { $("#map-failed-why").textContent = p.failed; $("#map-failed-2d").hidden = state.mode !== "world"; }
+  if (p.failed) { $("#map-failed-why").textContent = p.failed; const other = Object.values(pictures).slice(Object.values(pictures).indexOf(p) + 1).find((q) => !q.failed); $("#map-failed-other").textContent = other ? `The view "${other.label}" may still work. ` : ""; }
   for (const q of Object.values(pictures)) if (q.scene) q.scene.canvas.style.display = q === p ? "" : "none";
   if (!p.scene) {
     scene = null;
@@ -134,7 +120,7 @@ function choose() {
 function setScene() {
   const p = pictures[state.mode], town = scene.setModel(model, ruins);
   p.shown = model;
-  if (!cam) cam = p.cam = scene.world ? worldCamera(view, model.world, town.heights) : camera(view, model.world);
+  if (!cam) cam = p.cam = p.camera(view, model.world, town);
   if (scene.world) cam.land = town.heights;
   drawn = "";
 }
@@ -416,11 +402,11 @@ function frame(t) {
   after(gliding || leaning);
 }
 
-const sharp = sharpener();
+let sharp = null;
 let settling = null;
 // drawWorld is the 3D picture, once everything has moved.
 function drawWorld(t, riding, moving) {
-  const list = flying(), how = sharp([cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.shift, cam.lift].join(), t, scene.full());
+  const list = flying(), how = (sharp = sharp || kit.sharpener())([cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.shift, cam.lift].join(), t, scene.full());
   scene.sharp(how.ratio); scene.night(options.night);
   clearTimeout(settling); if (how.until) settling = setTimeout(invalidate, how.until - t + 4);
   scene.draw(cam);
@@ -437,13 +423,13 @@ function drawWorld(t, riding, moving) {
 // They are laid again only when something about them has changed.
 let arcs = [], arcsFor = null, inTheAir = [], far = false;
 function flying() {
-  if (arcsFor !== links || arcs.land !== cam.land) { arcs = arcsOf(model, links, cam.land.floor); arcs.land = cam.land; arcsFor = links; drawn = ""; }
-  far = farOff(cam.dist, far);
+  if (arcsFor !== links || arcs.land !== cam.land) { arcs = kit.arcsOf(model, links, cam.land.floor); arcs.land = cam.land; arcsFor = links; drawn = ""; }
+  far = kit.farOff(cam.dist, far);
   const sel = model.nodes.get(state.selected), key = ["air", state.selected, options.arcs, far, Math.round(Math.log(cam.nowScale) * 4)].join();
   if (key === drawn) return inTheAir;
   drawn = key;
-  inTheAir = arcs.map((a) => { const strength = strengthOf(a, sel && sel.key, bright, model); return { ...a, strength, chosen: Boolean(sel) && strength === 1 }; }).filter((a) => shows(a, options.arcs));
-  if (far) inTheAir = bundled(inTheAir, model, cam.land.floor);
+  inTheAir = arcs.map((a) => { const strength = kit.strengthOf(a, sel && sel.key, bright, model); return { ...a, strength, chosen: Boolean(sel) && strength === 1 }; }).filter((a) => kit.shows(a, options.arcs));
+  if (far) inTheAir = kit.bundled(inTheAir, model, cam.land.floor);
   // The chosen one's have their word first.
   inTheAir.sort((a, b) => Number(b.chosen) - Number(a.chosen));
   scene.setArcs(inTheAir); scene.setMark(sel, cam.nowScale);
@@ -616,7 +602,7 @@ function flyTo(n, zoom = true) {
       f.x = c.x; f.y = c.y;
       if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
       // Who waits stands before the door, and is looked at from there.
-      Object.assign(f, clearView(cam.land, n.at.x * PLOT, n.at.y * PLOT, roofOf(n), cam.distAt(f.scale), ...(n.kind === "steps" ? [frontOf(n), FLY_TILTS, BEFORE] : [cam.yaw, FLY_TILTS])));
+      Object.assign(f, kit.clearView(cam.land, n.at.x * kit.PLOT, n.at.y * kit.PLOT, roofOf(n), cam.distAt(f.scale), ...(n.kind === "steps" ? [kit.frontOf(n), kit.FLY_TILTS, kit.BEFORE] : [cam.yaw, kit.FLY_TILTS])));
     // Walled land is looked down into, over its walls.
     } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
     return moveTo(f, true);
@@ -640,13 +626,13 @@ const narrow = () => (view.width < 620 ? 1.3 : 1);
 function heroView() {
   const c = firstCity();
   if (!c) return null;
-  return firstView(c, cam, narrow());
+  return kit.firstView(c, cam, narrow());
 }
 
 // The flight is flown once in a visit. Any key, click or turn of the wheel
 // ends it, and with reduced motion it is not flown at all.
 const flown = () => { try { return Boolean(sessionStorage.getItem("nimbus.flown")); } catch (_) { return true; } };
-const tourStops = () => { const c = firstCity(); return c ? flightOver(c, cam, narrow()) : null; };
+const tourStops = () => { const c = firstCity(); return c ? kit.flightOver(c, cam, narrow()) : null; };
 function startTour() {
   const at = tourStops();
   if (!at) return;
@@ -657,15 +643,15 @@ function startTour() {
 }
 function endTour() { if (!tour) return; tour = null; $("#map-skip").hidden = true; }
 function tourStep(t) {
-  const k = (t - tour.t0) / FLIGHT_MS;
+  const k = (t - tour.t0) / kit.FLIGHT_MS;
   if (still() || k >= 1 || !tour.at) { if (tour.at) tourTo(1); endTour(); return; }
   tourTo(k);
 }
 // tourTo goes to a part of the way, from 0 to 1.
-function tourTo(k) { Object.assign(cam, along(tour ? tour.at : tourStops(), k)); cam.settle(); }
+function tourTo(k) { Object.assign(cam, kit.along(tour ? tour.at : tourStops(), k)); cam.settle(); }
 
 function fitAll(animate = false) {
-  const top = $(".top"), f = (cam.eye && fitView(model, cam, { ...covered(), top: top.offsetHeight })) || frameBox(model.frame, 1.1);
+  const top = $(".top"), f = (cam.eye && kit.fitView(model, cam, { ...covered(), top: top.offsetHeight })) || frameBox(model.frame, 1.1);
   // Facing north again, by the shortest way round.
   if (cam.eye) f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI;
   moveTo(f, animate);
@@ -706,7 +692,7 @@ function at(sx, sy) {
   if (scene.pick) return scene.pick(cam, sx, sy) || landAt(w);
   const p = unproject(w.x, w.y), n = scene.over(w.x, w.y) || standing(p.x, p.y);
   if (n) return n;
-  for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = flat.domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
+  for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = kit.domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
   return landAt(w);
 }
 function landAt(w) {
@@ -846,9 +832,9 @@ function wire() {
   flag("#map-reads", "reads", () => {});
   const dusk = () => document.body.classList.toggle("night", options.night);
   flag("#map-night", "night", () => { dusk(); invalidate(); }); dusk();
-  $("#map-lines").addEventListener("click", () => { const k = state.mode === "world" ? "arcs" : "lines"; options[k] = !options[k]; remember(); showLinesButton(); invalidate(); });
+  $("#map-lines").addEventListener("click", () => { const k = pictures[state.mode].links; options[k] = !options[k]; remember(); showLinesButton(); invalidate(); });
   $("#map-help").addEventListener("click", () => {
-    if (state.mode === "world") return; // it is a panel there: world-panels.js
+    if (full()) return; // it is a panel there: map-panes.js
     const l = $("#map-legend"); l.hidden = !l.hidden; $("#map-help").setAttribute("aria-expanded", String(!l.hidden)); if (!l.hidden && model) legend(); });
   $("#map-legend-close").addEventListener("click", () => { $("#map-legend").hidden = true; $("#map-help").setAttribute("aria-expanded", "false"); $("#map-help").focus(); });
   $("#map-places-toggle").addEventListener("click", () => {
@@ -985,7 +971,7 @@ function pointsOf(key) {
   if (!n || !n.spot) return [];
   if (!cam.see) { const c = centreOf(n), p = cam.toScreen(c.x, c.y); return [0, 10, 24].flatMap((up) => [0, -14, 14].map((on) => ({ x: p.x + on, y: p.y - up }))); }
   const top = roofOf(n);
-  return [0.35, 0.6, 0.85, 0.1].flatMap((k) => [[0, 0], [-6, -6], [6, 6], [6, -6], [-6, 6]].map(([x, z]) => cam.see(n.at.x * PLOT + x, cam.land.ground(n.at.x, n.at.y) + top * k, n.at.y * PLOT + z))).filter((p) => !p.behind);
+  return [0.35, 0.6, 0.85, 0.1].flatMap((k) => [[0, 0], [-6, -6], [6, 6], [6, -6], [-6, 6]].map(([x, z]) => cam.see(n.at.x * kit.PLOT + x, cam.land.ground(n.at.x, n.at.y) + top * k, n.at.y * kit.PLOT + z))).filter((p) => !p.behind);
 }
 // For the tests that drive a real browser: what the map says it is showing.
 export const mapState = () => ({

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { formOf } from "../../internal/ui/static/map-forms.js";
 import { kindOf } from "../../internal/ui/static/map-clouds.js";
 import { formFact, markFact } from "../../internal/ui/static/map-panel.js";
-import { modelOf } from "../../internal/ui/static/world-models.js";
+import { modelOf } from "../../internal/ui/static/art-models.js";
 
 const node = (cloud, type, body = {}, more = {}, parent) => { const r = { cloud, type, body, ...more }; return { cloud, kind: kindOf(r), building: true, r, parent }; };
 const v = (...a) => formOf(node(...a)).v;

@@ -9,7 +9,7 @@ import { KINDS, PLACES, GROUPS, greekOf, englishOf, groupOf, edgeStyle, STATE_CO
 import { tableOf } from "./map-clouds.js";
 import { connectionsOf } from "./map-links.js";
 import { everyBuilding } from "./map-model.js";
-import { GLOW_WORDS } from "./world-glow.js";
+import { GLOW_WORDS } from "./map-glow.js";
 import { scaleOf } from "./map-scale.js";
 import { waitingFact } from "./map-queue.js";
 import { state } from "./state.js";

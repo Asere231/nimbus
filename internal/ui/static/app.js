@@ -20,21 +20,14 @@
 //   replay.js     rebuilding the graph partway through a run  (pure)
 //   timeline.js   the replay bar under the canvas
 //
-// and the map, which is what the page opens on:
+// and two views beside Classic, which views.js plugs in. Whose a file is, its
+// first word says (docs/VIEWS.md):
 //
-//   map-view.js     the camera, the pointer, and what is drawn when
-//   world-*.js      the 3D world: camera and ground, models, scene, labels
-//   map-scene.js    ground, walls and buildings, with PixiJS
-//   map-overlay.js  names, connections and riders
-//   map-panel.js    the list of places, connections, filters and legend
-//   map-art.js      every picture, drawn in code
-//   map-model.js    from resources to cities, walls and districts (pure)
-//   map-layout.js, map-geo.js   where things stand               (pure)
-//   map-links.js    what is connected, and which field says so    (pure)
-//   map-labels.js   which names are written at a zoom             (pure)
-//   map-traffic.js  which events may move, and where              (pure)
-//   map-clouds.js   dispatch to map-azure.js, map-aws.js, map-gcp.js
-//   map-kinds.js    the buildings, their Greek and their filters
+//   view-world.js, world-*   the 3D world, and nothing else uses them
+//   view-flat.js,  flat-*    the 2D map, and nothing else uses them
+//   map-*                    what both share: the camera's work and the pointer
+//                            (map-view.js), the model, connections, panels
+//   art-*                    the buildings, modelled once for both
 //
 // The pure modules are unit tested by node, in test/ui.
 
@@ -43,10 +36,14 @@ import { state, onMap } from "./state.js";
 import * as api from "./api.js";
 import { addToFeed, clearFeed, setShowReads } from "./feed.js";
 import { render, scheduleRender, select, viewsFor, setMapRenderer } from "./render.js";
-import { initMap, updateMap, mapEvent, flyToCloud, flyToKey, exportMap, mapState } from "./map-view.js";
+import { VIEWS } from "./views.js";
 import { downloadSVG, downloadPNG } from "./export.js";
-import { initTimeline, refreshRuns, isReplaying } from "./timeline.js";
+import { initTimeline, refreshRuns, isReplaying, endReplay } from "./timeline.js";
 import { summarise as summarisePlan } from "./plan.js";
+
+// The map and the 3D world share one controller, which comes with either of
+// them. With neither there is Classic, and nothing here asks for more.
+const atlas = VIEWS.length ? VIEWS[0].atlas : null;
 
 // ---- clouds and views -----------------------------------------------------
 // Which clouds exist is not a fact the page can know: it depends on what
@@ -160,7 +157,7 @@ async function selectCloud(name) {
     state.cloud = name;
     useCloud();
     renderCloudTabs();
-    flyToCloud(name);
+    atlas.flyToCloud(name);
     return;
   }
   if (name === state.cloud) return;
@@ -209,12 +206,19 @@ function drop(key) {
 }
 
 // ---- the map and Classic --------------------------------------------------
-const MODES = ["world", "map", "classic"];
+const viewOf = (mode) => VIEWS.find((v) => v.id === mode);
+if (VIEWS.length) for (const v of [...VIEWS, { id: "classic", label: "Classic" }]) {
+  const b = Object.assign(document.createElement("button"), { className: "view", textContent: v.label });
+  b.dataset.mode = v.id;
+  b.addEventListener("click", () => setMode(v.id));
+  $("#modes").append(b);
+}
+if (!VIEWS.length) $("#modes").remove();
 function setMode(mode, keep = true) {
   state.mode = mode;
   if (keep) { try { localStorage.setItem("nimbus.view", mode); } catch (_) { /* no storage */ } }
   document.body.classList.toggle("mode-map", mode !== "classic");
-  document.body.classList.toggle("mode-world", mode === "world");
+  document.body.classList.toggle("full-pane", Boolean(viewOf(mode) && viewOf(mode).picture.full));
   document.body.classList.toggle("mode-classic", mode === "classic");
   for (const b of document.querySelectorAll("#modes .view")) {
     b.classList.toggle("active", b.dataset.mode === mode);
@@ -231,18 +235,17 @@ function setMode(mode, keep = true) {
   render();
 }
 
-// What was chosen last time, and otherwise 3D.
+// What was chosen last time, and otherwise the first there is.
 function rememberedMode() {
   let kept = null;
   try { kept = localStorage.getItem("nimbus.view"); } catch (_) { /* no storage */ }
-  return MODES.includes(kept) ? kept : MODES[0];
+  return kept === "classic" || viewOf(kept) ? kept : VIEWS.length ? VIEWS[0].id : "classic";
 }
 
 function firstMode() {
   const asked = new URLSearchParams(location.search);
   if (asked.has("classic")) return "classic";
-  if (asked.has("map")) return "map";
-  if (asked.has("3d")) return "world";
+  for (const v of VIEWS) if (asked.has(v.asked)) return v.id;
   return rememberedMode();
 }
 
@@ -255,7 +258,7 @@ function selectOnMap(key) {
 
 // A choice from the feed also goes there; one made on the map already has.
 function selectFromFeed(key) {
-  if (onMap()) flyToKey(key);
+  if (onMap()) atlas.flyToKey(key);
   select(key);
 }
 
@@ -306,7 +309,7 @@ function onEvent(e) {
   const isReplay = new Date(e.time).getTime() < pageLoadedAt;
   addToFeed(e, !isReplay, selectFromFeed);
   if (isReplay) return;
-  mapEvent(e);
+  if (atlas) atlas.mapEvent(e);
   // A marked run says it is over, so there is no quiet spell to wait for.
   if (e.kind === "run" && e.action === "end") refreshRuns();
   runsSoon();
@@ -345,7 +348,6 @@ document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => switchTab(t.dataset.tab)));
 $("#filter").addEventListener("input", () => { if (!onMap()) scheduleRender(); });
 window.addEventListener("resize", () => { if (!onMap()) scheduleRender(); });
-for (const b of document.querySelectorAll("#modes .view")) b.addEventListener("click", () => setMode(b.dataset.mode));
 $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
 $("#clear-feed").addEventListener("click", clearFeed);
@@ -372,16 +374,18 @@ $("#show-system").addEventListener("change", (ev) => {
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));
-$("#export-png").addEventListener("click", () => (onMap() ? exportMap() : downloadPNG($("#graph"))));
+$("#export-png").addEventListener("click", () => (onMap() ? atlas.exportMap() : downloadPNG($("#graph"))));
 $("#copy-json").addEventListener("click", () => {
   const r = state.all.get(state.selected);
   if (r && navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(r.body, null, 2));
 });
 
-initMap({ onSelect: selectOnMap, onTally: showTally, onCity: atCity });
-setMapRenderer(updateMap);
+if (atlas) {
+  atlas.initMap({ views: VIEWS, onSelect: selectOnMap, onTally: showTally, onCity: atCity, onReplayClose: endReplay });
+  setMapRenderer(atlas.updateMap);
+  window.nimbusMap = atlas.mapState;
+}
 setMode(firstMode(), false);
-window.nimbusMap = mapState;
 initTimeline();
 loadPlan().catch(() => {});
 setInterval(() => loadPlan().catch(() => {}), 30000);

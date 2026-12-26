@@ -11,7 +11,7 @@ import { hash32 } from "./map-geo.js";
 import { outOf } from "./world-layout.js";
 import { curve } from "./world-coast.js";
 import { PLOT } from "./world-geo.js";
-import { JOINT } from "./world-mesh.js";
+import { JOINT } from "./art-mesh.js";
 
 const part = (key, seed) => hash32(key, seed) / 2 ** 32;
 // there and back again, 0 to 1 to 0

@@ -2,9 +2,9 @@
 // only keeps its bytes stands in for the browser's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cast, UP } from "../../internal/ui/static/map-cast.js";
-import { modelOf } from "../../internal/ui/static/world-models.js";
-import { PAT } from "../../internal/ui/static/world-mesh.js";
+import { cast, UP } from "../../internal/ui/static/flat-cast.js";
+import { modelOf } from "../../internal/ui/static/art-models.js";
+import { PAT } from "../../internal/ui/static/art-mesh.js";
 
 const W = 128, H = 200, X = 64, Y = 160, FLAT = 64 / 24, GLOW = [255, 215, 106], DARK = [58, 34, 48], WOOD = [138, 90, 51];
 function picture(kind, look) {

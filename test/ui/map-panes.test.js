@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANELS, toggled, endsReplay, escapes } from "../../internal/ui/static/world-panels.js";
+import { PANELS, toggled, endsReplay, escapes } from "../../internal/ui/static/map-panes.js";
 
 const none = Object.fromEntries(Object.keys(PANELS).map((k) => [k, false]));
 const page = readFileSync(new URL("../../internal/ui/static/index.html", import.meta.url), "utf8");
@@ -58,5 +58,5 @@ test("closing the replay goes back to live, and making room for another panel do
 test("on a phone the connections of the 3D world can be put away too", () => {
   // They are there from the start, so the button that hides them must be.
   const sheet = readFileSync(new URL("../../internal/ui/static/map.css", import.meta.url), "utf8");
-  assert.match(sheet, /\.mode-world #map-lines \{ display: inline-block; \}/);
+  assert.match(sheet, /\.full-pane #map-lines \{ display: inline-block; \}/);
 });

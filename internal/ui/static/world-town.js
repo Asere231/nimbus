@@ -13,9 +13,9 @@ import { tableOf } from "./map-clouds.js";
 import { formOf } from "./map-forms.js";
 import { tierOf } from "./types.js";
 import { buildTerrain, heightsOf, boxAt, PLOT, SEA } from "./world-geo.js";
-import { PAT, tone } from "./world-mesh.js";
-import { footOf, roofOf, rowOf, tallOf, topOf, SMOKES } from "./world-models.js";
-import { SOPHIA_SCALE } from "./world-sophia.js";
+import { PAT, tone } from "./art-mesh.js";
+import { footOf, roofOf, rowOf, tallOf, topOf, SMOKES } from "./art-models.js";
+import { SOPHIA_SCALE } from "./art-sophia.js";
 
 const SLAB = 0xcdbf9f, JOINT = 0xa99a7c, QUAY = 0xc7b793, MOAT = 0x4a93a0, YARD = 0xd9c794, COURT = 0xcbb27c, MARBLE = 0xeadfc4, GOLD = 0xe0ad2f, PLAN = 0x2f6db5, DIRT = 0xb79a63;
 const DISTRICTS = [0x9fb27f, 0xb79fc0, 0x8fb0be, 0xd6b672, 0xc99c8c];

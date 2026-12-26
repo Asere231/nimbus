@@ -153,3 +153,26 @@ export function cityBefore(boxes, x, y, was = null) {
   const old = boxes.find(([c]) => c === was);
   return !best ? null : old && off(old) - off(best) < 0.1 * Math.max(best[1].w, best[1].h) ? was : best[0];
 }
+
+// trace turns a way into world pixels and knows how long it is.
+export function trace(points) {
+  const p = points.map((t) => project(t.x, t.y)), far = [0];
+  for (let i = 1; i < p.length; i++) far.push(far[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y));
+  const length = far[far.length - 1];
+  const at = (d) => {
+    const w = Math.min(length, Math.max(0, d));
+    let i = 1;
+    while (i < p.length - 1 && far[i] < w) i++;
+    if (p.length < 2) return { ...p[0], angle: 0 };
+    const s = far[i] - far[i - 1], k = s ? (w - far[i - 1]) / s : 0;
+    return { x: p[i - 1].x + (p[i].x - p[i - 1].x) * k, y: p[i - 1].y + (p[i].y - p[i - 1].y) * k, angle: Math.atan2(p[i].y - p[i - 1].y, p[i].x - p[i - 1].x) };
+  };
+  return { points: p, length, at };
+}
+
+// emptied is the plot of n, or the nearest of its old neighbours', that nothing
+// stands on any more. `moved` is where an old plot lies today.
+export function emptied(n, old, moved, taken) {
+  const from = moved(n), far = (p) => Math.hypot(p.x - from.x, p.y - from.y);
+  return [from, ...old.filter((c) => c !== n).map(moved).sort((a, b) => far(a) - far(b))].find((p) => !taken(p)) || null;
+}

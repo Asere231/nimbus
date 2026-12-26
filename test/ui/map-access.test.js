@@ -50,18 +50,10 @@ test("a step of the trail is big enough to hit", () => {
 
 test("the buttons of the bar end where the status begins, at every width", () => {
   // It was a fixed place, and the status is as long as its numbers.
-  const rules = [...css.matchAll(/\.mode-world \.canvas-toolbar \{([^}]*)\}/g)].map((r) => r[1]).filter((r) => /right:/.test(r));
+  const rules = [...css.matchAll(/\.full-pane \.canvas-toolbar \{([^}]*)\}/g)].map((r) => r[1]).filter((r) => /right:/.test(r));
   assert.ok(rules.length >= 2);
   for (const r of rules) assert.match(r, /right: (var\(--status-w, 262px\)|0);/, r);
-  assert.match(read("world-panels.js"), /setProperty\("--status-w", Math\.ceil\(status\.offsetWidth\)/);
-});
-
-test("every material that draws the sky is told whether it is night", () => {
-  // A shader with a uniform nobody gives it reads 0: it would stay by day.
-  const src = read("world-scene.js");
-  const uses = src.split("${SKY}").length - 1, given = (src.match(/uNight: dark|uNight = dark/g) || []).length;
-  assert.ok(uses >= 4, `${uses} shaders with the sky`);
-  assert.equal(given, uses);
+  assert.match(read("map-panes.js"), /setProperty\("--status-w", Math\.ceil\(status\.offsetWidth\)/);
 });
 
 test("on a phone everything that is pressed is 44 pixels high", () => {

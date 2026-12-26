@@ -5,14 +5,14 @@
 // `r` is the colour of the cloud's roofs. `v` is a form that a field of the
 // resource decides, see map-forms.js; 0 is the ordinary one.
 
-import { COL, PAT, tone } from "./world-mesh.js";
+import { COL, PAT, tone } from "./art-mesh.js";
 import { TREADS, TREAD } from "./map-queue.js";
 
 const { rose, brick, stone, marble, porphyry, gold, wood, dark, verd, lit, water, purple, red, blue, green, cream, leaf, trunk, skin, soil, lead } = COL;
 const { brick: B, ashlar: A, window: W, water: SEA, gold: G, plaster: P, tile: T } = PAT;
 const TAU = Math.PI * 2, SAND = 0xdcb870, BRONZE = 0x8a6a3a;
 
-// trades gets the parts that world-models.js shares, and gives the models.
+// trades gets the parts that art-models.js shares, and gives the models.
 export function trades({ hall, domed, porch, crown, tower, jar, crate, cypressAt, horse: steed, person: figure, hull, sail, chimney, coin }) {
   // People and horses are for close by.
   const near = (fn) => (m, ...a) => { if (m.fine) fn(m, ...a); }, horse = near(steed), person = near(figure);

@@ -1,6 +1,6 @@
 // The map's pictures, all of them drawn in code when they are needed. Nothing
 // is loaded: the visualizer has to work with no network at all. The building
-// of a resource is cast from its model in the 3D world, see map-cast.js; what
+// of a resource is cast from its model in the 3D world, see flat-cast.js; what
 // is drawn here is everything round it.
 //
 // What each one looks like, and the photograph it was modelled on, is in
@@ -15,10 +15,10 @@
 // diamond's top corner. u runs down to the right and v down to the left, so
 // the wall v = max faces left ("L") and the wall u = max faces right ("R").
 
-import { SOPHIA, paintSophia } from "./map-sophia.js";
-import { cast } from "./map-cast.js";
+import { SOPHIA, paintSophia } from "./flat-sophia.js";
+import { cast } from "./flat-cast.js";
 import { KINDS } from "./map-kinds.js";
-import { MARK_SIZE } from "./world-marks.js";
+import { MARK_SIZE } from "./art-marks.js";
 
 export const CELL_W = 184, CELL_H = 268;
 export const ANCHOR_X = 92, ANCHOR_Y = CELL_H - 80;

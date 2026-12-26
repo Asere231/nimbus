@@ -6,7 +6,7 @@
 
 import { pointAt, saidOf } from "./world-arcs.js";
 import { sealsOf } from "./world-bundles.js";
-import { middle } from "./map-labels.js";
+import { middle } from "./map-words.js";
 import { scaleOf } from "./map-scale.js";
 import { waitingWords } from "./map-queue.js";
 import { centreOf } from "./world-layout.js";
@@ -15,8 +15,8 @@ import { tableOf } from "./map-clouds.js";
 import { typeStyle, tierOf, exposure } from "./types.js";
 import { chooseWorldLabels, churchBox, houseBox, signsOf } from "./world-labels.js";
 import { MARKS } from "./plan.js";
-import { columnOf, columnHeight } from "./world-glow.js";
-import { roofOf } from "./world-models.js";
+import { columnOf, columnHeight } from "./map-glow.js";
+import { roofOf } from "./art-models.js";
 import { PLOT } from "./world-geo.js";
 
 const SANS = 'ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', GREEK = '"Palatino Linotype", Palatino, "Book Antiqua", "Iowan Old Style", Georgia, serif';

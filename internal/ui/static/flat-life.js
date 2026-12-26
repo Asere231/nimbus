@@ -8,7 +8,7 @@
 // map-traffic.js.
 
 import { hash32 } from "./map-geo.js";
-import { BLOCK, STREET } from "./map-layout.js";
+import { BLOCK, STREET } from "./flat-layout.js";
 
 const part = (key, seed) => hash32(key, seed) / 2 ** 32;
 // there and back again, 0 to 1 to 0

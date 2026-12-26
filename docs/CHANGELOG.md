@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The 2D map is the same city as 3D (2026-12-26, not merged yet)
+
+- **Changed**: the 2D map fills the window and shows the city of the 3D view from above: the
+  same coast, streets and landmarks, with every resource in the same place in both. Each
+  resource moves once, to where it is in 3D.
+- **Added** in 2D: a ring under every resource, a column of light over what failed, is being
+  built or is stopped, curved connections with a mark at both ends, and night.
+- **Changed**: it draws faster. With 5,153 resources a whole city moves at about 81 frames a
+  second on an AMD Radeon, where it was 58, and a street at 144, where it was 40. Opening it
+  takes longer, 3.1 s where it was 1.6.
+
 ### Views that can be taken out (2026-12-26)
 
 - **Changed**: 3D and the 2D map no longer use each other's files, and neither does what they

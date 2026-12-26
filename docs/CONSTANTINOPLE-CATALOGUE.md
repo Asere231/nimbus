@@ -1,6 +1,6 @@
 # The catalogue of Constantinople
 
-What every thing on the map looks like, why, and which picture it was modelled on. The buildings are drawn once, in `internal/ui/static/art-models.js` and `art-trades.js`: the 3D world shows them, and `flat-cast.js` casts the same models for the map drawn from above, so the two cannot disagree. `flat-art.js` draws what is no resource there, `flat-scene.js` the ground and the walls, `flat-life.js` what moves.
+What every thing on the map looks like, why, and which picture it was modelled on. The buildings are drawn once, in `internal/ui/static/art-models.js` and `art-trades.js`: the 3D world shows them, and `flat-cast.js` casts the same models for the map drawn from above, so the two cannot disagree. `flat-paint.js` paints the ground there, `flat-scene.js` draws what moves.
 
 Which building stands for which type, and the history behind it, was approved by Bryan on 2026-12-25: see [the mapping](CONSTANTINOPLE-MAPPING.md). The letters behind "In history" (H1, N2 and so on) are its list of sources. "Read" means that a source says it, "inferred" that it follows from one, "general" that it is general knowledge and "invented" that it is ours.
 

@@ -15,19 +15,21 @@ const rgb = (c) => { const n = typeof c === "string" ? parseInt(c.slice(1), 16) 
 // forward], colour, and [dash, how far along, how long]. A ribbon ends in an
 // arrow at the one that is named, and one that goes both ways has two.
 export function stripsOf(arcs) {
-  const most = thin(arcs.length); let n = 0;
+  // Hundreds of them together would hide the city: the more there are, the
+  // fainter is each that nobody has asked for.
+  const most = thin(arcs.length), faint = Math.max(0.3, Math.min(1, Math.sqrt(40 / Math.max(1, arcs.length)))); let n = 0;
   for (const a of arcs) n += (a.pts.length - 1) * 6 + (a.both ? 6 : 3);
   const at = new Float32Array(n * 2), dir = new Float32Array(n * 2), info = new Float32Array(n * 3), paint = new Float32Array(n * 4), run = new Float32Array(n * 3);
   let k = 0;
   const put = (p, d, side, wide, on, color, alpha, dash, along, long) => { at.set([p.x, p.y], k * 2); dir.set([d.x, d.y], k * 2); info.set([side, wide, on], k * 3); paint.set([...color, alpha], k * 4); run.set([dash, along, long], k * 3); k++; };
   // The chosen ones are painted last, over the rest.
   for (const a of arcs.slice().sort((p, q) => p.strength - q.strength)) {
-    const pts = a.pts.map(flatOf), c = rgb(a.style.color), full = a.strength >= 1, wide = (full ? 5.6 : 4.2) * thick(a) * (full ? 1 : most), alpha = full ? 1 : Math.min(1, a.strength * 2.1), dash = a.style.dash && a.style.dash.length ? 0.6 : 1;
+    const pts = a.pts.map(flatOf), c = rgb(a.style.color), full = a.strength >= 1, wide = (full ? 5.6 : 4.2) * thick(a) * (full ? 1 : most * faint ** 0.4), alpha = full ? 1 : Math.min(1, a.strength * 2.1) * faint, dash = a.style.dash && a.style.dash.length ? 0.6 : 1;
     const way = pts.map((_, i) => { const p = pts[Math.max(0, i - 1)], q = pts[Math.min(pts.length - 1, i + 1)], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { x: (q.x - p.x) / d, y: (q.y - p.y) / d }; }), along = [0];
     for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
     const long = along[along.length - 1];
     for (let i = 1; i < pts.length; i++) for (const [j, side] of [[i - 1, 1], [i - 1, -1], [i, -1], [i - 1, 1], [i, -1], [i, 1]]) put(pts[j], way[j], side, wide, 0, c, alpha, dash, along[j], long);
-    const head = (p, d) => { for (const [side, on] of [[1, -13], [-1, -13], [0, 5]]) put(p, d, side, 15 * Math.min(1.5, thick(a)) * (full ? 1 : Math.max(0.7, most)), on, c, alpha, -1, 0, long); };
+    const head = (p, d) => { for (const [side, on] of [[1, -13], [-1, -13], [0, 5]]) put(p, d, side, 15 * Math.min(1.5, thick(a)) * (full ? 1 : Math.max(0.55, most * faint ** 0.4)), on, c, alpha, -1, 0, long); };
     head(pts[pts.length - 1], way[way.length - 1]);
     if (a.both) head(pts[0], { x: -way[0].x, y: -way[0].y });
   }

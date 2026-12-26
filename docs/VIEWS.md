@@ -13,7 +13,7 @@ same first word in `test/ui`.
 |---|---|---|
 | `view-world.js`, `world-*.js`, `vendor/three.*` | the 3D view | shared, core |
 | `view-flat.js`, `flat-*.js`, `vendor/pixi.*` | the 2D map | shared, core |
-| `map-*.js`, `map.css` | shared by both: the controller (`map-view.js`), the model, connections, panels, search, traffic | shared, core |
+| `map-*.js`, `map.css` | shared by both: the controller (`map-view.js`), the model, the city plan (`map-layout.js`, `map-town.js`, `map-coast.js`), connections, names, panels, search, traffic | shared, core |
 | `art-*.js` | shared by both: every building, modelled once. 3D shows the model and 2D casts its picture from it | shared, core |
 | `views.js` | the list of views, one line each | the `view-*.js` files |
 | everything else | the page and Classic | core, and `app.js` reads the list |
@@ -30,14 +30,14 @@ and names no view.
 `node test/views/remove.mjs <new folder> world|flat|both` does it in a **copy** of the
 repository and prints every file it deleted. To do it for real, delete the same files.
 
-**3D only** (`world`): 34 files and one line.
+**3D only** (`world`): 16 files and one line.
 
 - `internal/ui/static/view-world.js`, `internal/ui/static/world-*.js`
 - `internal/ui/static/vendor/three.min.js`, `three.LICENSE`
 - `test/ui/world-*.test.js`
 - the line in `views.js` that names `view-world.js`
 
-**2D only** (`flat`): 22 files and one line.
+**2D only** (`flat`): 15 files and one line.
 
 - `internal/ui/static/view-flat.js`, `internal/ui/static/flat-*.js`
 - `internal/ui/static/vendor/pixi.min.js`, `pixi.LICENSE`

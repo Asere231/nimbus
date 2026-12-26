@@ -1,7 +1,7 @@
 // Hagia Sophia, in metres: the landmark of the capital. It stands for the
-// subscription and for no other resource. The 2D picture in flat-sophia.js and
-// its page in docs/CONSTANTINOPLE-CATALOGUE.md say what each part is taken
-// from; this is the same church, built so that it can be walked round.
+// subscription and for no other resource. Its page in
+// docs/CONSTANTINOPLE-CATALOGUE.md says what each part is taken from. 3D walks
+// round it, and the 2D map casts its picture from it.
 //
 // It points east, along +x: the atrium is at the west end, then the double
 // narthex, the square of four piers under the dome, and the apse. It is the

@@ -17,3 +17,8 @@ test("what is chosen is painted last and in full, and a dashed one says so", () 
   assert.ok(alpha(0) < 1); assert.equal(alpha(s.count - 1), 1); assert.ok(s.run[0] > 0 && s.run[0] < 1); assert.equal(s.run[(s.count - 4) * 3], 1);
 });
 test("every number is one, also for a way of no length", () => { const p = { x: 5, y: 5, z: 5 }, s = stripsOf([arc({ pts: [p, p, p] })]); for (const l of [s.at, s.dir, s.info, s.paint, s.run]) for (const v of l) assert.ok(Number.isFinite(v)); });
+test("the more connections there are, the fainter is each, and never the chosen one", () => {
+  const many = (n) => stripsOf([...Array.from({ length: n }, () => arc()), arc({ strength: 1 })]), alpha = (s, k) => s.paint[k * 4 + 3], few = many(10), lots = many(400);
+  assert.ok(alpha(lots, 0) < alpha(few, 0) * 0.6); assert.ok(alpha(lots, 0) > 0.1, "still to be seen");
+  assert.equal(alpha(lots, lots.count - 1), 1); assert.equal(alpha(few, few.count - 1), 1);
+});

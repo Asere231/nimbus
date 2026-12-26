@@ -1,105 +1,85 @@
-# Handoff: the 2D map, improved from the 3D world
+# Handoff: the 2D map, the same city as 3D
 
-Branch `constantinople-2d-improve`, from `main` at e938f7d (2026-12-26). **Nothing of the map
-is changed yet.** This is a plan with mock pictures, and it changes direction, so it waits for
-Bryan's word. The branch merges only when Bryan approves the finished pictures.
+Branch `constantinople-2d-improve`, from `main` at e938f7d. Bryan approved the direction on
+2026-12-26 and it is built. **It is not merged.** Three things are open:
 
-The pictures are in `docs/images/2d-plan`, made by `prototype-2d/run.mjs` from the real models,
-the real layout and real resources. They are a prototype on a plain canvas, not the map.
+1. Bryan chooses how names behave with many resources (below).
+2. Bryan approves the finished pictures, in `docs/images/2d-plan`.
+3. Somebody checks it on the Mac, with a trackpad, and on a real phone.
 
-## What is wrong today
+## What is built
 
-Seen in Chrome at 1600 by 900, with the fixture and with 1,033 resources.
+- The city plan of 3D is shared (`map-layout.js`, `map-coast.js`, `map-town.js`, `map-ways.js`,
+  `map-land.js`), so a resource stands in the same place in both. The old square layout is gone.
+- `flat-worker.js` paints the city off the page in squares of 512 pixels, like a street map on
+  the web. `flat-scene.js` only moves the squares, and draws what is alive or chosen.
+- Buildings are pictures of the 3D models (`flat-cast.js`), at every angle a street has.
+- The whole window, rings, columns, curved connections, night, ships, people, riders, replay.
+- The faults of the mock are gone: the lamps are small, the coast is smooth, and Hagia Sophia
+  is seen from three quarters.
 
-- The map gets a little over half of the window. Two bars and two panels take the rest.
-- A city is a square on empty desert. Buildings stand far apart on bare paving.
-- From far off, 1,033 resources are nine signs that crowd each other and a grey texture.
-- Names cover the buildings they name, and at 1,000 resources each other's.
+## Names: three options, and the one I recommend
 
-## What is proposed
+The pictures are in `docs/images/2d-plan/labels`, with 1,033, 5,153 and 10,303 resources. They
+are drawn over the real map by `prototype-2d/labels.js`. The map itself still has its old names.
 
-**The 2D map gets the 3D world's city plan, drawn as inked sprites.** One coast, the Golden
-Horn, the avenue, forums, harbours and Hagia Sophia, with every resource in the same place in
-both views. The sprites are cast from the 3D models at any angle, so nothing is drawn twice.
+| | How it works | Good | Bad |
+|---|---|---|---|
+| A, names by rank | important names first, the rest left out | simple; best close up | at 10,000 most quarters have no name, and nothing says so |
+| **B, counts that open** | names that are too close become one, with a count | nothing is lost at any size | one more step to reach a name |
+| C, lists at the edge | names in lists at the sides, with lines | buildings stay clear | the lines cross the map; worst on a phone |
 
-| Today | Proposed |
-|---|---|
-| its own square layout | the 3D layout, which becomes shared |
-| half the window | the whole window, panels over it as in 3D |
-| buildings from one corner only | cast at 32 turns, so streets may run anywhere |
-| flat lines on the ground | curves with a mark at both ends; bundled from far off |
-| marks beside a name | a ring for each resource, a column of light for what failed, is being built or is stopped |
-| no night | night |
+**Recommended: B, with A close up.** A name is shown when there is room for it, and only what
+does not fit becomes a count. In detail:
 
-Three things must differ from 3D, and the prototype showed each one:
+- Order: the chosen one and what it is joined to, then failed, then being built, then cities,
+  networks, quarters and buildings.
+- What failed is always named or counted. Columns that stand close become one, with a count.
+- Lines from a name to its building only for the chosen one. Pointing or searching shows a name.
+- Names are placed once for each step of the zoom, and not again while the map is dragged. So
+  they do not jump, and the largest cost with 10,000 resources goes away.
 
-1. **Plain houses are low and pale.** Nobody can walk round a building here, and at full height
-   the houses hid the resources.
-2. **The outline gets thinner with distance.** At full strength a far city was a black patch.
-3. **A line to a resource group is shown only when one of its ends is chosen.** All at once
-   they hid the city.
+Where the ideas are from: [Mapbox](https://docs.mapbox.com/help/dive-deeper/optimize-map-label-placement/)
+and [Google Maps](https://developers.google.com/maps/documentation/javascript/examples/marker-collision-management)
+for order and collisions, [Supercluster](https://blog.mapbox.com/clustering-millions-of-points-on-a-map-with-supercluster-272046ec5c97)
+for counts, and [Been, Daiches and Yap](https://cs.nyu.edu/visual/home/pub/infovis06.pdf) for names that never jump.
 
-Kept as they are: the facts, counts and connections (the model is shared), couriers from
-recorded requests only, no packets invented, and scenery that is never counted and is named
-as scenery in the legend.
-
-What changes for somebody who knows the map: every resource moves once, to where it is in 3D.
+`scene.lead()` in `flat-scene.js` says which columns stand for others. Only the mock calls it
+until a choice is made.
 
 ## Measured
 
-Radeon, 100% scaling, frame limit on (144 a second at most).
+AMD Radeon, 1920 by 950, screen limit 144 a second.
 
-| Resources | 2D today: empire / city / street | Laid out in | 3D today |
-|---|---|---|---|
-| 1,033 | 144 / 119 / 139 | 1.4 s | 53 / 49 / 74 |
-| 5,153 | 66 / 58 / 40 | 1.6 s | 36 / 32 / 46 |
-| 10,303 | 35 / 35 / 25 | 1.9 s | 28 / 26 / 31 |
+| Resources | Empire / city / street, before | Now | Opens in, before | Now |
+|---|---|---|---|---|
+| 1,033 | 144 / 119 / 139 | 144 / 144 / 144 | 1.4 s | 1.2 s |
+| 5,153 | 66 / 58 / 40 | 87 / 81 / 144 | 1.6 s | 3.1 s |
+| 10,303 | 35 / 35 / 25 | 47 / 49 / 138 | 1.9 s | 5.6 s |
 
-The two larger worlds are the first one repeated under other names. The RTX 3060 gives 2D 144 /
-139 / 144 at 1,033.
+The larger worlds are the first one repeated. Not measured: a trackpad, a real phone, the Mac.
 
-What the plan needs: about 13,400 sprites for the fixture's empire and 29,400 for 1,033
-resources. PixiJS alone moved 30,000 at 71 frames a second on the Radeon, and 100,000 at 22. So
-the far view has to be baked into tiles, and only what is near is drawn as single sprites.
-Casting took 1 to 2 s for a new zoom, so it goes into a worker or is spread over frames.
+## Improvements left, best first
 
-Goals: 1,033 resources at 100 or more, 5,000 at 60, 10,000 at 40, and never below today.
+| | Improvement | Cost | Risk | Frames |
+|---|---|---|---|---|
+| 1 | Names by the chosen option | 1 day | medium | better at 5,000 and more: choosing names is the main cost |
+| 2 | Columns merged from far off | with 1 | low | small gain |
+| 3 | Opening faster at 5,000 and more: the shared layout is most of it | half a day to 1 day | medium, 3D uses it too | none, but opens sooner |
+| 4 | Connections between quarters as one line with a count at 10,000 | half a day | low | small gain |
+| 5 | A plain wide city less uniform: more gardens and squares | half a day | low | none |
 
-## The order of the work
+The costs are estimates for a person.
 
-Each step is a commit that passes everything, with a picture looked at.
+## Checked
 
-1. **Share the city plan.** `world-layout.js`, `world-coast.js`, and the parts of
-   `world-town.js`, `world-ways.js` and `world-geo.js` that say what stands where become
-   `map-*` files. 3D must look exactly as before: compare the ground, camera and names as
-   `docs/VIEWS.md` describes. The old square layout goes at the end.
-2. **Cast at any angle** (`flat-cast.js`), with the outline by zoom and the low, pale houses.
-3. **The scene**: sea, relief, paving, shadows, sprites, baked tiles for far off.
-4. **The whole window** (`full: true` in `view-flat.js`), with names, city banners and leader
-   lines that cover no resource. Use the 3D rules (`world-labels.js`, `world-chip.js`).
-5. **Rings, columns, connections, queue people, wings for scale, night.**
-6. **Life**: people, ships, couriers, the flight in. Phone and trackpad.
-7. **Prove it**: 1,000, 5,000 and 10,000 resources, `test/map-live/check.mjs` in both views, a
-   Terraform apply while it is open, counts against Classic, two reviews.
-
-**The rule of `docs/VIEWS.md` stays.** 2D may not use a `world-*` file, so step 1 comes first.
-Run `test/views/remove.mjs` for `world`, `flat` and `both` before the merge.
-
-## Known faults of the prototype
-
-The coast is in steps of two pixels, the lamps at night are far too bright, roofs show too many
-ridge lines, shadows are the sprite laid over and not cast, Hagia Sophia is seen from her side
-and wants a better turn, and rings from far off fill a quarter with colour. It has no motion and
-takes no clicks.
+- Every resource of the fixture clicked in a real Chrome, in both views: nothing wrong.
+- Terraform `aws-serverless`: apply, an empty plan and destroy while the map was open.
+- Switching between 3D, Map and Classic, replay, and the clouds' buttons: no browser errors.
+- 3D against `main`, three pictures: the same, pixel for pixel.
+- 3D, 2D and both deleted in a copy (`test/views/remove.mjs`): tests pass and it builds.
 
 ## Before the merge
 
 - Delete `prototype-2d/` and `docs/images/2d-plan/`.
-- Bryan looks at the finished pictures: empire, city, district, building, connections, night, phone.
-- Not measured by a machine: how a trackpad and a real phone feel. The Mac has not been checked
-  since the views were separated.
-
-## To remove a view later
-
-The exact files for 3D only, 2D only and both are in `docs/VIEWS.md`. Step 1 moves files from
-`world-` to `map-`, so that list has to be read again after it.
+- Run the checks above again after the names are built.

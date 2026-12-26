@@ -217,13 +217,13 @@ export async function createScene(host) {
     if (!n || !n.frame) return;
     const f = n.at && { ...n.frame, x: n.at.x, y: n.at.y }, ring = (n.at && !n.children.length ? [[-0.62, -0.62], [0.62, -0.62], [0.62, 0.62], [-0.62, 0.62]].map(([a, b]) => outOf(f, a, b)) : n.poly || []).map((p) => { const q = project(p.x, p.y); return { x: q.x, y: q.y - Math.max(0, town.terrain.at(p.x, p.y)) * UP }; });
     if (!ring.length) return;
-    const g = new PIXI.Graphics(); for (const [w, c] of [[7, INK], [3.8, GOLD]]) g.poly(ring).stroke({ width: Math.max(w, 2 * w * scale) / scale, color: c, join: "round" });
+    const g = new PIXI.Graphics(); for (const [w, c] of [[7, INK], [3.8, GOLD]]) g.poly(ring).stroke({ width: (w * Math.min(1.5, Math.max(1, scale))) / scale, color: c, join: "round" });
     marks.addChild(g);
   }
 
   // ---- columns of light ----
   const beamOf = (() => { const kept = new Map(); return (color) => { if (!kept.has(color)) { const c = makeCanvas(24, 128), g = c.getContext("2d"), r = (color >> 16) & 255, q = (color >> 8) & 255, b = color & 255, v = g.createLinearGradient(0, 128, 0, 0); v.addColorStop(0, `rgba(${r},${q},${b},.95)`); v.addColorStop(1, `rgba(${r},${q},${b},.25)`); g.fillStyle = `rgba(${r},${q},${b},.25)`; g.fillRect(0, 0, 24, 128); g.fillStyle = v; g.fillRect(6, 0, 12, 128); kept.set(color, PIXI.Texture.from(c)); } return kept.get(color); }; })();
-  let columns = [];
+  let columns = [], leaders = null;
   function setColumns() {
     for (const c of lights.removeChildren()) c.destroy();
     const seen = new Set(); columns = [];
@@ -234,7 +234,7 @@ export async function createScene(host) {
     const n = cam.at, mpp = (cam.dist * 2 * Math.tan(cam.fov / 2)) / view.height;
     world.scale.set(n.scale); world.position.set(view.width / 2 + cam.shift - n.x * n.scale, view.height / 2 + cam.lift - n.y * n.scale);
     uniforms.uniforms.uScale = n.scale; lines.alpha = night ? 0.78 : 1;
-    for (const { s, c, node } of columns) { s.width = 13 / n.scale; s.height = columnHeight(c, mpp) * UP; s.alpha = !bright || bright(node) ? 0.92 : 0.25; }
+    for (const { s, c, node } of columns) { s.visible = !leaders || leaders.has(node.key); s.width = 13 / n.scale; s.height = columnHeight(c, mpp) * UP; s.alpha = !bright || bright(node) ? 0.92 : 0.25; }
     if (city) lay(cam);
     app.render();
   }
@@ -253,6 +253,8 @@ export async function createScene(host) {
     night(on) { if (on !== night) { night = on; was = ""; look(bright, chosen); } },
     riders: (list) => { riders = list; }, races: (list) => { races = list; }, queues: (map) => { waiting = map; },
     town: () => town,
+    // lead says which columns stand for others near them, by key, or null for all.
+    lead(keys) { leaders = keys; },
     pick(cam, sx, sy) {
       const { from, way } = cam.ray(sx, sy); let best = null, near = Infinity;
       for (const b of town.boxes) { if (!b.node) continue; const far = hitBox(from, way, b); if (far < near) { near = far; best = b.node; } }

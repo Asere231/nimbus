@@ -225,7 +225,7 @@ function build(n) {
 // beside it, once it is known where each compound stands.
 function mend(n) {
   for (const c of n.children) mend(c);
-  if (!n.streets || n.absent || (n.r && n.r.ghost)) return;
+  if (!n.streets || (n.r && n.r.ghost)) return;
   const m = n.margin, had = [...n.fabric.map((f) => [f.x, f.y, 1, 1]), ...n.squares.map(([x, y]) => [x, y, 1, 1]), ...n.children.map((c) => [c.x - n.x - m, c.y - n.y - m, c.w, c.h])];
   if (n.seat) had.push([n.spot.x - n.x - m, n.spot.y - n.y - m, 1, 1]);
   for (let i = 0; i < n.side; i++) for (let j = 0; j < n.deep; j++) {
@@ -559,12 +559,11 @@ function suburbs(cities, model) {
   const out = [], { shore } = model.coast, beyond = cities.flatMap((c) => c.children.filter((k) => k.zone === "beyond")).map((c) => ({ ...c.frame, hw: c.w / 2, hh: c.h / 2 }));
   const road = new Set(); for (const r of model.roads) for (const p of r.pts) for (const a of [-0.6, 0, 0.6]) for (const b of [-0.6, 0, 0.6]) road.add(Math.floor(p.x + a) + "," + Math.floor(p.y + b));
   for (const c of cities) {
-    if (c.absent) continue;
     for (const s of c.outer) {
       const thin = Math.max(0, s.gap) / FIELDS;
       if (roll("suburb", s.k) < 0.12 + thin * 1.05 || shore(s.x, s.y) > -2.6 || road.has(Math.floor(s.x) + "," + Math.floor(s.y))) continue;
       if (cities.some((o) => o !== c && o.gap(s.x, s.y) < 1) || beyond.some((b) => apart(b, s.x, s.y) < 1.2)) continue;
-      out.push(s);
+      out.push(s); s.city = c;
     }
   }
   return out;

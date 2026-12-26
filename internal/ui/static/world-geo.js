@@ -179,8 +179,8 @@ export const SEA = -1.3;               // how far below the quays the water is
 // is the same.
 let last = null;
 export function buildTerrain(model) {
-  const e = model.empire, cities = e.children.filter((c) => !c.absent), { shore } = model.coast;
-  const alone = e.children.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && k.frame && !k.absent)).map((k) => ({ x: k.mid.x, y: k.mid.y, r: Math.hypot(k.w, k.h) / 2 + 0.5 }));
+  const e = model.empire, cities = e.children, { shore } = model.coast;
+  const alone = e.children.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && k.frame)).map((k) => ({ x: k.mid.x, y: k.mid.y, r: Math.hypot(k.w, k.h) / 2 + 0.5 }));
   const form = JSON.stringify([e.x, e.y, e.w, e.h, cities.map((c) => [c.key, c.a, c.b, c.radius, c.frame, (c.basins || []).map((b) => [b.x, b.y, b.r])]), alone, model.coast.line]);
   if (last && last.form === form) return last;
   // away is how far a point is from everything that stands on level ground.

@@ -298,6 +298,7 @@ export function buildTown(model, ruins = []) {
   // The suburbs, on whatever ground there is.
   const housed = new Set(), cell = (x, y) => Math.floor(x) + "," + Math.floor(y);
   for (const h of model.suburbs) {
+    if (h.city.absent) continue;
     housed.add(cell(h.x, h.y));
     const at = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([a, b]) => { const p = outOf(h, a, b); return terrain.at(p.x, p.y); }), low = Math.min(...at), high = Math.max(...at);
     if (high - low < 9) house(h, 0, 0, h, (low + high) / 2 - 0.3); else for (let i = 0; i < 3; i++) { const p = outOf(h, 0.3 * (i - 1), 0.2 * (i % 2)); stand(WORLD, "tree", p.x, p.y, { up: terrain.at(p.x, p.y) - 0.3 }); }

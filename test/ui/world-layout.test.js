@@ -142,7 +142,8 @@ test("a way goes into and out of a network only by its gates", () => {
 
 const places = (x) => JSON.stringify([...x.nodes.values()].filter((n) => n.frame).map((n) => [n.key, n.x, n.y, n.frame, n.at, n.squares, (n.fabric || []).map((h) => [h.x, h.y, h.k, h.size]).sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) + JSON.stringify(x.suburbs.map((h) => [h.x, h.y, h.k]).sort());
 test("the same resources in another order give the same world, houses and all", () => {
-  assert.equal(places(of(list.slice().reverse())), places(m));
+  // Not assert.equal: it would print the difference of two very long texts.
+  assert.ok(places(of(list.slice().reverse())) === places(m), "the order the resources arrive in moved something");
 });
 
 test("one resource more moves almost nothing, and nothing in another city", () => {

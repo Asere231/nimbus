@@ -108,7 +108,6 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 
 - After something selected is deleted, the browser's console has one 404 for it. Nothing is
   wrong on the page.
-- One step of a replay takes about a second at 73 resources in 3D.
 - Trackpad, a real phone and the night are for Bryan to judge.
 
 ## Azure: 139 pass, 1 cannot be made

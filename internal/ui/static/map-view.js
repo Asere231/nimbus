@@ -9,7 +9,7 @@ import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
 import { camera, cityBefore, hash32, project, unproject } from "./map-geo.js";
-import { buildModel, tally } from "./map-model.js";
+import { buildModel, stepModel, tally } from "./map-model.js";
 import * as flat from "./map-layout.js";
 import * as flatWays from "./map-ways.js";
 import * as round from "./world-layout.js";
@@ -236,11 +236,17 @@ function rebuild(now) {
   }
   plan = state.replay ? new Map() : planIndex(state.plan);
   const old = model, before = built.kit || now.kit;
-  model = buildModel(all, note ? { present: (key) => live.has(key) } : {});
-  model.replaying = Boolean(note);
-  now.kit.layout(model);
+  const present = note ? (key) => live.has(key) : null;
+  // Every step of a run stands on the same ground, which is laid out once.
+  // To lay it out for each took most of a second (2026-12-26).
+  const step = note && old && old.replaying && before === now.kit && stepModel(old, all, present);
+  if (!step) {
+    model = buildModel(all, { present });
+    model.replaying = Boolean(note);
+    now.kit.layout(model);
+    ways = now.kit.ways(model);
+  }
   links = buildLinks(model);
-  ways = now.kit.ways(model);
   drawn = "";
 
   // Keep the viewer where they were: what was in the middle of the view stays
@@ -404,7 +410,7 @@ function frame(t) {
     selected: state.selected, lit, bright, ruins,
     roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
-    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
+    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : Math.max(0, t - p.from) / 1100 })),
     couriers: riding, teams, sees: cam.land && cam.land.sees,
   });
   after(gliding || leaning);
@@ -421,7 +427,7 @@ function drawWorld(t, riding, moving) {
   written = overlay.draw(cam, model, {
     selected: state.selected, opened, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
-    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
+    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : Math.max(0, t - p.from) / 1100 })),
     couriers: riding, sees: cam.land && cam.land.sees,
   });
   after(moving);

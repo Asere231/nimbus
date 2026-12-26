@@ -182,6 +182,19 @@ export function buildModel(resources, { present = null } = {}) {
   const book = addressBook(alias);
   addInns(nodes, add, buildings, book);
 
+  empire.children.sort((a, b) => CLOUD_ORDER.indexOf(a.cloud) - CLOUD_ORDER.indexOf(b.cloud) ||
+    Number(Boolean(a.outlying)) - Number(Boolean(b.outlying)) || (a.key < b.key ? -1 : 1));
+  // byName is an exact name and nothing else, for matching an event's path.
+  const byName = (id) => (resources.has(lower(id)) ? lower(id) : alias.get(lower(id)) || null);
+  const model = { empire, nodes, hidden: unseen, resources, find, byName, addressesIn: book.inText, stepped: Boolean(present) };
+  settle(model, present);
+  return model;
+}
+
+// settle says what is there and counts it. Nothing else depends on the step of
+// a replay: not where a thing stands, nor which land it is on.
+function settle(model, present) {
+  const { empire, nodes } = model;
   if (present) {
     for (const n of nodes.values()) {
       if (!n.r) continue;
@@ -190,15 +203,14 @@ export function buildModel(resources, { present = null } = {}) {
       if (n.building) n.status = { state: "none", text: "not recorded for this moment", field: "" };
     }
     // What stands for no resource is there when something in it is.
-    const settle = (n) => {
-      let any = Boolean(n.r) && !n.absent;
-      for (const c of n.children) any = settle(c) || any;
-      if (!n.r) n.absent = !any && n !== empire;
-      return any;
+    const any = (n) => {
+      let some = Boolean(n.r) && !n.absent;
+      for (const c of n.children) some = any(c) || some;
+      if (!n.r) n.absent = !some && n !== empire;
+      return some;
     };
-    settle(empire);
+    any(empire);
   }
-
   // The number of resources in every place, its own included, and how many of
   // them have failed or are being built. A run being replayed has no states.
   const count = (n) => {
@@ -207,11 +219,20 @@ export function buildModel(resources, { present = null } = {}) {
     for (const c of n.children) { count(c); n.count += c.count; n.failed += c.failed; n.starting += c.starting; }
   };
   count(empire);
-  empire.children.sort((a, b) => CLOUD_ORDER.indexOf(a.cloud) - CLOUD_ORDER.indexOf(b.cloud) ||
-    Number(Boolean(a.outlying)) - Number(Boolean(b.outlying)) || (a.key < b.key ? -1 : 1));
-  // byName is an exact name and nothing else, for matching an event's path.
-  const byName = (id) => (resources.has(lower(id)) ? lower(id) : alias.get(lower(id)) || null);
-  return { empire, nodes, unseen: present ? unseen.filter((r) => present(lower(r.id))) : unseen, resources, find, byName, addressesIn: book.inText };
+  model.unseen = present ? model.hidden.filter((r) => present(lower(r.id))) : model.hidden;
+}
+
+// stepModel takes a model that was laid out for a run to another step of it,
+// and returns it, or null when it is for something else and has to be built.
+export function stepModel(model, resources, present) {
+  if (!model.stepped || model.resources.size !== resources.size) return null;
+  for (const [key, r] of resources) {
+    const was = model.resources.get(key);
+    // A deleted resource has a card, made from the record at every step.
+    if (was !== r && !(was && was.unrecorded && r.unrecorded)) return null;
+  }
+  settle(model, present);
+  return model;
 }
 
 // hostOf is the host in a URL or a bare hostname. Only the host is ever kept:

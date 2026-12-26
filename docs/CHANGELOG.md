@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A replay goes on at once (2026-12-26)
+
+- **Changed**: one step of a replay takes about 0.1 s in 3D where it took 0.6 s, and 0.15 s
+  at 1,000 resources. The ground is laid out once for a run, and a step changes only what
+  stands on it. The hills no longer move when a city appears.
+- **Fixed**: a change that was drawn within a frame of happening put an error in the console.
+
 ### Four AWS network types, and one refused (2026-12-26)
 
 - **Added**: Elastic IP addresses (`aws_eip`), network ACLs (`aws_network_acl` and its

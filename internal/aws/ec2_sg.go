@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -339,7 +340,9 @@ func (s *Server) createTags(w http.ResponseWriter, p params, add bool) *apiError
 	for _, id := range ids {
 		s.keepDefaultNACL(id)
 		res, err := s.store.Get(id)
-		if err != nil {
+		// The store holds other services' resources too, and finds an id in any
+		// casing. EC2 does neither, and nor did what was authorized.
+		if err != nil || res.ID != id || !strings.HasPrefix(res.Type, "AWS::EC2::") {
 			return errorf(400, "InvalidID", "The ID %q does not exist", id)
 		}
 		// store.Update keeps this atomic against anything else writing the

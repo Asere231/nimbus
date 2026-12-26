@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Asere231/nimbus/internal/core"
 )
 
 // field reads the first element of a name out of a response.
@@ -418,4 +420,35 @@ func TestTheDefaultACLHasNoTagsUntilItIsGivenSome(t *testing.T) {
 	if tags, there := s.resourceTags(s.ec2ARN("network-acl", id)); !there || len(tags) != 0 {
 		t.Errorf("tags %v, there %v: the request's own tags would be taken for it", tags, there)
 	}
+}
+
+// A key pair is named by its name or by its id, and the handler takes either.
+func TestAKeyPairIsAskedAboutByWhatIsDeleted(t *testing.T) {
+	s := newTestServer(t)
+	theirs := &keyPair{KeyPairID: "key-theirs", KeyName: "theirs"}
+	if err := s.save(theirs, typeKeyPair, "theirs", s.accountARN()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ query, want string }{
+		{"Action=DeleteKeyPair&KeyName=mine&KeyPairId=key-theirs", "key-pair/theirs"},
+		{"Action=DeleteKeyPair&KeyPairId=key-theirs", "key-pair/theirs"},
+		{"Action=CreateTags&ResourceId.1=key-theirs&Tag.1.Key=team&Tag.1.Value=a", "key-pair/theirs"},
+	} {
+		p, _ := url.ParseQuery(c.query)
+		if got, _ := s.ec2Resources(params{Values: p}, p.Get("Action")); !strings.HasSuffix(got, c.want) {
+			t.Errorf("%s asks about %s", c.query, got)
+		}
+	}
+}
+
+func TestTagsAreForEC2ResourcesByTheirOwnID(t *testing.T) {
+	s := newTestServer(t)
+	vpc := makeVPC(t, s, "10.0.0.0/16", "main")
+	s.store.Put(&core.Resource{Cloud: "aws", ID: "arn:aws:s3:::logs", Type: "AWS::S3::Bucket", Name: "logs", Body: []byte(`{}`)})
+	for _, id := range []string{"arn:aws:s3:::logs", strings.ToUpper(vpc)} {
+		if status, _ := ec2(t, s, "Action=CreateTags&Tag.1.Key=a&Tag.1.Value=b&ResourceId.1="+id); status != 400 {
+			t.Errorf("tagging %s: %d", id, status)
+		}
+	}
+	refusedEC2(t, s, "Action=DeleteVpc&VpcId="+strings.ToUpper(vpc), "InvalidParameterValue")
 }

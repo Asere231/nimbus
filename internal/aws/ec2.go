@@ -45,6 +45,10 @@ func (s *Server) serveEC2(w http.ResponseWriter, r *http.Request) string {
 		return "bad ec2 request"
 	}
 	action := p.str("Action")
+	if bad := s.misspeltID(p); bad != "" {
+		writeError(w, "ec2", errorf(400, "InvalidParameterValue", "Invalid id: %q", bad))
+		return "ec2 " + action
+	}
 	if changesNetwork(action) {
 		s.netMu.Lock()
 		defer s.netMu.Unlock()
@@ -221,6 +225,23 @@ type entity interface {
 	// field returns the value an EC2 filter name refers to, and whether
 	// this kind has such a field at all.
 	field(name string) ([]string, bool)
+}
+
+// misspeltID is an id in another casing than its own. AWS's ids have one, and
+// the store has none: a resource would be found, and acted on, that no policy
+// was asked about by its name.
+func (s *Server) misspeltID(p params) string {
+	for _, values := range p.Values {
+		for _, v := range values {
+			if v == strings.ToLower(v) || len(v) > 64 {
+				continue // every EC2 id is in lower case
+			}
+			if res, err := s.store.Get(v); err == nil && strings.HasPrefix(res.Type, "AWS::EC2::") && res.ID != v {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // load reads one entity out of the store.

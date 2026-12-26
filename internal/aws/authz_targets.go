@@ -137,7 +137,6 @@ var ec2ResourceParams = map[string]struct{ param, kind string }{
 
 	// A key pair is named rather than given an id, so its ARN carries the
 	// name -- which is what AWS does too.
-	"DeleteKeyPair": {"KeyName", "key-pair"},
 }
 
 // ec2Resources works out what an EC2 request acts on.
@@ -237,6 +236,12 @@ func (s *Server) ec2Named(p params, action string) []string {
 	case "CreateSecurityGroup":
 		arns = append(arns, one("security-group", ""))
 		given("vpc", p.str("VpcId"))
+	case "DeleteKeyPair":
+		// Its ARN has the name, and a request may give only the id.
+		if k := s.keyPairNamed(p.str("KeyName"), p.str("KeyPairId")); k != nil {
+			return []string{one("key-pair", k.KeyName)}
+		}
+		return []string{one("key-pair", p.str("KeyName"))}
 	case "CreateNatGateway":
 		arns = append(arns, one("natgateway", ""))
 		given("subnet", p.str("SubnetId"))
@@ -296,6 +301,10 @@ func (s *Server) ec2ARNsFor(ids []string) (string, []string) {
 	for _, id := range ids {
 		if kind, ok := ec2KindForID(id); ok {
 			arns = append(arns, s.ec2ARN(kind, id))
+			continue
+		}
+		if k := s.keyPairNamed("", id); k != nil {
+			arns = append(arns, s.ec2ARN("key-pair", k.KeyName))
 			continue
 		}
 		arns = append(arns, "*")

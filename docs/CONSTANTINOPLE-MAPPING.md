@@ -65,6 +65,18 @@ Scenery: the Great Palace, the forums, the great aqueduct, the great cistern, th
 and since then parish churches and public baths, which stand for no resource any longer. The
 great Baths of Zeuxippus are left out, because their form is not known.
 
+**Looked for again on 2026-12-25, and not found.** None of the three was built.
+
+| | What was read | What is missing |
+|---|---|---|
+| The Capitol | [Byzantium 1200](https://byzantium1200.com/capitolium.html): the porch stood on porphyry columns "whose exact number is unknown". [Wikipedia](https://en.wikipedia.org/wiki/Capitolium_of_Constantinople): a rectangle with exedrae on the south side, tiles of gilded bronze and a cross, and the reconstruction it links to is called tentative | Any measure, a plan, the number of columns |
+| The Baths of Zeuxippus | [The Byzantine Legacy](https://www.thebyzantinelegacy.com/zeuxippos-bath): walls and statue bases came up in 1927 and 1928, with a small plan after Bassett. [Wikipedia](https://en.wikipedia.org/wiki/Baths_of_Zeuxippus): "roughly rectangular" | The whole outline, its size, a height, a roof |
+| The Horrea Alexandrina and Theodosianum | Searches only: they stood by the harbour of Theodosius. The [article on the harbours](https://www.academia.edu/70120956/Reflections_on_the_archaeology_of_the_Late_Antique_and_Byzantine_harbours_of_Constantinople) could not be opened | Everything |
+
+The best chance is the baths: the reports of the dig by Casson and Talbot Rice (1928, 1929)
+and Bassett's plan are in print and were not read here. With a scan of one of them the part
+that was dug could be drawn, and the rest left out.
+
 ## What goes, and why
 
 | Today | Stood for | Why it goes |

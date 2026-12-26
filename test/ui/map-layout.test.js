@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
-import { layoutWorld, frameAt, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
-import { buildWays } from "../../internal/ui/static/world-ways.js";
+import { layoutWorld, frameAt, into, outOf, meets } from "../../internal/ui/static/map-layout.js";
+import { buildWays } from "../../internal/ui/static/map-ways.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const modelOf = (rs) => buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])));

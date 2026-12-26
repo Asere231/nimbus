@@ -103,46 +103,6 @@ function tryPlace(order, side, probes, spare) {
   return true;
 }
 
-// camera is where the viewer stands: a point of the world at the middle of
-// the view, and a scale.
-export function camera(view, world) {
-  const cam = {
-    x: world.x + world.w / 2, y: world.y + world.h / 2, scale: 1, min: 0.02, max: 2.5, view, world,
-    fitScale(w, h, margin = 0.9) {
-      return Math.min(cam.max, Math.max(cam.min, Math.min(cam.view.width / w, cam.view.height / h) * margin));
-    },
-    setWorld(next) {
-      cam.world = next;
-      cam.min = Math.min(0.5, 0.6 * Math.min(cam.view.width / next.w, cam.view.height / next.h));
-      cam.clamp();
-    },
-    toWorld: (sx, sy) => ({
-      x: cam.x + (sx - cam.view.width / 2) / cam.scale,
-      y: cam.y + (sy - cam.view.height / 2) / cam.scale,
-    }),
-    toScreen: (wx, wy) => ({
-      x: (wx - cam.x) * cam.scale + cam.view.width / 2,
-      y: (wy - cam.y) * cam.scale + cam.view.height / 2,
-    }),
-    clamp() {
-      cam.scale = Math.min(cam.max, Math.max(cam.min, cam.scale));
-      const w = cam.world;
-      cam.x = Math.min(w.x + w.w, Math.max(w.x, cam.x));
-      cam.y = Math.min(w.y + w.h, Math.max(w.y, cam.y));
-    },
-    pan(dx, dy) { cam.x -= dx / cam.scale; cam.y -= dy / cam.scale; cam.clamp(); },
-    zoomAt(sx, sy, factor) {
-      const p = cam.toWorld(sx, sy);
-      cam.scale = Math.min(cam.max, Math.max(cam.min, cam.scale * factor));
-      cam.x = p.x - (sx - cam.view.width / 2) / cam.scale;
-      cam.y = p.y - (sy - cam.view.height / 2) / cam.scale;
-      cam.clamp();
-    },
-  };
-  cam.setWorld(world);
-  return cam;
-}
-
 // cityBefore says which city a viewer looks at: the one whose edge is nearest to
 // the middle of the picture. `boxes` are [cloud, box] in map pixels. The one
 // before, `was`, stays until another is clearly nearer, so that it cannot flicker.

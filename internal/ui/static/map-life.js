@@ -8,9 +8,9 @@
 // which is map-traffic.js.
 
 import { hash32 } from "./map-geo.js";
-import { outOf } from "./world-layout.js";
-import { curve } from "./world-coast.js";
-import { PLOT } from "./world-geo.js";
+import { outOf } from "./map-layout.js";
+import { curve } from "./map-coast.js";
+import { PLOT } from "./map-land.js";
 import { JOINT } from "./art-mesh.js";
 
 const part = (key, seed) => hash32(key, seed) / 2 ** 32;

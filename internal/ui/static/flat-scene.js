@@ -1,427 +1,270 @@
-// The map's ground, walls and buildings, drawn by PixiJS.
+// The 2D map's picture, drawn by PixiJS.
+//
+// The city itself is painted by workers, a square at a time (flat-paint.js).
+// Here the finished squares are laid out, and over them comes whatever moves
+// or changes at once: ships, people and riders, the veil over what is not
+// asked for, the connections, and the light over what needs attention.
 //
 // It draws only when it is told to: nothing here keeps a clock of its own.
 
-import { maskOf } from "./map-hand.js";
-import { createAtlas, paintTesserae } from "./flat-art.js";
-import { project, hash32 } from "./map-geo.js";
-import { BLOCK, STREET } from "./flat-layout.js";
-import { tableOf } from "./map-clouds.js";
-import { formOf } from "./map-forms.js";
-import { SMOKES } from "./art-models.js";
-import { UP } from "./flat-cast.js";
-import { tierOf } from "./types.js";
-import { lifeOf, crestAt, shipAt, gullAt, personAt, puffAt } from "./flat-life.js";
+import { project, unproject } from "./map-geo.js";
+import { PLOT, hitBox } from "./map-land.js";
+import { buildTown } from "./map-town.js";
+import { outOf } from "./map-layout.js";
+import { lifeOf, shipAt, gullAt, personAt, FOLK } from "./map-life.js";
+import { peopleOf, TALL } from "./map-queue.js";
+import { columnOf, columnHeight } from "./map-glow.js";
+import { roofOf } from "./art-models.js";
+import { cast, extentOf, modelFor, UP } from "./flat-cast.js";
+import { packTown } from "./flat-pack.js";
+import { changedIn, levelFor, staleIn, wanted, SIDE } from "./flat-tiles.js";
+import { stripsOf, flatOf, VERTEX, FRAGMENT } from "./flat-ribbon.js";
 
-const LAND = 0xdcb964, DEEP = 0x1b5877, OPEN = 0x2a7f93, SHALLOW = 0x4fa3a5, FOAM = 0xe9f4ee, SAND = 0xe8d3a0;
-const SLAB = 0xd8ccb0, JOINT = 0xa99a7c, QUAY = 0xcfc0a0, MOAT = 0x4a93a0, GRASS = 0xa9b266, YARD = 0xe3d3a6, COURT = 0xd6c08a;
-const DISTRICTS = [0xb7c79a, 0xc9b3d0, 0xa3c3d0, 0xe6c78a, 0xdab0a2];
-const INK = 0x2a0b2e, GOLD = 0xd9a521, PAPER = 0xfbf3dc;
-// The kinds that have a hearth, and where their smoke leaves them.
-// Where a hearth's smoke leaves its picture: the model's place, on this plot.
-const smokeAt = (kind) => { const [x, z, y] = SMOKES[kind]; return [0.5 + x / 24, 0.5 + z / 24, y * UP]; };
-const MOST_SMOKES = 40, LAMP = 31 * UP; // the light of the lighthouse, over its plot
-
+const DEEP = 0x16547a, INK = 0x2a0b2e, GOLD = 0xffcf4a, DUSK = 0x5f6fae;
+const TURNS = 16, SHARP = 3, MOST_FOLK = 420;
 const makeCanvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+const small = () => window.innerWidth < 700;
+
+// painters gives something that paints squares: workers, or the page itself
+// where a browser has none. ask() answers with a picture, `free` says how many
+// more can be asked for now.
+function painters(onDone) {
+  const many = small() ? 1 : Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), most = small() ? 14 : 34, busy = new Map();
+  let id = 0, hands = [], local = null;
+  const finish = (n, picture, ms) => { const b = busy.get(n); if (!b) { if (picture && picture.close) picture.close(); return; } busy.delete(n); onDone(b.job, b.version, picture, ms); };
+  try {
+    if (typeof OffscreenCanvas === "undefined" || typeof Worker === "undefined") throw new Error("no workers");
+    hands = Array.from({ length: many }, () => { const w = new Worker(new URL("./flat-worker.js", import.meta.url), { type: "module" }); w.onmessage = ({ data }) => { if (data.error) console.error("flat-worker: " + data.error); finish(data.id, data.bitmap || null, data.ms); }; w.onerror = (e) => { console.error("flat-worker: " + (e.message || "did not start")); for (const [n, b] of [...busy]) if (b.hand === w) finish(n, null, 0); }; return w; });
+  } catch (_) { hands = []; }
+  const surface = (w, h) => { const canvas = makeCanvas(w, h); return { canvas, g: canvas.getContext("2d", { willReadFrequently: true }) }; };
+  return {
+    city(city) { if (hands.length) for (const w of hands) w.postMessage({ city, most }); else { const was = local; local = import("./flat-paint.js").then(async (m) => { const p = (was && (await was)) || m.createPainter(surface, most); p.setCity(city); return p; }); } },
+    free: () => (hands.length ? hands.length * 2 : 1) - busy.size,
+    ask(job, version) {
+      const n = ++id;
+      if (hands.length) { const load = (w) => { let k = 0; for (const b of busy.values()) if (b.hand === w) k++; return k; }, hand = hands.slice().sort((a, b) => load(a) - load(b))[0]; busy.set(n, { job, version, hand }); hand.postMessage({ id: n, job }); } else { busy.set(n, { job, version }); setTimeout(() => local.then((p) => { const t = performance.now(), c = p.tile(job); finish(n, c, performance.now() - t); }), 0); }
+    },
+    asked: (key, version) => { for (const b of busy.values()) if (b.job.key === key && b.version === version) return true; return false; },
+    stop: () => hands.forEach((w) => w.terminate()),
+  };
+}
 
 export async function createScene(host) {
   // Imported here rather than at the top: the page in Classic view never
   // needs these 900 kilobytes.
   const PIXI = await import("./vendor/pixi.min.js");
-  const app = new PIXI.Application();
+  const app = new PIXI.Application(), ratio = () => Math.min(2, window.devicePixelRatio || 1);
   await app.init({
     preference: "webgl", powerPreference: "high-performance", autoStart: false, sharedTicker: false, antialias: true, background: DEEP,
-    resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true,
-    width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight),
+    resolution: ratio(), autoDensity: true, width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight),
   });
   app.canvas.setAttribute("aria-hidden", "true");
   host.prepend(app.canvas);
 
-  // A picture is painted when the map first needs it, onto a page that goes
-  // to the graphics card once the whole map has been gone through.
-  const atlas = createAtlas(makeCanvas, window.innerWidth < 700 ? 1.6 : 2.2);
-  const sources = [], textures = new Map();
-  function texture(name, opts) {
-    const f = atlas.get(name, opts);
-    let t = textures.get(f);
-    if (!t) {
-      if (!sources[f.page]) { sources[f.page] = PIXI.Texture.from(atlas.pages[f.page].canvas).source; sources[f.page].autoGenerateMipmaps = true; }
-      t = new PIXI.Texture({ source: sources[f.page], frame: new PIXI.Rectangle(f.x, f.y, f.w, f.h) });
-      t.anchorAt = [f.ax, f.ay]; t.of = f;
-      textures.set(f, t);
+  const box = (parent) => { const c = new PIXI.Container(); parent.addChild(c); return c; };
+  const world = new PIXI.Container({ isRenderGroup: true }); app.stage.addChild(world);
+  const floor = box(world), sea = box(world), street = box(world), sky = box(world), veil = box(world), marks = box(world), lines = box(world), lights = box(world);
+  let town = null, city = null, model = null, life = null, bright = null, chosen = null, night = false, version = 0;
+  let view = { width: host.clientWidth, height: host.clientHeight };
+
+  // ---- the squares ----
+  // Each is kept by its scale, its place and whether it is by night. One that
+  // something has changed on is shown until the new one is there.
+  const squares = new Map(), MOST = small() ? 60 : 190;
+  let clock = 0, painted = 0, cost = 0, need = null, was = "";
+  const crew = painters((job, made, picture, ms) => {
+    if (!picture) return;
+    painted++; cost += ms || 0;
+    const old = squares.get(job.key);
+    if (old) old.sprite.destroy({ texture: true, textureSource: true });
+    const texture = PIXI.Texture.from(new PIXI.ImageSource({ resource: picture, alphaMode: "no-premultiply-alpha", scaleMode: "linear" }), true), sprite = new PIXI.Sprite(texture);
+    sprite.position.set(job.x, job.y); sprite.scale.set(job.d / SIDE); sprite.visible = false; sprite.zIndex = job.z; floor.addChild(sprite);
+    squares.set(job.key, { ...job, sprite, stale: made !== version, used: ++clock });
+    was = ""; api.onRestored && api.onRestored();
+  });
+  floor.sortableChildren = true;
+  function lay(cam) {
+    const s = cam.at.scale * app.renderer.resolution, a = cam.toWorld(0, 0), seen = { x: a.x, y: a.y, w: view.width / cam.at.scale, h: view.height / cam.at.scale };
+    need = wanted(seen, s, whole());
+    const key = (t) => t.id + (night ? "n" : "d"), state = [need.z, night, version, need.seen[0] && need.seen.map((t) => t.id).join()].join();
+    // The most needed first. Those that are asked for already will come.
+    let free = crew.free();
+    if (city) for (const t of need.all) { if (free <= 0) break; const k = key(t), had = squares.get(k); if ((had && !had.stale) || crew.asked(k, version)) continue; crew.ask({ ...t, key: k, night }, version); free--; }
+    if (state === was) return;
+    was = state;
+    let whole1 = true; for (const t of need.seen) { const q = squares.get(key(t)); if (q) q.used = ++clock; else whole1 = false; }
+    // While one is missing whatever lies there at another scale is shown.
+    for (const q of squares.values()) {
+      const here = q.x < seen.x + seen.w && seen.x < q.x + q.d && q.y < seen.y + seen.h && seen.y < q.y + q.d, right = q.night === night;
+      q.sprite.visible = here && (q.z === need.z && right ? true : !whole1);
+      q.sprite.zIndex = (right ? 100 : 0) + (q.z === need.z ? 50 : q.z);
     }
-    return t;
+    if (squares.size > MOST) for (const [k, q] of [...squares].sort((x, y) => x[1].used - y[1].used).slice(0, squares.size - MOST)) if (!q.sprite.visible && q.d < 9000) { q.sprite.destroy({ texture: true, textureSource: true }); squares.delete(k); }
   }
-  function upload() {
-    atlas.pages.forEach((p, i) => { if (p.dirty && sources[i]) { sources[i].update(); sources[i].updateMipmaps(); p.dirty = false; } });
-  }
-  const floor = PIXI.Texture.from(paintTesserae(makeCanvas));
-  floor.source.addressMode = "repeat";
-  floor.source.autoGenerateMipmaps = true;
-  floor.source.updateMipmaps();
+  const whole = () => { const f = model.frame; return { x: f.x - f.w * 0.15, y: f.y - f.h * 0.15, w: f.w * 1.3, h: f.h * 1.3 }; };
 
-  const world = new PIXI.Container(), ground = new PIXI.Graphics(), water = new PIXI.Container();
-  const ways = new PIXI.Graphics(), standing = new PIXI.Container(), sky = new PIXI.Container();
-  standing.sortableChildren = true;
-  world.addChild(ground, water, ways, standing, sky);
-  app.stage.addChild(world);
-
-  let sprites = [];                 // { sprite, node, alpha }
-  let life = null, moving = null, lamps = [], smokes = [], beams = [];
-  const halo = sprite("halo", 0, 0);
-  halo.visible = false;
-
-  function sprite(name, gx, gy, scale = 1, opts = undefined) {
-    const t = texture(name, opts), s = new PIXI.Sprite(t), p = project(gx, gy);
-    s.anchor.set(...t.anchorAt);
-    s.position.set(p.x, p.y);
-    s.scale.set(scale / atlas.sharp);
-    return s;
-  }
-  const quad = (x, y, w, h) => [project(x, y), project(x + w, y), project(x + w, y + h), project(x, y + h)];
-  const tiles = (points, color, alpha = 1) =>
-    ground.poly(points).fill({ texture: floor, color, alpha, textureSpace: "global" });
-  const line = (g, pts, width, color, alpha = 1) => { g.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y); g.stroke({ width, color, alpha, cap: "round", join: "round" }); };
-  // PixiJS has no dashed line, so a dash is a short line of its own.
-  function dashed(g, pts, width, color, on, off, alpha = 1) {
-    let left = on, drawing = true;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.y - a.y);
-      for (let at = 0; at < d;) {
-        const next = Math.min(d, at + left);
-        if (drawing) { g.moveTo(a.x + ((b.x - a.x) * at) / d, a.y + ((b.y - a.y) * at) / d); g.lineTo(a.x + ((b.x - a.x) * next) / d, a.y + ((b.y - a.y) * next) / d); }
-        left -= next - at; at = next;
-        if (left <= 1e-6) { drawing = !drawing; left = drawing ? on : off; }
-      }
+  // ---- small pictures: people, ships, riders ----
+  // They are cast here, when one is first seen, on a sheet of their own.
+  const sheet = makeCanvas(2048, 1024), ink = sheet.getContext("2d"), paper = new PIXI.CanvasSource({ resource: sheet, scaleMode: "linear" }), small1 = new Map(); let sx = 0, sy = 0, row = 0, wet = false;
+  function figure(kind, dx, dy, small = false) {
+    const turn = ((Math.round((Math.atan2(-dy, dx) / (2 * Math.PI)) * TURNS) % TURNS) + TURNS) % TURNS, id = kind + turn + (small ? "s" : "");
+    let f = small1.get(id);
+    if (!f) {
+      const a = (turn / TURNS) * 2 * Math.PI, g = modelFor(kind, 0, 0, true), look = { c: Math.cos(a), s: Math.sin(a), tall: 1, ink: small ? 0.25 : 0.85, lit: 1 }, k = /^(ship|galley|boat)$/.test(kind) ? (small ? 0.3 : 1.5) : SHARP, e = extentOf(g, look, k);
+      if (sx + e.w > 2048) { sx = 0; sy += row + 1; row = 0; }
+      if (sy + e.h > 1024) { sx = sy = row = 0; ink.clearRect(0, 0, 2048, 1024); small1.clear(); }
+      ink.putImageData(new ImageData(cast(g, look, k, e), e.w, e.h), sx, sy);
+      f = { texture: new PIXI.Texture({ source: paper, frame: new PIXI.Rectangle(sx, sy, e.w, e.h) }), ax: -e.x / e.w, ay: -e.y / e.h, k: 1 / k };
+      sx += e.w + 1; row = Math.max(row, e.h); wet = true; small1.set(id, f);
     }
-    g.stroke({ width, color, alpha });
+    return f;
   }
-
-  function setModel(model, ruins = []) {
-    ground.clear();
-    for (const { sprite: s } of sprites) s.destroy();
-    sprites = []; lamps = []; smokes = []; beams = [];
-    halo.removeFromParent();
-    standing.removeChildren(); sky.removeChildren(); water.removeChildren();
-    const stand = (name, gx, gy, depth, extra = {}) => {
-      const s = sprite(name, gx, gy, extra.scale, extra.opts);
-      s.zIndex = depth;
-      standing.addChild(s);
-      const x = { sprite: s, node: null, alpha: 1, ...extra };
-      sprites.push(x);
-      return s;
+  // pool hands out sprites for this picture and hides those it has no use for.
+  function pool(parent) {
+    const list = []; let n = 0;
+    return {
+      begin() { n = 0; },
+      put(f, x, y, scale = 1, alpha = 1, tint = night ? DUSK : 0xffffff) { let s = list[n]; if (!s) { s = new PIXI.Sprite(f.texture); list.push(s); parent.addChild(s); } n++; s.visible = true; if (s.texture !== f.texture) s.texture = f.texture; s.anchor.set(f.ax, f.ay); s.position.set(x, y); s.scale.set(f.k * scale); s.alpha = alpha; s.tint = tint; return s; },
+      end() { for (let i = n; i < list.length; i++) list[i].visible = false; },
     };
-    country(model, stand);
-    const paint = (n) => {
-      if (n.absent) {
-        // Only the plan of what this run will build, or has pulled down.
-        if (!n.building) dashed(ground, closed(quad(n.x, n.y, n.w, n.h)), 2, 0x8a7750, 9, 7, 0.6);
-        for (const c of n.children) paint(c);
-        return;
-      }
-      if (n.kind === "city") city(n, stand);
-      else if (n.kind === "network") network(n, stand);
-      else if (n.kind === "district" || n.kind === "ward") quarter(n, stand);
-      else if (n.building) building(n, stand);
-      for (const c of n.children) paint(c);
-    };
-    for (const c of model.empire.children) paint(c);
-    for (const r of ruins) stand("ruins", r.spot.x, r.spot.y, r.spot.x + r.spot.y + 0.99);
-    livingThings(model);
-    upload();
   }
-  const closed = (q) => [...q, q[0]];
+  const afloat = pool(sea), afoot = pool(street), above = pool(sky);
+  const puff = (() => { const c = makeCanvas(32, 32), g = c.getContext("2d"), r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.5, "rgba(255,255,255,.6)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return { texture: PIXI.Texture.from(c), ax: 0.5, ay: 0.5, k: 1 / 8 }; })();
 
-  // ---- the country and the sea ----
-  function country(model, stand) {
-    const e = model.empire, cities = e.children.filter((c) => !c.absent), FAR = 240 + 3 * Math.max(e.w, e.h);
-    const outside = cities.flatMap((c) => c.children.filter((k) => k.zone === "beyond" && !k.absent));
-    // The coast runs straight in front of a city and wanders between them.
-    const shoreAt = (axis, a) => {
-      let near = 9;
-      for (const c of cities) { if ((c.face || "y") !== axis && !(c.landmark || c.x + c.w === 0 && c.y + c.h === 0)) continue; const [p, s] = axis === "y" ? [c.x, c.w] : [c.y, c.h]; near = Math.min(near, a < p ? p - a : a > p + s ? a - p - s : 0); }
-      const wild = Math.min(1, near / 1.6);
-      return 0.42 + wild * (Math.sin(a * 0.55) * 0.75 + Math.sin(a * 0.21 + 1) * 1.1 - 0.75);
-    };
-    const coast = [];
-    for (let a = -FAR; a <= 0; a += a > -90 ? 0.5 : 10) coast.push(project(a, shoreAt("y", a)));
-    coast.push(project(0.42, 0.42));
-    for (let a = 0; a >= -FAR; a -= a > -90 ? 0.5 : 10) coast.push(project(shoreAt("x", a), a));
-    tiles(quad(-FAR, -FAR, 2 * FAR, 2 * FAR), DEEP);
-    line(ground, coast, 860, OPEN, 0.55); line(ground, coast, 470, OPEN, 0.7); line(ground, coast, 210, SHALLOW, 0.75);
-    line(ground, coast, 58, 0x8cc7bf, 0.75); line(ground, coast, 30, FOAM);
-    tiles([...coast, project(-FAR, -FAR)], LAND);
-    line(ground, coast, 13, SAND);
+  // hides says whether something taller stands between a place and the viewer:
+  // a plot nearer on both axes has to be this much higher to be in the way.
+  const RISE = 64 / UP;
+  const hides = (x, y, up) => { for (const t of [0.35, 0.7, 1.1, 1.6, 2.2]) if (town.heights.floor(x + t, y + t) > up + t * RISE + 1) return true; return false; };
 
-    // Fields, groves and pines, on a grid counted from the point so that they
-    // stay where they are when a city grows.
-    const taken = [...cities.map((c) => [c.x - 1, c.y - 1, c.w + 2, c.h + 2]), ...outside.map((n) => [n.x - 0.6, n.y - 0.6, n.w + 1.2, n.h + 1.2])];
-    const hits = (x, y, w, h) => taken.some(([a, b, c, d]) => x < a + c && a < x + w && y < b + d && b < y + h);
-    const CELL = 6, w = Math.ceil((e.w + 26) / CELL), h = Math.ceil((e.h + 26) / CELL), every = Math.max(1, Math.ceil((w * h) / 500));
-    const TILLED = [0xd3ad4e, 0xc7b65e, 0xcfa347, 0xb9b465, 0xd9b95c, 0xbfa24c];
-    for (let i = 1; i <= w; i++) for (let j = 1; j <= h; j++) {
-      const k = hash32(i + "," + j), bit = (n, of) => hash32(k, n) % of;
-      const x = -i * CELL - 0.6 + bit(1, 5) * 0.2, y = -j * CELL - 0.6 + bit(2, 5) * 0.2;
-      if (k % every) continue;
-      const what = bit(3, 10);
-      if (what < 5) {
-        // A farm: strips of different widths, some along and some across.
-        const long = bit(4, 2), deep = 3.6 + bit(5, 4) * 0.5;
-        for (let r = 0, at = 0; at < 4.6; r++) {
-          const wide = 0.9 + bit(20 + r, 4) * 0.35, [a, b, c, d] = long ? [x + at, y, wide, deep - bit(40 + r, 3) * 0.4] : [x, y + at, deep - bit(40 + r, 3) * 0.4, wide];
-          at += wide + 0.08;
-          if (hits(a, b, c, d)) continue;
-          tiles(quad(a, b, c, d), TILLED[bit(60 + r, TILLED.length)], 0.9);
-          for (let v = 0.22; v < wide; v += 0.22) line(ground, long ? [project(a + v, b), project(a + v, b + d)] : [project(a, b + v), project(a + c, b + v)], 1.6, 0x9a7f35, 0.4);
-        }
-        if (!hits(x + 4.6, y + 4, 1, 1)) stand("olive", x + 4.7, y + 4.1, x + y + 9.8);
-      } else if (what < 8) {
-        for (let a = 0; a < 5; a++) for (let b = 0; b < 4; b++) {
-          const tx = x + a * 0.95, ty = y + b * 0.95;
-          if (bit(100 + a * 5 + b, 6) && !hits(tx, ty, 1, 1)) stand("olive", tx, ty, tx + ty + 1);
-        }
-      } else for (let a = 0; a < 5; a++) {
-        const tx = x + bit(200 + a, 40) / 10, ty = y + bit(210 + a, 40) / 10;
-        if (!hits(tx, ty, 1, 1)) stand(what === 8 ? "pine" : "tree", tx, ty, tx + ty + 1);
-      }
-    }
-  }
-
-  // ---- a city ----
-  function city(n, stand) {
-    const table = tableOf(n.cloud), banner = table.BANNER, q = quad(n.x, n.y, n.w, n.h);
-    // Quays on every side that faces the water.
-    for (const [on, z] of [[n.y + n.h === 0, quad(n.x - 0.1, -0.1, n.w + 0.5, 0.5)], [n.x + n.w === 0, quad(-0.1, n.y - 0.1, 0.5, n.h + 0.5)]]) if (on) { tiles(z, QUAY); ground.poly(z).stroke({ width: 2.5, color: INK, alpha: 0.7 }); }
-    if (n.y + n.h === 0) for (let x = n.x + 0.5; x < 0; x += 2) stand("bollard", x - 0.5, -0.28, x + 0.3);
-    if (n.x + n.w === 0) for (let y = n.y + 0.5; y < 0; y += 2) stand("bollard", -0.28, y - 0.5, y + 0.3);
-    tiles(q, table.GROUND);
-    ground.poly(q).stroke({ width: 11, color: INK });
-    ground.poly(q).stroke({ width: 7, color: banner });
-    ground.poly(quad(n.x + 0.16, n.y + 0.16, n.w - 0.32, n.h - 0.32)).stroke({ width: 2.5, color: GOLD });
-    // The main street, with its slabs, and a colonnade along it.
-    const sy = n.y + n.h - 0.82, street = quad(n.x + 0.2, sy, n.w - 0.4, 0.62);
-    tiles(street, SLAB); for (let i = 1; i < n.w * 2; i++) line(ground, [project(n.x + i / 2, sy), project(n.x + i / 2, sy + 0.62)], 1.2, JOINT, 0.7);
-    line(ground, [project(n.x + 0.2, sy + 0.31), project(n.x + n.w - 0.2, sy + 0.31)], 2.5, 0x8d7f6b, 0.55);
-    const roof = { roof: table.ROOF };
-    for (let i = 0; i < n.w - 1; i++) if (Math.abs(i + 0.9 - n.w / 2) > 0.8) stand("colonnade", n.x + 0.45 + i, n.y + n.h - 1.42, n.x + n.y + n.h + i - 0.3, { opts: roof });
-    for (let i = 1; i < n.h - 1; i += 1) if (i % 2 || n.h < 8) stand("tree", n.x + n.w - 1.02, n.y + i - 0.5, n.x + n.w + n.y + i - 0.5);
-    for (const [x, y] of [[n.x, n.y + n.h - 1], [n.x + n.w - 1, n.y + n.h - 1], [n.x + n.w - 1, n.y]]) {
-      stand("standard", x, y, x + y + 1.4, { tint: banner, flutter: hash32(n.key + x) % 7 });
-    }
-    if (n.landmark && !n.absent) {
-      const m = n.landmark, depth = m.x + m.y + (m.w + m.h) * 0.5;
-      const z = quad(m.x - 0.3, m.y - 0.3, m.w + 0.6, m.h + 0.6);
-      tiles(z, 0xeadfc4); ground.poly(z).stroke({ width: 3, color: GOLD });
-      stand(m.kind, m.x, m.y, depth, { node: n });
-      lamps.push(stand(m.kind + "Glow", m.x, m.y, depth + 0.01, { node: n, lamp: true }));
-    }
-    if (n.mark && !n.absent) { const m = n.mark; tiles(quad(m.x - 0.15, m.y - 0.15, m.w + 0.3, m.h + 0.3), 0xeadfc4); stand(m.kind, m.x, m.y, m.x + m.y + (m.w + m.h) * 0.5, { node: n }); }
-    gardens(n, stand, 0.5);
-  }
-
-  // gardens fills ground that nobody stands on.
-  function gardens(n, stand, some) {
-    const m = n.margin, free = (n.free || []).slice(0, 700);
-    let fountain = n.kind === "ward" && n.side >= 3;
-    for (const [fx, fy] of free) {
-      const x = n.x + m + fx, y = n.y + m + fy, k = hash32(n.key + fx + "," + fy) / 2 ** 32;
-      if (fountain && k < 0.5) { stand("fountain", x, y, x + y + 1); fountain = false; continue; }
-      // In a free quarter now and then a parish church, or a bath house.
-      if (n.kind !== "network" && !n.building && hash32(n.key + "p" + fx + "," + fy) % 14 === 0) { const c = hash32(fx + "c" + fy + n.key) % 5; stand(c === 4 ? "bathhouse" : "parish" + (c % 2), x, y, x + y + 1); continue; }
-      if (k > some) { // a paved yard with a border of flowers
-        const q = quad(x + 0.16, y + 0.16, 0.68, 0.68);
-        ground.poly(q).stroke({ width: 5, color: 0x8a9a5b, alpha: 0.75 }); ground.poly(q).stroke({ width: 1.4, color: 0xc4754a, alpha: 0.8 });
-        continue;
-      }
-      tiles(quad(x + 0.08, y + 0.08, 0.84, 0.84), GRASS, 0.8);
-      stand(k < some * 0.4 ? "tree" : k < some * 0.85 ? "olive" : "pine", x, y, x + y + 1);
-    }
-  }
-
-  // ---- walls ----
-  function network(n, stand) {
-    const ghost = n.r && n.r.ghost, own = { node: n, alpha: ghost ? 0.45 : 1, opts: { roof: tableOf(n.cloud).ROOF } };
-    // The moat, on the two sides that are seen, with a crossing at the gate.
-    const f = n.gates.front, s = n.gates.side;
-    for (const [x, y, w, h] of [[n.x, n.y + n.h + 0.44, f, 0.22], [n.x + f + 1, n.y + n.h + 0.44, n.w - f - 0.34, 0.22], [n.x + n.w + 0.44, n.y, 0.22, s], [n.x + n.w + 0.44, n.y + s + 1, 0.22, n.h - s - 0.34]]) {
-      const q = quad(x, y, w, h); ground.poly(q).fill({ color: MOAT, alpha: ghost ? 0.4 : 1 }).stroke({ width: 2, color: INK, alpha: 0.6 });
-    }
-    tiles(quad(n.x, n.y, n.w, n.h), SLAB, ghost ? 0.5 : 1);
-    if (ghost) dashed(ground, closed(quad(n.x, n.y, n.w, n.h)), 5, 0x2f6db5, 16, 10);
-    for (let i = 0; i < n.w; i++) {
-      stand("wallU", n.x + i, n.y, n.x + n.y + i + 0.5, own);
-      stand(i === f ? "gateU" : "wallU", n.x + i, n.y + n.h, n.x + n.y + n.h + i + 0.5, own);
-      if (i !== f) stand("outerU", n.x + i, n.y + n.h, n.x + n.y + n.h + i + 0.8, own);
-      if (i && i % 3 === 0 && i !== f && i !== f + 1) stand("towerFlat", n.x + i, n.y + n.h, n.x + n.y + n.h + i + 0.1, own);
-    }
-    for (let i = 0; i < n.h; i++) {
-      stand("wallV", n.x, n.y + i, n.x + n.y + i + 0.5, own);
-      if (i !== s) { stand("wallV", n.x + n.w, n.y + i, n.x + n.w + n.y + i + 0.5, own); stand("outerV", n.x + n.w, n.y + i, n.x + n.w + n.y + i + 0.8, own); }
-      if (i === s || i === s + 1 || (i && i % 3 === 0)) stand("towerFlat", n.x + n.w, n.y + i, n.x + n.w + n.y + i + 0.1, own);
-    }
-    for (const [x, y] of [[0, 0], [n.w, 0], [0, n.h], [n.w, n.h]]) stand("tower", n.x + x, n.y + y, n.x + n.y + x + y + 0.11, own);
-    if (!ghost) gardens(n, stand, 0.45);
-  }
-
-  // ---- a district or the commons: blocks of houses with streets between ----
-  function quarter(n, stand) {
-    const ghost = n.r && n.r.ghost, district = n.kind === "district", a = ghost ? 0.5 : 1;
-    const q = quad(n.x + 0.06, n.y + 0.06, n.w - 0.12, n.h - 0.12), m = n.margin, step = BLOCK + STREET;
-    const color = district ? DISTRICTS[hash32(n.key) % DISTRICTS.length] : YARD;
-    tiles(q, SLAB, a);
-    if (n.streets) for (let i = 0; i < n.side; i += BLOCK) for (let j = 0; j < n.side; j += BLOCK) {
-      const b = quad(n.x + m + (i / BLOCK) * step, n.y + m + (j / BLOCK) * step, Math.min(BLOCK, n.side - i), Math.min(BLOCK, n.side - j));
-      tiles(b, color, a); ground.poly(b).stroke({ width: 2, color: JOINT, alpha: a });
-    }
-    if (ghost) dashed(ground, closed(q), 4, 0x2f6db5, 14, 9);
-    else {
-      ground.poly(q).stroke({ width: district ? 4 : 3, color: INK, alpha: district ? 0.8 : 0.45 });
-      if (district) ground.poly(quad(n.x + 0.14, n.y + 0.14, n.w - 0.28, n.h - 0.28)).stroke({ width: 2, color: GOLD });
-      gardens(n, stand, 0.65);
-    }
-    if (district) stand("stele", n.x + n.w - 0.78, n.y + n.h - 0.78, n.x + n.y + n.w + n.h - 0.5, { node: n, alpha: a });
-  }
-
-  function building(n, stand) {
-    const { x, y } = n.spot, state = n.status.state, depth = x + y + 1;
-    if (n.zone === "shore") {
-      const c = n.parent, q = c.face === "x" ? quad(-0.1, n.y, n.x + n.w + 0.1, n.h) : quad(n.x, -0.1, n.w, n.y + n.h + 0.1);
-      tiles(q, QUAY); ground.poly(q).stroke({ width: 2.5, color: INK });
-    } else if (n.zone === "beyond") {
-      const q = quad(n.x - 0.15, n.y - 0.15, n.w + 0.3, n.h + 0.3);
-      tiles(q, YARD); ground.poly(q).stroke({ width: 2, color: 0x8a7750 });
-    }
-    if (n.children.length) {
-      const q = quad(n.x + 0.06, n.y + 0.06, n.w - 0.12, n.h - 0.12);
-      tiles(q, COURT); ground.poly(q).stroke({ width: 2.5, color: 0x7d3a24 });
-      gardens(n, stand, 0.5);
-      if (n.kind === "monastery") {
-        // The cloister wall, open in the middle of its front.
-        const gap = Math.floor(n.w / 2), own = { node: n };
-        for (let i = 0; i < n.w; i++) { stand("outerU", n.x + i, n.y - 0.24, n.x + n.y + i + 0.2, own); if (i !== gap) stand("outerU", n.x + i, n.y + n.h - 0.42, n.x + n.y + n.h + i + 0.1, own); }
-        for (let i = 0; i < n.h; i++) { stand("outerV", n.x - 0.24, n.y + i, n.x + n.y + i + 0.2, own); stand("outerV", n.x + n.w - 0.42, n.y + i, n.x + n.w + n.y + i + 0.1, own); }
-      }
-    }
-    // What Nimbus only keeps on record, with nothing behind it, stands on a
-    // dashed plot and is a little pale.
-    const stored = n.r && !n.r.ghost && tierOf(n.r) === "state";
-    if (state === "planned" || stored) dashed(ground, closed(quad(x + 0.04, y + 0.04, 0.92, 0.92)), 3, state === "planned" ? 0x2f6db5 : 0x6d5b4a, 9, 6);
-    const own = { node: n, alpha: { planned: 0.5, deleting: 0.55 }[state] || (stored ? 0.88 : 1) };
-    const opts = { roof: tableOf(n.cloud).ROOF, v: n.kind === "house" ? hash32(n.key) % 3 : formOf(n).v, lit: state === "ok", off: state === "stopped" };
-    if (state === "deleting") stand("ruins", x, y, depth - 0.01, own);
-    stand(n.kind, x, y, depth, { ...own, opts, tint: state === "failed" ? 0xe0b3a8 : undefined });
-    if (state === "creating") stand("scaffold", x, y, depth + 0.01, own);
-    if (state === "failed") stand("smoke", x, y, depth + 0.01, own);
-    if (state === "ok" && SMOKES[n.kind]) smokes.push({ n, key: n.key, at: smokeAt(n.kind) });
-    if (n.kind === "lighthouse" && state !== "stopped" && state !== "failed") beams.push(n);
-  }
-
-  // look says what is bright: everything, or only what is asked for.
-  let dim = null;
-  function look(bright, selected) {
-    dim = bright;
-    for (const x of sprites) {
-      x.sprite.tint = x.tint === undefined ? 0xffffff : x.tint;
-      x.sprite.alpha = x.alpha * (!x.node || !bright || bright(x.node) ? 1 : 0.2);
-    }
-    halo.removeFromParent();
-    halo.visible = Boolean(selected && selected.spot);
-    if (halo.visible) {
-      const p = project(selected.spot.x, selected.spot.y);
-      halo.position.set(p.x, p.y);
-      halo.alpha = 0.95;
-      halo.zIndex = selected.spot.x + selected.spot.y + 0.995;
-      standing.addChild(halo);
-    }
-  }
-
-  // ---- ways ----
-  // setWays draws the connections on the ground, under the houses. A way that
-  // IS a resource -- a peering, a VPN, a circuit -- is built of stone; any
-  // other is a painted line.
-  function setWays(list, scale) {
-    ways.clear();
-    const least = (w, px) => Math.max(w, px / scale);
-    for (const { points: p, style, faint, built } of list) {
-      if (p.length < 2) continue;
-      const a = faint ? 0.45 : 1;
-      if (built) {
-        const w = least(built === "circuit" ? 34 : 28, 5);
-        line(ways, p, w + least(5, 1.4), INK, a);
-        line(ways, p, w, { circuit: GOLD, vpn: 0x8a6a44, peering: 0xcdbd94 }[built], a);
-        line(ways, p, w * (built === "circuit" ? 0.66 : 0.8), { circuit: 0xf6eedb, vpn: 0xb08a5a, peering: 0xeadfc4 }[built], a);
-        dashed(ways, p, w * (built === "vpn" ? 0.34 : 0.8), built === "vpn" ? 0x5a3d22 : JOINT, built === "vpn" ? w * 0.9 : least(1.6, 0.4), built === "vpn" ? w * 0.6 : w * 0.55, a);
-        continue;
-      }
-      const w = least(style.wide * 2.3, style.wide), color = parseInt(style.color.slice(1), 16);
-      line(ways, p, w + least(6, 2.4), faint ? 0xeadfc4 : PAPER, faint ? 0.35 : 1);
-      if (style.dash.length) dashed(ways, p, w, color, w * style.dash[0] / style.wide, w * style.dash[1] / style.wide, a); else line(ways, p, w, color, a);
-    }
-  }
-
-  // ---- what moves ----
-  function livingThings(model) {
-    life = lifeOf(model);
-    const mk = (parent, name) => { const s = sprite(name, 0, 0); parent.addChild(s); return s; };
-    moving = {
-      crests: life.crests.map(() => mk(water, "crest")), ships: life.ships.map((s) => mk(water, s.picture)), gulls: life.gulls.map(() => mk(sky, "gull")),
-      people: life.people.map((p) => mk(standing, p.picture)), beams: beams.map(() => mk(sky, "beam")),
-      puffs: Array.from({ length: smokes.length ? MOST_SMOKES * 3 : 0 }, () => { const s = mk(sky, "puff"); s.visible = false; return s; }),
-    };
-    alive(0, null);
-  }
-
-  // alive puts every moving thing where it is at a time. `cam` tells it what
-  // is near enough to be worth it.
+  let riders = [], races = [], waiting = new Map();
   function alive(t, cam) {
-    if (!life) return;
-    const k = 1 / atlas.sharp, near = cam && cam.scale >= 0.42;
-    life.crests.forEach((c, i) => { const p = crestAt(c, t), q = project(p.x, p.y); moving.crests[i].position.set(q.x, q.y); moving.crests[i].alpha = p.alpha; });
-    life.ships.forEach((s, i) => { const p = shipAt(s, t), q = project(p.x, p.y); moving.ships[i].position.set(q.x, q.y + p.bob); moving.ships[i].scale.set(p.left ? -k * 1.25 : k * 1.25, k * 1.25); });
-    life.gulls.forEach((g, i) => { const p = gullAt(g, t), q = project(p.x, p.y); moving.gulls[i].position.set(q.x, q.y - p.up); moving.gulls[i].scale.set(k, k * p.flap); });
-    life.people.forEach((h, i) => {
-      const s = moving.people[i]; s.visible = Boolean(near);
-      if (!near) return;
-      const p = personAt(h, t), q = project(p.x - 0.5, p.y - 0.5);
-      s.position.set(q.x, q.y - p.up); s.zIndex = p.x + p.y - 0.02; s.alpha = dim ? 0.3 : 1;
-    });
-    for (const s of lamps) s.alpha = (dim && !dim(sprites.find((x) => x.sprite === s).node) ? 0.2 : 1) * (0.72 + 0.2 * Math.sin(t * 0.9) + 0.06 * Math.sin(t * 2.3));
-    for (const x of sprites) if (x.flutter !== undefined) x.sprite.skew.y = Math.sin(t * 1.6 + x.flutter) * 0.035;
-    beams.forEach((n, i) => { const s = moving.beams[i], p = project(n.spot.x + 0.5, n.spot.y + 0.5), a = t * 0.5; s.position.set(p.x, p.y - LAMP); const c = Math.cos(a); s.scale.set(k * 1.5 * (Math.abs(c) * 0.85 + 0.15) * (c < 0 ? -1 : 1), k * (0.5 + 0.7 * (1 - Math.abs(c)))); s.alpha = dim && !dim(n) ? 0.1 : 0.4 + 0.45 * Math.max(0, Math.sin(a) * 0.5 + 0.5); });
-    let used = 0;
-    if (near) for (const x of smokes) {
-      if (used >= moving.puffs.length) break;
-      if (dim && !dim(x.n)) continue;
-      const p = project(x.n.spot.x + x.at[0], x.n.spot.y + x.at[1]), at = cam.toScreen(p.x, p.y);
-      if (at.x < -50 || at.y < -50 || at.x > cam.view.width + 50 || at.y > cam.view.height + 150) continue;
-      for (let i = 0; i < 3; i++) { const s = moving.puffs[used++], f = puffAt(x.key, i, t); s.visible = true; s.position.set(p.x + f.side, p.y - x.at[2] - f.up); s.anchor.set(...texture("puff").anchorAt); s.scale.set(k * f.size); s.alpha = f.alpha; }
+    if (!town || !cam) return;
+    const s = cam.at.scale, a = cam.toWorld(-60, -60), b = cam.toWorld(view.width + 60, view.height + 60), inside = (p) => p.x > a.x && p.x < b.x && p.y > a.y && p.y < b.y;
+    for (const p of [afloat, afoot, above]) p.begin();
+    if (s > 0.045) for (const v of life.ships) { const q = shipAt(v, t), p = project(q.x, q.y); if (inside(p)) afloat.put(figure(v.picture, q.dx, q.dy, s < 0.35), p.x, p.y - q.bob * UP, Math.max(1, 0.12 / s)); }
+    if (s > 0.42) { let n = 0; for (const v of life.people) { const q = personAt(v, t), p = project(q.x, q.y); if (!inside(p) || n >= MOST_FOLK) continue; const g = Math.max(0, town.terrain.at(q.x, q.y)); if (hides(q.x, q.y, g + 1)) continue; n++; afoot.put(figure(v.picture, q.dx, q.dy), p.x, p.y - (g + q.up) * UP, v.size * 1.25, Math.min(1, (s - 0.42) * 6)); } }
+    if (s > 0.12) {
+      for (const g of life.gulls) for (let i = 0; i < 3; i++) { const q = gullAt(g, t - i * 1.1), n = gullAt(g, t - i * 1.1 + 0.1), p = project(q.x, q.y); p.y -= q.up * UP * 0.6; if (inside(p)) above.put(figure("gull", n.x - q.x, n.y - q.y), p.x, p.y, 1.5); }
+      let n = 0; for (const f of town.smokes) { const p = project(f.x, f.y); if (!inside(p) || n > 40) continue; n++; for (let i = 0; i < 4; i++) { const k = ((((t / (f.dark ? 7 : 5) + i / 4 + f.x * 0.37) % 1) + 1) % 1); above.put(puff, p.x + k * (f.dark ? 40 : 18) + Math.sin(k * 4 + i) * 3, p.y - (f.up + k * (f.dark ? 22 : 9)) * UP, (f.dark ? 1.8 : 0.7) * (0.5 + k * 1.7), (f.dark ? 0.6 : 0.38) * (1 - k) * Math.min(1, k * 8), f.dark ? 0x3a3340 : night ? 0x7a83ad : 0xffffff); } }
     }
-    for (; used < moving.puffs.length; used++) moving.puffs[used].visible = false;
+    if (races.length && s > 0.2) for (const it of town.items) {
+      if (!it.main || it.kind !== "racecourse") continue;
+      const r = races.find((x) => x.key === it.node.key); if (!r) continue;
+      const k = it.scale / PLOT, x = it.x + (r.x * it.c + r.z * it.s) * k, y = it.y + (r.z * it.c - r.x * it.s) * k, p = project(x, y);
+      if (inside(p)) afoot.put(figure("quadriga", r.dx * it.c + r.dz * it.s, r.dz * it.c - r.dx * it.s), p.x, p.y - (it.up + 0.3) * UP, 1.3 * it.scale);
+    }
+    // The messages that wait, as people before their queue. Nobody moves: each
+    // is there until the server says that the message is not.
+    if (waiting.size && s > 0.3) for (const it of town.items) {
+      if (!it.main || it.kind !== "steps" || !waiting.has(it.node.key) || !inside(project(it.x, it.y))) continue;
+      const k = it.scale / PLOT, low = Math.max(0, town.terrain.at(it.x, it.y)) + it.up;
+      for (const q of peopleOf(waiting.get(it.node.key)).map((q) => ({ ...q, X: it.x + (q.x * it.c + q.z * it.s) * k, Y: it.y + (q.z * it.c - q.x * it.s) * k })).sort((m, n) => m.X + m.Y - n.X - n.Y)) { const p = project(q.X, q.Y); afoot.put(figure(q.who, q.dx * it.c + q.dz * it.s, q.dz * it.c - q.dx * it.s), p.x, p.y - (low + q.y * it.scale) * UP, TALL * it.scale * 1.1); }
+    }
+    for (const r of riders.slice(0, 48)) { const g = unproject(r.x, r.y), d = unproject(Math.cos(r.angle), Math.sin(r.angle)); afoot.put(figure("rider", d.x, d.y), r.x, r.y - Math.max(0, town.terrain.at(g.x, g.y)) * UP, Math.max(1.6, 0.62 / s), 1, 0xffffff); }
+    for (const p of [afloat, afoot, above]) p.end();
+    if (wet) { paper.update(); wet = false; }
   }
 
-  // over is the building whose picture is painted at a point, the nearest first.
-  function over(wx, wy) {
-    let best = null;
-    for (const { sprite: s, node } of sprites) {
-      if (!node || !node.building || (best && s.zIndex < best.zIndex)) continue;
-      const f = s.texture.of, x = Math.floor((wx - s.x) / s.scale.x + f.ax * f.w), y = Math.floor((wy - s.y) / s.scale.y + f.ay * f.h);
-      if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue;
-      if (!f.mask) f.mask = maskOf(atlas.pages[f.page].canvas.getContext("2d").getImageData(f.x, f.y, f.w, f.h).data, f.w, f.h);
-      if (f.mask(x, y)) best = { zIndex: s.zIndex, node };
-    }
-    return best && best.node;
+  // ---- the city ----
+  function setModel(next, ruins = []) {
+    model = next; town = buildTown(next, ruins);
+    const packed = packTown(town), same = city && city.land.form === packed.land.form;
+    version++;
+    if (!same) for (const q of squares.values()) q.stale = true;
+    else { const boxes = changedIn(city, packed); if (boxes.length > 400) for (const q of squares.values()) q.stale = true; else for (const q of staleIn([...squares.values()], boxes)) q.stale = true; }
+    city = packed;
+    crew.city(same ? { ...packed, land: null } : packed);
+    life = lifeOf(next, (x, y) => town.heights.floor(x, y) < 0.8);
+    was = ""; setColumns(); look(bright, chosen);
+    return town;
   }
 
-  return {
-    setModel, setWays, look, alive, over, canvas: app.canvas,
-    // For the legend, which shows the very pictures the map uses.
-    picture: (name, opts) => { const f = atlas.get(name, opts); return { canvas: atlas.pages[f.page].canvas, ...f }; },
-    renderer: () => (app.renderer.name || "webgl"),
-    resize(w, h) { app.renderer.resize(Math.max(1, w), Math.max(1, h)); },
-    draw(cam) {
-      world.scale.set(cam.scale);
-      world.position.set(cam.view.width / 2 - cam.x * cam.scale, cam.view.height / 2 - cam.y * cam.scale);
-      app.renderer.render(app.stage);
-    },
+  // ---- what is asked for ----
+  // A veil lies over the city, with a hole for each thing that is asked for. It
+  // stands in its own light then, and nothing has to be painted again.
+  const shape = (n) => {
+    if (!n.building || n.children.length) return n.poly && n.poly.map((p) => project(p.x, p.y));
+    const f = { ...n.frame, x: n.at.x, y: n.at.y }, foot = [[-0.52, -0.52], [0.52, -0.52], [0.52, 0.52], [-0.52, 0.52]].map(([x, y]) => { const p = outOf(f, x, y); return project(p.x, p.y); }), up = roofOf(n) * UP;
+    const l = foot.reduce((p, q) => (q.x < p.x ? q : p)), r = foot.reduce((p, q) => (q.x > p.x ? q : p)), t = foot.reduce((p, q) => (q.y < p.y ? q : p)), b = foot.reduce((p, q) => (q.y > p.y ? q : p));
+    return [l, b, r, { x: r.x, y: r.y - up * 0.8 }, { x: t.x, y: t.y - up }, { x: l.x, y: l.y - up * 0.8 }];
   };
+  function look(on, sel) {
+    bright = on; chosen = sel; for (const c of veil.removeChildren()) c.destroy();
+    if (!on || !model) return;
+    const w = whole(), holes = new PIXI.Graphics(), sheetOf = new PIXI.Graphics().rect(w.x - w.w, w.y - w.h, w.w * 3, w.h * 3).fill({ color: night ? 0x0b0a1c : 0xe9d9b4, alpha: night ? 0.62 : 0.6 });
+    let any = 0;
+    const open = (n) => { if (n.absent) return; if (n.kind !== "empire" && ((n.building && on(n)) || n === sel)) { const p = shape(n); if (p) { holes.poly(p).fill(0xffffff); any++; } } n.children.forEach(open); };
+    open(model.empire);
+    veil.addChild(sheetOf);
+    if (any) { veil.addChild(holes); sheetOf.setMask({ mask: holes, inverse: true }); } else holes.destroy();
+  }
+
+  // ---- connections ----
+  const uniforms = new PIXI.UniformGroup({ uScale: { value: 1, type: "f32" } });
+  const shader = PIXI.Shader.from({ gl: { vertex: VERTEX, fragment: FRAGMENT }, resources: { ribbon: uniforms } });
+  let strips = null;
+  function setArcs(list) {
+    if (strips) { const g = strips.geometry; strips.destroy(); g.destroy(true); strips = null; }
+    if (!list.length) return;
+    const s = stripsOf(list), each = (data, format) => ({ buffer: data, format });
+    strips = new PIXI.Mesh({ geometry: new PIXI.Geometry({ attributes: { aPosition: each(s.at, "float32x2"), aWay: each(s.dir, "float32x2"), aInfo: each(s.info, "float32x3"), aPaint: each(s.paint, "float32x4"), aRun: each(s.run, "float32x3") } }), shader });
+    lines.addChild(strips);
+  }
+
+  // ---- the mark on what is selected ----
+  function setMark(n, scale) {
+    for (const c of marks.removeChildren()) c.destroy();
+    if (!n || !n.frame) return;
+    const f = n.at && { ...n.frame, x: n.at.x, y: n.at.y }, ring = (n.at && !n.children.length ? [[-0.62, -0.62], [0.62, -0.62], [0.62, 0.62], [-0.62, 0.62]].map(([a, b]) => outOf(f, a, b)) : n.poly || []).map((p) => { const q = project(p.x, p.y); return { x: q.x, y: q.y - Math.max(0, town.terrain.at(p.x, p.y)) * UP }; });
+    if (!ring.length) return;
+    const g = new PIXI.Graphics(); for (const [w, c] of [[7, INK], [3.8, GOLD]]) g.poly(ring).stroke({ width: Math.max(w, 2 * w * scale) / scale, color: c, join: "round" });
+    marks.addChild(g);
+  }
+
+  // ---- columns of light ----
+  const beamOf = (() => { const kept = new Map(); return (color) => { if (!kept.has(color)) { const c = makeCanvas(24, 128), g = c.getContext("2d"), r = (color >> 16) & 255, q = (color >> 8) & 255, b = color & 255, v = g.createLinearGradient(0, 128, 0, 0); v.addColorStop(0, `rgba(${r},${q},${b},.95)`); v.addColorStop(1, `rgba(${r},${q},${b},.25)`); g.fillStyle = `rgba(${r},${q},${b},.25)`; g.fillRect(0, 0, 24, 128); g.fillStyle = v; g.fillRect(6, 0, 12, 128); kept.set(color, PIXI.Texture.from(c)); } return kept.get(color); }; })();
+  let columns = [];
+  function setColumns() {
+    for (const c of lights.removeChildren()) c.destroy();
+    const seen = new Set(); columns = [];
+    for (const it of town.plots) { const c = columnOf(it.node); if (!c || !it.node.at || seen.has(it.node.key)) continue; seen.add(it.node.key); const s = new PIXI.Sprite(beamOf(c.color)), p = project(it.node.at.x, it.node.at.y); s.anchor.set(0.5, 1); s.position.set(p.x, p.y - roofOf(it.node) * UP); lights.addChild(s); columns.push({ s, c, node: it.node }); }
+  }
+
+  function draw(cam) {
+    const n = cam.at, mpp = (cam.dist * 2 * Math.tan(cam.fov / 2)) / view.height;
+    world.scale.set(n.scale); world.position.set(view.width / 2 + cam.shift - n.x * n.scale, view.height / 2 + cam.lift - n.y * n.scale);
+    uniforms.uniforms.uScale = n.scale; lines.alpha = night ? 0.78 : 1;
+    for (const { s, c, node } of columns) { s.width = 13 / n.scale; s.height = columnHeight(c, mpp) * UP; s.alpha = !bright || bright(node) ? 0.92 : 0.25; }
+    if (city) lay(cam);
+    app.render();
+  }
+
+  // portrait draws one building for the legend.
+  function portrait(kind, roof, w = 192, h = 220) {
+    const g = modelFor(kind, roof, 0, true), look = { c: 1, s: 0, tall: 1, lit: 1, ink: 1 }, e = extentOf(g, look, 1), k = Math.min(1.9, (w - 12) / e.w, (h - 14) / e.h), f = extentOf(g, look, k), out = makeCanvas(w, h), c = out.getContext("2d");
+    c.fillStyle = "#dcb964"; c.fillRect(0, 0, w, h);
+    const t = makeCanvas(f.w, f.h); t.getContext("2d").putImageData(new ImageData(cast(g, look, k, f), f.w, f.h), 0, 0);
+    c.drawImage(t, Math.round((w - f.w) / 2), h - 8 - f.h);
+    return out;
+  }
+
+  const api = {
+    setModel, setArcs, setMark, look, alive, draw, canvas: app.canvas, portrait, world: true, onRestored: null,
+    night(on) { if (on !== night) { night = on; was = ""; look(bright, chosen); } },
+    riders: (list) => { riders = list; }, races: (list) => { races = list; }, queues: (map) => { waiting = map; },
+    town: () => town,
+    pick(cam, sx, sy) {
+      const { from, way } = cam.ray(sx, sy); let best = null, near = Infinity;
+      for (const b of town.boxes) { if (!b.node) continue; const far = hitBox(from, way, b); if (far < near) { near = far; best = b.node; } }
+      return best;
+    },
+    renderer: () => "webgl (pixi.js)",
+    // busy says whether something in sight is still being painted.
+    busy: () => !need || need.seen.some((t) => { const q = squares.get(t.id + (night ? "n" : "d")); return !q || q.stale; }),
+    cost: () => ({ squares: squares.size, painted, ms: Math.round(cost), waiting: !need || api.busy() }),
+    finish: () => { const g = app.renderer.gl; if (g) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); },
+    full: ratio, sharp() {},
+    resize(w, h) { view = { width: Math.max(1, w), height: Math.max(1, h) }; app.renderer.resolution = ratio(); app.renderer.resize(view.width, view.height); was = ""; },
+  };
+  return api;
 }

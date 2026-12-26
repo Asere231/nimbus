@@ -12,7 +12,7 @@
 // nothing dearer, so that it follows a winding street as a walker does.
 
 import { hash32 } from "./map-geo.js";
-import { BLOCK, STREET, outOf } from "./world-layout.js";
+import { BLOCK, STREET, outOf } from "./map-layout.js";
 
 const ROAD = 10, OPEN = 13, WILD = 17, HOUSE = 170, SEA = 255, BUILT = 80;
 const MOST = 700000;                    // squares; past it they are twice as wide

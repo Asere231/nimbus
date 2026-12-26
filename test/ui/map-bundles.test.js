@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel } from "../../internal/ui/static/map-model.js";
 import { buildLinks } from "../../internal/ui/static/map-links.js";
-import { layoutWorld } from "../../internal/ui/static/world-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
-import { arcsOf, strengthOf, shows, FAINT } from "../../internal/ui/static/world-arcs.js";
-import { bundled, quarterOf, farOff, broken, thick, alone, sealsOf } from "../../internal/ui/static/world-bundles.js";
+import { layoutWorld } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/map-town.js";
+import { arcsOf, strengthOf, shows, FAINT } from "../../internal/ui/static/map-arcs.js";
+import { bundled, quarterOf, farOff, broken, thick, alone, sealsOf } from "../../internal/ui/static/map-bundles.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const world = (rs) => { const model = layoutWorld(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r])))), links = buildLinks(model), floor = buildTown(model).heights.floor; return { model, links, floor, arcs: arcsOf(model, links, floor) }; };

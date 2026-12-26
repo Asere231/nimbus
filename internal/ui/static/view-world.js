@@ -2,15 +2,16 @@
 // the files that begin with world-.
 
 import * as atlas from "./map-view.js";
-import * as layout from "./world-layout.js";
-import * as ways from "./world-ways.js";
+import * as layout from "./map-layout.js";
+import * as ways from "./map-ways.js";
 import { createWorldScene } from "./world-scene.js";
-import { createWorldOverlay } from "./world-overlay.js";
-import { worldCamera, clearView, BEFORE, FLY_TILTS, PLOT } from "./world-geo.js";
-import { frontOf } from "./world-town.js";
+import { createWorldOverlay } from "./map-overlay.js";
+import { worldCamera, clearView, BEFORE, FLY_TILTS } from "./world-geo.js";
+import { PLOT } from "./map-land.js";
+import { frontOf } from "./map-town.js";
 import { firstView, fitView, flightOver, along, FLIGHT_MS } from "./world-flight.js";
-import { arcsOf, strengthOf, shows } from "./world-arcs.js";
-import { bundled, farOff } from "./world-bundles.js";
+import { arcsOf, strengthOf, shows } from "./map-arcs.js";
+import { bundled, farOff } from "./map-bundles.js";
 import { sharpener } from "./world-sharp.js";
 
 export const WORLD = {

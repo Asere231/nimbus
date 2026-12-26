@@ -2,6 +2,8 @@
    .mode-map or belongs to an element only the map has. */
 .mode-map .classic-only, .mode-classic .map-only { display: none !important; }
 body:not(.full-pane) .full-only { display: none !important; }
+/* A picture that is seen from one side only has nothing to turn. */
+body:not(.turns) .turn-only { display: none !important; }
 
 .mode-map {
   --bg: #1d0a21; --bg-2: #280f2d; --panel: #35163a; --line: #4f2a52; --line-2: #6d4169;

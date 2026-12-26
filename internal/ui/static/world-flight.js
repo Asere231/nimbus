@@ -3,9 +3,10 @@
 // Sophia, and out again to the first view. Only numbers; map-view.js flies it.
 
 import { project } from "./map-geo.js";
-import { fitTo, pitchAt, PLOT } from "./world-geo.js";
+import { PLOT } from "./map-land.js";
+import { fitTo, pitchAt } from "./world-geo.js";
 import { SOPHIA_SCALE } from "./art-sophia.js";
-import { outOf } from "./world-layout.js";
+import { outOf } from "./map-layout.js";
 
 export const FLIGHT_MS = 19000;
 

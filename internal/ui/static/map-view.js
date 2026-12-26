@@ -8,14 +8,13 @@ import { $ } from "./dom.js";
 import { state, onMap } from "./state.js";
 import { displayName } from "./types.js";
 import { withGhosts, planIndex, actionFor } from "./plan.js";
-import { cityBefore, hash32, project, trace, unproject } from "./map-geo.js";
+import { cityBefore, project, trace, unproject } from "./map-geo.js";
 import { buildModel, stepModel, tally } from "./map-model.js";
 import { middle } from "./map-words.js";
 import { buildLinks, reachOf, nearOf } from "./map-links.js";
 import { courierFor, gateOf, raceFor, wayOf } from "./map-traffic.js";
 import { lapAt, startOf as raceStart, RACE_MS } from "./map-race.js";
 import { cloudOfAddress, tableOf, CLOUD_ORDER } from "./map-clouds.js";
-import { edgeStyle } from "./map-kinds.js";
 import { searchOf } from "./map-search.js";
 import { roofOf } from "./art-models.js";
 import { initPanels, apply as applyPanels, followSelection, covered, whenReplayCloses } from "./map-panes.js";
@@ -50,9 +49,9 @@ let hover = null, onSelect = () => {}, onTally = () => {}, onCity = () => {};
 let plan = new Map();
 const filter = { text: "", groups: new Set(), states: new Set() };
 const calls = { own: 0, seen: 0, placed: 0, gate: 0, deliveries: 0, skipped: 0 };
-// `arcs` is what `lines` is on the 2D map: all connections, which the 3D world
-// shows from the start, since they fly over the roofs.
-const options = { paused: false, reads: false, lines: false, arcs: true, night: false };
+// `arcs` are all the connections, which are shown from the start, since they
+// fly over the roofs.
+const options = { paused: false, reads: false, arcs: true, night: false };
 
 const view = { width: 1, height: 1 };
 
@@ -70,7 +69,7 @@ export function initMap(handlers) {
 
 // full says whether the picture fills the window, with the panels lying over it.
 const full = () => onMap() && Boolean(pictures[state.mode].full);
-const showLinesButton = () => $("#map-lines").setAttribute("aria-pressed", String(options[pictures[state.mode].links]));
+const showLinesButton = () => $("#map-lines").setAttribute("aria-pressed", String(options.arcs));
 const remember = () => { try { localStorage.setItem("nimbus.map", JSON.stringify(options)); } catch (_) { /* no storage */ } };
 const still = () => calm.matches || options.paused;
 
@@ -121,7 +120,7 @@ function setScene() {
   const p = pictures[state.mode], town = scene.setModel(model, ruins);
   p.shown = model;
   if (!cam) cam = p.cam = p.camera(view, model.world, town);
-  if (scene.world) cam.land = town.heights;
+  cam.land = town.heights;
   drawn = "";
 }
 
@@ -141,6 +140,7 @@ export function updateMap() {
   applyPanels();
   if (!onMap()) { endTour(); return; }
   showLinesButton();
+  document.body.classList.toggle("turns", pictures[state.mode].turns !== false);
   if (!choose()) return;
   followSelection(state.selected);
   const now = { rev: state.rev, replay: state.replay, plan: state.plan, kit: pictures[state.mode].kit };
@@ -266,7 +266,7 @@ function rebuild(now) {
   if (!tour && (!touched || first)) opening();
   // Not only at the first drawing: a live page is drawn once before it has
   // heard of any resource, and there is nothing to fly to yet.
-  if (scene.world && !tour && !touched && !flown() && !still() && !state.replay && !state.selected) startTour();
+  if (!tour && !touched && !flown() && !still() && !state.replay && !state.selected) startTour();
   built = { ...now, at: performance.now(), current: built.current };
   buildCost = performance.now() - t0;
   onTally(tally(model), live);
@@ -329,7 +329,7 @@ let written = []; // the labels of the last picture
 let opened = null;
 const chipAt = (x, y) => written.find((l) => l.compact && x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h);
 function openChip(key) { if (opened !== key) { opened = key; invalidate(); } }
-const queuesNow = () => { const now = state.replay ? NOBODY : state.queues; if (scene.queues) scene.queues(now); return now; };
+const queuesNow = () => { const now = state.replay ? NOBODY : state.queues; scene.queues(now); return now; };
 
 // lookedAt tells the page which city is before the viewer, once a move of the
 // camera has brought another there. A flight says it where it ends.
@@ -359,7 +359,7 @@ function frame(t) {
   if (tour) tourStep(t);
   if (flight) {
     const k = Math.min(1, (t - flight.t0) / flight.ms), e = 1 - (1 - k) ** 3;
-    // In 3D a long way is flown in a bow, up and down again.
+    // A long way is flown in a bow, up and down again.
     cam.scale = flight.a.scale * (flight.b.scale / flight.a.scale) ** e * Math.exp(-(flight.bow || 0) * Math.sin(Math.PI * e));
     cam.x = flight.a.x + (flight.b.x - flight.a.x) * e;
     cam.y = flight.a.y + (flight.b.y - flight.a.y) * e;
@@ -368,11 +368,10 @@ function frame(t) {
     if (cam.settle) cam.settle();
     if (k >= 1) flight = null;
   }
-  const gliding = cam.step ? (still() ? (cam.settle(), false) : cam.step(Math.min(0.1, Math.max(0.001, (t - tick) / 1000)))) : false;
+  const gliding = still() ? (cam.settle(), false) : cam.step(Math.min(0.1, Math.max(0.001, (t - tick) / 1000)));
   if (!flight && !tour) lookedAt();
-  const leaning = cam.eye ? lean() : false;
-  if (leaning && cam.settle && still()) cam.settle();
-  searching = false;
+  const leaning = lean();
+  if (leaning && still()) cam.settle();
   pulses = pulses.filter((p) => t - p.from < 1100 && model.nodes.has(p.node.key));
   couriers = couriers.filter((c) => t - c.t0 < c.ms + 700);
   if (moves()) { clock += Math.min(0.1, Math.max(0, (t - tick) / 1000)); }
@@ -381,32 +380,15 @@ function frame(t) {
   for (const [k, since] of races) if (t - since >= RACE_MS || !model.nodes.has(k)) races.delete(k);
   // With motion off the team stands on its track for as long.
   const teams = [...races].map(([key, since]) => ({ key, ...(lapAt(still() ? 0 : Math.max(0, t - since)) || lapAt(0)) }));
-  if (scene.races) scene.races(teams);
-  if (scene.riders) { scene.riders(riding); for (const r of riding) r.solid = true; }
+  scene.races(teams); scene.riders(riding);
   scene.alive(clock, cam);
-  if (cam.eye) return drawWorld(t, riding, gliding || leaning);
-  const mine = lit && state.selected ? (links.byKey.get(state.selected) || []).filter((e) => !e.containment) : [];
-  const roads = links.edges.filter(isRoad);
-  const everything = options.lines ? links.edges.filter((e) => !e.containment && !isRoad(e)) : [];
-  const roadList = walked(state.selected ? roads.filter((e) => !mine.includes(e)) : roads);
-  const lineList = walked(mine.length ? mine : everything);
-  paintWays(roadList, lineList, mine.length > 0);
-  scene.draw(cam);
-  written = overlay.draw(cam, model, {
-    selected: state.selected, lit, bright, ruins,
-    roads: roadList, lines: lineList, nameLines: mine.length > 0, panels: panels(),
-    guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
-    pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : Math.max(0, t - p.from) / 1100 })),
-    couriers: riding, teams, sees: cam.land && cam.land.sees,
-  });
-  after(gliding || leaning);
+  drawWorld(t, riding, gliding || leaning);
 }
 
-let sharp = null;
-let settling = null;
-// drawWorld is the 3D picture, once everything has moved.
+let sharp = {}, settling = null;
+// drawWorld is the picture, once everything has moved.
 function drawWorld(t, riding, moving) {
-  const list = flying(), how = (sharp = sharp || kit.sharpener())([cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.shift, cam.lift].join(), t, scene.full());
+  const list = flying(), how = (sharp[state.mode] = sharp[state.mode] || kit.sharpener())([cam.eye.x, cam.eye.y, cam.eye.z, cam.look.x, cam.look.y, cam.look.z, cam.shift, cam.lift].join(), t, scene.full());
   scene.sharp(how.ratio); scene.night(options.night);
   clearTimeout(settling); if (how.until) settling = setTimeout(invalidate, how.until - t + 4);
   scene.draw(cam);
@@ -414,7 +396,7 @@ function drawWorld(t, riding, moving) {
     selected: state.selected, opened, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : Math.max(0, t - p.from) / 1100 })),
-    couriers: riding, sees: cam.land && cam.land.sees,
+    couriers: riding, sees: cam.sees || cam.land.sees,
   });
   after(moving);
 }
@@ -438,8 +420,8 @@ function flying() {
 
 function after(moving) {
   drawMinimap();
-  if (flight || tour || moving || pulses.length || couriers.length || races.size || searching) invalidate();
-  else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, scene.world ? 24 : 45); }
+  if (flight || tour || moving || pulses.length || couriers.length || races.size) invalidate();
+  else if (moves()) { clearTimeout(breath); breath = setTimeout(invalidate, 24); }
 }
 
 // The sea and the streets move at about twenty pictures a second, and only
@@ -449,33 +431,10 @@ const moves = () => !still() && !document.hidden;
 document.addEventListener("visibilitychange", () => { invalidate(); waits.within(0); });
 calm.addEventListener("change", () => invalidate());
 
-// walked finds the way of each connection. A search takes a moment, so a map
-// with thousands of them finds the rest in the pictures that follow.
-let searching = false;
-function walked(list) {
-  const until = performance.now() + 14, out = [];
-  for (const e of list) {
-    const points = ways.wayFor(e.from, e.to, () => performance.now() < until);
-    if (points === undefined) { searching = true; continue; }
-    if (!points) continue;
-    if (!e.trace || e.on !== ways) { e.trace = trace(e.road ? points : kit.lane(points, hash32(e.from + e.to + e.kind))); e.on = ways; }
-    out.push({ e, trace: e.trace, style: edgeStyle(e.kind), built: e.road ? (/circuit/.test(e.kind) ? "circuit" : /VPN/.test(e.kind) ? "vpn" : "peering") : null });
-  }
-  return out;
-}
-function paintWays(roads, lines, chosen) {
-  // Widths are in the ground's own measure but never thinner than can be
-  // seen, so they are painted again when the scale has changed enough.
-  const key = [Math.round(Math.log(cam.scale) * 7), roads.length, lines.length, state.selected, options.lines, chosen].join();
-  if (key === drawn) return;
-  drawn = key;
-  scene.setWays([...roads.map((w) => ({ ...w, points: w.trace.points, faint: lines.length > 0 && chosen })), ...lines.map((w) => ({ ...w, points: w.trace.points, faint: !chosen, chosen }))], cam.scale);
-}
-
 // panels are the parts of the view that something of the page covers.
 function panels() {
   const box = $("#map-stage").getBoundingClientRect(), out = [];
-  for (const id of ["#map-side", "#map-mini", "#map-traffic", "#map-council", "#map-legend", ".map-tools", ...(scene.world ? [".top", ".canvas-toolbar", "#map-filters", "#planbar", ".side", "#timeline", "#map-skip"] : [])]) {
+  for (const id of ["#map-side", "#map-mini", "#map-traffic", "#map-council", "#map-legend", ".map-tools", ".top", ".canvas-toolbar", "#map-filters", "#planbar", ".side", "#timeline", "#map-skip"]) {
     const e = $(id), r = e && !e.hidden && e.getBoundingClientRect();
     if (r && r.width && r.height) out.push({ x: r.left - box.left - 3, y: r.top - box.top - 3, w: r.width + 6, h: r.height + 6 });
   }
@@ -531,9 +490,9 @@ function ride(c, t) {
     const [start, end] = wayOf({ from: from && from.key, to: to && to.key }), last = end === "gate" ? gate && gate.key : end;
     if (start !== "sea") points = last && last !== start ? ways.wayFor(start, last) : null;
     else if (gate && gate.gate) {
-      // In 3D the horse is seen to be one, so it starts on the quay.
-      const g = gate.gate, out = cam.eye ? 0.35 : 3, sea = { x: g.x + g.dx * out, y: g.y + g.dy * out };
-      points = [sea, ...(to ? ways.wayFor(gate.key, to.key) || [] : [{ x: g.x + g.dx * (cam.eye ? -0.6 : 0.2), y: g.y + g.dy * (cam.eye ? -0.6 : 0.2) }])];
+      // The horse is seen to be one, so it starts on the quay.
+      const g = gate.gate, out = 0.35, sea = { x: g.x + g.dx * out, y: g.y + g.dy * out };
+      points = [sea, ...(to ? ways.wayFor(gate.key, to.key) || [] : [{ x: g.x - g.dx * 0.6, y: g.y - g.dy * 0.6 }])];
     }
     c.path = points && points.length > 1 ? trace(points) : null;
     c.on = ways;
@@ -563,25 +522,20 @@ function moveTo(target, far) {
   const b = { x: target.x, y: target.y, scale: Math.min(cam.max, Math.max(cam.min, target.scale)) };
   if (target.yaw !== undefined) { b.yaw = target.yaw; b.tilt = target.tilt; }
   if (still() || !far) { Object.assign(cam, b); cam.clamp(); flight = null; } else flight = { a: { x: cam.x, y: cam.y, scale: cam.scale, yaw: cam.yaw, tilt: cam.tilt }, b, turn: b.yaw !== undefined, t0: performance.now(), ms: 650 };
-  if (flight && cam.eye) {
+  if (flight) {
     const long = Math.hypot(b.x - cam.x, b.y - cam.y) * Math.min(cam.scale, b.scale) / view.width;
     flight.bow = Math.min(1.1, long * 0.5); flight.ms = 900 + Math.min(1100, long * 700);
-  } else if (cam.settle && !flight) cam.settle();
+  } else cam.settle();
   invalidate();
 }
 
 // frameBox puts a box in the part of the view the list does not cover.
 function frameBox(b, most = 1.6) {
-  if (cam.eye) {
-    // In 3D the middle of the picture itself is moved, not what is looked at.
-    const c = covered();
-    return { x: b.x + b.w / 2, y: b.y + b.h / 2, scale: Math.min(most, Math.min((view.width - c.left - c.right) / b.w, (view.height - c.bottom) / b.h) * 0.9) };
-  }
-  const cover = sideWidth();
-  const scale = Math.min(most, Math.min((view.width - cover) / b.w, view.height / b.h) * 0.86);
-  return { x: b.x + b.w / 2 - cover / 2 / scale, y: b.y + b.h / 2, scale };
+  // The middle of the picture itself is moved, not what is looked at.
+  const c = covered();
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2, scale: Math.min(most, Math.min((view.width - c.left - c.right) / b.w, (view.height - c.bottom) / b.h) * 0.9) };
 }
-// lean moves the middle of the 3D picture to the middle of what the panels
+// lean moves the middle of the picture to the middle of what the panels
 // leave free, a little in every frame, and says whether it is still moving.
 function lean() {
   const c = covered(), x = (c.left - c.right) / 2, y = -c.bottom / 2, d = Math.abs(x - cam.shift) + Math.abs(y - cam.lift);
@@ -589,26 +543,20 @@ function lean() {
   cam.shift += (x - cam.shift) * k; cam.lift += (y - cam.lift) * k;
   return d >= 1;
 }
-const sideWidth = () => ($("#map-side").classList.contains("closed") || view.width < 700 ? 0 : 264);
 
 function flyTo(n, zoom = true) {
   touched = true;
   if (n.kind === "empire") return fitAll(true);
-  if (cam.eye) {
-    const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
-    if (n.building && n.spot) {
-      // Also one that holds others: it is looked at itself, from a clear side.
-      const c = project(n.at.x, n.at.y);
-      f.x = c.x; f.y = c.y;
-      if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
-      // Who waits stands before the door, and is looked at from there.
-      Object.assign(f, kit.clearView(cam.land, n.at.x * kit.PLOT, n.at.y * kit.PLOT, roofOf(n), cam.distAt(f.scale), ...(n.kind === "steps" ? [kit.frontOf(n), kit.FLY_TILTS, kit.BEFORE] : [cam.yaw, kit.FLY_TILTS])));
-    // Walled land is looked down into, over its walls.
-    } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
-    return moveTo(f, true);
-  }
-  const b = boundsOf(n), f = frameBox(b, n.building && !n.children.length ? 1.25 : 1.6);
-  if (n.building && !n.children.length) { const c = centreOf(n); f.x = c.x - sideWidth() / 2 / Math.max(1.15, f.scale); f.y = c.y; f.scale = zoom ? Math.max(1.15, Math.min(cam.scale, 1.6)) : cam.scale; }
+  const alone = n.building && !n.children.length, f = frameBox(boundsOf(n), n.kind === "city" ? 0.9 : 1.6);
+  if (n.building && n.spot) {
+    // Also one that holds others: it is looked at itself, from a clear side.
+    const c = project(n.at.x, n.at.y);
+    f.x = c.x; f.y = c.y;
+    if (alone) f.scale = zoom ? Math.max(1.5, Math.min(cam.scale, 2.6)) : cam.scale;
+    // Who waits stands before the door, and is looked at from there.
+    Object.assign(f, kit.clearView(cam.land, n.at.x * kit.PLOT, n.at.y * kit.PLOT, roofOf(n), cam.distAt(f.scale), ...(n.kind === "steps" ? [kit.frontOf(n), kit.FLY_TILTS, kit.BEFORE] : [cam.yaw, kit.FLY_TILTS])));
+  // Walled land is looked down into, over its walls.
+  } else { f.yaw = cam.yaw; f.tilt = n.kind === "city" ? 0.06 : 0.3; }
   moveTo(f, true);
 }
 
@@ -616,11 +564,11 @@ function flyTo(n, zoom = true) {
 // too small to read, the city of the cloud that is chosen.
 function opening() {
   const city = view.width < 620 && model.empire.children.find((c) => c.cloud === state.cloud && !c.absent);
-  if (cam.eye && heroView()) moveTo(heroView(), false);
+  if (heroView()) moveTo(heroView(), false);
   else if (city && !state.replay) moveTo(frameBox(boundsOf(city), 1.1), false); else fitAll();
 }
 
-// The city the 3D world is first seen in: the capital, or the first there is.
+// The city that is seen first: the capital, or the first there is.
 const firstCity = () => model.empire.children.find((c) => c.landmark && !c.absent) || model.empire.children.find((c) => !c.absent);
 const narrow = () => (view.width < 620 ? 1.3 : 1);
 function heroView() {
@@ -651,9 +599,9 @@ function tourStep(t) {
 function tourTo(k) { Object.assign(cam, kit.along(tour ? tour.at : tourStops(), k)); cam.settle(); }
 
 function fitAll(animate = false) {
-  const top = $(".top"), f = (cam.eye && kit.fitView(model, cam, { ...covered(), top: top.offsetHeight })) || frameBox(model.frame, 1.1);
+  const top = $(".top"), f = kit.fitView(model, cam, { ...covered(), top: top.offsetHeight }) || frameBox(model.frame, 1.1);
   // Facing north again, by the shortest way round.
-  if (cam.eye) f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI;
+  f.yaw = Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI;
   moveTo(f, animate);
 }
 
@@ -689,11 +637,7 @@ export function flyToCloud(cloud) {
 function at(sx, sy) {
   for (const l of written) if (l.node && (l.fade ?? 1) > 0.4 && sx >= l.x && sx <= l.x + l.w && sy >= l.y && sy <= l.y + l.h) return l.node;
   const w = cam.toWorld(sx, sy);
-  if (scene.pick) return scene.pick(cam, sx, sy) || landAt(w);
-  const p = unproject(w.x, w.y), n = scene.over(w.x, w.y) || standing(p.x, p.y);
-  if (n) return n;
-  for (const c of model.empire.children) if (c.landmark && !c.absent) { const b = kit.domeOf(c.landmark); if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return c; }
-  return landAt(w);
+  return scene.pick(cam, sx, sy) || landAt(w);
 }
 function landAt(w) {
   const p = unproject(w.x, w.y);
@@ -701,17 +645,6 @@ function landAt(w) {
   while (next) { n = next; next = n.children.find((c) => !c.zone && !c.absent && within(c, p.x, p.y)); }
   return n;
 }
-function standing(x, y) {
-  let found = null;
-  const walk = (n) => {
-    if (n.absent) return;
-    if (n.spot && x >= n.spot.x && x < n.spot.x + 1 && y >= n.spot.y && y < n.spot.y + 1) { found = n; return; }
-    for (const c of n.children) { if (found) return; if (within(c, x, y) || c.kind === "city") walk(c); }
-  };
-  walk(model.empire);
-  return found;
-}
-
 function wire() {
   const el = $("#map-overlay"), pointers = new Map();
   let moved = 0, pinch = 0, twist = 0, middle = 0;
@@ -819,10 +752,10 @@ function wire() {
   for (const what of ["pointerdown", "wheel", "gesturestart"]) document.addEventListener(what, enough, { capture: true, passive: true });
   document.addEventListener("keydown", enough, true);
   $("#map-skip").addEventListener("click", () => { opening(); el.focus(); });
-  $("#map-tour").addEventListener("click", () => { if (model && cam.eye && !tour) { if (still()) opening(); else startTour(); } });
+  $("#map-tour").addEventListener("click", () => { if (model && !tour) { if (still()) opening(); else startTour(); } });
   $("#map-in").addEventListener("click", () => zoomBy(1.4));
   $("#map-out").addEventListener("click", () => zoomBy(1 / 1.4));
-  $("#map-fit").addEventListener("click", () => { if (model) { touched = Boolean(cam.eye); fitAll(true); } });
+  $("#map-fit").addEventListener("click", () => { if (model) { touched = true; fitAll(true); } });
   for (const [id, d] of [["#map-left", -1], ["#map-right", 1]]) $(id).addEventListener("click", () => { if (model && cam.turn) { touched = true; flight = null; cam.turn((d * Math.PI) / 4 / 0.005, 0); invalidate(); } });
   const flag = (id, key, after) => {
     const b = $(id); b.setAttribute("aria-pressed", String(options[key]));
@@ -832,7 +765,7 @@ function wire() {
   flag("#map-reads", "reads", () => {});
   const dusk = () => document.body.classList.toggle("night", options.night);
   flag("#map-night", "night", () => { dusk(); invalidate(); }); dusk();
-  $("#map-lines").addEventListener("click", () => { const k = pictures[state.mode].links; options[k] = !options[k]; remember(); showLinesButton(); invalidate(); });
+  $("#map-lines").addEventListener("click", () => { options.arcs = !options.arcs; remember(); showLinesButton(); invalidate(); });
   $("#map-help").addEventListener("click", () => {
     if (full()) return; // it is a panel there: map-panes.js
     const l = $("#map-legend"); l.hidden = !l.hidden; $("#map-help").setAttribute("aria-expanded", String(!l.hidden)); if (!l.hidden && model) legend(); });
@@ -889,31 +822,14 @@ function drawMinimap() {
   const g = c.getContext("2d"), m = miniScale();
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = "#2a7f93"; g.fillRect(0, 0, c.clientWidth, c.clientHeight);
-  const quad = (x, y, w, h, fill, stroke) => {
-    g.beginPath();
-    for (const [px, py] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) { g.lineTo((px - py) * 64 * m.k + m.x, (px + py) * 32 * m.k + m.y); }
-    g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
-  };
-  const e = model.empire;
-  if (model.coast) miniWorld(g, c, m); else quad(-400, -400, 400.4, 400.4, "#dcb964");
-  for (const n of model.coast ? [] : e.children) {
-    if (n.absent) continue;
-    quad(n.x, n.y, n.w, n.h, "#eadfc4", "#" + tableOf(n.cloud).BANNER.toString(16).padStart(6, "0"));
-    for (const k of n.children) if (!k.building) { quad(k.x, k.y, k.w, k.h, k.kind === "network" ? "#c98a6b" : "#cdb983"); if (k.kind === "network") for (const d of k.children) if (!d.building) quad(d.x, d.y, d.w, d.h, "#7fa58a"); }
-  }
+  miniWorld(g, c, m);
   const sel = model.nodes.get(state.selected);
   if (sel) { const p = centreOf(sel); g.beginPath(); g.arc(p.x * m.k + m.x, p.y * m.k + m.y, 4, 0, 7); g.fillStyle = "#f5d77a"; g.fill(); g.strokeStyle = "#2a0b2e"; g.lineWidth = 1.5; g.stroke(); }
-  if (cam.footprint) {
-    g.beginPath(); for (const p of cam.footprint()) g.lineTo(p.x * m.k + m.x, p.y * m.k + m.y); g.closePath();
-    g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.stroke();
-    return;
-  }
-  const a = cam.toWorld(0, 0), b = cam.toWorld(view.width, view.height);
-  g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
-  g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.strokeRect(a.x * m.k + m.x, a.y * m.k + m.y, (b.x - a.x) * m.k, (b.y - a.y) * m.k);
+  g.beginPath(); for (const p of cam.footprint()) g.lineTo(p.x * m.k + m.x, p.y * m.k + m.y); g.closePath();
+  g.strokeStyle = "#2a0b2e"; g.lineWidth = 3.5; g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.stroke();
 }
 
-// miniWorld is the coast and the land of the 3D world. The coast is looked up
+// miniWorld is the coast and the land. The coast is looked up
 // once for each layout, for every second pixel.
 let coastOf = null, coastArt = null;
 function miniWorld(g, c, m) {
@@ -936,21 +852,13 @@ function miniWorld(g, c, m) {
 
 // ---- the legend and the picture --------------------------------------------
 function legend() {
-  drawLegend(model, links, (kind) => {
-    if (scene.portrait) { const c = scene.portrait(kind, tableOf(state.cloud).ROOF); c.setAttribute("aria-hidden", "true"); invalidate(); return c; }
-    const c = Object.assign(document.createElement("canvas"), { width: 96, height: 110 }), f = scene.picture(kind, { roof: tableOf(state.cloud).ROOF, lit: true, real: true });
-    // The building stands in the lower part of its cell.
-    const w = f.w * 0.72, h = (w * 110) / 96;
-    c.getContext("2d").drawImage(f.canvas, f.x + (f.w - w) / 2, f.y + f.h - h, w, h, 0, 0, 96, 110);
-    c.setAttribute("aria-hidden", "true");
-    return c;
-  }, Boolean(scene.world));
+  drawLegend(model, links, (kind) => { const c = scene.portrait(kind, tableOf(state.cloud).ROOF); c.setAttribute("aria-hidden", "true"); invalidate(); return c; }, Boolean(cam.turn));
 }
 
 // exportMap is the map as it is on the screen, names included.
 export function exportMap() {
   if (!scene || !model) return;
-  if (scene.sharp) scene.sharp(scene.full());
+  scene.sharp(scene.full());
   scene.draw(cam); // the drawing buffer is only sure to be there right after
   const top = $("#map-overlay"), c = Object.assign(document.createElement("canvas"), { width: top.width, height: top.height });
   const g = c.getContext("2d");
@@ -969,7 +877,6 @@ export function exportMap() {
 function pointsOf(key) {
   const n = model && model.nodes.get(key);
   if (!n || !n.spot) return [];
-  if (!cam.see) { const c = centreOf(n), p = cam.toScreen(c.x, c.y); return [0, 10, 24].flatMap((up) => [0, -14, 14].map((on) => ({ x: p.x + on, y: p.y - up }))); }
   const top = roofOf(n);
   return [0.35, 0.6, 0.85, 0.1].flatMap((k) => [[0, 0], [-6, -6], [6, 6], [6, -6], [-6, 6]].map(([x, z]) => cam.see(n.at.x * kit.PLOT + x, cam.land.ground(n.at.x, n.at.y) + top * k, n.at.y * kit.PLOT + z))).filter((p) => !p.behind);
 }

@@ -7,8 +7,8 @@
 // under the pointer or a finger, and only the chip can be clicked: whatever
 // lies under the open banner is still there for the pointer.
 
-import { PLOT } from "./world-geo.js";
-import { within } from "./world-layout.js";
+import { PLOT } from "./map-land.js";
+import { within } from "./map-layout.js";
 
 // A city this wide, as a share of the window, is one the viewer is close to.
 export const CLOSE = 0.31;

@@ -11,11 +11,11 @@
 import { underName } from "./map-kinds.js";
 import { middle } from "./map-words.js";
 import { tableOf } from "./map-clouds.js";
-import { PLOT } from "./world-geo.js";
-import { outOf, within } from "./world-layout.js";
+import { PLOT } from "./map-land.js";
+import { outOf, within } from "./map-layout.js";
 import { roofOf } from "./art-models.js";
 import { SOPHIA_SCALE } from "./art-sophia.js";
-import { CHIP_H, closeTo, groundOf, openFrom, spotFor } from "./world-chip.js";
+import { CHIP_H, closeTo, groundOf, openFrom, spotFor } from "./map-chip.js";
 
 export const NAMES_TO = 300;                   // metres
 const PLACES_TO = 4200, SIGNS_TO = 950;
@@ -115,7 +115,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if (n.absent) return;
     if (n.building) {
       standing.push(n);
-      const x = n.at.x * PLOT, z = n.at.y * PLOT, y = roofOf(n) + 2, far = Math.hypot(x - e.x, y - e.y, z - e.z);
+      const x = n.at.x * PLOT, z = n.at.y * PLOT, y = roofOf(n) + 2, far = cam.far(x, y, z);
       const rank = n.key === selected ? 0 : lit && lit.has(n.key) ? 1 : 2;
       // What is not asked about lies low, and has no name over it.
       if (rank < 2 || (far < NAMES_TO && (!bright || bright(n)))) buildings.push({ n, x, y, z, far, rank });
@@ -169,7 +169,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
   function place(n) {
     if (bright && !bright(n)) return;
     const big = n.kind === "city", mark = n.landmark, c = mark ? outOf(mark.frame, 0.8, 0) : n.mid, cx = c.x * PLOT, cz = c.y * PLOT, base = mark ? 64 * SOPHIA_SCALE : 1;
-    const foot = cam.see(cx, base, cz), away = Math.hypot(cx - e.x, e.y, cz - e.z), wide = Math.max(n.w, n.h) * 38 * cam.scaleAt(foot.depth);
+    const foot = cam.see(cx, base, cz), away = cam.far(cx, 0, cz), wide = Math.max(n.w, n.h) * 38 * cam.scaleAt(foot.depth);
     // From far off only the cities are named.
     if (!big && n.key !== selected && (away > PLACES_TO || (above && written >= mostPlaces(view)))) return;
     // Whoever stands inside a place reads its name on the edge of the view.
@@ -227,7 +227,7 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
 
   // What is only scenery takes the room that is left.
   if (!lit) for (const s of signs) {
-    const x = s.at.x * PLOT, z = s.at.y * PLOT, away = Math.hypot(x - e.x, s.up - e.y, z - e.z), p = cam.see(x, s.up, z);
+    const x = s.at.x * PLOT, z = s.at.y * PLOT, away = cam.far(x, s.up, z), p = cam.see(x, s.up, z);
     if (p.behind || away > s.to || (s.water ? cam.dist < 260 : !sees(e, { x, y: s.up, z }))) continue;
     const size = Math.max(0.8, Math.min(1.5, (s.water ? 1900 : 330) / away)), w = (Math.max(measure(s.greek, "sign"), measure(s.name, "signs")) + 10) * size, h = 38 * size;
     const t = { kind: "sign", greek: s.greek, name: s.name, water: s.water, size, w, h, x: p.x - w / 2, y: p.y - h, fade: 0.95 * (1 - ease(s.to * 0.6, s.to, away)) };

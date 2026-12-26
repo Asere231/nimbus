@@ -2,8 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { project } from "../../internal/ui/static/map-geo.js";
-import { frameAt } from "../../internal/ui/static/world-layout.js";
-import { worldCamera, heightsOf, boxAt, hitBox, clearYaw, clearView, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
+import { frameAt } from "../../internal/ui/static/map-layout.js";
+import { heightsOf, boxAt, hitBox, PLOT } from "../../internal/ui/static/map-land.js";
+import { worldCamera, clearYaw, clearView, EYE } from "../../internal/ui/static/world-geo.js";
 
 const near = (a, b, e = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= e, `${m} ${a} is not ${b}`);
 const view = { width: 1200, height: 800 };

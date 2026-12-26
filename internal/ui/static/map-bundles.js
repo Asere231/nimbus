@@ -1,10 +1,10 @@
 // From far off, the connections between two quarters are one ribbon with their
 // number on it. Near by, each is its own again. What is chosen, what a filter
-// finds and what has failed is never put in one. Pure; world-arcs.js has the
+// finds and what has failed is never put in one. Pure; map-arcs.js has the
 // ribbons themselves.
 
-import { arcOf, footingOver, pointAt } from "./world-arcs.js";
-import { ABOVE, mostPlaces } from "./world-labels.js";
+import { arcOf, footingOver, pointAt } from "./map-arcs.js";
+import { ABOVE, mostPlaces } from "./map-labels.js";
 
 // farOff says whether the eye is so far away that quarters are read and not
 // houses. A little nearer or farther than the line, it stays as it `was`.

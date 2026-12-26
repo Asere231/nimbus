@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { layoutWorld, into } from "../../internal/ui/static/world-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
-import { worldCamera, PLOT, EYE } from "../../internal/ui/static/world-geo.js";
+import { layoutWorld, into } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/map-town.js";
+import { PLOT } from "../../internal/ui/static/map-land.js";
+import { worldCamera, EYE } from "../../internal/ui/static/world-geo.js";
 import { firstView, flightOver, along } from "../../internal/ui/static/world-flight.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/art-sophia.js";
 

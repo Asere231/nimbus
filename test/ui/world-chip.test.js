@@ -4,12 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
-import { layoutWorld, centreOf } from "../../internal/ui/static/world-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
+import { layoutWorld, centreOf } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/map-town.js";
 import { fitView } from "../../internal/ui/static/world-flight.js";
 import { worldCamera } from "../../internal/ui/static/world-geo.js";
-import { openFrom } from "../../internal/ui/static/world-chip.js";
-import { chooseWorldLabels, houseBox, wallsBox } from "../../internal/ui/static/world-labels.js";
+import { openFrom } from "../../internal/ui/static/map-chip.js";
+import { chooseWorldLabels, houseBox, wallsBox } from "../../internal/ui/static/map-labels.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const model = layoutWorld(buildModel(new Map(list.map((r) => [r.id.toLowerCase(), r]))));

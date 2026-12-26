@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { layoutWorld, fallen } from "../../internal/ui/static/world-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
+import { layoutWorld, fallen } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/map-town.js";
 
 const asMap = (list) => new Map(list.map((r) => [r.id.toLowerCase(), r]));
 const SUB = "/subscriptions/s", RG = SUB + "/resourceGroups/rg", NET = RG + "/providers/Microsoft.Network/";

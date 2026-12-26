@@ -2,22 +2,28 @@
 // the files that begin with flat-.
 
 import * as atlas from "./map-view.js";
-import * as layout from "./flat-layout.js";
-import * as ways from "./flat-ways.js";
+import * as layout from "./map-layout.js";
+import * as ways from "./map-ways.js";
 import { createScene } from "./flat-scene.js";
-import { createOverlay } from "./flat-overlay.js";
-import { camera } from "./map-geo.js";
+import { createWorldOverlay } from "./map-overlay.js";
+import { flatCamera, fitOver } from "./flat-camera.js";
+import { PLOT } from "./map-land.js";
+import { arcsOf, strengthOf, shows } from "./map-arcs.js";
+import { bundled, farOff } from "./map-bundles.js";
 
 export const FLAT = {
   id: "map", label: "Map", asked: "map", atlas,
   picture: {
-    make: createScene, write: createOverlay,
-    full: false, links: "lines",
-    camera: (view, world) => camera(view, world),
+    make: createScene, write: createWorldOverlay,
+    // The panels lie over it, and `links` is the choice that shows its connections.
+    full: true, turns: false, links: "arcs",
+    camera: (view, world, town) => flatCamera(view, world, town.heights),
     kit: {
-      layout: layout.layoutMap, boundsOf: layout.boundsOf, centreOf: layout.centreOf, fallen: layout.fallen, domeOf: layout.domeOf,
-      within: (n, x, y) => x >= n.x && x < n.x + n.w && y >= n.y && y < n.y + n.h,
-      ways: ways.buildWays, lane: ways.lane,
+      layout: layout.layoutWorld, boundsOf: layout.boundsOf, centreOf: layout.centreOf, fallen: layout.fallen, within: layout.within,
+      ways: ways.buildWays, lane: ways.lane, PLOT, arcsOf, strengthOf, shows, bundled, farOff,
+      // It looks down from one corner for good: there is no way round to find,
+      // and no flight.
+      clearView: () => ({}), frontOf: () => 0, firstView: () => null, flightOver: () => null, fitView: fitOver, sharpener: () => () => ({ ratio: 1, until: 0 }),
     },
   },
 };

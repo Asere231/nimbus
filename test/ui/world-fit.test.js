@@ -4,9 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { layoutWorld } from "../../internal/ui/static/world-layout.js";
-import { buildTown } from "../../internal/ui/static/world-town.js";
-import { worldCamera, PLOT } from "../../internal/ui/static/world-geo.js";
+import { layoutWorld } from "../../internal/ui/static/map-layout.js";
+import { buildTown } from "../../internal/ui/static/map-town.js";
+import { PLOT } from "../../internal/ui/static/map-land.js";
+import { worldCamera } from "../../internal/ui/static/world-geo.js";
 import { fitView, sightsOf } from "../../internal/ui/static/world-flight.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;

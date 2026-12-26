@@ -22,7 +22,7 @@ export const ownerOf = (f) => {
   const m = /^(?:view-)?(world|flat)[-.]/.exec(f);
   return m ? m[1] : /^(map|art)-/.test(f) ? "atlas" : f === "views.js" ? "registry" : "core";
 };
-export const importsOf = (src) => [...src.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)"\.\/([^"]+)"/g)].map((m) => m[1]);
+export const importsOf = (src) => [...src.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*|\bnew URL\(\s*)"\.\/([^"]+)"/g)].map((m) => m[1]);
 const MAY = { core: ["core"], atlas: ["core", "atlas"], world: ["core", "atlas", "world"], flat: ["core", "atlas", "flat"], registry: ["world", "flat"] };
 
 test("the names say whose a file is", () => {

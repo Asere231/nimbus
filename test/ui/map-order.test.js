@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel } from "../../internal/ui/static/map-model.js";
-import { layoutWorld, bandOf, BANDS } from "../../internal/ui/static/world-layout.js";
+import { layoutWorld, bandOf, BANDS } from "../../internal/ui/static/map-layout.js";
 
 const list = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url))).resources;
 const of = (rs) => layoutWorld(buildModel(new Map(rs.map((r) => [r.id.toLowerCase(), r]))));

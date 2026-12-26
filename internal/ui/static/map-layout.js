@@ -15,7 +15,7 @@
 import { emptied, hash32, placeSquares, project } from "./map-geo.js";
 import { tableOf } from "./map-clouds.js";
 import { groupOf } from "./map-kinds.js";
-import { buildCoast, curve } from "./world-coast.js";
+import { buildCoast, curve } from "./map-coast.js";
 import { MARK_SIZE } from "./art-marks.js";
 
 // Inside a quarter every house has a street round it, 14 metres wide, so that a

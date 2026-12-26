@@ -3,16 +3,16 @@
 // not to fly through.
 //
 // Every piece of land has a frame, a place and an angle of its own (see
-// world-layout.js), and what is on it is given in that frame, in plots.
+// map-layout.js), and what is on it is given in that frame, in plots.
 // Heights are in metres.
 
 import { hash32 } from "./map-geo.js";
-import { BLOCK, STREET, outOf } from "./world-layout.js";
-import { beside } from "./world-coast.js";
+import { BLOCK, STREET, outOf } from "./map-layout.js";
+import { beside } from "./map-coast.js";
 import { tableOf } from "./map-clouds.js";
 import { formOf } from "./map-forms.js";
 import { tierOf } from "./types.js";
-import { buildTerrain, heightsOf, boxAt, PLOT, SEA } from "./world-geo.js";
+import { buildTerrain, heightsOf, boxAt, PLOT, SEA } from "./map-land.js";
 import { PAT, tone } from "./art-mesh.js";
 import { footOf, roofOf, rowOf, tallOf, topOf, SMOKES } from "./art-models.js";
 import { SOPHIA_SCALE } from "./art-sophia.js";

@@ -272,7 +272,7 @@ func TestEveryModuleImportResolves(t *testing.T) {
 	// package names, which is the rule this also enforces.
 	// Both the import statement and import() for what is loaded only when it
 	// is needed.
-	imports := regexp.MustCompile(`(?m)(?:^\s*(?:import|export)[^"']*from\s*|\bimport\(\s*)["']([^"']+)["']`)
+	imports := regexp.MustCompile(`(?m)(?:^\s*(?:import|export)[^"']*from\s*|\bimport\(\s*|\bnew Worker\(new URL\(\s*)["']([^"']+)["']`)
 	seen := map[string]bool{}
 	var walk func(file string)
 	walk = func(file string) {

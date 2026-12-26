@@ -5,7 +5,7 @@
 
 import { hash32 } from "./map-geo.js";
 import { edgeStyle } from "./map-kinds.js";
-import { PLOT } from "./world-geo.js";
+import { PLOT } from "./map-land.js";
 import { SOPHIA_SCALE } from "./art-sophia.js";
 import { roofOf } from "./art-models.js";
 

@@ -1,78 +1,113 @@
-// Pictures for the map drawn from above, cast from the models of the 3D world:
-// the same building, seen from the corner the map looks from, with the map's
-// own light and its porphyry outline. So the two views cannot disagree.
+// Pictures for the 2D map, cast from the models of the 3D world: the same
+// building, seen from the corner the map looks from, with the map's own light
+// and its porphyry outline. So the two views cannot disagree.
 //
-// Pure but for the canvas it is given: a small z-buffer in plain JavaScript,
-// used once for each picture and then kept in the atlas.
+// Pure: a small z-buffer in plain JavaScript. A worker uses it once for each
+// picture (flat-paint.js) and keeps what comes out.
 
 import { modelOf } from "./art-models.js";
 import { PAT } from "./art-mesh.js";
 
-// How many pixels a metre is: along the ground a plot of 24 metres is a
+// How many map pixels a metre is: along the ground a plot of 24 metres is a
 // diamond of 128 by 64, and upwards a little more than that angle asks for,
 // as everything on this map is drawn.
-const FLAT = 64 / 24, FINER = 2;
 export const UP = 3.7;
-const INK = [42, 11, 46], GLOW = [255, 215, 106], DARK = [58, 34, 48], WOOD = [138, 90, 51];
+const FLAT = 64 / 24, FINER = 2, NONE = -1e9;
+const INK = [42, 11, 46], GLOW = [255, 206, 112], AMBER = [205, 146, 74], DARK = [58, 34, 48], STONE = [228, 204, 166];
 const toByte = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 
-// cast draws a model into a canvas of w by h pixels, `sharp` times as fine,
-// with the middle of its ground at (x, y) and k times its own size.
-export function cast(makeCanvas, kind, look, { w: wide, h: high, x: mx, y: my, k = 1 }, sharp) {
-  const g = modelOf(kind, look.roof, look.v || 0, true), P = g.position, N = g.normal, K = g.color, S = sharp * FINER, ACROSS = FLAT * k, RISE = UP * k;
-  // Only the part the building fills is worked on, and it is much the smaller.
-  let l = 1e9, r = -1e9, t0 = 1e9, b0 = -1e9;
-  for (let i = 0; i < P.length; i += 3) { const a = mx + (P[i] - P[i + 2]) * ACROSS, b = my + (P[i] + P[i + 2]) * (ACROSS / 2) - P[i + 1] * RISE; l = Math.min(l, a); r = Math.max(r, a); t0 = Math.min(t0, b); b0 = Math.max(b0, b); }
-  l = Math.max(0, Math.floor(l) - 2); t0 = Math.max(0, Math.floor(t0) - 2);
-  const w = Math.min(wide, Math.ceil(r) + 2) - l, h = Math.min(high, Math.ceil(b0) + 2) - t0, x = mx - l, y = my - t0, W = Math.round(w * S), H = Math.round(h * S);
-  const deep = new Float32Array(W * H).fill(-1e9), rgb = new Float32Array(W * H * 3), way = new Float32Array(W * H * 3), pane = look.off ? WOOD : look.lit ? GLOW : DARK;
-  const sx = (i) => (x + (P[i] - P[i + 2]) * ACROSS) * S, sy = (i) => (y + (P[i] + P[i + 2]) * (ACROSS / 2) - P[i + 1] * RISE) * S, near = (i) => P[i] + P[i + 2] + P[i + 1] * 1.15;
-  for (let t = 0; t < P.length; t += 9) {
-    const a = t, b = t + 3, c = t + 6, ax = sx(a), ay = sy(a), bx = sx(b), by = sy(b), cx = sx(c), cy = sy(c), area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    if (Math.abs(area) < 1e-3) continue;
-    const da = near(a), db = near(b), dc = near(c), pat = g.pat[t / 3], tint = pat === PAT.window ? pane : [toByte(K[a]), toByte(K[a + 1]), toByte(K[a + 2])];
+const models = new Map();
+export function modelFor(kind, roof, v, fine) {
+  const id = kind + "|" + roof + "|" + v + "|" + fine;
+  let g = models.get(id);
+  if (!g) {
+    g = modelOf(kind, roof, v, fine);
+    g.tint = new Uint8ClampedArray(g.pat.length * 3);
+    for (let i = 0; i < g.pat.length; i++) for (let k = 0; k < 3; k++) g.tint[i * 3 + k] = toByte(g.color[i * 9 + k]);
+    models.set(id, g);
+  }
+  return g;
+}
+
+// A look is how a model stands: { c, s } the way it is turned, `tall` how much
+// it is drawn out, `lit` whether its windows are, `pale` how much of the
+// colour of plain stone is mixed in, `ink` how strong its outline is, `night`
+// what is left of the three colours by night, `wash` the like for the colour
+// of a plaster. `k` is how many pixels of the picture a map pixel is.
+//
+// extentOf is the part of the picture it fills, from the middle of its foot.
+export function extentOf(g, look, k) {
+  const P = g.position, A = FLAT * k, R = UP * k * look.tall, { c, s } = look;
+  let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
+  for (let i = 0; i < P.length; i += 3) {
+    const x = P[i] * c + P[i + 2] * s, z = P[i + 2] * c - P[i] * s, X = (x - z) * A, Y = ((x + z) * A) / 2 - P[i + 1] * R;
+    if (X < l) l = X; if (X > r) r = X; if (Y < t) t = Y; if (Y > b) b = Y;
+  }
+  const x = Math.floor(l) - 2, y = Math.floor(t) - 2;
+  return { x, y, w: Math.ceil(r) + 2 - x, h: Math.ceil(b) + 2 - y };
+}
+
+// cast paints the part `win` of the picture and gives its pixels, RGBA.
+export function cast(g, look, k, win) {
+  const { c, s, tall, ink: strong = 1, pale = 0 } = look, P = g.position, N = g.normal, S = FINER * k, A = FLAT * S, R = UP * S * tall;
+  const far = Math.max(1, Math.round(S * 0.46)), W = win.w * FINER + 2 * far, H = win.h * FINER + 2 * far, ox = win.x * FINER - far, oy = win.y * FINER - far;
+  const deep = new Float32Array(W * H).fill(NONE), who = new Int32Array(W * H).fill(-1), n = P.length / 3, sx = new Float32Array(n), sy = new Float32Array(n), near = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const px = P[i * 3], py = P[i * 3 + 1] * tall, pz = P[i * 3 + 2], x = px * c + pz * s, z = pz * c - px * s;
+    sx[i] = (x - z) * A - ox; sy[i] = ((x + z) * A) / 2 - P[i * 3 + 1] * R - oy; near[i] = x + z + py * 1.15;
+  }
+  for (let a = 0; a < n; a += 3) {
+    const b = a + 1, d = a + 2, ax = sx[a], ay = sy[a], bx = sx[b], by = sy[b], cx = sx[d], cy = sy[d], area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area < 1e-3 && area > -1e-3) continue;
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))), y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+    const ux = (cy - ay) / area, uy = -(cx - ax) / area, vx = -(by - ay) / area, vy = (bx - ax) / area, da = near[a], db = near[b] - da, dc = near[d] - da;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
-      const px = i + 0.5, py = j + 0.5, u = ((px - ax) * (cy - ay) - (py - ay) * (cx - ax)) / area, v = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / area, q = 1 - u - v;
-      if (u < -1e-4 || v < -1e-4 || q < -1e-4) continue;
-      const d = q * da + u * db + v * dc, o = j * W + i;
-      if (d <= deep[o]) continue;
-      deep[o] = d;
-      const mix = (A, k) => q * A[a + k] + u * A[b + k] + v * A[c + k], nx = mix(N, 0), ny = mix(N, 1), nz = mix(N, 2);
-      // From the left: a left wall is the wall's colour, a right one is darker,
-      // and what looks up is lighter.
-      let f = 0.24 * Math.max(0, ny) - 0.28 * Math.max(0, nx) * (1 - Math.max(0, ny) * 0.4) - (nz < 0 && ny < 0.5 ? 0.12 : 0);
-      if (pat === PAT.window) f = 0; else {
-        const wx = mix(P, 0), wy = mix(P, 1), wz = mix(P, 2), along = Math.abs(nx) > Math.abs(nz) ? wz : wx, r = (s, k) => { const m = s / k; return m - Math.floor(m); };
-        if (pat === PAT.tile && r(along, 1.7) < 0.2) f -= 0.17; else if (pat === PAT.brick && ny < 0.5 && r(wy, 1.9) < 0.24) f -= 0.13; else if (pat === PAT.ashlar && ny < 0.5 && r(wy, 2.1) < 0.12) f -= 0.12;
-      }
-      for (let k = 0; k < 3; k++) { const s = tint[k]; rgb[o * 3 + k] = f < 0 ? s * (1 + f) : s + (255 - s) * f; }
-      way[o * 3] = nx; way[o * 3 + 1] = ny; way[o * 3 + 2] = nz;
+      const px = i + 0.5 - ax, py = j + 0.5 - ay, u = px * ux + py * uy, v = px * vx + py * vy;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+      const q = da + u * db + v * dc, o = j * W + i;
+      if (q > deep[o]) { deep[o] = q; who[o] = a; }
     }
   }
+  // Only what is seen is given a colour.
+  const rgb = new Float32Array(W * H * 3), way = new Float32Array(W * H * 3), pane = !look.lit ? DARK : look.night ? GLOW : AMBER;
+  for (let o = 0; o < who.length; o++) {
+    const a = who[o]; if (a < 0) continue;
+    const t = a / 3, pat = g.pat[t], bx = sx[a + 1] - sx[a], by = sy[a + 1] - sy[a], cx = sx[a + 2] - sx[a], cy = sy[a + 2] - sy[a], area = bx * cy - by * cx, px = (o % W) + 0.5 - sx[a], py = Math.floor(o / W) + 0.5 - sy[a];
+    const u = (px * cy - py * cx) / area, v = (bx * py - by * px) / area, q = 1 - u - v, i = a * 3, mix = (L, m) => q * L[i + m] + u * L[i + 3 + m] + v * L[i + 6 + m];
+    const mx = mix(N, 0), ny = mix(N, 1), mz = mix(N, 2), nx = mx * c + mz * s, nz = mz * c - mx * s, up = Math.max(0, ny);
+    // From the left: a left wall is the wall's colour, a right one is darker,
+    // and what looks up is lighter.
+    let f = 0.22 * up - 0.3 * Math.max(0, nx) * (1 - up * 0.4) - (nz < 0 && ny < 0.5 ? 0.12 : 0) + 0.05 * Math.max(0, nz) * (1 - up);
+    // A wall that is all windows still has a light and a dark side.
+    if (pat === PAT.window) f = look.lit ? -0.1 - 0.22 * Math.max(0, nx) - 0.3 * up : 0;
+    else if (pat === PAT.tile || (ny < 0.5 && (pat === PAT.brick || pat === PAT.ashlar))) {
+      const y = mix(P, 1), on = pat === PAT.tile ? (Math.abs(mx) > Math.abs(mz) ? mix(P, 2) : mix(P, 0)) / 1.7 : y / (pat === PAT.brick ? 1.9 : 2.1), r = on - Math.floor(on);
+      if (r < (pat === PAT.tile ? 0.2 : pat === PAT.brick ? 0.24 : 0.12)) f -= pat === PAT.tile ? 0.16 : 0.12;
+    } else if (pat === PAT.gold) f += 0.2 * Math.max(0, up - Math.max(0, nx) * 0.8) ** 3;
+    for (let m = 0; m < 3; m++) { const base = pat === PAT.window ? pane[m] : g.tint[t * 3 + m], tone = pat === PAT.window ? base : base + (STONE[m] - base) * pale; rgb[o * 3 + m] = (f < 0 ? tone * (1 + f) : tone + (255 - tone) * f) * (look.wash && pat !== PAT.window ? look.wash[m] : 1) * (look.night && !(pat === PAT.window && look.lit) ? look.night[m] : 1); }
+    way[o * 3] = nx; way[o * 3 + 1] = ny; way[o * 3 + 2] = nz;
+  }
   // Ink where a thing ends and where two of its sides meet.
-  const w2 = Math.round(w * sharp), h2 = Math.round(h * sharp), out = makeCanvas(Math.round(wide * sharp), Math.round(high * sharp)), ctx = out.getContext("2d"), image = ctx.createImageData(w2, h2), px = image.data, far = Math.max(1, Math.round(S * 0.46));
-  const line = (i, j) => {
-    const o = j * W + i, here = deep[o]; let ink = 0;
-    for (const [a, b] of [[far, 0], [-far, 0], [0, far], [0, -far]]) {
-      const X = i + a, Y = j + b; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-      const n = Y * W + X, there = deep[n];
-      if (here < -1e8) { if (there > -1e8) return 1; continue; }
-      if (there < -1e8 || there - here > 2.2) ink = 1;
-      else if (Math.abs(there - here) < 2.2 && way[o * 3] * way[n * 3] + way[o * 3 + 1] * way[n * 3 + 1] + way[o * 3 + 2] * way[n * 3 + 2] < 0.62) ink = Math.max(ink, 0.62);
+  const steps = [far, -far, far * W, -far * W], out = new Uint8ClampedArray(win.w * win.h * 4);
+  const line = (o) => {
+    const here = deep[o]; let ink = 0;
+    for (const d of steps) {
+      const p = o + d, there = deep[p];
+      if (here === NONE) { if (there !== NONE) return strong; continue; }
+      if (there === NONE || there - here > 2.2) return strong;
+      if (here - there < 2.2 && way[o * 3] * way[p * 3] + way[o * 3 + 1] * way[p * 3 + 1] + way[o * 3 + 2] * way[p * 3 + 2] < 0.62) ink = 0.62 * strong;
     }
     return ink;
   };
-  for (let j = 0; j < h2; j++) for (let i = 0; i < w2; i++) {
-    let R = 0, G = 0, B = 0, A = 0;
-    for (let b = 0; b < FINER; b++) for (let a = 0; a < FINER; a++) {
-      const I = i * FINER + a, J = j * FINER + b; if (I >= W || J >= H) continue;
-      const o = J * W + I, k = line(I, J), full = deep[o] > -1e8 ? 1 : k; if (!full) continue;
-      const on = deep[o] > -1e8 ? k : 1; A += full; R += rgb[o * 3] * (1 - on) + INK[0] * on; G += rgb[o * 3 + 1] * (1 - on) + INK[1] * on; B += rgb[o * 3 + 2] * (1 - on) + INK[2] * on;
+  for (let j = 0; j < win.h; j++) for (let i = 0; i < win.w; i++) {
+    let r = 0, gr = 0, b = 0, all = 0;
+    for (let q = 0; q < FINER; q++) for (let p = 0; p < FINER; p++) {
+      const o = (j * FINER + q + far) * W + i * FINER + p + far, ink = line(o), solid = deep[o] !== NONE, full = solid ? 1 : ink; if (!full) continue;
+      const on = solid ? ink : 1, d = o * 3;
+      all += full; r += full * (rgb[d] * (1 - on) + INK[0] * on); gr += full * (rgb[d + 1] * (1 - on) + INK[1] * on); b += full * (rgb[d + 2] * (1 - on) + INK[2] * on);
     }
-    if (!A) continue;
-    const o = (j * w2 + i) * 4; px[o] = R / A; px[o + 1] = G / A; px[o + 2] = B / A; px[o + 3] = (255 * A) / (FINER * FINER);
+    if (!all) continue;
+    const o = (j * win.w + i) * 4; out[o] = r / all; out[o + 1] = gr / all; out[o + 2] = b / all; out[o + 3] = (255 * all) / (FINER * FINER);
   }
-  ctx.putImageData(image, Math.round(l * sharp), Math.round(t0 * sharp));
-  return { canvas: out, reach: g.reach };
+  return out;
 }

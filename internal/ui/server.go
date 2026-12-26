@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +36,7 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	registerSecretRoutes(mux, secrets)
 	registerLogRoutes(mux, logs)
 	registerAuthzRoutes(mux, store, explainers)
+	registerQueueRoutes(mux, explainers)
 
 	// The plan overlay, pushed in by `nimbus plan-view`. One at a time, in
 	// memory: it describes what is about to happen, so it is worthless the
@@ -81,7 +84,10 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 
 	mux.HandleFunc("/api/resources", func(w http.ResponseWriter, r *http.Request) {
 		cloud := r.URL.Query().Get("cloud")
-		list := store.List(func(res *core.Resource) bool { return cloud == "" || res.Cloud == cloud })
+		system := wantsSystem(r)
+		list := store.List(func(res *core.Resource) bool {
+			return (cloud == "" || res.Cloud == cloud) && (system || !res.System)
+		})
 		for i, res := range list {
 			list[i] = res.Redacted()
 		}
@@ -119,10 +125,14 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 	})
 
 	mux.HandleFunc("/api/run", func(w http.ResponseWriter, r *http.Request) {
-		run, ok := core.FindRun(bus.AllEvents(), r.URL.Query().Get("id"))
+		events := bus.AllEvents()
+		run, ok := core.FindRun(events, r.URL.Query().Get("id"))
 		if !ok {
 			http.Error(w, "no such run", 404)
 			return
+		}
+		if wantsSystem(r) {
+			run = run.WithSystem(events)
 		}
 		writeJSON(w, run)
 	})
@@ -168,7 +178,12 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 		//
 		// Seeded from ONE source. Every published event is in both the ring
 		// and the journal, so sending both would double every line.
-		for _, e := range bus.RecentEvents(feedBacklog) {
+		system := wantsSystem(r)
+		history := bus.RecentWithoutSystem
+		if system {
+			history = bus.RecentEvents
+		}
+		for _, e := range history(feedBacklog) {
 			send(w, e)
 		}
 		flusher.Flush()
@@ -180,6 +195,9 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 			case <-r.Context().Done():
 				return
 			case e := <-ch:
+				if e.System && !system {
+					continue
+				}
 				send(w, e)
 				flusher.Flush()
 			case <-ping.C:
@@ -189,8 +207,36 @@ func Handler(store *core.Store, bus *core.Bus, info Info, blobs BlobBrowser, sec
 		}
 	})
 
-	return mux
+	return sameSiteWrites(mux)
 }
+
+// sameSiteWrites refuses a write that another web page made the browser send.
+// Any page can POST to localhost, and a Reset deletes everything and stops what
+// runs. A browser says where a request comes from, in Sec-Fetch-Site or, on
+// plain http to another machine, only in Origin. curl and the nimbus commands
+// send neither, and are let through.
+func sameSiteWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
+			foreign := site != "" && site != "same-origin" && site != "none"
+			if origin != "" {
+				u, err := url.Parse(origin)
+				foreign = foreign || err != nil || !strings.EqualFold(u.Host, r.Host)
+			}
+			if foreign {
+				http.Error(w, "this request came from another web page, and only Nimbus's own page may change anything here", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// wantsSystem is whether a page asked for the clusters' own machinery too:
+// kube-system and its two neighbours. It is left out everywhere otherwise, so
+// that a count is of what somebody made.
+func wantsSystem(r *http.Request) bool { return r.URL.Query().Get("system") == "1" }
 
 func send(w http.ResponseWriter, e core.Event) {
 	data, _ := json.Marshal(e)

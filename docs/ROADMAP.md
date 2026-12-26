@@ -14,8 +14,8 @@ reality** -- a claim with no test behind it drifts, and an expired claim
 is a defect.
 
 "Later", at the end of this file, is sorted against that contract into
-three subsections: **197 entries under Shipped** (each saying what it
-leaves out), **32 Known limits** (deliberate, each with its reason) and
+three subsections: **198 entries under Shipped** (each saying what it
+leaves out), **31 Known limits** (deliberate, each with its reason) and
 **1 under Intake**, the list of residual gaps inside shipped
 entries and of unbuilt work. **Intake is built only when a study design needs one of
 them.** It is not a backlog to grind through, and an empty-looking
@@ -566,6 +566,26 @@ this file is worth re-measuring before it is believed, including ours.
 `docs/LIMITATIONS.md` makes the same point about itself.
 
 ### Shipped, with what it leaves out
+
+- **The visualizer: a map of the whole empire, and the system namespaces
+  (2026-12-24).** The page opens on a map of all three clouds as one Byzantine
+  empire: a subscription, account or project is a city, a network its walls, a
+  subnet a district and a resource a building, with the real name and type
+  beside every Greek word. Every line names the field it was read from. A
+  courier moves only for a call or a delivery the server recorded. The layout
+  comes from resource ids alone, so adding one resource moves little. The three
+  views from before are "Classic", one click away and unchanged. PixiJS 8.24.0
+  is a file in the repo; nothing is fetched. A cluster's own namespaces
+  (`kube-system`, `kube-public`, `kube-node-lease`) are mirrored and marked,
+  and left out of the graph, the feed, the runs and the counts until "system
+  namespaces" is ticked. Measured on Windows: 4,981 resources laid out in
+  0.19 s, and 5,000 drawn in 12.7 ms a frame, where a 2D canvas took 124.
+  - **Leaves out:** the outside world shows only what the server holds. The AWS
+    and GCP servers refuse VPN gateways, transit gateways and interconnects, so
+    those are drawn for Azure alone, where a hub, a circuit and a connection are
+    stored and not modelled. No packet is routed, so no traffic is shown and the
+    page says so. The map exports PNG and not SVG. System objects are never in
+    ARM's list of resources nor in a workspace's logs.
 
 - **Azure storage: POSIX ACLs decide, and `suoid` is honoured (2026-12-24).** On
   an account with a hierarchical namespace a principal whose roles do not allow
@@ -6393,13 +6413,6 @@ this file is worth re-measuring before it is believed, including ours.
   Nimbus returns can change that — the request never arrives. Surviving it
   would mean holding the listener open across a restart, which is a much
   bigger change than it is worth today.
-- **The SYSTEM namespaces are hidden** from the graph — `kube-system`,
-  `kube-public` and `kube-node-lease` — and every other namespace is
-  mirrored. That is deliberate: k3s runs about ten pods of its own, and
-  drawing them would bury the one deployment somebody made. (This entry used
-  to say only `default` was mirrored, which was never true; Milestone 12
-  proved a custom namespace appears on all three clouds and added the tests
-  that were missing.)
 - **`examples/multicloud` is not in CI** -- deliberately: it wants Docker
   for three k3s clusters at once, a heavy job of exactly the kind nobody
   then looks at. It is verified on the owner's machine instead -- twelve

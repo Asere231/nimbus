@@ -122,7 +122,6 @@ export const TYPES = {
   "microsoft.eventgrid/namespaces/cacertificates": ["MQA", "#d29922", "MQTT CA certificate"],
   "microsoft.eventgrid/namespaces/topics": ["EGNT", "#b392f0", "Namespace topic"],
   "microsoft.eventgrid/namespaces/topics/eventsubscriptions": ["EGS", "#b392f0", "Event subscription"],
-  "microsoft.eventgrid/namespaces/privateendpointconnections": ["PEC", "#8b949e", "Private endpoint connection"],
   "microsoft.eventgrid/partnernamespaces": ["EGPN", "#a371f7", "Event Grid partner namespace"],
   "microsoft.eventgrid/partnerregistrations": ["EGPR", "#8b949e", "Event Grid partner registration"],
   "microsoft.network/trafficmanagerprofiles": ["TM", "#39c5cf", "Traffic Manager profile"],
@@ -151,7 +150,7 @@ export const ORDER = ["subscriptions", "resourcegroups", "virtualnetworks", "sub
 // are read with `az containerapp job execution list`. An API Management
 // service's portal settings and tenant access are three and one more, made
 // by the service and not by whoever created it.
-export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$|^microsoft\.apimanagement\/service\/(portalsettings|tenant)$/;
+export const PASSTHROUGH = /\/(blob|queue|table|file)services$|^microsoft\.app\/jobs\/executions$|^microsoft\.apimanagement\/service\/(portalsettings|tenant)$|^microsoft\.web\/sites(\/slots)?\/(config|basicpublishingcredentialspolicies)$/;
 
 // The type at the top of the tree, which the toolbar's toggle hides.
 export const ROOT_TYPE = "microsoft.resources/subscriptions";

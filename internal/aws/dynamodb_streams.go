@@ -3,6 +3,7 @@ package aws
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/datadir"
 )
 
 // DynamoDB Streams: the change log a table keeps of its own writes.
@@ -285,6 +287,26 @@ func (s *streamStore) dropTable(table string) {
 }
 
 // --- the table's side -----------------------------------------------------
+
+// keepOnly removes every table's records but those of these. It waits for a
+// flush under way, which would write a file back.
+func (s *streamStore) keepOnly(tables map[string]bool) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	files := map[string]bool{}
+	for name := range tables {
+		if file, ok := streamFileName(name); ok {
+			files[file] = true
+		}
+	}
+	s.mu.Lock()
+	maps.DeleteFunc(s.records, func(name string, _ []streamRecord) bool { return !tables[name] })
+	maps.DeleteFunc(s.trimmed, func(name string, _ int64) bool { return !tables[name] })
+	maps.DeleteFunc(s.dirty, func(name string, _ bool) bool { return !tables[name] })
+	dir := s.dir
+	s.mu.Unlock()
+	datadir.KeepOnly(dir, files)
+}
 
 // streamLabel is a stream's timestamp-shaped id. DERIVED from the table,
 // not generated: the provider reads `stream_label` on every refresh, so a

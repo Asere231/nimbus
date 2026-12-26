@@ -13,7 +13,6 @@ export const TYPES = {
   "aws::ec2::internetgateway": ["IGW", "#39c5cf", "Internet gateway"],
   "aws::ec2::natgateway": ["NAT", "#39c5cf", "NAT gateway"],
   "aws::ec2::routetable": ["RT", "#a5d6ff", "Route table"],
-  "aws::ec2::route": ["ROUTE", "#a5d6ff", "Route"],
   "aws::ec2::securitygroup": ["SG", "#f0883e", "Security group"],
   "aws::ec2::networkacl": ["NACL", "#f0883e", "Network ACL"],
   "aws::ec2::eip": ["EIP", "#d2a8ff", "Elastic IP"],
@@ -43,7 +42,7 @@ export const TYPES = {
 // Siblings are ordered so a stack reads the way it was built: the network
 // first, then what sits in it.
 export const ORDER = ["account", "vpc", "subnet", "internetgateway", "natgateway",
-  "routetable", "securitygroup", "instance", "cluster", "nodegroup", "table", "function",
+  "eip", "routetable", "networkacl", "securitygroup", "instance", "cluster", "nodegroup", "table", "function",
   "version", "alias", "eventsourcemapping", "queue", "bucket", "keypair", "role", "user", "policy", "instanceprofile", "loggroup"];
 
 // AWS has no addressing-only types to hide, unlike ARM's blobServices.
@@ -118,12 +117,13 @@ export const NETWORK = {
   // as state and nothing here reads them.
 
   // Everything EC2 that is networking and is not a VPC or a subnet: an
-  // internet gateway, a NAT gateway, a security group, a route table
-  // nothing is associated with.
+  // internet gateway, a NAT gateway and its address, a security group, a
+  // network ACL, a route table nothing is associated with.
   isNetworkResource: (type) => {
     const t = (type || "").toLowerCase();
     return t === "aws::ec2::internetgateway" || t === "aws::ec2::natgateway" ||
-      t === "aws::ec2::securitygroup" || t === "aws::ec2::routetable";
+      t === "aws::ec2::securitygroup" || t === "aws::ec2::routetable" ||
+      t === "aws::ec2::eip" || t === "aws::ec2::networkacl";
   },
 };
 

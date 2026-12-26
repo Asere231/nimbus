@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"strconv"
@@ -106,6 +107,13 @@ func (m *multipartStore) get(id, bucket, key string) *multipartUpload {
 }
 
 func (m *multipartStore) remove(id string) { m.mu.Lock(); delete(m.uploads, id); m.mu.Unlock() }
+
+// keepOnly forgets the uploads to every bucket but these.
+func (m *multipartStore) keepOnly(buckets map[string]bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.uploads, func(_ string, up *multipartUpload) bool { return !buckets[up.bucket] })
+}
 
 // listFor returns the uploads in flight for a bucket, in key order.
 func (m *multipartStore) listFor(bucket string) []*multipartUpload {

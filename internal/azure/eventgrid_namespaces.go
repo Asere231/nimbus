@@ -45,10 +45,6 @@ func registerEventGridNamespaces(s *Server) {
 		// So that one made again under the same name starts empty.
 		AfterDelete: func(s *Server, t target, _ map[string]any) { s.egQueues.remove(t.ID) },
 	})
-	s.registerHook("Microsoft.EventGrid/namespaces/privateEndpointConnections", Hook{
-		BeforePut: func(*Server, target, map[string]any, map[string]any) *armError {
-			return badSubscription("Nimbus has no private endpoints, so a namespace's private endpoint connection is refused.")
-		}})
 }
 
 var namespaceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{1,48}[A-Za-z0-9]$`)

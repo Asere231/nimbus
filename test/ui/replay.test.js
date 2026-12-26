@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { steps, stateAt, callFor, summarise, markText } from "../../internal/ui/static/replay.js";
+import { steps, stateAt, groundOf, startOf, callFor, summarise, markText } from "../../internal/ui/static/replay.js";
 import { buildForest } from "../../internal/ui/static/graph.js";
 
 const RG = "/subscriptions/s/resourceGroups/rg";
@@ -199,7 +199,7 @@ test("the fixture's run holds every event and steps through each change", () => 
   const doc = JSON.parse(readFileSync(new URL("../../internal/ui/static/fixture.json", import.meta.url)));
   assert.equal(doc.runs.length, 1, "the fixture is one apply");
   const run = doc.runs[0];
-  assert.equal(run.events.length, doc.events.length, "the run should hold the fixture's whole event list");
+  assert.equal(run.events.length, doc.events.filter((e) => !e.system).length, "the run should hold every event that is not a cluster's own");
   assert.equal(run.steps, steps(run.events).length);
   assert.equal(run.steps, run.created + run.updated + run.deleted);
 
@@ -215,7 +215,7 @@ test("the fixture's run holds every event and steps through each change", () => 
 
   // Replaying it to the end must reproduce the fixture's own topology.
   const final = stateAt(run.events, run.steps);
-  assert.equal(final.size, doc.resources.length,
+  assert.equal(final.size, doc.resources.filter((r) => !r.system).length,
     "replaying the whole run should end up with every resource in the fixture");
 });
 
@@ -234,4 +234,45 @@ test("a marked run is named, with how it ended", () => {
 
 test("a run's marks are not steps", () => {
   assert.equal(steps([{ kind: "run", action: "start", run: { name: "x" } }]).length, 0);
+});
+
+// ---- what a run began with --------------------------------------------------
+// The server keeps the last thousand events. On one that has been in use for a
+// while the creation of the cities has gone out of that record, and a replay
+// began with none: every city vanished, and stayed away.
+const ACCOUNT = "arn:aws:iam::000000000000:root", PROJECT = "http://localhost:4703/v1/projects/p";
+const held = (cloud, type, id, createdAt, parentId = "") => [id.toLowerCase(), { cloud, type, id, name: id, parentId, createdAt, body: {} }];
+const root = (type) => /^(aws::account|.*\/project|microsoft.resources\/subscriptions)$/i.test(type);
+const early = "2026-01-01T00:00:00Z", late = "2027-01-01T00:00:00Z";
+
+test("a replay begins with everything that is older than the run, also what the record has lost", () => {
+  const live = new Map([held("aws", "AWS::Account", ACCOUNT, early), held("gcp", "x/Project", PROJECT, early), held("aws", "AWS::S3::Bucket", "arn:aws:s3:::old", early, ACCOUNT), held("aws", "AWS::S3::Bucket", "arn:aws:s3:::later", late, ACCOUNT)]);
+  const run = { start: "2026-06-01T00:00:00Z", events: [created("arn:aws:s3:::new", "AWS::S3::Bucket", "new", ACCOUNT)] };
+  const ids = startOf(run, live, root).map((r) => r.id).sort();
+  assert.deepEqual(ids, ["arn:aws:iam::000000000000:root", "arn:aws:s3:::old", PROJECT].sort(), "later is not there yet, and new is made by the run");
+  const base = startOf(run, live, root);
+  assert.ok(stateAt(run.events, 0, live, base).has(ACCOUNT.toLowerCase())); assert.ok(groundOf(run.events, live, base).has(PROJECT));
+});
+
+test("what the record and the store both know is there once", () => {
+  const live = new Map([held("aws", "AWS::Account", ACCOUNT, early)]), had = { cloud: "aws", id: ACCOUNT, type: "AWS::Account", name: "as it was" };
+  assert.deepEqual(startOf({ start: late, baseline: [had], events: [] }, live, root), [had], "and as the record has it");
+});
+
+test("a city stands from the first step, also when the run is the one the server started in", () => {
+  const live = new Map([held("aws", "AWS::Account", ACCOUNT, late), held("aws", "AWS::S3::Bucket", "arn:aws:s3:::a", late, ACCOUNT)]);
+  const events = [created(ACCOUNT, "AWS::Account", "acct", ""), created("arn:aws:s3:::a", "AWS::S3::Bucket", "a", ACCOUNT)], base = startOf({ start: early, events }, live, root);
+  assert.deepEqual([...stateAt(events, 0, live, base).keys()], [ACCOUNT.toLowerCase()], "the city, and not what the run built in it");
+});
+
+test("what the run itself takes away still goes, a city too", () => {
+  const live = new Map([held("gcp", "x/Project", PROJECT, early)]);
+  const events = [deleted(ACCOUNT, "AWS::Account", "acct", ""), ev({ kind: "reset", action: "reset" })];
+  const base = startOf({ start: early, baseline: [{ cloud: "aws", id: ACCOUNT, type: "AWS::Account", name: "acct" }], events }, live, root);
+  assert.deepEqual([0, 1, 2].map((n) => stateAt(events, n, live, base).size), [2, 1, 0]);
+});
+
+test("the record that a function ran is not the call that caused a step", () => {
+  const at = "2026-12-25T10:00:00.000Z", events = [{ kind: "resource", action: "create", resourceId: "/log", name: "log", time: at }, { kind: "request", action: "invoke", method: "RUN", path: "arn", time: at }, { kind: "request", action: "call", method: "POST", path: "/invocations", time: at }];
+  assert.equal(callFor(events, 0).path, "/invocations");
 });

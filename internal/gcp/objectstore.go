@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"hash/crc32"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -510,6 +511,19 @@ func (s *objectStore) forget(bucket string) {
 		s.keep(bucket, name, nil)
 	}
 	delete(s.data, bucket)
+}
+
+// keepOnly removes what every bucket but these held, uploads under way too.
+func (s *objectStore) keepOnly(buckets map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files := map[string]bool{}
+	for name := range buckets {
+		files[fsname.EncodeFlat(name)] = true
+	}
+	maps.DeleteFunc(s.data, func(name string, _ map[string][]storedObject) bool { return !buckets[name] })
+	maps.DeleteFunc(s.uploads, func(_ string, up *uploadSession) bool { return !buckets[up.bucket] })
+	datadir.KeepOnly(s.dir, files)
 }
 
 // names is the LIVE objects, which is what an ordinary listing shows. An

@@ -54,16 +54,7 @@ func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *ap
 	if _, aerr := s.loadCluster(location, name); aerr != nil {
 		return aerr
 	}
-	_ = s.store.Update(id, func(body map[string]any) error {
-		body["status"] = clusterStopping
-		return nil
-	})
-	// The webhook files go NOW, not after the container: k3s read them when
-	// it started and never again. Measured when the delete still answered
-	// at once: a destroy followed by a SIGTERM left the pair behind.
-	s.removeGKEWebhooks(location, name)
-
-	s.clusterStarts.cancel(id)
+	s.markClusterStopping(location, name)
 
 	op := s.newRunningGKEOperation(location, "DELETE_CLUSTER", id)
 	done := make(chan struct{})
@@ -84,6 +75,21 @@ func (s *Server) deleteCluster(w http.ResponseWriter, location, name string) *ap
 	}
 	writeJSON(w, http.StatusOK, op)
 	return nil
+}
+
+// markClusterStopping accepts a cluster's delete, and calls off its start.
+func (s *Server) markClusterStopping(location, name string) {
+	id := s.clusterLink(location, name)
+	_ = s.store.Update(id, func(body map[string]any) error {
+		body["status"] = clusterStopping
+		return nil
+	})
+	// The webhook files go NOW, not after the container: k3s read them when
+	// it started and never again. Measured when the delete still answered
+	// at once: a destroy followed by a SIGTERM left the pair behind.
+	s.removeGKEWebhooks(location, name)
+
+	s.clusterStarts.cancel(id)
 }
 
 // clusterStarts is the starts in flight, by cluster, so a delete can cancel

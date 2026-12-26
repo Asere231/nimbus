@@ -330,6 +330,11 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.pushers = map[string]chan struct{}{}
 	s.pushCtx, s.pushStop = context.WithCancel(context.Background())
 	s.ensureProject()
+	s.store.BeforeReset(s.stopForReset)
+	s.store.OnReset(func([]*core.Resource) {
+		s.emptyForReset()
+		s.ensureProject()
+	})
 	s.objects.notify = s.notifyObject
 	return s
 }
@@ -511,6 +516,8 @@ func (s *Server) ProjectID() string { return s.cfg.ProjectID }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	r, trace := core.TrackReached(r)
+	core.CalledBy(r, s.callerResource(r))
 	note := s.route(rec, r)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
@@ -518,6 +525,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "gcp",
 		Method:     r.Method,
 		Path:       r.URL.Path,
+		ResourceID: trace.Resource,
+		CallerID:   trace.Caller,
 		Status:     rec.status,
 		DurationMs: float64(time.Since(start).Microseconds()) / 1000,
 		Note:       note,

@@ -209,13 +209,14 @@ func TestFollowingTheSystemLog(t *testing.T) {
 
 func TestTheSystemLogIsATable(t *testing.T) {
 	a := newScaledApp(t, nil, nil)
+	cust, _ := putLaw(t, a.s, map[string]any{"location": "eastus"})
 	_ = a.s.store.Update(envPath, func(body map[string]any) error {
 		body["properties"].(map[string]any)["appLogsConfiguration"] = map[string]any{
-			"logAnalyticsConfiguration": map[string]any{"customerId": "cust"}}
+			"logAnalyticsConfiguration": map[string]any{"customerId": cust}}
 		return nil
 	})
 	do(t, a.srv, http.MethodPost, appPath("web")+"/stop", nil)
-	res, err := runKQL("ContainerAppSystemLogs_CL | where Log_s contains 'stopped' | project ContainerAppName_s, EnvironmentName_s, RevisionName_s, Type_s, Reason_s", a.s.logs.all("cust"))
+	res, err := runKQL("ContainerAppSystemLogs_CL | where Log_s contains 'stopped' | project ContainerAppName_s, EnvironmentName_s, RevisionName_s, Type_s, Reason_s", a.s.logs.all(cust))
 	if err != nil {
 		t.Fatal(err)
 	}

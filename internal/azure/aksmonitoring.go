@@ -93,6 +93,14 @@ func (s *Server) tailAKSPods(ctx context.Context) {
 	}
 }
 
+// monitoredPods are the pods whose output is collected. The system namespaces'
+// are not: what is asked of a workspace is what somebody's own pods wrote.
+func (s *Server) monitoredPods(cluster string) []*core.Resource {
+	return s.store.List(func(r *core.Resource) bool {
+		return eq(r.Type, typeK8sPod) && eq(r.ParentID, cluster) && !r.System
+	})
+}
+
 func (s *Server) ingestAKSLogs(ctx context.Context, seen map[string]string) {
 	for _, cluster := range s.store.List(func(r *core.Resource) bool {
 		return eq(r.Type, typeManagedCluster)
@@ -105,9 +113,7 @@ func (s *Server) ingestAKSLogs(ctx context.Context, seen map[string]string) {
 		if cl == nil {
 			continue
 		}
-		for _, pod := range s.store.List(func(r *core.Resource) bool {
-			return eq(r.Type, typeK8sPod) && eq(r.ParentID, cluster.ID)
-		}) {
+		for _, pod := range s.monitoredPods(cluster.ID) {
 			ns, name := podLocation(pod)
 			if ns == "" || name == "" {
 				continue

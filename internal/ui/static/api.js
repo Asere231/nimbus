@@ -24,11 +24,21 @@ export async function getInfo() {
   return json("/api/info");
 }
 
+// Whether to include the clusters' own machinery, such as kube-system. The
+// server leaves it out of everything unless it is asked for.
+let system = false;
+export function includeSystem(on) { system = on; }
+const query = (params) => {
+  const q = new URLSearchParams(params);
+  if (system) q.set("system", "1");
+  return q.size ? "?" + q : "";
+};
+
 export async function getResources(cloud) {
   if (fixtureMode) {
-    return (await fixture()).resources.filter((r) => !cloud || r.cloud === cloud);
+    return (await fixture()).resources.filter((r) => (!cloud || r.cloud === cloud) && (system || !r.system));
   }
-  return json("/api/resources?cloud=" + encodeURIComponent(cloud));
+  return json("/api/resources" + query(cloud ? { cloud } : {}));
 }
 
 export async function getResource(id) {
@@ -43,26 +53,33 @@ export async function getResource(id) {
   }
 }
 
+// getQueues is what every queue holds now. See map-queue.js.
+export async function getQueues() {
+  if (fixtureMode) return (await fixture()).queues || [];
+  try { return await json("/api/queues"); } catch (_) { return null; }
+}
+
 export async function reset() {
   if (fixtureMode) return;
   await fetch("/api/reset", { method: "POST" });
 }
 
-// Subscribe to the event stream. In fixture mode the committed events are
+// Subscribe to the event stream, and get back a function that ends it. In fixture mode the committed events are
 // delivered once; they are all in the past, so the app treats them as history
 // and fills the activity feed without touching the graph.
 export function subscribe({ onEvent, onOpen, onError }) {
   if (fixtureMode) {
     fixture().then((f) => {
       onOpen("fixture");
-      for (const e of f.events || []) onEvent(e);
+      for (const e of f.events || []) if (system || !e.system) onEvent(e);
     });
-    return;
+    return () => {};
   }
-  const es = new EventSource("/api/events");
+  const es = new EventSource("/api/events" + query({}));
   es.onopen = () => onOpen("live");
   es.onerror = () => onError();
   es.onmessage = (msg) => onEvent(JSON.parse(msg.data));
+  return () => es.close();
 }
 
 export async function getBlobs(account, container) {
@@ -95,7 +112,7 @@ export async function getRuns() {
 export async function getRun(id) {
   if (fixtureMode) return ((await fixture()).runs || []).find((r) => r.id === id) || null;
   try {
-    return await json("/api/run?id=" + encodeURIComponent(id));
+    return await json("/api/run" + query({ id }));
   } catch (_) {
     return null;
   }

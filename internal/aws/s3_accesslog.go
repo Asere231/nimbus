@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -261,6 +262,13 @@ func (a *accessLog) add(bucket, line string) {
 		a.lines = map[string][]string{}
 	}
 	a.lines[bucket] = append(a.lines[bucket], line)
+}
+
+// keepOnly forgets the lines about every bucket but these.
+func (a *accessLog) keepOnly(buckets map[string]bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.lines, func(name string, _ []string) bool { return !buckets[name] })
 }
 
 // deliverAccessLogs writes what is waiting.

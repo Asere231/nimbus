@@ -84,6 +84,8 @@ type storedMessage struct {
 // subscription, and rewriting every one on every tick would make the cost
 // grow with how much history there is rather than with how much changed.
 func (m *messageStore) flush() {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
 	m.mu.Lock()
 	dir := m.dir
 	if dir == "" || len(m.dirty) == 0 {

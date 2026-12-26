@@ -175,6 +175,7 @@ type Server struct {
 	// signingKey and registryTokenDER sign the registry's bearer tokens
 	// and present the signer as a certificate; see acr_token.go.
 	signingKey       *core.SigningKey
+	callerSecret     []byte // see callerProof
 	registryTokenDER []byte
 	// registryTokenCert is the PEM on disk, bind-mounted into every
 	// registry container as its rootcertbundle.
@@ -182,8 +183,10 @@ type Server struct {
 	// vms runs the virtual machines, on the engine every cloud's
 	// instances use. vmMu is held across check-and-act on one, so a boot
 	// cannot overtake the delete that tears it down.
-	vms  *vm.Engine
-	vmMu sync.Mutex
+	vms     *vm.Engine
+	vmMu    sync.Mutex
+	vmVerbs vmVerbs
+	vmWork  func(func()) // set by a test, to hold a verb's work and order it
 	// apps runs the Container Apps, on the same engine Cloud Run uses --
 	// see internal/engines/run, which knows about neither cloud.
 	apps *run.Engine
@@ -284,6 +287,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		docker:        docker.NewCLI(),
 		registries:    newRegistries(),
 		signingKey:    cfg.SigningKey,
+		callerSecret:  callerSecretFrom(cfg.SigningKey),
 	}
 	// Key Vault BACKUP sealing. Derived from the signing key, which lives
 	// in --home, so a backup taken before a restart opens after one even
@@ -357,6 +361,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	}, s.docker)
 	s.jobs = batch.New(batch.Config{NamePrefix: "nimbus-job", Wanted: s.executionWanted, Owned: s.store.Exists}, s.docker)
 	s.logs = newLogStore()
+	s.logs.live = func(id string) bool { return s.workspaceCustomerIDs()[strings.ToLower(id)] != "" }
 	// The challenge a Key Vault client gets points at our own login endpoint,
 	// and asks for a token for a resource the vault's host ends with -- see
 	// keyVaultAudience for why that has to carry our port.
@@ -396,6 +401,7 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 		if err := s.logs.Persist(filepath.Join(cfg.DataDir, "loganalytics")); err != nil {
 			log.Printf("nimbus: log analytics persistence disabled: %v", err)
 		}
+		s.forgetStrayRows()
 		if err := s.systemLog.Persist(filepath.Join(cfg.DataDir, "containerapp-events")); err != nil {
 			log.Printf("nimbus: container app system log persistence disabled: %v", err)
 		}
@@ -446,6 +452,11 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	// and the docs name. Terraform never notices, because it is always
 	// configured with an explicit subscription_id.
 	s.ensureSubscription(DefaultSubscriptionID)
+	s.store.BeforeReset(s.stopForReset)
+	s.store.OnReset(func(gone []*core.Resource) {
+		s.emptyForReset(gone)
+		s.ensureSubscription(DefaultSubscriptionID)
+	})
 	return s
 }
 
@@ -606,6 +617,8 @@ func withPort(suffix, publicURL string) string {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	r, trace := core.TrackReached(r)
+	core.CalledBy(r, s.callerResource(r))
 	note := s.route(rec, r)
 	durationMs := float64(time.Since(start).Microseconds()) / 1000
 	// The activity log, when a diagnostic setting asks for one. Here
@@ -623,6 +636,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "azure",
 		Method:     r.Method,
 		Path:       r.URL.Path,
+		ResourceID: trace.Resource,
+		CallerID:   trace.Caller,
 		Status:     rec.status,
 		DurationMs: durationMs,
 		Note:       note,
@@ -633,17 +648,25 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 	// The storage data plane shares this listener and is told apart by Host:
 	// {account}.{service}.storage.nimbus.localhost. ARM requests arrive on the
 	// plain host, so this never shadows them.
+	//
+	// Every hostname names a resource that the path does not, so each branch
+	// says which one was reached.
 	if t, ok := storage.ParseHost(r.Host, s.storageSuffix()); ok {
+		core.Reached(r, s.storageAccountID(t.Account))
 		return s.storage.Serve(w, r, t)
 	}
 	// The same trick for Key Vault: {vault}.vault.nimbus.localhost.
 	if name, ok := keyvault.ParseHost(r.Host, s.keyVaultSuffix()); ok {
+		if v := s.vaultResource(name); v != nil {
+			core.Reached(r, v.ID)
+		}
 		return s.keyvault.Serve(w, r, name)
 	}
 	// And an Event Grid custom topic: {topic}.{region}-1.eventgrid...
 	// or a namespace, whose hostname has the same shape and whose paths do not.
 	if isNamespacePath(r.URL.Path) {
 		if ns := s.namespaceForHost(r.Host); ns != nil {
+			core.Reached(r, ns.ID)
 			return s.serveNamespace(w, r, ns)
 		}
 	}
@@ -652,6 +675,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) (note string) {
 		return s.serveMQTTHost(w, r)
 	}
 	if res, ok := s.topicForHost(r.Host); ok {
+		if res != nil {
+			core.Reached(r, res.ID)
+		}
 		return s.serveTopic(w, r, res)
 	}
 	// Service Bus, Event Hubs and Relay: {namespace}.servicebus...
@@ -922,6 +948,7 @@ func (s *Server) adopt(ctx context.Context, w work) {
 	// Exists each cloud adopted the others' and wrote its own status onto
 	// them.
 	s.vms.Reattach(ctx, w.mine)
+	s.finishPower(ctx, w.mine)
 	s.apps.Reattach(ctx, w.mine)
 	// EVERY engine, which this forgot at first: without it a function app
 	// came back unregistered, so requests to it 404'd while its container

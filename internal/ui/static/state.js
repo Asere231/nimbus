@@ -3,8 +3,12 @@
 
 export const state = {
   cloud: "azure",
+  mode: "classic",      // or the id of a view in views.js
   view: "topology", // which canvas view is showing: see render.js
-  resources: new Map(), // lowercased id -> resource
+  resources: new Map(), // the current cloud's: lowercased id -> resource
+  all: new Map(),       // every cloud's, which is what the map shows
+  deleted: new Set(),   // ids a delete event named since the map was last built
+  rev: 0,               // goes up whenever `all` changes
   selected: null,
   entered: new Set(),   // ids to animate in on next render
   flashed: new Set(),   // ids to flash on next render
@@ -17,4 +21,9 @@ export const state = {
   // The pending plan, pushed in by `nimbus plan-view`: what is about to
   // change, drawn over the graph before it does.
   plan: null,
+  queues: new Map(),    // lowercased id -> { ready, held, dead }: messages in each queue now
 };
+
+// Whether a view of views.js is open. They are pictures of one thing, and share
+// their panels, their choices and their rules.
+export const onMap = () => state.mode !== "classic";

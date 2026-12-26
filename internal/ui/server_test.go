@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -269,7 +270,9 @@ func TestEveryModuleImportResolves(t *testing.T) {
 
 	// Relative specifiers only: the visualizer has no CDN and no bare
 	// package names, which is the rule this also enforces.
-	imports := regexp.MustCompile(`(?m)^\s*(?:import|export)[^"']*from\s*["']([^"']+)["']`)
+	// Both the import statement and import() for what is loaded only when it
+	// is needed.
+	imports := regexp.MustCompile(`(?m)(?:^\s*(?:import|export)[^"']*from\s*|\bimport\(\s*)["']([^"']+)["']`)
 	seen := map[string]bool{}
 	var walk func(file string)
 	walk = func(file string) {
@@ -289,6 +292,19 @@ func TestEveryModuleImportResolves(t *testing.T) {
 	}
 	walk(entry[1])
 
+	// Every module that is there is used by one that is. A view that is taken
+	// out (docs/VIEWS.md) takes its files and its library with it.
+	for _, pattern := range []string{"static/*.js", "static/vendor/*.js"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if name := strings.TrimPrefix(filepath.ToSlash(f), "static/"); !seen[name] {
+				t.Errorf("the walk never reached %s: nothing imports it", name)
+			}
+		}
+	}
 	if len(seen) < 5 {
 		t.Errorf("walked only %d modules (%v); the app should be split into more than that", len(seen), seen)
 	}
@@ -520,5 +536,70 @@ func TestTheFeedIsPopulatedAfterARestart(t *testing.T) {
 		if e.Kind == "snapshot" {
 			t.Errorf("a snapshot reached the feed: %+v", e)
 		}
+	}
+}
+
+// kube-system's pods are in the store and in nobody's way: not listed, not in
+// the feed, not a run, unless the page asks for them.
+func TestSystemObjectsAreLeftOutUnlessAskedFor(t *testing.T) {
+	srv, store, _ := newUI(t)
+	seed(store)
+	time.Sleep(30 * time.Millisecond)
+	store.Put(&core.Resource{Cloud: "azure", ID: "/c/kubernetes/pods/kube-system/coredns", Type: "Nimbus.Kubernetes/pods", Name: "coredns", Body: []byte(`{}`), System: true})
+	// The run goes on after the pod came, and by enough that every clock says so.
+	time.Sleep(30 * time.Millisecond)
+	store.Put(&core.Resource{Cloud: "aws", ID: "arn:aws:s3:::bucket", Type: "AWS::S3::Bucket", Name: "bucket", Backing: "state", Body: []byte(`{"name":"bucket","v":2}`)})
+
+	names := func(query string) (out []string) {
+		var list []core.Resource
+		getJSON(t, srv.URL+"/api/resources"+query, &list)
+		for _, r := range list {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	if got := names(""); len(got) != 3 {
+		t.Errorf("resources = %v, want the three that somebody made", got)
+	}
+	if got := names("?system=1"); len(got) != 4 {
+		t.Errorf("with system=1, resources = %v, want coredns too", got)
+	}
+	if got := names("?cloud=azure"); len(got) != 2 {
+		t.Errorf("azure resources = %v, want two", got)
+	}
+
+	feed := func(query string) string {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events"+query, nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			store.Put(&core.Resource{ID: "/c/kubernetes/pods/kube-system/live" + query, Type: "Nimbus.Kubernetes/pods", Name: "live-pod", Body: []byte(`{}`), System: true})
+		}()
+		body, _ := io.ReadAll(res.Body)
+		return string(body)
+	}
+	if got := feed(""); strings.Contains(got, "coredns") || strings.Contains(got, "live-pod") || !strings.Contains(got, "bucket") {
+		t.Errorf("the feed should hold the bucket and no system pod: %s", got)
+	}
+	if got := feed("?system=1"); !strings.Contains(got, "coredns") || !strings.Contains(got, "live-pod") {
+		t.Errorf("with system=1 the feed should hold both system pods: %s", got)
+	}
+
+	var runs []core.Run
+	getJSON(t, srv.URL+"/api/runs", &runs)
+	if len(runs) != 1 || runs[0].Created != 3 {
+		t.Fatalf("runs = %+v, want one that created three", runs)
+	}
+	var plain, full core.Run
+	getJSON(t, srv.URL+"/api/run?id="+runs[0].ID, &plain)
+	getJSON(t, srv.URL+"/api/run?system=1&id="+runs[0].ID, &full)
+	if len(plain.Events) != 4 || len(full.Events) != 5 {
+		t.Errorf("replayed %d events and %d with the system ones, want 4 and 5", len(plain.Events), len(full.Events))
 	}
 }

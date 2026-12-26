@@ -296,9 +296,11 @@ func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, host 
 	load.begin()
 	defer func() { load.end(time.Now()) }()
 	for range 3 { // it may be scaled to zero again before this request's turn
+		core.Reached(r, app.ID)
 		if s.apps.ProxyRunning(w, r, app.ID) {
 			return ""
 		}
+		core.Reached(r, "")
 		if settled, _ := s.settledApp(app.ID); settled == nil {
 			writeError(w, 404, "ContainerAppNotFound",
 				"The container app %q is not running: its provisioningState is %s.", app.Name,
@@ -310,6 +312,7 @@ func (s *Server) serveContainerApp(w http.ResponseWriter, r *http.Request, host 
 			return "container app " + app.Name + ": did not start"
 		}
 	}
+	core.Reached(r, "")
 	writeError(w, 503, "ContainerAppNotStarted", "The container app %q has no replica to answer.", app.Name)
 	return "container app " + app.Name + ": no replica"
 }

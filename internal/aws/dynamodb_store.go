@@ -2,11 +2,14 @@ package aws
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/Asere231/nimbus/internal/datadir"
 )
 
 // Where items live.
@@ -132,6 +135,18 @@ func (s *itemStore) all(table string) []map[string]any {
 		out = append(out, s.mem[table][k])
 	}
 	return out
+}
+
+// keepOnly removes every table's items but those of these.
+func (s *itemStore) keepOnly(tables map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files := map[string]bool{}
+	for name := range tables {
+		files[encodeTableFile(name)] = true
+	}
+	maps.DeleteFunc(s.mem, func(name string, _ map[string]map[string]any) bool { return !tables[name] })
+	datadir.KeepOnly(s.dir, files)
 }
 
 func (s *itemStore) dropTable(table string) {

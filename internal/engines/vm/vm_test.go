@@ -178,6 +178,28 @@ func TestEachInstanceGetsItsOwnReachableMetadataEndpoint(t *testing.T) {
 
 // Deleting an instance must take its listener with it, or a long session
 // leaks a port and a goroutine per instance it ever created.
+// It hands out credentials, so a web page may not reach it by a name of its own.
+func TestTheMetadataListenerRefusesAReboundName(t *testing.T) {
+	i := &Instance{ResourceID: "i-1", Name: "web", Image: "x", Metadata: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "secret") })}
+	e := New(Config{NamePrefix: "t"}, docker.NewFakeFor(t))
+	if err := e.serveMetadata(i, true); err != nil {
+		t.Fatal(err)
+	}
+	defer e.closeMetadata(i)
+	for host, want := range map[string]int{"evil.example": 403, "host.docker.internal": 200} {
+		r, _ := http.NewRequest("GET", "http://127.0.0.1:"+itoa(i.MetadataPort), nil)
+		r.Host = host
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("%s: %d", host, res.StatusCode)
+		}
+	}
+}
+
 func TestDeleteClosesTheMetadataListener(t *testing.T) {
 	e, _ := testEngine(t)
 	i := inst()

@@ -264,6 +264,10 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 		return s.revisionVerb(w, t, verb)
 	}
 
+	if s.serveInstanceView(w, r, t) || s.listDeletedWorkspaces(w, r, t) {
+		return ""
+	}
+
 	// A job's executions are stored, and only Nimbus writes them.
 	if isJobExecutionPath(t) {
 		return s.handleJobExecutions(w, r, t)
@@ -365,6 +369,9 @@ func (s *Server) handleARM(w http.ResponseWriter, r *http.Request) string {
 			}
 			if eq(res.Type, typeJobExecution) {
 				return false // history, up to a hundred a job
+			}
+			if res.System {
+				return false // a cluster's own pods, which ARM knows nothing of
 			}
 			return !eq(res.Type, typeRoleAssignment) && (want == "" || eq(res.Type, want))
 		})
@@ -473,6 +480,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request, t target
 			w.WriteHeader(204) // ARM: deleting something absent is a no-op
 			return "already absent"
 		}
+		s.forceDeleted(r, t)
 		if h := s.hookFor(t.Type); h.DeleteStatus != 0 {
 			if h.DeleteReturnsBody && len(deleted) > 0 {
 				writeRaw(w, h.DeleteStatus, deleted[len(deleted)-1].Body)
@@ -557,6 +565,13 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, t target, patch boo
 			base := map[string]any{}
 			if existing != nil {
 				base = deepCopy(existing)
+			}
+			// The tags sent are all of them. azurerm removes one from a
+			// virtual machine by sending the others (4.81.0, 2026-12-26);
+			// merged, it stayed and every plan after wanted it gone.
+			// A set with a null in it says itself that it is a merge.
+			if tags, sent := body["tags"].(map[string]any); sent && !hasNull(tags) {
+				delete(base, "tags")
 			}
 			body = mergeMaps(base, body)
 		}
@@ -1027,6 +1042,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, t target) 
 		writeError(w, 404, "ResourceNotFound", "The Resource '%s' was not found.", t.ID)
 		return ""
 	}
+	if s.vmPowerAction(w, t) {
+		return ""
+	}
 	if out, ok := s.clusterAction(t, body); ok {
 		writeJSON(w, 200, out)
 		return ""
@@ -1388,6 +1406,15 @@ func (s *Server) listProviders(w http.ResponseWriter) {
 }
 
 // --- small JSON helpers ----------------------------------------------------
+
+func hasNull(m map[string]any) bool {
+	for _, v := range m {
+		if v == nil {
+			return true
+		}
+	}
+	return false
+}
 
 func deepCopy(m map[string]any) map[string]any {
 	raw, _ := json.Marshal(m)

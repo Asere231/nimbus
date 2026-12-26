@@ -3,6 +3,7 @@ package aws
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -46,6 +47,9 @@ func lambdaServerIn(t *testing.T, storeDir, dataDir string) (*Server, *docker.Fa
 	}
 	s.UseDocker(f)
 	t.Cleanup(s.waitForStarts) // a start writes in dataDir, which goes after this
+	// So does an event still being run: a test ends when it has seen what it
+	// waited for, and the event is written off after that.
+	t.Cleanup(func() { s.endLife(); s.stopPollers(); s.waitAsync(context.Background()) })
 	return s, f
 }
 

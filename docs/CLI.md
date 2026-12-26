@@ -36,6 +36,7 @@ Runs the emulator and the visualizer.
 | `--persist` | off | save state to disk and leave containers running between restarts |
 | `--home DIR` | `~/.nimbus` | where certificates and state live |
 | `--host NAME` | `localhost` | the hostname clients use to reach Nimbus |
+| `--allow-host NAME` | — | other names this machine is reached by, comma separated |
 | `--ui-port N` | `4700` | visualizer (http) |
 | `--azure-port N` | `4701` | Azure Resource Manager (https) |
 | `--aws-port N` | `4702` | AWS (http) |
@@ -55,6 +56,20 @@ nimbus start --clouds azure,aws,gcp --persist
 leaves Docker containers running when Nimbus stops so a restart adopts them
 rather than starting a second set. Ports are reused, so a function keeps
 answering on the address it had.
+
+**On `--allow-host`.** Nimbus answers a request only when the name in it is one
+nobody else can register: `localhost` and everything under it, an IP address, a
+`.local` name, the names containers use, and what `--host` says. Any other gets
+403 and a line saying so, on every port. Otherwise a web page could have its own
+name point to your machine and read and change everything here.
+
+A phone on the same network needs nothing: open `http://192.168.1.70:4700` or
+`http://my-mac.local:4700`. A Tailscale name, or one from your own DNS, has to be
+said:
+
+```bash
+nimbus start --allow-host my-mac.tail1234.ts.net
+```
 
 **On `--aws-tls-port`.** AWS itself is served over plain HTTP, because
 path-style S3 needs no certificate and no DNS. An EKS cluster's OIDC issuer

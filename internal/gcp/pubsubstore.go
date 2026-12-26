@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Asere231/nimbus/internal/datadir"
 )
 
 // Where Pub/Sub's messages live: beside the resource store, not in it.
@@ -80,6 +83,9 @@ type messageStore struct {
 	// dir is where backlogs are written, empty without --persist -- and
 	// then nothing is written or read.
 	dir string
+	// writeMu is held over a whole flush, so that a file is not written back
+	// while keepOnly removes it.
+	writeMu sync.Mutex
 	// dirty is the subscriptions whose backlog has changed since the last
 	// flush, so a tick rewrites what moved rather than everything.
 	dirty map[string]bool
@@ -360,6 +366,8 @@ func (m *messageStore) seek(sub string, p leasePolicy, more []message, pending f
 // DynamoDB stream's records and a CloudWatch group's events already
 // follow.
 func (m *messageStore) drop(sub string) {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
 	m.mu.Lock()
 	delete(m.bySub, sub)
 	delete(m.dirty, sub)
@@ -371,6 +379,25 @@ func (m *messageStore) drop(sub string) {
 	if name, ok := subFileName(sub); ok {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
+}
+
+// keepOnly forgets the messages of every subscription, topic and snapshot but
+// these.
+func (m *messageStore) keepOnly(names map[string]bool) {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	files := map[string]bool{}
+	for name := range names {
+		if file, ok := subFileName(name); ok {
+			files[file] = true
+		}
+	}
+	m.mu.Lock()
+	maps.DeleteFunc(m.bySub, func(name string, _ []*queued) bool { return !names[name] })
+	maps.DeleteFunc(m.dirty, func(name string, _ bool) bool { return !names[name] })
+	dir := m.dir
+	m.mu.Unlock()
+	datadir.KeepOnly(dir, files)
 }
 
 // depth is how many messages of a subscription are not acknowledged.

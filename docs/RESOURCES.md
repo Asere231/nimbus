@@ -76,7 +76,6 @@ at each.
 | `microsoft.eventgrid/namespaces/clients` | hook |
 | `microsoft.eventgrid/namespaces/permissionbindings` | hook |
 | `microsoft.eventgrid/namespaces` | hook |
-| `microsoft.eventgrid/namespaces/privateendpointconnections` | hook |
 | `microsoft.eventgrid/namespaces/topics` | hook |
 | `microsoft.eventgrid/namespaces/topics/eventsubscriptions` | hook |
 | `microsoft.eventgrid/namespaces/topicspaces` | hook |
@@ -212,7 +211,6 @@ scope**, not the URL — every Query service POSTs to `/`.
 | `AWS::EC2::KeyPair` | hook |
 | `AWS::EC2::NatGateway` | hook |
 | `AWS::EC2::NetworkAcl` | hook |
-| `AWS::EC2::Route` | hook |
 | `AWS::EC2::RouteTable` | hook |
 | `AWS::EC2::SecurityGroup` | hook |
 | `AWS::EC2::Subnet` | hook |
@@ -304,8 +302,9 @@ prefix and without it, and does not pretend there is a rule.
 Clusters are **real k3s**, one container per node, for AKS, EKS and GKE
 alike. A watcher mirrors workloads into the store as `Nimbus.Kubernetes/*`
 so the visualizer's Kubernetes view works for all three with no per-cloud
-code. Every namespace is mirrored except `kube-system`, `kube-public` and
-`kube-node-lease`.
+code. Every namespace is mirrored. `kube-system`, `kube-public` and
+`kube-node-lease` are what the cluster runs for itself, so they are left out
+of the graph, the feed and the counts until "system namespaces" is ticked.
 
 ## What is deliberately not modelled
 

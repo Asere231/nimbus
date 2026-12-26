@@ -2,6 +2,209 @@
 
 ## Unreleased
 
+### Views that can be taken out (2026-12-26)
+
+- **Changed**: 3D and the 2D map no longer use each other's files, and neither does what they
+  share. Either can be deleted, or both, and Classic and the server stay as they are.
+  `docs/VIEWS.md` lists the files for each case and `test/views/remove.mjs` does it in a copy.
+  Nothing looks different. Files were renamed: `flat-` is the 2D map's, `world-` the 3D
+  view's, `art-` the buildings and `map-` what both share.
+- **Changed**: the 2D map asks for the strong graphics card, as 3D did. Chrome on Windows
+  ignores it, and `docs/TROUBLESHOOTING.md` says which Windows setting it does follow.
+
+### The 3D map on Windows (2026-12-26)
+
+- **Fixed**: the back of the avenue's covered walk showed a line of dots on an AMD Radeon.
+  Its floor and its wall ended on one plane, and the graphics card chose between them.
+
+### People walk (2026-12-25)
+
+- **Changed**: people in the 3D streets have legs that swing, arms that swing the other way,
+  and steps as long as the way they go, so no foot slides. At the end of their way they turn
+  round in a second and no longer flip. Donkeys and riders' horses move their legs too. The
+  graphics card does it, and the frame rate is what it was.
+
+### A quarter of namespaces keeps its shape (2026-12-25)
+
+- **Changed**: in 3D, one namespace more moves 20% of its quarter on average, where it moved
+  66%, and more than half of it in 9 of 125 tries, where it was 85. One queue more moves 2%.
+  Each yard stands in a slot its ID picks, and a quarter grows by whole parts. The price is
+  room, so a quarter with only one or two yards is packed as before. The 2D map is as it was.
+- **Fixed**: the smallest houses could stand a hand's breadth over the edge of a quarter.
+
+### A replay goes on at once (2026-12-26)
+
+- **Changed**: one step of a replay takes about 0.1 s in 3D where it took 0.6 s, and 0.15 s
+  at 1,000 resources. The ground is laid out once for a run, and a step changes only what
+  stands on it. The hills no longer move when a city appears.
+- **Fixed**: a change that was drawn within a frame of happening put an error in the console.
+
+### Four AWS network types, and one refused (2026-12-26)
+
+- **Added**: Elastic IP addresses (`aws_eip`), network ACLs (`aws_network_acl` and its
+  rules) and the rest of a route (`ReplaceRoute`, IPv6 ranges, an instance as target). A NAT
+  gateway needed an address, so Terraform could not make one before. They are recorded and no
+  packet moves, but what depends on what is enforced: an address in use cannot be released, a
+  NAT gateway in a VPC with no internet gateway reads `failed` with the reason, and a subnet
+  always has exactly one network ACL. New example: `examples/terraform/aws-network`.
+- **Added**: a route whose target is gone stays and reads `blackhole`, in the API and in
+  the route table's inspector. A route has no id in AWS, so it is a road there and not a building.
+- **Fixed**: a route and an association sent at once for one route table could lose each other.
+- **Changed**: a route to something that is not there is refused, as on AWS.
+- **Changed**: a private endpoint connection is refused on every Event Grid parent. A topic,
+  a domain and a partner namespace stored one that decided nothing.
+
+### A deleted Log Analytics workspace (2026-12-26)
+
+- **Fixed**: nothing forgot a workspace's rows, so one deleted for good and created again
+  answered with the old ones. A delete with `force=true` forgets them now. az sends it for
+  `--force`, Terraform with the feature `permanently_delete_on_destroy = true`.
+- **Added**: a delete without it is Azure's soft delete. For 14 days the workspace is among
+  the `deletedWorkspaces`, and creating it again in the same group and region, or
+  `az monitor log-analytics workspace recover`, brings back its settings and its rows.
+  So does a plain `terraform destroy` and `apply`, which is what Azure does too.
+
+### An Azure VM is switched off and on (2026-12-26)
+
+- **Added**: `deallocate`, `powerOff`, `start` and `restart` of an Azure VM stop and start its
+  container, and the instance view says `VM deallocated`, `VM stopped` or `VM running`. They
+  answered 200 and did nothing. The disk is kept, and the map draws the machine stopped. A
+  restart of a machine that is off is 409; that code is Nimbus's choice.
+- **Fixed**: an update of a VM, a tag or a size, replaced its container and lost its files.
+- **Fixed**: custom data runs at the first boot only, as on Azure, and a later boot keeps the
+  log of the first.
+- **Fixed**: a tag taken away in Terraform stayed, and every plan after wanted it gone. The
+  tags of a PATCH are the whole set.
+
+### A city's banner covers no resource (2026-12-25)
+
+- **Fixed**: in 3D the banner of a city hid the resources behind it. Close to a city it is
+  now a small see-through chip over the landmark or at the edge of the screen: the cloud,
+  the number, and what has failed or is being built. It opens under the pointer or at a
+  tap, and only the chip takes the click. From afar the whole banner hangs on open ground.
+
+### The 3D map, eight better ways to read it (2026-12-25)
+
+- **Changed**: Fit fills the window with every city whole, from above, and names the
+  largest quarters.
+- **Changed**: in 3D a quarter stands in the order of its work: the entrance at the
+  front, then compute, then data and queues, and the offices behind.
+- **Changed**: from far off, the connections between two quarters are one ribbon with
+  their number. They open when you come near or select one end. What has failed, and a
+  connection that is not up, always stands by itself.
+- **Changed**: the cloud buttons follow the camera in 3D and on the map: the city before
+  you is the one lit, and the one Classic opens with.
+- **Added**: a rider goes on from a function to what it called. The record names the
+  caller (`callerId`) where the credential was given to that one resource: a Lambda, an
+  EC2 instance, an Azure VM with an identity of its own, a Compute Engine instance, a
+  Cloud Run service or a Cloud Function. For every other call it names nobody.
+- **Added**: the record of a DynamoDB, SQS or CloudWatch Logs call names the table, the
+  queue or the log group. Those calls all post to `/`.
+
+- **Added**: the people on a queue's steps are the messages that wait in it, and the
+  plaque has the number. Nimbus reports it at `/api/queues` for SQS, storage and Service
+  Bus queues, and for Service Bus and Pub/Sub subscriptions: waiting, with a consumer or
+  not due yet, and dead-lettered. The seven people who always stood there are gone.
+- **Changed**: the night has depth. Walls are pale on the side of the moon and dark behind,
+  there is light before the door of what works, and the ring round what you select shines.
+- **Added**: the live test of the map, `test/map-live`, which holds every resource of a
+  running Nimbus against six checks in a real Chrome. See `docs/MAP-LIVE-TEST.md`.
+- **Fixed**, and found by it: a click on a name plate or a banner chooses what it names, not
+  what is behind it. On the 2D map a click belongs to the building that is painted there.
+  A quarter that is chosen always has its name, however much it holds. A subnet is
+  Ῥεγεών, with the breathing that was approved.
+- **Fixed**, and found by it: an SQS queue is joined to the dead letter queue its
+  RedrivePolicy names. AWS keeps that policy as text, and the map did not look inside. On
+  the 2D map a chosen building has its name from any distance, and on a phone every city has
+  its name from above.
+- **Fixed**: `sts:AssumeRole` takes only a `RoleSessionName` that STS takes: 2 to 64
+  letters, digits and `_+=,.@-`.
+
+### Buildings for what a resource does, tested live (2026-12-25)
+
+- **Changed**: every type stands as a historical building with the same work, 85 kinds,
+  in 3D and on the map, which draws the same models. See the mapping and the catalogue.
+- **Added**: the AWS and Google Cloud cities have a landmark each. What is not known of
+  them is written in the catalogue. Parish churches and baths are scenery.
+- **Added**: a chariot runs when Nimbus records that a function ran.
+- **Added**: the record of a call to a function, an app, a storage account, a vault or a
+  topic says which one was reached. Every Lambda run is recorded, whoever asked for it.
+- **Fixed**: a setting that holds another resource's exact address, such as `DB_HOST`, a
+  connection string or a queue's URL, is a connection to it. It was none, or left for outside.
+- **Fixed**: the services of a storage account were counted and never drawn.
+- **Fixed**: without `--persist`, a container that polls pushed what was built out of the
+  record, so a run in the list could not be replayed, and no run ended.
+- **Fixed**: a deleted building nearly never left its ruin.
+- Every type was tried live, one at a time: 194 of 199 pass, 5 cannot be made. See
+  `docs/MAP-LIVE-TEST.md`.
+
+### The map in 3D (2026-12-24)
+
+- **Added**: a 3D view beside the map and Classic, and the page opens in it.
+  The same empire as a real city: fly in from the sea, come down to a street,
+  walk round Hagia Sophia. The choice of view is remembered.
+- **Added**: plain houses, an avenue with forums, a race course, an aqueduct and
+  suburbs fill the city. They are scenery: no name, no click, no count.
+- **Added**: an opening flight, once in a visit. Any input ends it, and reduced
+  motion leaves it out.
+- **Changed**: in 3D the world fills the window. Places, filters, activity,
+  inspector, legend, small map and replay open over it, with a key each, and stay
+  as they were left.
+- **Changed**: the 3D cities are round and uneven, on a winding coast with
+  harbours, farther apart, joined by country roads that are only scenery.
+- **Added**: in 3D the connections fly over the roofs with their kind and state, and
+  every resource has a ring of light in its cloud's colour.
+- **Fixed**: a replay on a server in long use began without its cities.
+- **Fixed**: Reset took away the subscription, the account and the project until
+  the next start.
+- **Fixed**: Reset left containers running with no resource behind them. It now
+  stops them first, in all three clouds.
+- **Fixed**: Reset left what was stored. A bucket, table, queue, vault or account made
+  again under the same name is now empty, in all three clouds.
+- **Added**: Nimbus answers only to names nobody else can register, so a web page
+  cannot reach it under a name of its own. `--allow-host` adds a name, such as a
+  Tailscale one. **Changed**: any other name now gets 403.
+- **Fixed**: another web page open in the browser could reset Nimbus, or change
+  its plan and runs. The visualizer now refuses writes from other sites.
+- **Fixed**: flying to a building could end with another one in front of it.
+- **Added**: trackpad gestures on the map in Chrome and Safari: pinch to zoom,
+  two fingers sideways to move.
+- **Added**: a column of light with a sign stands over everything that failed, is
+  being built or is stopped, and the banners of cities and quarters count them.
+- **Added**: several replicas or nodes are as many houses on one plot, and a large
+  machine is a taller one. Both come only from a field of the resource.
+- **Added**: Night, a button in 3D: moonlight, lamps on the avenue and lit windows.
+- **Changed**: in 3D the connections are faint until something is chosen, and then
+  each banner names both ends. What is not asked for lies low as a ground plan.
+- **Changed**: the 3D picture has fewer pixels while the camera moves, and all of
+  them when it stops: two to three times as many frames on a 2x screen.
+- **Changed**: the Reset button is called "Delete all", which is what it does.
+- **Fixed**: the search finds networks and subnets too.
+- **Fixed**: on a phone three panels could not be reached, and buttons were too
+  small for a finger.
+- **Added**: the map tells a screen reader what was chosen, and the keyboard has
+  a way past the toolbar.
+- Same resources, facts, connections and riders as the 2D map. Drawn with
+  Three.js r188, vendored, so it works offline.
+
+### The map (2026-12-24)
+
+- **Added**: the visualizer opens on an animated map of every cloud at once, a
+  Byzantine empire with the real name and type on every building. It pans,
+  zooms, searches, replays runs, and works by keyboard and from a list.
+- **Added**: connections run as roads, along the streets and through the city
+  gates. Hagia Sophia stands for the Azure subscription.
+- `docs/CONSTANTINOPLE-CATALOGUE.md` says what each building is modelled on.
+- **Added**: every connection says which field it came from. Unknown ones are
+  not guessed.
+- **Added**: couriers for recorded API calls and deliveries. Pause and the
+  system's reduced motion setting stop them.
+- **Added**: "system namespaces" shows a cluster's own pods, which were not kept
+  before.
+- **Changed**: the topology, network and Kubernetes views are under "Classic".
+  The page remembers the choice.
+- `docs/SHORTCOMINGS.md` counts 33, from 34.
+
 ### Known limits that were cheap to lift (2026-12-24)
 
 - **Added**: POSIX ACLs on Azure storage grant what no role does, and `suoid` on

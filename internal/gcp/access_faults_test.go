@@ -401,6 +401,16 @@ func TestAPrivateServicesURLAsksWhoCalls(t *testing.T) {
 	if code, _ := gcpAs(t, s, "", "GET", FunctionProxyPrefix+"fn/", ""); code != 200 {
 		t.Errorf("without --enforce-iam: %d", code)
 	}
+	last := func() string { all := s.bus.History(); return all[len(all)-1].ResourceID }
+	if !strings.HasSuffix(last(), "/functions/fn") {
+		t.Errorf("the record names %q", last())
+	}
+	if gcpAs(t, s, "", "GET", RunProxyPrefix+"web/", ""); !strings.HasSuffix(last(), "/services/web") {
+		t.Errorf("the record names %q", last())
+	}
+	if gcpAs(t, s, "", "GET", RunProxyPrefix+"nothere/", ""); last() != "" {
+		t.Errorf("a service that is not there was reached: %q", last())
+	}
 	if code, body := gcpAs(t, s, "", "GET", svcPath, ""); code != 200 || strings.Contains(body, "x-nimbus") {
 		t.Errorf("the service reads %d %s", code, body)
 	}

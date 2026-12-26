@@ -165,10 +165,7 @@ func (s *Server) deleteKeyPair(w http.ResponseWriter, p params) *apiError {
 		return errorf(400, "MissingParameter",
 			"the request must contain the parameter KeyName or KeyPairId")
 	}
-	k := keyPairByName(s, name)
-	if k == nil && id != "" {
-		k, _ = load(s, id, &keyPair{})
-	}
+	k := s.keyPairNamed(name, id)
 	if k != nil && k.KeyPairID != "" {
 		if _, err := s.store.Delete(k.KeyPairID); err != nil {
 			return errorf(500, "InternalError", "deleting the key pair: %v", err)
@@ -176,6 +173,20 @@ func (s *Server) deleteKeyPair(w http.ResponseWriter, p params) *apiError {
 	}
 	writeEmpty(w, "DeleteKeyPairResponse")
 	return nil
+}
+
+// keyPairNamed is the pair a request is about: the one of that name, or of that
+// id when it gives no name. Authorization asks the same question, so a name
+// never falls back on the id: the pair could go between the two.
+func (s *Server) keyPairNamed(name, id string) *keyPair {
+	if name != "" || id == "" {
+		return keyPairByName(s, name)
+	}
+	k, err := load(s, id, &keyPair{})
+	if err != nil {
+		return nil
+	}
+	return k
 }
 
 func keyPairByName(s *Server, name string) *keyPair {

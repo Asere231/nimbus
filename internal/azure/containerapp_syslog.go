@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -192,6 +194,18 @@ func (l *systemLog) write(key string) {
 	}
 	if err != nil {
 		log.Printf("nimbus: could not save the system log of %s: %v", key, err)
+	}
+}
+
+// keepOnly forgets the events of every environment live does not know.
+func (l *systemLog) keepOnly(live func(key string) bool) {
+	l.mu.Lock()
+	keys := slices.Collect(maps.Keys(l.events))
+	l.mu.Unlock()
+	for _, key := range keys {
+		if !live(key) {
+			l.drop(key, func(systemEvent) bool { return false })
+		}
 	}
 }
 

@@ -143,6 +143,10 @@ func (s *Server) resourceTags(resource string) (tags []iamTag, stored bool) {
 			}
 			id = k.KeyPairID
 		}
+		// A VPC's default network ACL is there, untagged, before it is stored.
+		if kind == "network-acl" && !s.store.Exists(id) && s.findNACL(id) != nil {
+			return nil, true
+		}
 	case "dynamodb":
 		// An index and a stream have the table's.
 		if parts := strings.Split(rest, "/"); len(parts) > 2 {
@@ -220,6 +224,7 @@ func sortedTags(m map[string]string) []iamTag {
 var ec2TaggedOnCreate = map[string][]string{
 	"CreateVpc": {"vpc"}, "CreateSubnet": {"subnet"}, "CreateInternetGateway": {"internet-gateway"},
 	"CreateRouteTable": {"route-table"}, "CreateSecurityGroup": {"security-group"},
+	"AllocateAddress": {"elastic-ip"}, "CreateNetworkAcl": {"network-acl"},
 	"CreateNatGateway": {"natgateway"}, "ImportKeyPair": {"key-pair"},
 	"RunInstances": {"instance", "volume", "network-interface"},
 }

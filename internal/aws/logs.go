@@ -2,6 +2,7 @@ package aws
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
+	"github.com/Asere231/nimbus/internal/datadir"
 )
 
 // CloudWatch Logs: JSON 1.1, and the field names are lowerCamelCase.
@@ -89,6 +91,25 @@ func (l *logStore) hasGroup(group string) bool {
 	defer l.mu.RUnlock()
 	_, ok := l.streams[group]
 	return ok
+}
+
+// keepOnly removes every group's events but those of these. It waits for a
+// flush under way, which would write a file back.
+func (l *logStore) keepOnly(groups map[string]bool) {
+	l.writeMu.Lock()
+	defer l.writeMu.Unlock()
+	files := map[string]bool{}
+	for name := range groups {
+		if file, ok := logFileName(name); ok {
+			files[file] = true
+		}
+	}
+	l.mu.Lock()
+	maps.DeleteFunc(l.streams, func(name string, _ map[string][]logEvent) bool { return !groups[name] })
+	maps.DeleteFunc(l.dirty, func(name string, _ bool) bool { return !groups[name] })
+	dir := l.dir
+	l.mu.Unlock()
+	datadir.KeepOnly(dir, files)
 }
 
 func (l *logStore) dropGroup(group string) {
@@ -243,6 +264,10 @@ func (s *Server) serveLogs(w http.ResponseWriter, r *http.Request) string {
 	}
 	if req == nil {
 		req = map[string]any{}
+	}
+
+	if name := str(req["logGroupName"]); name != "" {
+		s.reached(r, s.logGroupARN(name))
 	}
 
 	var aerr *apiError

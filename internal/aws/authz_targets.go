@@ -67,6 +67,9 @@ var ec2IDKinds = map[string]string{
 	"nat":    "natgateway",
 	"eni":    "network-interface",
 	"vol":    "volume",
+
+	"eipalloc": "elastic-ip",
+	"acl":      "network-acl",
 }
 
 // ec2KindForID reads the kind off an id's prefix, which is the only thing
@@ -120,6 +123,13 @@ var ec2ResourceParams = map[string]struct{ param, kind string }{
 	"CreateRoute":         {"RouteTableId", "route-table"},
 	"DeleteRoute":         {"RouteTableId", "route-table"},
 	"AssociateRouteTable": {"RouteTableId", "route-table"},
+	"ReplaceRoute":        {"RouteTableId", "route-table"},
+
+	// Network ACLs.
+	"DeleteNetworkAcl":       {"NetworkAclId", "network-acl"},
+	"CreateNetworkAclEntry":  {"NetworkAclId", "network-acl"},
+	"ReplaceNetworkAclEntry": {"NetworkAclId", "network-acl"},
+	"DeleteNetworkAclEntry":  {"NetworkAclId", "network-acl"},
 
 	// Gateways.
 	"DeleteInternetGateway": {"InternetGatewayId", "internet-gateway"},
@@ -127,7 +137,6 @@ var ec2ResourceParams = map[string]struct{ param, kind string }{
 
 	// A key pair is named rather than given an id, so its ARN carries the
 	// name -- which is what AWS does too.
-	"DeleteKeyPair": {"KeyName", "key-pair"},
 }
 
 // ec2Resources works out what an EC2 request acts on.
@@ -157,11 +166,12 @@ func (s *Server) ec2Resources(p params, action string) (string, []string) {
 		return "*", nil
 	}
 
+	// Both forms count when a request carries both. The handler reads only one
+	// of them, and until 2026-12-26 this read the other: `NetworkAclId.1` was
+	// what was asked about, and `NetworkAclId` what was deleted.
 	ids := p.list(spec.param, "")
-	if len(ids) == 0 {
-		if one := p.str(spec.param); one != "" {
-			ids = []string{one}
-		}
+	if one := p.str(spec.param); one != "" && !contains(ids, one) {
+		ids = append(ids, one)
 	}
 	if len(ids) == 0 {
 		// Named nothing. Widen rather than refuse: a malformed request is
@@ -226,10 +236,36 @@ func (s *Server) ec2Named(p params, action string) []string {
 	case "CreateSecurityGroup":
 		arns = append(arns, one("security-group", ""))
 		given("vpc", p.str("VpcId"))
+	case "DeleteKeyPair":
+		// Its ARN has the name, and a request may give only the id.
+		if k := s.keyPairNamed(p.str("KeyName"), p.str("KeyPairId")); k != nil {
+			return []string{one("key-pair", k.KeyName)}
+		}
+		return []string{one("key-pair", p.str("KeyName"))}
 	case "CreateNatGateway":
 		arns = append(arns, one("natgateway", ""))
 		given("subnet", p.str("SubnetId"))
 		given("elastic-ip", p.str("AllocationId"))
+	case "AllocateAddress":
+		return []string{one("elastic-ip", "")}
+	case "ReleaseAddress", "AssociateAddress", "DisassociateAddress":
+		// Any of the three names an address by its id, by the address itself
+		// or by the association on it.
+		id := p.str("AllocationId")
+		if e := s.findAddress(p); e != nil {
+			id = e.AllocationID
+		}
+		arns = append(arns, one("elastic-ip", id))
+		if action == "AssociateAddress" {
+			given("instance", p.str("InstanceId"))
+			given("network-interface", p.str("NetworkInterfaceId"))
+		}
+	case "CreateNetworkAcl":
+		return []string{one("network-acl", ""), one("vpc", p.str("VpcId"))}
+	case "ReplaceNetworkAclAssociation":
+		arns = append(arns, one("network-acl", p.str("NetworkAclId")))
+		_, on := s.naclOfAssociation(p.str("AssociationId"))
+		arns = append(arns, one("subnet", on))
 	case "ImportKeyPair":
 		return []string{one("key-pair", p.str("KeyName"))}
 	case "RunInstances":
@@ -265,6 +301,10 @@ func (s *Server) ec2ARNsFor(ids []string) (string, []string) {
 	for _, id := range ids {
 		if kind, ok := ec2KindForID(id); ok {
 			arns = append(arns, s.ec2ARN(kind, id))
+			continue
+		}
+		if k := s.keyPairNamed("", id); k != nil {
+			arns = append(arns, s.ec2ARN("key-pair", k.KeyName))
 			continue
 		}
 		arns = append(arns, "*")

@@ -85,6 +85,9 @@ const (
 // returns. An instance with no boot script gets an empty log rather than
 // none, which is the honest answer to "what did it print".
 //
+// Only at the FIRST boot, though: until 2026-12-26 each one emptied it, and an
+// Azure VM, whose custom data runs once, lost its log to a deallocate.
+//
 // A readiness probe polling for the file was written and then thrown away:
 // the Docker Fake refuses an uncanned exec, so every test that forgot to
 // allow one would have burned the whole timeout and still PASSED -- silent
@@ -96,7 +99,7 @@ const (
 // `sleep infinity` is deliberately avoided: busybox does not accept it.
 const bootScript = `
 mkdir -p /var/lib/nimbus /var/log /root/.ssh 2>/dev/null
-: > ` + BootLogPath + `
+[ -f ` + bootMarkerPath + ` ] || : > ` + BootLogPath + `
 if [ -n "$NIMBUS_SSH_KEYS" ]; then
   printf '%s' "$NIMBUS_SSH_KEYS" | base64 -d > /root/.ssh/authorized_keys 2>/dev/null
   chmod 700 /root/.ssh 2>/dev/null

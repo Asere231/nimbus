@@ -154,16 +154,16 @@ func TestAnObjectWithNoOwnerIsFine(t *testing.T) {
 // of its own -- coredns, traefik, metrics-server, local-path-provisioner and
 // their replica sets -- and drawing them would bury the one deployment
 // somebody actually made.
-func TestEveryNamespaceIsMirroredExceptTheSystemOnes(t *testing.T) {
+func TestOnlyTheClustersOwnNamespacesAreSystem(t *testing.T) {
 	for _, ns := range []string{"default", "demo", "demo-aws", "demo-gcp", "argocd", "a-namespace-nobody-predicted"} {
 		if isSystemNamespace(ns) {
-			t.Errorf("%q is treated as a system namespace; a workload there would vanish", ns)
+			t.Errorf("%q is treated as a system namespace; a workload there would be left out", ns)
 		}
 	}
-	// The three k3s creates for itself, and which stay hidden.
+	// The three k3s creates for itself, and which are left out unless asked for.
 	for _, ns := range []string{"kube-system", "kube-public", "kube-node-lease"} {
 		if !isSystemNamespace(ns) {
-			t.Errorf("%q should be hidden; k3s fills it with infrastructure", ns)
+			t.Errorf("%q should be marked; k3s fills it with infrastructure", ns)
 		}
 	}
 }

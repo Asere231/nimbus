@@ -87,6 +87,7 @@ func usage(w io.Writer) {
 
 Usage:
   nimbus start [--home DIR] [--ui-port 4700] [--clouds azure,aws,gcp] [--persist]
+               [--allow-host NAME]   see docs/CLI.md for every flag
   nimbus cert [--home DIR]        where the CA is, and how to trust it on your OS
   nimbus env azure                environment variables for Terraform and the SDKs
   nimbus az register [--run]      register Nimbus as a custom cloud for the az CLI
@@ -157,6 +158,22 @@ func parseClouds(list string) (map[string]bool, error) {
 	return want, nil
 }
 
+// parseHosts reads the --allow-host list. A name is compared as it is, so an
+// address or a pattern would never match and is refused here instead.
+func parseHosts(list string) ([]string, error) {
+	var out []string
+	for _, name := range strings.Split(list, ",") {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		if strings.ContainsAny(name, "/*: ") {
+			return nil, fmt.Errorf("--allow-host takes names such as my-mac.tail1234.ts.net, without http://, a port or *: got %q", name)
+		}
+		out = append(out, name)
+	}
+	return out, nil
+}
+
 // cloudServer is one cloud's HTTP server, with everything start() needs to
 // bind it, announce it and stop it again.
 type cloudServer struct {
@@ -188,6 +205,9 @@ func start(args []string) {
 	clouds := fs.String("clouds", "azure", "which clouds to run, comma separated: "+strings.Join(knownClouds, ", "))
 	persist := fs.Bool("persist", false, "save state to disk so it survives restarts")
 	host := fs.String("host", "localhost", "hostname clients use to reach Nimbus")
+	allowHost := fs.String("allow-host", "",
+		"other names this machine is reached by, comma separated, such as my-mac.tail1234.ts.net. "+
+			"localhost, IP addresses, .local names and --host are always answered, and any other name is refused")
 	enforceIAM := fs.Bool("enforce-iam", false,
 		"refuse requests the caller's policies, roles or bindings do not allow")
 	principal := fs.String("principal", "",
@@ -200,6 +220,10 @@ func start(args []string) {
 		*home = abs
 	}
 
+	hosts, err := parseHosts(*allowHost)
+	if err != nil {
+		log.Fatal(err)
+	}
 	running, err := parseClouds(*clouds)
 	if err != nil {
 		log.Fatal(err)
@@ -504,6 +528,7 @@ func start(args []string) {
 	}
 	listeners := make([]net.Listener, 0, len(all))
 	for _, srv := range all {
+		srv.Handler = core.OnlyHosts(srv.Handler, append(hosts, *host)...)
 		ln, err := net.Listen("tcp", srv.Addr)
 		if err != nil {
 			for _, open := range listeners {

@@ -482,9 +482,10 @@ func TestADecisionAboutAnOlderAppIsDropped(t *testing.T) {
 
 func TestEveryReplicasConsoleReachesTheWorkspace(t *testing.T) {
 	a := newScaledApp(t, scaleOf(2, 3), nil)
+	cust, _ := putLaw(t, a.s, map[string]any{"location": "eastus"})
 	_ = a.s.store.Update(envPath, func(body map[string]any) error {
 		body["properties"].(map[string]any)["appLogsConfiguration"] = map[string]any{
-			"logAnalyticsConfiguration": map[string]any{"customerId": "cust"}}
+			"logAnalyticsConfiguration": map[string]any{"customerId": cust}}
 		return nil
 	})
 	var cs []string
@@ -500,7 +501,7 @@ func TestEveryReplicasConsoleReachesTheWorkspace(t *testing.T) {
 	a.s.appLog.read = nil // a restart
 	a.s.ingestAppLogs(context.Background(), appPath("web"), "web")
 	got, groups := map[string]int{}, map[string]bool{}
-	for _, l := range a.s.logs.all("cust") {
+	for _, l := range a.s.logs.all(cust) {
 		got[l.Message]++
 		groups[l.Fields[containerGroupColumn]] = true
 		if l.Revision == "" {

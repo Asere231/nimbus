@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Asere231/nimbus/internal/core"
@@ -337,8 +338,11 @@ func (s *Server) createTags(w http.ResponseWriter, p params, add bool) *apiError
 	ids := p.list("ResourceId", "")
 	incoming := readEC2Tags(p)
 	for _, id := range ids {
+		s.keepDefaultNACL(id)
 		res, err := s.store.Get(id)
-		if err != nil {
+		// The store holds other services' resources too, and finds an id in any
+		// casing. EC2 does neither, and nor did what was authorized.
+		if err != nil || res.ID != id || !strings.HasPrefix(res.Type, "AWS::EC2::") {
 			return errorf(400, "InvalidID", "The ID %q does not exist", id)
 		}
 		// store.Update keeps this atomic against anything else writing the
@@ -469,6 +473,10 @@ func ec2TypeName(typ string) string {
 		return "instance"
 	case typeKeyPair:
 		return "key-pair"
+	case typeEIP:
+		return "elastic-ip"
+	case typeNACL:
+		return "network-acl"
 	}
 	return "resource"
 }
@@ -555,23 +563,10 @@ func nowRFC3339() string { return time.Now().UTC().Format(time.RFC3339) }
 
 // --- the reads that exist only so a describe does not fail ---------------
 //
-// The provider asks about network ACLs and network interfaces while
-// reading a VPC and while working out whether a subnet can be deleted.
-// Nimbus models neither, and an empty set is the truthful answer: there
-// are none. Answering an error instead fails the apply over something
+// The provider asks about network interfaces while working out whether a
+// subnet can be deleted. Nimbus models none, and an empty set is the
+// truthful answer. Answering an error instead fails the apply over something
 // nobody asked for.
-
-type describeNetworkAclsResponse struct {
-	XMLName       xml.Name   `xml:"DescribeNetworkAclsResponse"`
-	Xmlns         string     `xml:"xmlns,attr"`
-	RequestID     string     `xml:"requestId"`
-	NetworkAclSet []struct{} `xml:"networkAclSet>item,omitempty"`
-}
-
-func (s *Server) describeNetworkAcls(w http.ResponseWriter, p params) *apiError {
-	writeXML(w, 200, describeNetworkAclsResponse{Xmlns: namespaceFor("ec2"), RequestID: requestID()})
-	return nil
-}
 
 type describeNetworkInterfacesResponse struct {
 	XMLName             xml.Name   `xml:"DescribeNetworkInterfacesResponse"`

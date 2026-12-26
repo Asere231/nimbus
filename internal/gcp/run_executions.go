@@ -285,7 +285,7 @@ func (s *Server) carryOut(id string, ended func(batch.Result)) {
 // taskContainers is a task template as the engine runs it: the main container,
 // then the others in the order they start.
 func (s *Server) taskContainers(task map[string]any, region string) []batch.Container {
-	meta, alias := s.metadataEnv(str(task["serviceAccount"]), region)
+	meta, alias := s.metadataEnv(str(task["serviceAccount"]), region, "")
 	containers := containersOf(task)
 	order, _ := sidecarOrder(containers, 0)
 	mounted, _ := mountsOf(task, true)

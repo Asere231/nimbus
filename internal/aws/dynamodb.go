@@ -79,6 +79,8 @@ func (s *Server) serveDynamoDB(w http.ResponseWriter, r *http.Request) string {
 		req = map[string]any{}
 	}
 
+	s.reachedTable(r, req)
+
 	// DynamoDB Streams is a SEPARATE API sharing this endpoint and this
 	// credential scope; the target's PREFIX is what tells them apart.
 	// Routing on the scope alone answers every Streams call as if it were

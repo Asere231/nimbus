@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Asere231/nimbus/internal/core"
 	"github.com/Asere231/nimbus/internal/engines/docker"
 	"github.com/Asere231/nimbus/internal/sshd"
 )
@@ -465,7 +466,7 @@ func (e *Engine) serveMetadata(i *Instance, allowAnotherPort bool) error {
 	i.listener = ln
 	i.MetadataPort = ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           i.Metadata,
+		Handler:           core.OnlyHosts(i.Metadata),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	i.metadata = srv

@@ -34,6 +34,11 @@ import (
 // replays only half the stack.
 const RunGap = 30 * time.Second
 
+// ChangeGap ends a run in which nothing changed for that long, however busy
+// the wire was: something that runs here may be polling it. It is longer than
+// anything Nimbus makes a client wait for.
+const ChangeGap = 5 * time.Minute
+
 // RunResource is a resource that already existed when a run began. It
 // carries what a card needs to be drawn and nothing else.
 type RunResource struct {
@@ -80,7 +85,11 @@ func changed(e Event) bool {
 // Runs groups events into runs, newest first. The events in each run are kept
 // in the order they happened, which for an apply is dependency order: the
 // provider could not have created a child before its parent.
+//
+// A cluster's own machinery takes no part either: its pods come and go by
+// themselves, and a run is something somebody did.
 func Runs(events []Event) []Run {
+	events = WithoutSystem(events)
 	// Snapshots take no part in this. They say what already existed, not
 	// that anything happened, so they must not start a run, extend one, or
 	// bridge the gap between two -- and a run that began at a snapshot
@@ -99,19 +108,24 @@ func Runs(events []Event) []Run {
 
 	var runs []Run
 	var group []Event
+	var last time.Time // the last change in it
 	marked := newMarks(sorted)
 	flush := func() {
 		if run, ok := summarise(group, marked.seen); ok {
 			runs = append(runs, run)
 		}
-		group, marked.seen = nil, nil
+		group, marked.seen, last = nil, nil, time.Time{}
 	}
 	for _, e := range sorted {
-		quiet := len(group) > 0 && !marked.inside() && e.Time.Sub(group[len(group)-1].Time) >= RunGap
+		quiet := len(group) > 0 && !marked.inside() && (e.Time.Sub(group[len(group)-1].Time) >= RunGap ||
+			changed(e) && !last.IsZero() && e.Time.Sub(last) >= ChangeGap)
 		if quiet || marked.begins(e) {
 			flush()
 		}
 		group = append(group, e)
+		if changed(e) {
+			last = e.Time
+		}
 		if marked.take(e) {
 			flush()
 		}
@@ -140,6 +154,8 @@ func summarise(group []Event, marks []RunMark) (Run, bool) {
 	}
 	for _, e := range group {
 		switch {
+		case e.Action == ActionInvoke:
+			// The call that asked for it is there as well, and is counted.
 		case e.Kind == "request":
 			run.Requests++
 		case e.Action == "create":
@@ -156,9 +172,18 @@ func summarise(group []Event, marks []RunMark) (Run, bool) {
 	if run.Steps == 0 && len(marks) == 0 {
 		return Run{}, false
 	}
-	// The start time names the run. It survives a restart, unlike the
-	// sequence numbers, which begin again at 1 in a new process.
-	run.ID = run.Start.UTC().Format("20060102T150405.000Z")
+	// The time of its first change names the run, or its start when nothing
+	// changed. It survives a restart, unlike the sequence numbers, which begin
+	// again at 1 in a new process, and the forgetting of old requests, which
+	// moves the start.
+	named := run.Start
+	for _, e := range group {
+		if changed(e) {
+			named = e.Time
+			break
+		}
+	}
+	run.ID = named.UTC().Format("20060102T150405.000Z")
 	return run, true
 }
 
@@ -169,10 +194,24 @@ func FindRun(events []Event, id string) (Run, bool) {
 		if r.ID != id {
 			continue
 		}
-		r.Baseline = baselineAt(events, r.Start)
+		r.Baseline = baselineAt(WithoutSystem(events), r.Start)
 		return r, true
 	}
 	return Run{}, false
+}
+
+// WithSystem adds what a cluster's own machinery did while a run was going on,
+// for a replay that was asked to show it. The run itself is the same one.
+func (r Run) WithSystem(events []Event) Run {
+	r.Events = append([]Event(nil), r.Events...)
+	for _, e := range events {
+		if e.System && e.Kind == "resource" && !e.Time.Before(r.Start) && !e.Time.After(r.End) {
+			r.Events = append(r.Events, e)
+		}
+	}
+	sort.SliceStable(r.Events, func(i, j int) bool { return r.Events[i].Time.Before(r.Events[j].Time) })
+	r.Baseline = baselineAt(events, r.Start)
+	return r
 }
 
 // baselineAt folds every event before `start` into the set of resources that

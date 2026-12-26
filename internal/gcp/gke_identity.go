@@ -163,7 +163,7 @@ func (p *podIdentities) port(key string, h http.Handler) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: core.OnlyHosts(h), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	p.servers[key], p.ports[key] = srv, ln.Addr().(*net.TCPAddr).Port
 	return p.ports[key], nil

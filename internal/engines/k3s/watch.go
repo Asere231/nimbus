@@ -175,7 +175,9 @@ func (e *Engine) putIfChanged(r *core.Resource) {
 	e.store.Put(r)
 }
 
-// isSystemNamespace hides the machinery k3s runs for itself.
+// isSystemNamespace marks the machinery k3s runs for itself. It is mirrored
+// like every other namespace, and marked so that nobody has to look past it to
+// find their own.
 func isSystemNamespace(ns string) bool {
 	switch ns {
 	case "kube-system", "kube-public", "kube-node-lease":

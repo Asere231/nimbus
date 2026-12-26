@@ -20,16 +20,30 @@
 //   replay.js     rebuilding the graph partway through a run  (pure)
 //   timeline.js   the replay bar under the canvas
 //
+// and two views beside Classic, which views.js plugs in. Whose a file is, its
+// first word says (docs/VIEWS.md):
+//
+//   view-world.js, world-*   the 3D world, and nothing else uses them
+//   view-flat.js,  flat-*    the 2D map, and nothing else uses them
+//   map-*                    what both share: the camera's work and the pointer
+//                            (map-view.js), the model, connections, panels
+//   art-*                    the buildings, modelled once for both
+//
 // The pure modules are unit tested by node, in test/ui.
 
 import { $, switchTab } from "./dom.js";
-import { state } from "./state.js";
+import { state, onMap } from "./state.js";
 import * as api from "./api.js";
 import { addToFeed, clearFeed, setShowReads } from "./feed.js";
-import { render, scheduleRender, select, viewsFor } from "./render.js";
+import { render, scheduleRender, select, viewsFor, setMapRenderer } from "./render.js";
+import { VIEWS } from "./views.js";
 import { downloadSVG, downloadPNG } from "./export.js";
-import { initTimeline, refreshRuns, isReplaying } from "./timeline.js";
+import { initTimeline, refreshRuns, isReplaying, endReplay } from "./timeline.js";
 import { summarise as summarisePlan } from "./plan.js";
+
+// The map and the 3D world share one controller, which comes with either of
+// them. With neither there is Classic, and nothing here asks for more.
+const atlas = VIEWS.length ? VIEWS[0].atlas : null;
 
 // ---- clouds and views -----------------------------------------------------
 // Which clouds exist is not a fact the page can know: it depends on what
@@ -79,7 +93,7 @@ const SNIPPETS = {
 
 function renderCloudTabs() {
   const clouds = Object.keys((state.info && state.info.clouds) || {}).sort();
-  const nav = $("#clouds");
+  const nav = $("#clouds"), wasOn = nav.contains(document.activeElement);
   nav.innerHTML = "";
   if (!clouds.includes(state.cloud)) state.cloud = clouds[0] || state.cloud;
   for (const name of clouds) {
@@ -87,8 +101,11 @@ function renderCloudTabs() {
     b.className = "cloud" + (name === state.cloud ? " active" : "");
     b.dataset.cloud = name;
     b.textContent = CLOUD_LABELS[name] || name;
+    b.setAttribute("aria-pressed", String(name === state.cloud));
     b.addEventListener("click", () => selectCloud(name));
     nav.appendChild(b);
+    // The tabs are made anew when one is chosen, and the keyboard stays on it.
+    if (wasOn && name === state.cloud) b.focus();
   }
   renderViewTabs();
   showSnippet();
@@ -99,7 +116,7 @@ function renderCloudTabs() {
 function renderViewTabs() {
   const available = viewsFor(state.cloud);
   if (!available.some((v) => v.id === state.view)) state.view = available[0].id;
-  const nav = $("#views");
+  const nav = $("#views"), wasOn = nav.contains(document.activeElement);
   nav.innerHTML = "";
   for (const v of available) {
     const b = document.createElement("button");
@@ -111,7 +128,9 @@ function renderViewTabs() {
       renderViewTabs();
       render();
     });
+    b.setAttribute("aria-pressed", String(v.id === state.view));
     nav.appendChild(b);
+    if (wasOn && v.id === state.view) b.focus();
   }
 }
 
@@ -121,7 +140,26 @@ function showSnippet() {
   $("#snippet").textContent = url && make ? make(url) : "";
 }
 
+// The camera has come to another city: its button is the one that is lit. The
+// buttons stay the same ones, so whoever is on them with the keyboard stays.
+function atCity(name) {
+  if (name === state.cloud || !onMap()) return;
+  state.cloud = name;
+  useCloud();
+  for (const b of $("#clouds").children) { b.classList.toggle("active", b.dataset.cloud === name); b.setAttribute("aria-pressed", String(b.dataset.cloud === name)); }
+  renderViewTabs();
+  showSnippet();
+}
+
 async function selectCloud(name) {
+  if (onMap()) {
+    // One empire holds every cloud, so a tab is a place to go to.
+    state.cloud = name;
+    useCloud();
+    renderCloudTabs();
+    atlas.flyToCloud(name);
+    return;
+  }
   if (name === state.cloud) return;
   state.cloud = name;
   state.selected = null;
@@ -139,10 +177,89 @@ async function loadInfo() {
 }
 
 async function loadAll() {
-  const list = await api.getResources(state.cloud);
-  state.resources.clear();
-  for (const r of list) state.resources.set(r.id.toLowerCase(), r);
+  const list = await api.getResources("");
+  state.all = new Map(list.map((r) => [r.id.toLowerCase(), r]));
+  state.rev++;
+  useCloud();
   render();
+}
+
+// useCloud fills `resources` with the current cloud's share of everything.
+function useCloud() {
+  state.resources.clear();
+  for (const [key, r] of state.all) if (r.cloud === state.cloud) state.resources.set(key, r);
+}
+
+function hold(r) {
+  const key = r.id.toLowerCase();
+  state.all.set(key, r);
+  state.rev++;
+  if (r.cloud === state.cloud) state.resources.set(key, r);
+}
+
+function drop(key) {
+  state.all.delete(key);
+  state.resources.delete(key);
+  state.rev++;
+  state.deleted.add(key);
+  if (state.selected === key) state.selected = null;
+}
+
+// ---- the map and Classic --------------------------------------------------
+const viewOf = (mode) => VIEWS.find((v) => v.id === mode);
+if (VIEWS.length) for (const v of [...VIEWS, { id: "classic", label: "Classic" }]) {
+  const b = Object.assign(document.createElement("button"), { className: "view", textContent: v.label });
+  b.dataset.mode = v.id;
+  b.addEventListener("click", () => setMode(v.id));
+  $("#modes").append(b);
+}
+if (!VIEWS.length) $("#modes").remove();
+function setMode(mode, keep = true) {
+  state.mode = mode;
+  if (keep) { try { localStorage.setItem("nimbus.view", mode); } catch (_) { /* no storage */ } }
+  document.body.classList.toggle("mode-map", mode !== "classic");
+  document.body.classList.toggle("full-pane", Boolean(viewOf(mode) && viewOf(mode).picture.full));
+  document.body.classList.toggle("mode-classic", mode === "classic");
+  for (const b of document.querySelectorAll("#modes .view")) {
+    b.classList.toggle("active", b.dataset.mode === mode);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  }
+  $("#filter").placeholder = mode !== "classic" ? "Find a resource (press /)" : "Filter by name or type";
+  const sel = state.all.get(state.selected);
+  if (mode === "classic") {
+    $("#inspect-place").hidden = true;
+    if (sel && sel.cloud !== state.cloud) { state.cloud = sel.cloud; useCloud(); }
+    if (!sel) { state.selected = null; $("#inspect-empty").hidden = false; $("#inspect").hidden = true; }
+    renderCloudTabs();
+  }
+  render();
+}
+
+// What was chosen last time, and otherwise the first there is.
+function rememberedMode() {
+  let kept = null;
+  try { kept = localStorage.getItem("nimbus.view"); } catch (_) { /* no storage */ }
+  return kept === "classic" || viewOf(kept) ? kept : VIEWS.length ? VIEWS[0].id : "classic";
+}
+
+function firstMode() {
+  const asked = new URLSearchParams(location.search);
+  if (asked.has("classic")) return "classic";
+  for (const v of VIEWS) if (asked.has(v.asked)) return v.id;
+  return rememberedMode();
+}
+
+// The tabs follow what is chosen on the map.
+function selectOnMap(key) {
+  const r = state.all.get(key);
+  if (r && r.cloud !== state.cloud) { state.cloud = r.cloud; useCloud(); renderCloudTabs(); }
+  select(key);
+}
+
+// A choice from the feed also goes there; one made on the map already has.
+function selectFromFeed(key) {
+  if (onMap()) atlas.flyToKey(key);
+  select(key);
 }
 
 // The run list is rebuilt a moment after activity stops, rather than on every
@@ -154,10 +271,20 @@ function runsSoon() {
   runsTimer = setTimeout(refreshRuns, 6000);
 }
 
+// The same total the API gives, and what became of each one of them.
+function showTally(t, live) {
+  const real = [...live.values()].filter((r) => r.backing === "real").length;
+  $("#counts").textContent = `${t.total} resources · ${real} running locally`;
+  $("#counts").title = `${t.buildings} buildings and ${t.land} cities, networks, subnets and groups` +
+    (t.unseen ? `, and ${t.unseen} that only give the API something to address and are not drawn` : "") +
+    (t.planned ? `. ${t.planned} more are planned and not counted` : "") +
+    (t.outside ? `. ${t.outside} outside services are drawn and not counted` : "");
+}
+
 async function refreshOne(id) {
   const r = await api.getResource(id);
   if (!r) return;
-  state.resources.set(r.id.toLowerCase(), r);
+  hold(r);
   if (!isReplaying()) scheduleRender();
 }
 
@@ -180,17 +307,17 @@ async function loadPlan() {
 const pageLoadedAt = Date.now();
 function onEvent(e) {
   const isReplay = new Date(e.time).getTime() < pageLoadedAt;
-  addToFeed(e, !isReplay, select);
+  addToFeed(e, !isReplay, selectFromFeed);
   if (isReplay) return;
+  if (atlas) atlas.mapEvent(e);
   // A marked run says it is over, so there is no quiet spell to wait for.
   if (e.kind === "run" && e.action === "end") refreshRuns();
   runsSoon();
-  if (e.kind === "reset") { state.resources.clear(); state.selected = null; if (!isReplaying()) scheduleRender(); return; }
-  if (e.kind !== "resource" || (e.cloud && e.cloud !== state.cloud)) return;
+  if (e.kind === "reset") { state.all.clear(); state.resources.clear(); state.rev++; state.selected = null; if (!isReplaying()) scheduleRender(); return; }
+  if (e.kind !== "resource") return;
   const key = e.resourceId.toLowerCase();
   if (e.action === "delete") {
-    state.resources.delete(key);
-    if (state.selected === key) state.selected = null;
+    drop(key);
     if (!isReplaying()) scheduleRender();
   } else {
     (e.action === "create" ? state.entered : state.flashed).add(key);
@@ -198,9 +325,10 @@ function onEvent(e) {
   }
 }
 
+let disconnect = () => {};
 function connect() {
   let first = true;
-  api.subscribe({
+  disconnect = api.subscribe({
     onEvent,
     onOpen: (how) => {
       $("#conn-dot").className = "dot ok";
@@ -218,23 +346,46 @@ function connect() {
 // ---- wiring ---------------------------------------------------------------
 document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => switchTab(t.dataset.tab)));
-$("#filter").addEventListener("input", scheduleRender);
-window.addEventListener("resize", scheduleRender);
+$("#filter").addEventListener("input", () => { if (!onMap()) scheduleRender(); });
+window.addEventListener("resize", () => { if (!onMap()) scheduleRender(); });
 $("#show-subs").addEventListener("change", scheduleRender);
 $("#show-reads").addEventListener("change", (ev) => setShowReads(ev.target.checked));
 $("#clear-feed").addEventListener("click", clearFeed);
 $("#reset").addEventListener("click", async () => {
-  if (!confirm("Delete every emulated resource?")) return;
-  await api.reset();
+  if (!confirm("Delete every resource in every cloud? Files, messages and secrets in them go too, and what runs behind them is stopped. This cannot be undone.")) return;
+  // Stopping containers takes seconds, and until then nothing seems to happen.
+  // Not `disabled`, which would throw the keyboard off the button.
+  const b = $("#reset");
+  if (b.getAttribute("aria-disabled")) return;
+  b.setAttribute("aria-disabled", "true"); b.textContent = "Deleting…";
+  try { await api.reset(); } finally { b.removeAttribute("aria-disabled"); b.textContent = "Delete all"; }
+});
+// The clusters' own pods are left out of the graph, the feed, the runs and
+// every count until this is on. A new stream is opened with it, and the feed
+// is filled again from the start.
+let systemAsked = 0;
+$("#show-system").addEventListener("change", (ev) => {
+  api.includeSystem(ev.target.checked);
+  disconnect();
+  clearFeed();
+  // Clicked twice before the first answer, only the last click connects.
+  const mine = ++systemAsked;
+  loadAll().catch(() => {}).finally(() => { if (mine === systemAsked) connect(); });
 });
 $("#plan-clear").addEventListener("click", async () => { await api.clearPlan(); await loadPlan(); });
 $("#export-svg").addEventListener("click", () => downloadSVG($("#graph")));
-$("#export-png").addEventListener("click", () => downloadPNG($("#graph")));
+$("#export-png").addEventListener("click", () => (onMap() ? atlas.exportMap() : downloadPNG($("#graph"))));
 $("#copy-json").addEventListener("click", () => {
-  const r = state.resources.get(state.selected);
+  const r = state.all.get(state.selected);
   if (r && navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(r.body, null, 2));
 });
 
+if (atlas) {
+  atlas.initMap({ views: VIEWS, onSelect: selectOnMap, onTally: showTally, onCity: atCity, onReplayClose: endReplay });
+  setMapRenderer(atlas.updateMap);
+  window.nimbusMap = atlas.mapState;
+}
+setMode(firstMode(), false);
 initTimeline();
 loadPlan().catch(() => {});
 setInterval(() => loadPlan().catch(() => {}), 30000);

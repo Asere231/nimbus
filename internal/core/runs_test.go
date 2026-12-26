@@ -66,6 +66,16 @@ func TestPollingAloneIsNotARun(t *testing.T) {
 	}
 }
 
+// That a function ran is recorded beside the call that ran it, and is not a
+// second call.
+func TestTheRecordOfARunIsNoCall(t *testing.T) {
+	at := time.Now()
+	run, ok := summarise([]Event{{Kind: "resource", Action: "create", Time: at}, {Kind: "request", Action: ActionInvoke, Time: at}, {Kind: "request", Action: "call", Time: at}}, nil)
+	if !ok || run.Requests != 1 {
+		t.Errorf("%d requests, want 1", run.Requests)
+	}
+}
+
 // Requests that happen during an apply belong to it: the scrubber shows the
 // call behind each step.
 func TestRunKeepsTheRequestsAlongside(t *testing.T) {

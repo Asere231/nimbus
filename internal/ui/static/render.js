@@ -4,7 +4,7 @@
 // is in this file; the others have their own modules.
 
 import { $, el, fit, switchTab } from "./dom.js";
-import { state } from "./state.js";
+import { state, onMap } from "./state.js";
 import { typeStyle, tierOf, displayName, rootLabel, identityLinks, exposure } from "./types.js";
 import { buildForest, layout, extent, label, W, H } from "./graph.js";
 import { showInspector } from "./inspector.js";
@@ -51,11 +51,24 @@ if (typeof document !== "undefined" && document.addEventListener) {
 
 export function select(key) {
   state.selected = key;
-  switchTab("inspect");
+  if (key) switchTab("inspect");
   render();
 }
 
+// The map draws itself; app.js says how, so that Classic does not have to
+// import any of it.
+let drawMap = null;
+export function setMapRenderer(fn) { drawMap = fn; }
+
 export function render() {
+  if (onMap() && drawMap) {
+    const shown = state.replay || state.all;
+    $("#empty").hidden = shown.size > 0 || state.replay !== null;
+    $("#empty-view").hidden = true;
+    showInspector(shown.get(state.selected));
+    drawMap();
+    return;
+  }
   const svg = $("#graph");
   svg.innerHTML = "";
   // The timeline replaces the view while it replays a run; every view below

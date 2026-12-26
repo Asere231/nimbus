@@ -50,6 +50,44 @@ export function stateAt(events, count, live = new Map(), baseline = []) {
   return out;
 }
 
+// startOf is what existed when a run began: the server's own list, and what
+// the live store knows to be older than the run. The server reads its list off
+// the last thousand events, and on one that has been in use for a while the
+// older creations have gone out of that record.
+//
+// A cloud's root -- the subscription, the account, the project -- was there
+// before anything a run could do, also when the run is the one the server
+// started in and its record holds the root's creation. Only a delete or a reset
+// in the run itself takes it away.
+export function startOf(run, live, isRoot = () => false) {
+  const out = (run.baseline || []).slice(), known = new Set(out.map((r) => String(r.id || "").toLowerCase())), start = new Date(run.start).getTime();
+  const add = (r, key) => { if (key && !known.has(key)) { known.add(key); out.push(r); } };
+  for (const [key, r] of live) if (isRoot(r.type, r.cloud) || new Date(r.createdAt).getTime() < start) add(r, key);
+  return out;
+}
+
+// groundOf is everything a run ever held, for a view that lays the ground out
+// once and then builds on it. goneAt is what had been deleted by a step.
+export function groundOf(events, live, baseline) {
+  const out = new Map();
+  const put = (r, when) => { const key = String(r.id || "").toLowerCase(); if (key && !out.has(key)) out.set(key, live.get(key) || card(r, when)); };
+  for (const r of baseline || []) put(r);
+  for (const e of steps(events)) {
+    if (e.kind === "resource") put({ cloud: e.cloud, id: e.resourceId, type: e.resourceType, name: e.name, parentId: e.parentId }, e.time);
+  }
+  return out;
+}
+
+export function goneAt(events, count) {
+  const gone = new Set();
+  for (const e of steps(events).slice(0, Math.max(0, count))) {
+    if (e.kind === "reset") { gone.clear(); continue; }
+    const key = String(e.resourceId || "").toLowerCase();
+    if (e.action === "delete") gone.add(key); else gone.delete(key);
+  }
+  return gone;
+}
+
 // card is the stand-in for a resource that is not in the store any more:
 // built from what the event or the baseline knows about it.
 //
@@ -66,6 +104,7 @@ function card(r, when) {
     location: "",
     backing: "state",
     body: {},
+    unrecorded: true,
     createdAt: when || null,
     updatedAt: when || null,
   };
@@ -104,7 +143,8 @@ export function callFor(events, i) {
   const when = new Date(step.time).getTime();
   for (let k = from + 1; k < events.length; k++) {
     const e = events[k];
-    if (e.kind !== "request") continue;
+    // That a function ran is a record beside the call, not the call.
+    if (e.kind !== "request" || e.action === "invoke") continue;
     if (new Date(e.time).getTime() - when > CALL_WINDOW) break;
     return e;
   }

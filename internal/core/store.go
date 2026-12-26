@@ -37,6 +37,10 @@ type Resource struct {
 	// name. They are saved with the resource and Redacted takes them out, so
 	// anything that shows a whole Resource must go through that.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// System says this is machinery a cluster runs for itself, such as
+	// kube-system's pods. It is in the store like anything else, and the
+	// visualizer leaves it out unless asked.
+	System bool `json:"system,omitempty"`
 }
 
 // Redacted is the resource without its Secrets.
@@ -57,6 +61,9 @@ type Store struct {
 	bus       *Bus
 	file      string // empty = memory only
 	saveMu    sync.Mutex
+	onReset   []func(gone []*Resource)
+	atReset   []func()
+	resetMu   sync.Mutex
 }
 
 // NewStore creates a store. If dataDir is not empty, state is loaded from and
@@ -153,7 +160,7 @@ func (s *Store) Put(r *Resource) bool {
 	if found {
 		action = "update"
 	}
-	s.bus.Publish(Event{Kind: "resource", Action: action, Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+	s.bus.Publish(Event{Kind: "resource", Action: action, Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	s.save()
 	return !found
 }
@@ -208,7 +215,7 @@ func (s *Store) Update(id string, fn func(body map[string]any) error) error {
 	s.resources[key(id)] = &c
 	s.mu.Unlock()
 
-	s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: c.Cloud, ResourceID: c.ID, ResourceType: c.Type, Name: c.Name, ParentID: c.ParentID})
+	s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: c.Cloud, ResourceID: c.ID, ResourceType: c.Type, Name: c.Name, ParentID: c.ParentID, System: c.System})
 	s.save()
 	return nil
 }
@@ -287,10 +294,10 @@ func (s *Store) remove(id string, check func(all []*Resource) error, keep func(r
 
 	// What stays has moved before its old parent goes.
 	for _, r := range kept {
-		s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+		s.bus.Publish(Event{Kind: "resource", Action: "update", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	}
 	for _, r := range doomed {
-		s.bus.Publish(Event{Kind: "resource", Action: "delete", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID})
+		s.bus.Publish(Event{Kind: "resource", Action: "delete", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
 	}
 	s.save()
 	return doomed, nil
@@ -364,13 +371,70 @@ func (s *Store) Children(parentID string) []*Resource {
 // drain that ran out of time, say -- and holds the store but not the bus.
 func (s *Store) Publish(e Event) { s.bus.Publish(e) }
 
-// Reset deletes everything (used by `POST /_nimbus/reset` and tests).
+// OnReset registers what one cloud does once the records are gone: it empties
+// what it keeps beside them -- files, items, messages, secrets, log lines --
+// and puts back its root, the subscription, the account or the project. A
+// client that lists subscriptions and finds none goes wrong (see
+// ensureSubscription in internal/azure). gone is every record dropped, a
+// parent before its children. Call it while the server is made.
+//
+// Until 2026-12-24 nothing beside the store was emptied: a bucket made again
+// after a reset still held its old files.
+func (s *Store) OnReset(f func(gone []*Resource)) { s.onReset = append(s.onReset, f) }
+
+// BeforeReset registers what stops the containers behind one cloud's resources
+// and deletes their records. Every cloud's runs at once and Reset waits for
+// all of them. Call it while the server is made.
+//
+// Until 2026-12-24 a reset only emptied the store: a Cloud Run container was
+// still up afterwards with no resource behind it. Without --persist it went
+// when Nimbus stopped, and with --persist nothing would ever have removed it.
+func (s *Store) BeforeReset(f func()) { s.atReset = append(s.atReset, f) }
+
+// Reset deletes everything but what a fresh server has, and stops what runs.
+//
+// That takes seconds, and what is created meanwhile is kept: nothing stopped
+// what it runs, so dropping its record would leave that with no owner.
 func (s *Store) Reset() {
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	then := map[string]time.Time{}
+	for _, r := range s.List(nil) {
+		then[key(r.ID)] = r.CreatedAt
+	}
+	var wg sync.WaitGroup
+	for _, f := range s.atReset {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+	wg.Wait()
+
 	s.mu.Lock()
-	s.resources = map[string]*Resource{}
+	var kept, gone []*Resource
+	for k, r := range s.resources {
+		// A resource deleted and made again is a new one under an old name.
+		if at, there := then[k]; there && at.Equal(r.CreatedAt) {
+			delete(s.resources, k)
+			gone = append(gone, r)
+		} else {
+			kept = append(kept, r)
+		}
+	}
 	s.mu.Unlock()
+	sort.Slice(gone, func(i, j int) bool { return gone[i].ID < gone[j].ID })
 	s.bus.Publish(Event{Kind: "reset", Action: "reset"})
 	s.save()
+	for _, f := range s.onReset {
+		f(gone)
+	}
+	// Whoever listens has just forgotten everything, these included.
+	sort.Slice(kept, func(i, j int) bool { return kept[i].ID < kept[j].ID })
+	for _, r := range kept {
+		s.bus.Publish(Event{Kind: "resource", Action: "create", Cloud: r.Cloud, ResourceID: r.ID, ResourceType: r.Type, Name: r.Name, ParentID: r.ParentID, System: r.System})
+	}
 }
 
 func (s *Store) load() error {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -123,12 +124,22 @@ func (s *Server) sessionMACMatches(parts []string) bool {
 		[]byte(s.sessionMAC(parts[0], strings.Join(parts[1:last], "."))), []byte(parts[last])) == 1
 }
 
-// sessionTokenWithoutDeadline is the old form, for a credential that has
-// none: a Lambda's, whose container environment can never be rewritten.
-// Named rather than inlined so that the one place it is still used says
-// which rule it is following.
-func sessionTokenWithoutDeadline(roleARN, sessionName string) string {
-	return sessionTokenPrefix + stableID(roleARN+"/"+sessionName, 32)
+// lambdaSessionToken is the form with no deadline, for the one credential that
+// has none: a Lambda's, whose container environment can never be rewritten.
+func (s *Server) lambdaSessionToken(roleARN, functionARN string) string {
+	return sessionTokenPrefix + s.callerMAC("lambda", roleARN, functionARN)
+}
+
+// callerMAC is the part of a credential that says which resource it was given
+// to. The record names a caller because of it, so nobody who knows a role and a
+// name may be able to make one. It has a domain of its own beside sessionMAC,
+// and its parts are encoded as a list, so that no two sets of them are one text:
+// a role has a path, and a "/" between the parts would not say where it ends.
+func (s *Server) callerMAC(parts ...string) string {
+	text, _ := json.Marshal(parts)
+	mac := hmac.New(sha256.New, s.sessionSecret())
+	mac.Write(append([]byte("nimbus/aws/caller\n"), text...))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 
 func (s *Server) sessionMAC(id, deadline string) string {

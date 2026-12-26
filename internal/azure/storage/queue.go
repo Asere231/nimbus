@@ -211,6 +211,22 @@ func (q *Queue) Len() int {
 	return len(q.messages)
 }
 
+// Counts are the messages a GET would find now, and those hidden from it: taken
+// by somebody who has not deleted them yet, or put with a delay.
+func (q *Queue) Counts(now time.Time) (visible, hidden int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expireLocked()
+	for _, m := range q.messages {
+		if m.Visible.After(now) {
+			hidden++
+		} else {
+			visible++
+		}
+	}
+	return visible, hidden
+}
+
 func (q *Queue) expireLocked() {
 	now := time.Now().UTC()
 	kept := q.messages[:0]

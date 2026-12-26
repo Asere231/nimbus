@@ -205,6 +205,10 @@ type Server struct {
 	// reported success, which is the lost update at engine level.
 	vms  *vm.Engine
 	vmMu sync.Mutex
+
+	// netMu is held by whatever changes a part of a VPC (ec2_network.go).
+	// vmMu may be held when it is taken, never the other way round.
+	netMu sync.Mutex
 	// verbs numbers each instance's stop, start, reboot and terminate as
 	// they are asked for, so that their background work, which may run in
 	// any order, carries out only the newest. See ec2_verbs.go.
@@ -316,6 +320,11 @@ func New(cfg Config, store *core.Store, bus *core.Bus) *Server {
 	s.events.load(func(target string) bool { return store.Exists(s.lambdaARN(lambdaName(target))) })
 	s.events.release()
 	s.ensureAccount()
+	s.store.BeforeReset(s.stopForReset)
+	s.store.OnReset(func([]*core.Resource) {
+		s.emptyForReset()
+		s.ensureAccount()
+	})
 	return s
 }
 
@@ -596,6 +605,8 @@ func (s *Server) AccountID() string { return s.cfg.AccountID }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	r, trace := core.TrackReached(r)
+	core.CalledBy(r, s.callerResource(r))
 	note := s.route(rec, r)
 	s.bus.Publish(core.Event{
 		Kind:       "request",
@@ -603,6 +614,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Cloud:      "aws",
 		Method:     r.Method,
 		Path:       r.URL.Path,
+		ResourceID: trace.Resource,
+		CallerID:   trace.Caller,
 		Status:     rec.status,
 		DurationMs: float64(time.Since(start).Microseconds()) / 1000,
 		Note:       note,

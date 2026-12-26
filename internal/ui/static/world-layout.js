@@ -138,8 +138,19 @@ export const bandOf = (n) => BAND[groupOf(n.kind)] ?? 3;
 const FULL = 0.85;                      // of a band's rows, before it takes another
 const SIDES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 17, 20];
 const sideAt = (i) => SIDES[i] || Math.ceil(SIDES[SIDES.length - 1] * 1.2 ** (i - SIDES.length + 1));
+// Yards among the houses stand in slots, so that one more leaves the others
+// where they are. A slot is a multiple of three plots, and what is in it can
+// grow a good deal before it needs a larger one. The ground of a band is cut
+// into parts, always in the same order, and the ID of each thing names a
+// place for it in the first part, one in the next and so on: it takes the first
+// that is free. So a quarter grows by whole parts, and whoever has a place keeps it.
+// Packed as tightly as they went, one more yard moved two thirds of its quarter
+// (2026-12-26).
+const SLOT = 3, WIDE = 12, HIGH = 6;
+const slotOf = (w) => Math.ceil((w + STREET) / (BLOCK + STREET) / SLOT) * SLOT;
 function inOrder(items, spare) {
   const bands = BANDS.map(() => []), seat = items.find((it) => it.centre);
+  if (!seat && items.some((it) => it.w > 1)) return inSlots(items, spare);
   for (const it of items) if (it !== seat) bands[bandOf(it)].push(it);
   if (bands.filter((b) => b.length).length < 2) return null;
   for (const b of bands) b.sort((p, q) => q.w * q.h - p.w * p.h || hash32(p.key) - hash32(q.key) || (p.key < q.key ? -1 : 1));
@@ -160,6 +171,51 @@ function inOrder(items, spare) {
   items.forEach((it, i) => { [it.px, it.py] = best.at[i]; });
   best.taken.forEach((t, k) => { if (!t) spare.push([k % best.side, Math.floor(k / best.side)]); });
   return best;
+}
+function inSlots(items, spare) {
+  const bands = BANDS.map(() => []);
+  for (const n of items) bands[bandOf(n)].push({ n, key: n.key, k: n.w > 1 ? slotOf(n.w) : 1 });
+  const rows = bands.map(slots), all = bands.flat(), need = rows.reduce((a, b) => a + b, 0);
+  const side = Math.ceil(Math.max(...all.map((it) => it.x + it.k)) / HIGH) * HIGH, deep = Math.ceil(Math.max(need, side / 2) / WIDE) * WIDE, taken = new Uint8Array(side * deep);
+  for (const [i, list] of bands.entries()) {
+    // The first two are counted from the front, and the others from the back.
+    const from = i === 1 ? rows[0] : i === 2 ? rows[3] : 0;
+    for (const { n, k, x, r } of list) {
+      n.px = x; n.py = i < 2 ? deep - from - r - k : from + r;
+      for (let v = n.py; v < n.py + k; v++) taken.fill(1, v * side + x, v * side + x + k);
+    }
+  }
+  taken.forEach((t, k) => { if (!t) spare.push([k % side, Math.floor(k / side)]); });
+  return { side, deep };
+}
+// slots gives each thing of a band its column and its row from the band's own
+// end, and answers how many rows that takes.
+function slots(list) {
+  const taken = new Set(), yards = list.some((it) => it.k > 1); let deep = 0;
+  list.sort((p, q) => q.k - p.k || hash32(p.key) - hash32(q.key) || (p.key < q.key ? -1 : 1));
+  for (const it of list) {
+    const { key, k } = it, w = Math.ceil(k / WIDE) * WIDE, h = yards ? Math.ceil(k / HIGH) * HIGH : 2, step = k > 1 && HIGH % k ? SLOT : k, across = Math.floor((w - k) / step) + 1, down = Math.floor((h - k) / step) + 1;
+    const free = (x, r) => { for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) if (taken.has((r + v) * 4096 + x + u)) return false; return true; };
+    const parts = partsOf(w, h);
+    for (let i = 0; ; i++) {
+      const part = parts(), at = hash32(key, i) % (across * down), x = part[0] * w + (at % across) * step, r = part[1] * h + Math.floor(at / across) * step;
+      if (!free(x, r)) continue;
+      for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) taken.add((r + v) * 4096 + x + u);
+      it.x = x; it.r = r; deep = Math.max(deep, yards ? Math.ceil((r + k) / SLOT) * SLOT : r + 1); break;
+    }
+  }
+  return deep;
+}
+// partsOf gives the parts of a band one after the other: another column or
+// another row of them, whichever keeps it about as wide as it is deep.
+function partsOf(w, h) {
+  let c = 1, r = 1; const next = [[0, 0]];
+  return () => {
+    if (!next.length) {
+      if (c * w <= r * h * 1.5) { for (let j = 0; j < r; j++) next.push([c, j]); c++; } else { for (let j = 0; j < c; j++) next.push([j, r]); r++; }
+    }
+    return next.shift();
+  };
 }
 function placeBands(bands, side, deep, seat) {
   const taken = new Uint8Array(side * deep), middle = seat ? (side - 1) >> 1 : -1;
@@ -370,8 +426,8 @@ function parishes({ a, b, seed, streetAt }) {
 
 // infill builds on the corners that are left where two parishes meet, or
 // beside a wall. The ground is cut into small squares, each knows how far the
-// nearest thing is, and wherever that is more than a street a smaller house
-// goes in.
+// nearest thing is, to a few hundredths, and wherever that is more than a
+// street a smaller house goes in.
 const GRAIN = 0.25;
 function infill(lots, { a, b, taken, roads, basins, gapAt, streetAt, seed }) {
   const x0 = -b * 1.15, y0 = -a * 1.15, W = Math.ceil((b * 2.3) / GRAIN), H = Math.ceil((a * 2.3) / GRAIN), far = new Float32Array(W * H).fill(9);
@@ -391,7 +447,7 @@ function infill(lots, { a, b, taken, roads, basins, gapAt, streetAt, seed }) {
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const d = far[j * W + i]; if (d < 0.5) continue;
     const x = x0 + (i + 0.5) * GRAIN, y = y0 + (j + 0.5) * GRAIN, gap = gapAt(x, y); if (gap > -0.55) continue;
-    const size = Math.min(1, (d - 0.1) * 1.6); let near = false;
+    const size = Math.min(1, Math.max(0.56, (d - 0.16) * 1.6)); let near = false;
     for (let u = -1; u <= 1 && !near; u++) for (let v = -1; v <= 1 && !near; v++) near = (added.get(cell(x + u, y + v)) || []).some((o) => Math.hypot(o.x - x, o.y - y) < (o.size + size) * 0.62 + 0.04);
     if (near) continue;
     const h = { x, y, turn: streetAt(x, y), size, gap, small: true, k: hash32(seed + "fill", j * 8192 + i) };

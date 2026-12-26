@@ -78,6 +78,34 @@ test("a quarter with yards of many sizes is not mostly empty", () => {
   for (let seed = 1; seed < 6; seed++) {
     const yards = Array.from({ length: 24 }, (_, i) => { const y = thing("rg-z", i % 3 ? "Microsoft.ServiceBus/namespaces" : "Microsoft.Web/sites", "y" + seed + "-" + i), kind = i % 3 ? "/queues" : "/slots"; return [y, ...Array.from({ length: (i * seed * 7) % 11 }, (_, q) => ({ ...y, id: `${y.id}${kind}/k${q}`, name: `k${i}-${q}`, type: y.type + kind, parentId: y.id }))]; }).flat();
     const w = wards(of([...list, ...mixed("rg-z", 45), ...yards])).find((n) => n.name === "rg-z"), used = w.children.reduce((a, c) => a + c.w * c.h, 0);
-    assert.ok(w.w * w.h < used * 5, `${w.w} by ${w.h} plots for ${used}`);
+    // Five until 2026-12-25. Yards that keep their places need more room.
+    assert.ok(w.w * w.h < used * 6, `${w.w} by ${w.h} plots for ${used}`);
   }
+});
+
+// One namespace more moved two thirds of its quarter until 2026-12-25: every
+// yard was packed against the others, so each one's place was all the others'.
+test("one more namespace, queue or house leaves a quarter of yards where it was", () => {
+  const SB = "Microsoft.ServiceBus/namespaces", LOOSE = ["Microsoft.Storage/storageAccounts", "Microsoft.Compute/virtualMachines", "Microsoft.KeyVault/vaults", "Microsoft.Network/loadBalancers"];
+  const queue = (y, i) => ({ cloud: "azure", id: `${y.id}/queues/q${i}`, name: "q" + i, type: SB + "/queues", parentId: y.id, body: {} });
+  const yard = (name, queues) => { const y = thing("rg-y", SB, name); return [y, ...Array.from({ length: queues }, (_, i) => queue(y, i))]; };
+  const places = (rs) => { const w = wards(of(rs)).find((n) => n.name === "rg-y"); return new Map(w.children.map((n) => [n.key, [n.x - w.x, w.y + w.h - n.y - n.h].map((v) => v.toFixed(2)).join()])); };
+  const moved = { namespace: [], queue: [], house: [] };
+  for (let seed = 0; seed < 4; seed++) for (const [yards, loose] of [[3, 6], [6, 0], [8, 14]]) {
+    const many = (i) => 1 + ((i * 7 + seed * 3) % 9);
+    let rs = [group("rg-y")];
+    for (let i = 0; i < yards; i++) rs.push(...yard(`ns${seed}-${i}`, many(i)));
+    for (let i = 0; i < loose; i++) rs.push(thing("rg-y", LOOSE[i % 4], `r${seed}-${i}`));
+    let was = places(rs);
+    const add = (what, more) => { rs = [...rs, ...more]; const now = places(rs); moved[what].push([...was].filter(([k, p]) => now.get(k) !== p).length / was.size); was = now; };
+    for (let i = yards; i < yards + 4; i++) add("namespace", yard(`ns${seed}-${i}`, many(i)));
+    for (let i = 20; i < 23; i++) add("queue", [queue(rs[1], i)]);
+    for (let i = 0; i < 3; i++) add("house", [thing("rg-y", LOOSE[i], `n${seed}-${i}`)]);
+  }
+  for (const [what, most] of [["namespace", 0.3], ["queue", 0.1], ["house", 0.2]]) {
+    const mean = moved[what].reduce((a, b) => a + b, 0) / moved[what].length;
+    assert.ok(mean < most, `one ${what} more moves ${(100 * mean).toFixed(0)}% of the quarter`);
+  }
+  const half = moved.namespace.filter((v) => v > 0.5).length;
+  assert.ok(half * 5 < moved.namespace.length, `${half} of ${moved.namespace.length} new namespaces moved more than half of it`);
 });

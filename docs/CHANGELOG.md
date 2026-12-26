@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A quarter of namespaces keeps its shape (2026-12-25)
+
+- **Changed**: in 3D, one namespace more moves 20% of its quarter on average, where it moved
+  66%, and more than half of it in 9 of 125 tries, where it was 85. One queue more moves 2%.
+  Each yard stands in a slot its ID picks, and a quarter grows by whole parts. The price is
+  room: such a quarter is about a quarter larger. The 2D map is as it was.
+- **Fixed**: the smallest houses could stand a hand's breadth over the edge of a quarter.
+
 ### A replay goes on at once (2026-12-26)
 
 - **Changed**: one step of a replay takes about 0.1 s in 3D where it took 0.6 s, and 0.15 s

@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildModel, everyBuilding } from "../../internal/ui/static/map-model.js";
 import { STREET, layoutWorld, into, outOf, meets } from "../../internal/ui/static/world-layout.js";
-import { lifeOf, personAt, shipAt } from "../../internal/ui/static/world-life.js";
+import { lifeOf, personAt, shipAt, FOLK } from "../../internal/ui/static/world-life.js";
 import { glowOf, GLOW_WORDS, columnOf, columnHeight, COLUMNS } from "../../internal/ui/static/world-glow.js";
 import { tableOf } from "../../internal/ui/static/map-clouds.js";
 import { buildTown, doorsOf, frontOf } from "../../internal/ui/static/world-town.js";
 import { modelOf, roofOf, topOf } from "../../internal/ui/static/world-models.js";
 import { project } from "../../internal/ui/static/map-geo.js";
 import { KINDS } from "../../internal/ui/static/map-kinds.js";
+import { LIMB, JOINT } from "../../internal/ui/static/world-mesh.js";
 import { SCENERY } from "../../internal/ui/static/world-scenery.js";
 import { spotOf } from "../../internal/ui/static/map-queue.js";
 import { SOPHIA_SCALE } from "../../internal/ui/static/world-sophia.js";
@@ -123,6 +124,40 @@ test("nobody walks on the water and no ship sails on land, at any time", () => {
   for (const at of [0, 37, 411]) {
     for (const p of life.people) { const o = personAt(p, at); assert.ok(m.coast.shore(o.x, o.y) < 0.6, p.picture + " in the sea"); }
     for (const s of life.ships) { const o = shipAt(s, at); assert.ok(m.coast.shore(o.x, o.y) > 0.2, "a " + s.picture + " aground at " + o.x + "," + o.y); }
+  }
+});
+
+test("people walk with their legs, face where they go, and turn round without a jump", () => {
+  const life = lifeOf(m), angle = (o) => Math.atan2(o.dy, o.dx), T = 1 / 30;
+  let turns = 0, steps = 0;
+  for (const p of life.people.slice(0, 40)) {
+    let was = personAt(p, 0);
+    for (let t = T; t < 2 * p.takes + 4; t += T) {
+      const o = personAt(p, t), gone = Math.hypot(o.x - was.x, o.y - was.y) * PLOT;
+      const by = Math.abs(Math.atan2(Math.sin(angle(o) - angle(was)), Math.cos(angle(o) - angle(was))));
+      assert.ok(by < 0.12, `${p.picture} turned ${by.toFixed(2)} at once`);
+      if (by > 1e-6) { turns++; assert.ok(gone < 0.1, "turned and walked at once"); }
+      // Forwards, and not backwards or to the side.
+      if (gone > 1e-3 && by < 1e-6) assert.ok(((o.x - was.x) * o.dx + (o.y - was.y) * o.dy) * PLOT > 0.999 * gone, "walked another way than they looked");
+      assert.ok(Math.abs(o.swing) < 0.6 && o.up >= 0 && o.up < 0.1);
+      if (o.swing * was.swing < 0) steps++;
+      was = o;
+    }
+    // As many steps as the way is long: each is 0.6 to 1.1 metres.
+    const long = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y) * PLOT; let n = 0; was = null;
+    for (let t = 0; t < 2 * (p.takes + 1.3); t += T) { const o = personAt(p, t); if (was && o.swing * was.swing < 0 && Math.hypot(o.x - was.x, o.y - was.y) > 0) n++; was = o; }
+    assert.ok((2 * long) / 1.1 - 3 <= n && n <= (2 * long) / 0.6 + 3, `${n} steps for ${(2 * long).toFixed(1)} metres`);
+    assert.deepEqual(personAt(p, 42), personAt(p, 42));
+  }
+  assert.ok(turns > 40 && steps > 200);
+});
+
+test("everybody has two legs, and what swings is marked in pairs", () => {
+  for (const k of FOLK) {
+    const g = modelOf(k, 0, 0, true), n = (code) => g.pat.filter((v) => v === code).length;
+    for (const limb of [LIMB.leg, LIMB.arm]) assert.ok(n(limb) > 0 && n(limb) === n(limb + 1), k);
+    if (k === "donkey") assert.ok(n(LIMB.hoof) > 0 && n(LIMB.hoof) === n(LIMB.hoof + 1));
+    for (let i = 0; i < g.pat.length; i++) if (g.pat[i] === LIMB.leg || g.pat[i] === LIMB.leg + 1) assert.ok(g.position[3 * i + 1] <= JOINT.leg && g.position[3 * i + 1] >= 0, k + "'s leg is above the hip");
   }
 });
 

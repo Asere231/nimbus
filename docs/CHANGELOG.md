@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+### People walk (2026-12-25)
+
+- **Changed**: people in the 3D streets have legs that swing, arms that swing the other way,
+  and steps as long as the way they go, so no foot slides. At the end of their way they turn
+  round in a second and no longer flip. Donkeys and riders' horses move their legs too. The
+  graphics card does it, and the frame rate is what it was.
+
 ### A quarter of namespaces keeps its shape (2026-12-25)
 
 - **Changed**: in 3D, one namespace more moves 20% of its quarter on average, where it moved
   66%, and more than half of it in 9 of 125 tries, where it was 85. One queue more moves 2%.
   Each yard stands in a slot its ID picks, and a quarter grows by whole parts. The price is
-  room: such a quarter is about a quarter larger. The 2D map is as it was.
+  room, so a quarter with only one or two yards is packed as before. The 2D map is as it was.
 - **Fixed**: the smallest houses could stand a hand's breadth over the edge of a quarter.
 
 ### A replay goes on at once (2026-12-26)

@@ -5,7 +5,7 @@
 // One description gives two meshes. The near one has windows, columns and
 // crosses; the far one leaves those out and rounds things with fewer sides.
 
-import { mesh, COL, PAT, tone } from "./world-mesh.js";
+import { mesh, COL, LIMB, PAT, tone } from "./world-mesh.js";
 import { sophia } from "./world-sophia.js";
 import { SCENERY } from "./world-scenery.js";
 import { hash32 } from "./map-geo.js";
@@ -55,12 +55,17 @@ const crate = (m, x, z, s = 1.3) => m.box(x, 0, z, s, s, s, wood, 0, tone(wood, 
 const pine = (m, x, z, s = 1) => { m.cyl(x, 0, z, 0.28 * s, 6.4 * s, trunk, { r2: 0.18 * s, n: 5, cap: false }); m.dome(x, 6 * s, z, 3.4 * s, 1.9 * s, leaf, { n: 9, rings: 2 }); };
 const cypressAt = (m, x, z, s = 1) => { m.cyl(x, 0, z, 0.2 * s, 1 * s, trunk, { n: 5, cap: false }); m.cyl(x, 0.8 * s, z, 0.9 * s, 2.2 * s, cypress, { r2: 1.25 * s, n: 7, cap: false }); m.cyl(x, 3 * s, z, 1.25 * s, 6.4 * s, cypress, { r2: 0.05, n: 7, cap: false }); };
 function horse(m, x, z, turn = 0, hex = 0x8a5a33) {
-  m.at(x, 0, z, turn, () => { m.box(0, 1, 0, 2, 0.85, 0.62, hex); for (const a of [-0.75, 0.75]) for (const b of [-0.2, 0.2]) m.box(a, 0, b, 0.2, 1.05, 0.2, tone(hex, -0.2)); m.box(1.15, 1.5, 0, 0.45, 1.1, 0.36, hex); m.box(1.5, 2.2, 0, 0.8, 0.4, 0.34, hex); m.box(-1.1, 1, 0, 0.18, 0.8, 0.18, dark); });
+  m.at(x, 0, z, turn, () => { m.box(0, 1, 0, 2, 0.85, 0.62, hex); for (const a of [-0.75, 0.75]) for (const b of [-0.2, 0.2]) m.box(a, 0, b, 0.2, 1.05, 0.2, tone(hex, -0.2), LIMB.hoof + Number(a * b > 0)); m.box(1.15, 1.5, 0, 0.45, 1.1, 0.36, hex); m.box(1.5, 2.2, 0, 0.8, 0.4, 0.34, hex); m.box(-1.1, 1, 0, 0.18, 0.8, 0.18, dark); });
 }
-function person(m, x, z, robe, y = 0) {
-  // A tunic to the ankle, a cloak over one shoulder, arms, and a head with hair.
-  m.cyl(x, y, z, 0.3, 0.95, robe, { r2: 0.19, n: 7, cap: false }); m.cyl(x, y + 0.95, z, 0.19, 0.5, tone(robe, 0.12), { r2: 0.24, n: 7, top: tone(robe, 0.12) });
-  if (m.fine) { m.box(x, y + 0.93, z, 0.42, 0.07, 0.42, gold); for (const s of [-1, 1]) { m.box(x + 0.05, y + 0.82, z + s * 0.27, 0.13, 0.6, 0.12, tone(robe, -0.12)); m.box(x + 0.07, y + 0.72, z + s * 0.27, 0.1, 0.12, 0.1, skin); } m.box(x - 0.14, y + 0.35, z, 0.1, 1.08, 0.46, tone(robe, -0.3)); }
+const HOSE = 0x5b4a3c;
+// `long` is a robe to the ankle, as women and monks wore: only the feet show.
+function person(m, x, z, robe, y = 0, long = false) {
+  // Legs in hose, a tunic, a cloak over one shoulder, arms, a head with hair.
+  // From far they are the one tunic they always were.
+  const hem = !m.fine ? 0 : long ? 0.13 : 0.5;
+  if (m.fine) for (const [i, s] of [-1, 1].entries()) { m.box(x, y, z + s * 0.1, 0.12, long ? 0.4 : 0.72, 0.12, long ? tone(robe, -0.3) : HOSE, LIMB.leg + i); m.box(x + 0.07, y, z + s * 0.1, 0.27, 0.09, 0.13, dark, LIMB.leg + i); }
+  m.cyl(x, y + hem, z, long || !m.fine ? 0.3 : 0.27, 0.95 - hem, robe, { r2: 0.19, n: 7, cap: false }); m.cyl(x, y + 0.95, z, 0.19, 0.5, tone(robe, 0.12), { r2: 0.24, n: 7, top: tone(robe, 0.12) });
+  if (m.fine) { m.box(x, y + 0.93, z, 0.42, 0.07, 0.42, gold); for (const s of [-1, 1]) { m.box(x + 0.05, y + 0.82, z + s * 0.27, 0.13, 0.6, 0.12, tone(robe, -0.12), LIMB.arm + Number(s < 0)); m.box(x + 0.07, y + 0.72, z + s * 0.27, 0.1, 0.12, 0.1, skin, LIMB.arm + Number(s < 0)); } m.box(x - 0.14, y + (long ? 0.35 : 0.52), z, 0.1, long ? 1.08 : 0.91, 0.46, tone(robe, -0.3)); }
   m.cyl(x, y + 1.42, z, 0.07, 0.1, skin, { n: 5, cap: false }); m.dome(x, y + 1.6, z, 0.13, 0.17, skin, { n: 7, rings: 2, ribs: false }); m.cyl(x, y + 1.48, z, 0.06, 0.12, skin, { r2: 0.13, n: 7, cap: false }); m.dome(x - 0.025, y + 1.62, z, 0.145, 0.18, trunk, { n: 7, rings: 2, ribs: false });
 }
 function hull(m, x, y, z, long, wide, high, hex) {
@@ -173,11 +178,11 @@ export const MODELS = {
   rider(m) { horse(m, 0, 0, 0); m.at(-0.1, 1.5, 0, 0, () => person(m, 0, 0, purple)); m.box(0.5, 2.3, 0.4, 0.5, 0.4, 0.1, cream); m.box(0.5, 2.4, 0.46, 0.16, 0.16, 0.04, red); },
   ...SCENERY,
   // ---- more people of the streets ----
-  woman0(m) { person(m, 0, 0, 0x9a4f6a); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0xe7d3b0, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.28, 0xe7d3b0, { n: 7, rings: 2, ribs: false }); },
-  woman1(m) { person(m, 0, 0, 0xc98a2e); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0x6f8aa8, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.26, 0x6f8aa8, { n: 7, rings: 2, ribs: false }); m.cyl(0, 1.8, 0, 0.1, 0.34, 0xa8623f, { r2: 0.17, n: 6 }); },
+  woman0(m) { person(m, 0, 0, 0x9a4f6a, 0, true); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0xe7d3b0, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.28, 0xe7d3b0, { n: 7, rings: 2, ribs: false }); },
+  woman1(m) { person(m, 0, 0, 0xc98a2e, 0, true); m.cyl(-0.03, 0.7, 0, 0.3, 0.85, 0x6f8aa8, { r2: 0.2, n: 7, cap: false }); m.dome(-0.03, 1.55, 0, 0.19, 0.26, 0x6f8aa8, { n: 7, rings: 2, ribs: false }); m.cyl(0, 1.8, 0, 0.1, 0.34, 0xa8623f, { r2: 0.17, n: 6 }); },
   bearer(m) { person(m, 0, 0, 0xb89a6a); m.box(-0.12, 1.5, 0.16, 0.42, 0.34, 0.62, 0xd8c08a); },
   outcast(m) { person(m, 0, 0, 0x6b6660); m.dome(-0.03, 1.55, 0, 0.19, 0.3, 0x55504b, { n: 6, rings: 2, ribs: false }); },
-  monk(m) { person(m, 0, 0, 0x2a2228); m.dome(-0.04, 1.5, 0, 0.2, 0.34, 0x2a2228, { n: 6, rings: 2, ribs: false }); m.box(0.32, 0, 0.3, 0.06, 2.2, 0.06, wood); },
+  monk(m) { person(m, 0, 0, 0x2a2228, 0, true); m.dome(-0.04, 1.5, 0, 0.2, 0.34, 0x2a2228, { n: 6, rings: 2, ribs: false }); m.box(0.32, 0, 0.3, 0.06, 2.2, 0.06, wood); },
   soldier(m) { person(m, 0, 0, red); m.dome(0, 1.62, 0, 0.17, 0.27, 0xb9b2a0, { n: 7, rings: 2, ribs: false }); m.cyl(0, 0.6, 0, 0.3, 0.86, 0x8d8a80, { r2: 0.26, n: 7, cap: false }); m.box(0.1, 0, 0.45, 0.06, 2.9, 0.06, wood); m.box(0.32, 0.6, -0.1, 0.08, 0.9, 0.6, gold, G); },
   donkey(m) { m.at(0, 0, 0, 0, () => horse(m, 0, 0, 0, 0x8c8278)); m.box(-0.2, 1.3, 0.62, 1, 0.8, 0.5, 0xcdb27a); m.box(-0.2, 1.3, -0.62, 1, 0.8, 0.5, 0xcdb27a); m.at(1.9, 0, 0.7, 0, () => person(m, 0, 0, 0x7d6a48)); },
   ...Object.fromEntries([red, blue, green, cream, purple].map((c, i) => ["citizen" + i, (m) => person(m, 0, 0, c)])),

@@ -7,6 +7,9 @@
 // still cost two triangles.
 
 export const PAT = { plain: 0, brick: 1, tile: 2, ashlar: 3, window: 4, water: 5, gold: 6, plaster: 7, facade: 8 };
+// LIMB marks what swings as somebody walks, each kind about its own height in
+// metres. The second of a pair swings the other way. It is painted plainly.
+export const LIMB = { leg: 20, arm: 22, hoof: 24 }, JOINT = { leg: 0.95, arm: 1.42, hoof: 1.05 };
 
 export const COL = {
   rose: 0xd99a7e, brick: 0xb4573a, stone: 0xe6d9ba, marble: 0xf4ead6, lead: 0x7b93a4, porphyry: 0x6b2a4a, gold: 0xe0ad2f, wood: 0x7a4f2e, dark: 0x3a2433,

@@ -10,6 +10,8 @@
 import { hash32 } from "./map-geo.js";
 import { outOf } from "./world-layout.js";
 import { curve } from "./world-coast.js";
+import { PLOT } from "./world-geo.js";
+import { JOINT } from "./world-mesh.js";
 
 const part = (key, seed) => hash32(key, seed) / 2 ** 32;
 // there and back again, 0 to 1 to 0
@@ -99,7 +101,15 @@ export function gullAt(g, t) {
   const a = (t / g.takes) * Math.PI * 2;
   return { x: g.x + Math.cos(a) * g.r, y: g.y + Math.sin(a) * g.r, up: g.up + Math.sin(t * 0.7 + g.r) * 8 };
 }
+// Somebody walks to the end of their piece of street, turns round there, and
+// walks back. `swing` is how far the legs are apart, as an angle: a step is as
+// long as the legs make it, so that no foot slides over the ground.
+const TURN = 1.3, STRIDE = 0.42, STEP = 2 * JOINT.leg * Math.tan(STRIDE);
 export function personAt(p, t) {
-  const run = t / p.takes + p.beat, k = pace(run), back = ((run % 2) + 2) % 2 >= 1 ? -1 : 1, dx = p.b.x - p.a.x, dy = p.b.y - p.a.y, d = Math.hypot(dx, dy) || 1;
-  return { x: p.a.x + dx * k, y: p.a.y + dy * k, dx: (dx / d) * back, dy: (dy / d) * back, up: Math.abs(Math.sin(t * 5 + p.beat * 9)) * 0.08 };
+  const leg = p.takes + TURN, all = 2 * leg, at = (((t + p.beat * p.takes) % all) + all) % all, second = at >= leg, into = second ? at - leg : at;
+  const dx = p.b.x - p.a.x, dy = p.b.y - p.a.y, d = Math.hypot(dx, dy) || 1, gone = Math.min(1, into / p.takes), k = second ? 1 - gone : gone;
+  const round = Math.max(0, into - p.takes) / TURN, a = Math.atan2(dy, dx) + (second ? Math.PI : 0) + round * Math.PI * (p.beat < 1 ? 1 : -1);
+  // While they turn they mark time with small steps, two of them.
+  const size = d * PLOT, beats = round ? round * 2 : (gone * size) / STEP, wide = round ? 0.3 : Math.min(1, 6 * gone, 6 * (1 - gone) + 0.3), s = Math.sin(beats * Math.PI);
+  return { x: p.a.x + dx * k, y: p.a.y + dy * k, dx: Math.cos(a), dy: Math.sin(a), swing: s * STRIDE * wide, up: (1 - Math.abs(s)) * 0.06 * wide };
 }

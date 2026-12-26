@@ -11,7 +11,7 @@ import { peopleOf, TALL } from "./map-queue.js";
 import { lifeOf, shipAt, gullAt, personAt, FOLK } from "./world-life.js";
 import { buildTown, doorsOf } from "./world-town.js";
 import { modelOf, blockOf } from "./world-models.js";
-import { linear, PAT, tone } from "./world-mesh.js";
+import { linear, JOINT, PAT, tone } from "./world-mesh.js";
 import { hitBox, PLOT, SEA } from "./world-geo.js";
 import { thin } from "./world-arcs.js";
 import { thick } from "./world-bundles.js";
@@ -61,6 +61,7 @@ vec3 skyAt(vec3 v, vec3 sun) {
   return c + vec3(1., .55, .18) * (pow(s, 6.) * .26 + pow(s, 60.) * .5);
 }`;
 
+const WALKING = 10;
 export async function createWorldScene(host) {
   // Imported here rather than at the top: no other view needs it.
   const T = await import("./vendor/three.min.js");
@@ -91,12 +92,23 @@ export async function createWorldScene(host) {
   // One material for all that is built. `look` belongs to each copy: how far
   // it is faded, how lit its windows are, how solid it is and how sooty.
   const stone = new T.MeshLambertMaterial({ vertexColors: true });
+  // A copy that walks says how far its legs are apart in the place where a
+  // building has its light, with WALKING added. The graphics card swings them,
+  // so that a crowd costs what it did when it stood still.
+  const WALKS = `if (pat > 19.5) {
+  float joint = pat < 21.5 ? ${JOINT.leg} : pat < 23.5 ? ${JOINT.arm} : ${JOINT.hoof};
+  if (look.y > 5.) { float a = (look.y - ${WALKING}.) * (mod(pat, 2.) < .5 ? 1. : -1.), u = joint - position.y; transformed.x += u * sin(a); transformed.y += u * (1. - cos(a)); }
+  vPat = 0.;
+}
+if (look.y > 5.) vLook.y = 1.;`;
   stone.onBeforeCompile = (s) => {
     s.uniforms.uSun = sunAt; s.uniforms.uTime = clock; s.uniforms.uNight = dark; s.uniforms.uTowns = towns;
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
 attribute float pat; attribute float lie; attribute vec4 look; varying float vPat; varying vec4 vLook; varying vec3 vP; varying vec3 vQ; varying vec3 vN; varying vec3 vW; varying float vTint;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-vPat = pat; vLook = look; vP = vQ = position; vN = normal; vec4 wp = vec4(position, 1.);
+vPat = pat; vLook = look;
+${WALKS}
+vP = vQ = position; vN = normal; vec4 wp = vec4(position, 1.);
 vTint = .5;
 #ifdef USE_INSTANCING
 vTint = fract(sin(dot(floor(instanceMatrix[3].xz), vec2(12.9898, 78.233))) * 43758.547);
@@ -791,7 +803,7 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
     if (close) for (const h of life.people) {
       const p = personAt(h, t), X = p.x * PLOT, Z = p.y * PLOT;
       if ((X - e.x) ** 2 + (Z - e.z) ** 2 > 360 * 360) continue;
-      place(moving.folk[h.picture], seen5[h.picture]++, X, 0.35 + p.up, Z, p.dx, -p.dy, 1.05 * h.size, dim ? [0.7, 1, 1, 0] : bare);
+      place(moving.folk[h.picture], seen5[h.picture]++, X, 0.35 + p.up, Z, p.dx, -p.dy, 1.05 * h.size, [dim ? 0.7 : 0, WALKING + p.swing, 1, 0]);
     }
     for (const k of FOLK) { moving.folk[k].count = seen5[k]; if (seen5[k]) push(moving.folk[k]); }
     n = 0;
@@ -808,7 +820,7 @@ void main() { float e = abs(vAt.x), a = (1. - smoothstep(.25, 1., e)) * mix(.92,
     n = 0;
     for (const r of riders.slice(0, 48)) {
       const g = unproject(r.x, r.y), X = g.x * PLOT, Z = g.y * PLOT, away = Math.hypot(X - e.x, e.y, Z - e.z), a = unproject(Math.cos(r.angle), Math.sin(r.angle) ), d = Math.hypot(a.x, a.y) || 1;
-      place(moving.rider, n++, X, Math.max(0, town.terrain.at(g.x, g.y)) + 0.5, Z, a.x / d, -a.y / d, riderSize(away), bare);
+      place(moving.rider, n++, X, Math.max(0, town.terrain.at(g.x, g.y)) + 0.5, Z, a.x / d, -a.y / d, riderSize(away), [0, WALKING + Math.sin(t * 9 + n) * 0.5, 1, 0]);
     }
     moving.rider.count = n; push(moving.rider);
     n = 0;

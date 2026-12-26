@@ -150,7 +150,9 @@ const SLOT = 3, WIDE = 12, HIGH = 6;
 const slotOf = (w) => Math.ceil((w + STREET) / (BLOCK + STREET) / SLOT) * SLOT;
 function inOrder(items, spare) {
   const bands = BANDS.map(() => []), seat = items.find((it) => it.centre);
-  if (!seat && items.some((it) => it.w > 1)) return inSlots(items, spare);
+  // One or two are packed among the houses: there is little to move, and slots
+  // for them made a world of 1,000 resources a third larger, and slower to draw.
+  if (!seat && items.filter((it) => it.w > 1).length > 2) return inSlots(items, spare);
   for (const it of items) if (it !== seat) bands[bandOf(it)].push(it);
   if (bands.filter((b) => b.length).length < 2) return null;
   for (const b of bands) b.sort((p, q) => q.w * q.h - p.w * p.h || hash32(p.key) - hash32(q.key) || (p.key < q.key ? -1 : 1));

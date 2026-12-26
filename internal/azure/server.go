@@ -183,8 +183,10 @@ type Server struct {
 	// vms runs the virtual machines, on the engine every cloud's
 	// instances use. vmMu is held across check-and-act on one, so a boot
 	// cannot overtake the delete that tears it down.
-	vms  *vm.Engine
-	vmMu sync.Mutex
+	vms     *vm.Engine
+	vmMu    sync.Mutex
+	vmVerbs vmVerbs
+	vmWork  func(func()) // set by a test, to hold a verb's work and order it
 	// apps runs the Container Apps, on the same engine Cloud Run uses --
 	// see internal/engines/run, which knows about neither cloud.
 	apps *run.Engine
@@ -944,6 +946,7 @@ func (s *Server) adopt(ctx context.Context, w work) {
 	// Exists each cloud adopted the others' and wrote its own status onto
 	// them.
 	s.vms.Reattach(ctx, w.mine)
+	s.finishPower(ctx, w.mine)
 	s.apps.Reattach(ctx, w.mine)
 	// EVERY engine, which this forgot at first: without it a function app
 	// came back unregistered, so requests to it 404'd while its container

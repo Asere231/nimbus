@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### An Azure VM is switched off and on (2026-12-26)
+
+- **Added**: `deallocate`, `powerOff`, `start` and `restart` of an Azure VM stop and start its
+  container, and the instance view says `VM deallocated`, `VM stopped` or `VM running`. They
+  answered 200 and did nothing. The disk is kept, and the map draws the machine stopped. A
+  restart of a machine that is off is 409; that code is Nimbus's choice.
+- **Fixed**: an update of a VM, a tag or a size, replaced its container and lost its files.
+- **Fixed**: custom data runs at the first boot only, as on Azure, and a later boot keeps the
+  log of the first.
+- **Fixed**: a tag taken away in Terraform stayed, and every plan after wanted it gone. The
+  tags of a PATCH are the whole set.
+
 ### A city's banner covers no resource (2026-12-25)
 
 - **Fixed**: in 3D the banner of a city hid the resources behind it. Close to a city it is

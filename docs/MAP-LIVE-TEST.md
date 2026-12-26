@@ -106,8 +106,6 @@ counts when it opens the right one. All its clicks and gestures are simulated.
 
 ## Still open
 
-- **An Azure VM cannot be switched off.** Nimbus answers 200 to `deallocate`, does nothing, and
-  says "unimplemented" in the feed. The map is right: the machine still runs.
 - After something selected is deleted, the browser's console has one 404 for it. Nothing is
   wrong on the page.
 - One step of a replay takes about a second at 73 resources in 3D.

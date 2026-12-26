@@ -178,6 +178,8 @@ export function statusOf(r) {
   for (const f of ["state", "status", "runningStatus", "connectionStatus", "peeringState", "circuitProvisioningState"]) {
     if (typeof p[f] === "string") out.push(["properties." + f, p[f]]);
   }
+  // Whether a machine is on is Nimbus's own field: Azure has it in the instance view.
+  if (typeof (r.body || {}).nimbusPower === "string") out.push(["power state", r.body.nimbusPower]);
   return out;
 }
 

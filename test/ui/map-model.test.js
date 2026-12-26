@@ -462,3 +462,14 @@ test("a document kept as text is read too, such as the policy that names a dead 
   const e = edges.filter((x) => !x.containment);
   assert.deepEqual(e.map((x) => [x.from.split(":").pop(), x.kind, x.to.split(":").pop(), x.fields[0]]), [["jobs", "dead letters to", "jobs-dead", "attributes.RedrivePolicy.deadLetterTargetArn"]]);
 });
+
+// Azure keeps a machine's power out of its body, so Nimbus says it in a field
+// of its own: a machine that is off is not drawn as one that works.
+test("an Azure machine that is switched off is drawn stopped, in the words of its power state", () => {
+  const vm = (power) => az(RG + "/providers/Microsoft.Compute/virtualMachines/vm", "Microsoft.Compute/virtualMachines",
+    { properties: { provisioningState: "Succeeded" }, ...(power && { nimbusPower: power }) });
+  for (const [power, state] of [["", "ok"], ["running", "ok"], ["deallocated", "stopped"], ["stopped", "stopped"], ["deallocating", "stopped"], ["starting", "creating"]]) {
+    assert.equal(statusOf(vm(power)).state, state, power || "never switched");
+  }
+  assert.equal(statusOf(vm("deallocated")).text, "deallocated");
+});

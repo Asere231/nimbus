@@ -97,7 +97,7 @@ func vmDockerImage(body map[string]any) string {
 func registerVMHooks(s *Server) {
 	s.registerHook(typeVirtualMachine, Hook{
 		BeforePut: func(s *Server, t target, body map[string]any, existing map[string]any) *armError {
-			s.fillVM(t, body)
+			s.fillVM(t, body, existing)
 			return nil
 		},
 		// Provision, not AfterPut: the write answers at once with
@@ -126,7 +126,14 @@ func registerVMHooks(s *Server) {
 
 // fillVM sets what the server owns, and prunes what azurerm must not read
 // back.
-func (s *Server) fillVM(t target, body map[string]any) {
+func (s *Server) fillVM(t target, body, existing map[string]any) {
+	// What Nimbus knows of the machine and no client sends. A PUT is the whole
+	// body, so without this it forgot the container and the power state.
+	for k, v := range existing {
+		if _, sent := body[k]; !sent && strings.HasPrefix(k, "nimbus") {
+			body[k] = v
+		}
+	}
 	props, ok := body["properties"].(map[string]any)
 	if !ok {
 		props = map[string]any{}
@@ -138,6 +145,9 @@ func (s *Server) fillVM(t target, body map[string]any) {
 	// the AKS kubeconfig and an etag.
 	props["vmId"] = identityGUID(t.ID, "vmId")
 	props["timeCreated"] = time.Now().UTC().Format(time.RFC3339)
+	if was := str(objAt(existing, "properties")["timeCreated"]); was != "" {
+		props["timeCreated"] = was
+	}
 	props["provisioningState"] = "Succeeded"
 
 	// An empty additionalCapabilities is DROPPED. azurerm sends `{}` and
@@ -147,6 +157,15 @@ func (s *Server) fillVM(t target, body map[string]any) {
 	// answer that round-trips.
 	if caps, ok := props["additionalCapabilities"].(map[string]any); ok && len(caps) == 0 {
 		delete(props, "additionalCapabilities")
+	}
+
+	// A write that names no image does not ask for another one. `az vm update`
+	// sends imageReference as null, whatever it changes (az 2.90.0, 2026-12-26):
+	// read as a different image, that replaced the machine for a tag.
+	if storageProfile, ok := props["storageProfile"].(map[string]any); ok && storageProfile["imageReference"] == nil {
+		if was := objAt(existing, "properties", "storageProfile")["imageReference"]; was != nil {
+			storageProfile["imageReference"] = was
+		}
 	}
 
 	// The OS disk gets the name Azure would give it, so a client reading
@@ -177,6 +196,23 @@ func (s *Server) bootVM(id string, body map[string]any) error {
 		return nil // deleted before it finished booting
 	}
 
+	// A write to a machine that is there already does not boot it. Its tags,
+	// its size and its keys change without that, and booting it replaced the
+	// container and everything in it, and would have switched on one that is
+	// off. Another image is another machine.
+	stored := s.storedVM(id)
+	if m := s.vms.Get(id); m != nil && str(stored["nimbusContainer"]) == m.Container && m.Image == vmDockerImage(body) {
+		return nil
+	}
+	if err := s.startVM(id, body); err != nil {
+		return err
+	}
+	s.setPower(id, powerRunning)
+	return nil
+}
+
+// startVM makes the machine and boots it. vmMu is held.
+func (s *Server) startVM(id string, body map[string]any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), vmStartTimeout)
 	defer cancel()
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A city's banner covers no resource (2026-12-25)
+
+- **Fixed**: in 3D the banner of a city hid the resources behind it. Close to a city it is
+  now a small see-through chip over the landmark or at the edge of the screen: the cloud,
+  the number, and what has failed or is being built. It opens under the pointer or at a
+  tap, and only the chip takes the click. From afar the whole banner hangs on open ground.
+
 ### The 3D map, eight better ways to read it (2026-12-25)
 
 - **Changed**: Fit fills the window with every city whole, from above, and names the

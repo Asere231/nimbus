@@ -92,6 +92,16 @@ export function createWorldOverlay(canvas) {
     let x = right - l.cw - l.mw;
     for (const p of l.pills) { plate(x - p.w, base - 13.5, p.w - 4, 18, STATE_COLORS[p.state], "#fff", 9, 1); write(p.text, x - p.w / 2 - 2, base - 0.6, "badge", "#fff", "center"); x -= p.w; }
   }
+  // A banner folded to a chip: the ground shows through its cloth, and its
+  // letters are whole.
+  function chip(l, o) {
+    const base = 17.6, a = g.globalAlpha;
+    g.globalAlpha = a * 0.72; plate(0, 0, l.w, l.h, "#3b0f3b", null, l.h / 2);
+    g.globalAlpha = a; g.beginPath(); g.roundRect(0, 0, l.w, l.h, l.h / 2); g.strokeStyle = o.selected === l.node.key ? "#fff" : GOLD; g.lineWidth = o.selected === l.node.key ? 2.6 : 1.4; g.stroke();
+    let x = 14; write(l.short, x, base - 0.4, "badge", "#fdf4dd"); x += measure(l.short, "badge") + 8;
+    plate(x, 4, l.cw, 18, "#fdf4dd", null, 9); write(l.count, x + l.cw / 2, base, "count", "#2a0b2e", "center"); x += l.cw + 4;
+    for (const p of l.pills) { plate(x, 4, p.w - 4, 18, STATE_COLORS[p.state], "#fff", 9, 1); write(p.text, x + (p.w - 4) / 2, base - 0.6, "badge", "#fff", "center"); x += p.w; }
+  }
   // The name of a forum or of a water: letters only.
   function sign(l) {
     g.lineJoin = "round"; g.textAlign = "center"; g.lineWidth = 3.4; g.strokeStyle = l.water ? "rgba(8,52,66,.55)" : "rgba(42,11,46,.62)";
@@ -173,6 +183,7 @@ export function createWorldOverlay(canvas) {
   }
 
   let signsFor = null, signs = [];
+  const last = new Map(); // where each chip at the edge was, so that it stays
   return {
     measure,
     clear() { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); },
@@ -191,12 +202,13 @@ export function createWorldOverlay(canvas) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, view.width, view.height);
       const sel = model.nodes.get(o.selected), church = churchBox(model, cam, view), mine = sel && sel.at ? houseBox(sel, cam, view) : null, panels = o.panels || [], marks = signsAt(cam, model, o.bright, panels), kept = [...panels, church, mine, ...marks].filter(Boolean);
       // The banner of the chosen building is settled before the connections'.
-      const say = { sees: o.sees, bright: o.bright, measure, badgeOf: signed, stateOf, markOf, rangeOf, titleOf, guarded: o.guarded, lit: o.lit, selected: o.selected, signs };
+      const say = { sees: o.sees, bright: o.bright, measure, badgeOf: signed, stateOf, markOf, rangeOf, titleOf, shortOf: (n) => tableOf(n.cloud).SHORT, opened: o.opened, walls: panels, last, guarded: o.guarded, lit: o.lit, selected: o.selected, signs };
       const first = sel ? chooseWorldLabels(model, cam, view, { ...say, lit: new Set([sel.key]), blocked: panels, bright: (n) => n === sel, signs: [] }).filter((l) => l.node === sel) : [];
       // Nor does a banner lie on the pointer from a name to its building.
       const pole = first.filter((l) => l.tip).map((l) => ({ x: Math.min(l.x + l.w / 2, l.tip.x) - 8, y: Math.min(l.y + l.h, l.tip.y), w: Math.abs(l.x + l.w / 2 - l.tip.x) + 16, h: Math.abs(l.tip.y - l.y - l.h) + 6 }));
       const words = edges(cam, model, o.arcs, [...kept, ...first, ...pole], o.sees);
       const labels = chooseWorldLabels(model, cam, view, { ...say, blocked: [...panels, ...marks, ...words.map((b) => ({ x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 10 }))] });
+      last.clear(); for (const l of labels) if (l.compact && l.edge) last.set(l.node.key, { x: l.x, y: l.y });
       const numbers = sealsOf(cam, o.arcs, [...kept, ...pole, ...words, ...labels], (t) => measure(t, "edge"));
       g.globalAlpha = 1; for (const m of marks) trouble(m);
       for (const l of labels) if (l.kind === "sign") { g.globalAlpha = l.fade; scaled(l, sign); }
@@ -206,8 +218,11 @@ export function createWorldOverlay(canvas) {
         if (l.kind === "sign") continue;
         g.globalAlpha = (o.bright && !o.bright(l.node) ? 0.3 : 1) * l.fade;
         if (l.tip) point(l, l.kind === "building" ? (o.selected === l.node.key ? PALE : "#b8871a") : GOLD);
+        if (l.compact) { if (!l.open) scaled(l, (x) => chip(x, o)); continue; }
         scaled(l, l.kind === "building" ? (x) => building(x, o) : (x) => place(x, o));
       }
+      // An open one lies over the names round it, for as long as it is asked for.
+      g.globalAlpha = 0.94; for (const l of labels) if (l.open) scaled(l.open, (x) => place(x, o));
       g.globalAlpha = 1;
       for (const n of o.ruins) { const p = cam.toScreen(n.at.x, n.at.y); if (p.behind) continue; const t = `${n.name}, deleted`, w = measure(t, "edge") + 18; plate(p.x - w / 2, p.y + 6, w, 22, "#6d5b4a", PAPER, 4); write(t, p.x, p.y + 21.5, "edge", "#fff", "center"); }
       for (const p of o.pulses) ring(cam, p.node, p.k, p.color);

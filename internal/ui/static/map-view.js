@@ -333,6 +333,10 @@ const waits = counter({
 });
 const NOBODY = new Map();
 let written = []; // the labels of the last picture
+// The city whose folded banner is open: under the pointer, or tapped.
+let opened = null;
+const chipAt = (x, y) => written.find((l) => l.compact && x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h);
+function openChip(key) { if (opened !== key) { opened = key; invalidate(); } }
 const queuesNow = () => { const now = state.replay ? NOBODY : state.queues; if (scene.queues) scene.queues(now); return now; };
 
 // lookedAt tells the page which city is before the viewer, once a move of the
@@ -415,7 +419,7 @@ function drawWorld(t, riding, moving) {
   clearTimeout(settling); if (how.until) settling = setTimeout(invalidate, how.until - t + 4);
   scene.draw(cam);
   written = overlay.draw(cam, model, {
-    selected: state.selected, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
+    selected: state.selected, opened, night: options.night, lit, bright, ruins, arcs: list, panels: panels(),
     guarded: guardedSet(), queues: queuesNow(), planOf: (n) => (n.r ? actionFor(plan, n.r) : ""),
     pulses: pulses.map((p) => ({ node: model.nodes.get(p.node.key), color: p.color, k: still() ? 0.5 : (t - p.from) / 1100 })),
     couriers: riding, sees: cam.land && cam.land.sees,
@@ -734,12 +738,15 @@ function wire() {
       const n = at(p.x, p.y);
       hover = n;
       el.style.cursor = n ? "pointer" : "grab";
-      drawHover(n, links, p.x, p.y, view);
+      // Its open banner says what the box at the pointer would.
+      const chip = chipAt(p.x, p.y);
+      openChip(chip ? chip.node.key : null);
+      drawHover(chip ? null : n, links, p.x, p.y, view);
       return;
     }
     if (pointers.size === 1) {
       moved += Math.abs(p.x - was.x) + Math.abs(p.y - was.y);
-      if (moved > 5) { flight = null; touched = true; el.style.cursor = "grabbing"; if (cam.turn && ((ev.buttons & 2) || ev.shiftKey || ev.ctrlKey)) cam.turn(p.x - was.x, p.y - was.y); else cam.pan(p.x - was.x, p.y - was.y); invalidate(); }
+      if (moved > 5) { openChip(null); flight = null; touched = true; el.style.cursor = "grabbing"; if (cam.turn && ((ev.buttons & 2) || ev.shiftKey || ev.ctrlKey)) cam.turn(p.x - was.x, p.y - was.y); else cam.pan(p.x - was.x, p.y - was.y); invalidate(); }
     }
     pointers.set(ev.pointerId, p);
     if (pointers.size === 2) {
@@ -759,6 +766,10 @@ function wire() {
     pointers.delete(ev.pointerId); pinch = 0;
     el.style.cursor = "grab";
     if (!p || moved > 5 || ev.type === "pointercancel" || !model) return;
+    // A finger has no hover: the first tap opens a chip, the next chooses its city.
+    const chip = ev.pointerType !== "mouse" && chipAt(p.x, p.y), first = chip && opened !== chip.node.key;
+    if (ev.pointerType !== "mouse") openChip(chip ? chip.node.key : null);
+    if (first) return;
     const n = at(p.x, p.y);
     if (n) here = n.children.length ? n : n.parent;
     onSelect(n ? n.key : null);
@@ -766,7 +777,7 @@ function wire() {
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
   el.addEventListener("contextmenu", (ev) => ev.preventDefault());
-  el.addEventListener("pointerleave", () => { hover = null; drawHover(null); });
+  el.addEventListener("pointerleave", (ev) => { hover = null; drawHover(null); if (ev.pointerType === "mouse") openChip(null); });
   el.addEventListener("dblclick", (ev) => { if (!model) return; const p = local(ev), n = at(p.x, p.y); if (n) flyTo(n); });
   el.addEventListener("wheel", (ev) => {
     ev.preventDefault();
@@ -975,5 +986,5 @@ export const mapState = () => ({
   model,
   tally: model && tally(model), scale: cam && cam.scale, couriers: couriers.length, calls: { ...calls }, races: races.size, moving: Boolean(flight || couriers.length || pulses.length || races.size),
   buildMs: buildCost, renderer: scene && scene.renderer(), touring: Boolean(tour), tourTo, cost: scene && scene.cost && scene.cost(), cam, scene, pointsOf,
-  labels: written.map((l) => ({ key: l.node && l.node.key, text: l.lines && l.lines[0] ? l.lines[0].text : l.name || (l.node && l.node.name), x: l.x, y: l.y, w: l.w, h: l.h })),
+  labels: written.map((l) => ({ key: l.node && l.node.key, text: l.lines && l.lines[0] ? l.lines[0].text : l.name || (l.node && l.node.name), x: l.x, y: l.y, w: l.w, h: l.h, chip: Boolean(l.compact), open: Boolean(l.open) })),
 });

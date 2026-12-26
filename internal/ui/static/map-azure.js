@@ -10,6 +10,7 @@
 export const TERRAFORM = "azurerm_";
 
 export const TITLE = "Azure";
+export const SHORT = "Azure"; // on a chip, where there is no room for more
 export const SEAT = { greek: "Κωνσταντινούπολις", english: "the capital" };
 export const BANNER = 0x1f4e9c;
 export const ROOF = "#6f8fa3", GROUND = 0xe6d8b6, GLOW = 0x3fb2ff;

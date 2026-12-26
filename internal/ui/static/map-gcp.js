@@ -8,6 +8,7 @@
 export const TERRAFORM = "google_";
 
 export const TITLE = "Google Cloud";
+export const SHORT = "GCP"; // on a chip, where there is no room for more
 export const SEAT = { greek: "Πανδιδακτήριον", english: "the scholars' city" };
 export const BANNER = 0x2f7d5b;
 export const LANDMARK = "";

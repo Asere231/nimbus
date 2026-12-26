@@ -7,6 +7,7 @@
 export const TERRAFORM = "aws_";
 
 export const TITLE = "AWS";
+export const SHORT = "AWS"; // on a chip, where there is no room for more
 export const SEAT = { greek: "Εμπόριον", english: "the trading port" };
 export const BANNER = 0xc8641b;
 export const LANDMARK = "";

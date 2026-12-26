@@ -15,6 +15,7 @@ import { PLOT } from "./world-geo.js";
 import { outOf, within } from "./world-layout.js";
 import { roofOf } from "./world-models.js";
 import { SOPHIA_SCALE } from "./world-sophia.js";
+import { CHIP_H, closeTo, groundOf, openFrom, spotFor } from "./world-chip.js";
 
 export const NAMES_TO = 300;                   // metres
 const PLACES_TO = 4200, SIGNS_TO = 950;
@@ -64,6 +65,15 @@ export function houseBox(n, cam, view) {
   return boxOf(pts, view);
 }
 
+// wallsBox is the part of the screen a network fills with its walls: it is a
+// resource as much as the houses in it. None when the viewer is that near.
+export function wallsBox(n, cam, view) {
+  const pts = [], m = n.mid;
+  // The towers at its corners stand ten metres out and are 55 high.
+  for (const p of n.poly || []) { const d = Math.hypot(p.x - m.x, p.y - m.y) || 1, k = 1 + 10 / PLOT / d; for (const y of [0, 55]) pts.push(cam.see((m.x + (p.x - m.x) * k) * PLOT, y, (m.y + (p.y - m.y) * k) * PLOT)); }
+  return pts.length ? boxOf(pts, view) : null;
+}
+
 // signsOf are the names of the scenery: the forums, the avenue, the waters.
 // They are written as on stone, without a frame, a badge or a number, so that
 // nobody takes them for a resource.
@@ -89,7 +99,7 @@ export function signsOf(model) {
   return out;
 }
 
-export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", rangeOf = () => "", stateOf = () => "", lit = null, selected = null, guarded = null, blocked = [], sees = () => true, bright = null, signs = [] } = {}) {
+export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "", markOf = () => "", titleOf = () => "", shortOf = () => "", rangeOf = () => "", stateOf = () => "", lit = null, selected = null, guarded = null, blocked = [], sees = () => true, bright = null, signs = [], opened = null, walls = blocked, last = new Map() } = {}) {
   const { out, clear, keep, put } = labelGrid(), phone = view.width < 620;
   for (const b of blocked) keep(b);
   const church = churchBox(model, cam, view), chosen = model.nodes.get(selected);
@@ -100,14 +110,16 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
   const faint = (l) => l.fade < 0.5;
   const whole = (b) => b.x > 6 && b.y > 6 && b.x + b.w < view.width - 6 && b.y + b.h < view.height - 6;
   const e = cam.eye, buildings = [], places = [], most = Math.max(9, Math.min(34, Math.round((view.width * view.height) / 46000)));
+  const close = closeTo(model, cam, view), standing = [], walled = [];
   const visit = (n) => {
     if (n.absent) return;
     if (n.building) {
+      standing.push(n);
       const x = n.at.x * PLOT, z = n.at.y * PLOT, y = roofOf(n) + 2, far = Math.hypot(x - e.x, y - e.y, z - e.z);
       const rank = n.key === selected ? 0 : lit && lit.has(n.key) ? 1 : 2;
       // What is not asked about lies low, and has no name over it.
       if (rank < 2 || (far < NAMES_TO && (!bright || bright(n)))) buildings.push({ n, x, y, z, far, rank });
-    } else if (n.kind !== "empire") places.push(n);
+    } else if (n.kind !== "empire") { places.push(n); if (n.kind === "network") walled.push(n); }
     for (const c of n.children) visit(c);
   };
   visit(model.empire);
@@ -137,6 +149,20 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if (rank === 0) for (let ty = 10; ty < view.height - h - 8; ty += 22) for (let k = 0; k < 24; k++) { const t = { ...l, x: view.width / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (view.width / 26) - w / 2, y: ty }; if (whole(t) && clear(t)) { put(t); return; } }
   }
 
+  // What the buildings fill on the screen, asked for once a banner needs it.
+  let hides = null;
+  const hidden = (b) => (hides = hides || groundOf([...standing.map((n) => houseBox(n, cam, view)), ...walled.map((n) => wallsBox(n, cam, view))].filter(Boolean)))(b);
+  // chip folds a city's banner. `over` is the point above its landmark.
+  function chip(l, n, over, near) {
+    const short = shortOf(n) || n.cloud || "";
+    const pills = [[n.failed, "failed", "failed"], [n.starting, "building", "creating"]].filter(([k]) => k).map(([k, word, state]) => ({ text: `${k} ${word}`, state, w: measure(`${k} ${word}`, "badge") + 14 }));
+    const w = 14 + measure(short, "badge") + 8 + l.cw + pills.reduce((a, p) => a + p.w, 0) + 6;
+    const at = spotFor({ w, h: CHIP_H, over, near, was: last.get(n.key), view, free: (b) => whole(b) && clear(b), hidden });
+    if (!at) return;
+    const t = { node: n, kind: "place", big: true, compact: true, short, lines: l.lines, count: l.count, cw: l.cw, pills, size: 1, fade: 1, ...at };
+    put(t);
+    if (opened === n.key) t.whole = l;
+  }
   const above = cam.dist > ABOVE, roomOf = (n) => (above && n.kind !== "district" ? SMALLER : ROOM[n.kind]); let written = 0;
   const depth = { city: 0, network: 1, ward: 1, district: 2 };
   places.sort((a, b) => depth[a.kind] - depth[b.kind] || b.w - a.w || (a.key < b.key ? -1 : 1));
@@ -152,19 +178,25 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     const text = middle(n.name, phone ? 190 : 300, measure), count = String(n.count), title = titleOf(n), range = !big && (wide > 240 || here) && !phone ? rangeOf(n) : "", rw = range ? measure(range, "range") + 14 : 0;
     const m = markOf(n), mw = m ? measure(m, "badge") + 16 : 0, gw = guarded && guarded.has(n.key) ? 24 : 0, cw = measure(count, "count") + 16;
     // What has failed or is being built in there is said beside the number.
-    const pills = [[n.failed, "failed", "failed"], [phone ? 0 : n.starting, "being built", "creating"]].filter(([k]) => k).map(([k, word, state]) => ({ text: `${k} ${word}`, state, w: measure(`${k} ${word}`, "badge") + 16 })), pw = pills.reduce((w, p) => w + p.w, 0);
+    const pills = [[n.failed, "failed", "failed"], [phone && !(big && close) ? 0 : n.starting, "being built", "creating"]].filter(([k]) => k).map(([k, word, state]) => ({ text: `${k} ${word}`, state, w: measure(`${k} ${word}`, "badge") + 16 })), pw = pills.reduce((w, p) => w + p.w, 0);
     const small = !big && (depth[n.kind] === 2 || phone), size = above && !big ? 0.8 : big ? (phone ? 0.86 : away < 900 && !here ? 1.12 : 1) : small ? 0.9 : 1;
     const w0 = big ? Math.max(measure(text, "city") + cw + mw + pw + 44, measure(title, "seat") + 44) : gw + mw + pw + rw + cw + measure(text, "place") + 30, h0 = big ? 58 : 30, w = w0 * size, h = h0 * size;
     const l = { node: n, kind: "place", big, title, lines: [{ text, role: big ? "city" : "place" }], count, cw, mark: m, mw, pills, gw, range, w, h, size, fade: big || here || n.key === selected ? 1 : Math.min(1, 0.25 + (above ? 0.75 : 0) + 0.75 * ease(roomOf(n), roomOf(n) * 1.8, wide)) * (1 - 0.7 * ease(PLACES_TO * 0.6, PLACES_TO, away)) };
     if (faint(l)) return;
     // From down in the streets another city is named only if it can be seen.
     if (big && !here && cam.dist < 330 && n.key !== selected && !sees(e, { x: cx, y: base + 20, z: cz })) return;
+    const over = foot.behind ? null : cam.see(cx, base + RISE[n.kind], cz);
+    if (big && close) {
+      const inside = here || within(n, cam.look.x / PLOT, cam.look.z / PLOT), shown = over && over.x > 0 && over.x < view.width && over.y < view.height && over.y > 0;
+      if (inside || shown) chip(l, n, shown ? over : null, shown ? over.x : view.width / 2);
+      return;
+    }
     const tries = [];
     if (!foot.behind && !(here && cam.dist < 120)) {
-      const top = cam.see(cx, base + RISE[n.kind], cz);
+      const top = over;
       for (const up of [0, 18, 36]) tries.push([top.x, top.y - h - up, foot]);
       for (const s of [-1, 1]) tries.push([top.x + s * (w * 0.6 + 12), top.y - h - 4, null]);
-      if (big) for (const up of [60, 90, 130]) tries.push([top.x, top.y - h - up, foot]);
+      if (big) for (const up of [60, 90, 130, 170, 210, 250]) for (const dx of up < 130 ? [0] : [0, -90, 90, -180, 180]) tries.push([top.x + dx, top.y - h - up, foot]);
       if (!mark) tries.push([foot.x, foot.y - h / 2, null]);
       // A banner is wide for a phone: it is moved in from the edge, over its city
       // still, and then goes under it.
@@ -175,10 +207,12 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     if (big && !foot.behind && foot.x > 0 && foot.x < view.width) for (let y = 10; y < 220; y += 30) for (const dx of [0, -150, 150, -300, 300]) tries.push([foot.x + dx, y, null]);
     for (const [x, y, tip] of tries) {
       const t = { ...l, x: x - w / 2, y };
-      if (!whole(t) || !clear(t)) continue;
-      if (tip && tip.y > y + h) t.tip = { x: tip.x, y: Math.min(tip.y, y + h + 16) };
+      if (!whole(t) || !clear(t) || (big && hidden(t))) continue;
+      if (tip && tip.y > y + h) t.tip = { x: tip.x, y: Math.abs(tip.x - x) < w / 2 ? Math.min(tip.y, y + h + 16) : tip.y };
       put(t); if (!big) written++; return;
     }
+    // No ground of its own for a whole banner, even from here.
+    if (big && over && foot.x > 0 && foot.x < view.width) chip(l, n, over, over.x);
   }
   const run = (rank) => { for (const b of buildings) if (rank(b.rank)) building(b); };
   run((r) => r === 0);
@@ -199,5 +233,8 @@ export function chooseWorldLabels(model, cam, view, { measure, badgeOf = () => "
     const t = { kind: "sign", greek: s.greek, name: s.name, water: s.water, size, w, h, x: p.x - w / 2, y: p.y - h, fade: 0.95 * (1 - ease(s.to * 0.6, s.to, away)) };
     if (whole(t) && clear(t)) put(t);
   }
+  // Opened last, when it is known where the name of what is selected went.
+  const chosenName = out.find((l) => l.node && l.node.key === selected && l.kind === "building");
+  for (const l of out) if (l.whole) { l.open = openFrom(l, l.whole, view, [...walls, mine, chosenName].filter(Boolean)); delete l.whole; }
   return out;
 }
